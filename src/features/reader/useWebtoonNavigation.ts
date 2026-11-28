@@ -78,7 +78,12 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
       const anchor = anchors.current.get(key(chapterId, pageIndex));
       if (anchor) {
         const rect = anchor.element.getBoundingClientRect();
-        const desired = window.scrollY + rect.top + (request.fraction === undefined ? -inset.current : rect.height * request.fraction - focusLine());
+        // Scroll offsets are rounded to device pixels. Keep the reading line
+        // just inside the requested page when retaining a position at its edge.
+        const edge = Math.min(2, rect.height / 2);
+        const placement = request.fraction === undefined ? -inset.current
+          : Math.min(rect.height - edge, Math.max(edge, rect.height * request.fraction)) - focusLine();
+        const desired = window.scrollY + rect.top + placement;
         if (Math.abs(window.scrollY - Math.max(0, desired)) > 1) window.scrollTo({ top: Math.max(0, desired), behavior: "instant" });
         const current = anchor.element.getBoundingClientRect();
         const state = states.current.get(key(chapterId, pageIndex));
@@ -131,9 +136,15 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
       if (event instanceof KeyboardEvent && !/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(event.key)) return;
       finish();
     };
+    const wheel = (event: WheelEvent) => {
+      // Fixed bars outside the scrollable settings panel still pass vertical
+      // wheel movement to the document.
+      if (pending.current && event.deltaY && !event.ctrlKey && event.target instanceof Element
+        && !event.target.closest(".yomi-reader-panel,[role=listbox],[role=dialog]")) finish();
+    };
     window.addEventListener("scroll", onLayout, { passive: true });
     window.addEventListener("resize", realign);
-    window.addEventListener("wheel", cancel, { passive: true });
+    window.addEventListener("wheel", wheel, { passive: true });
     window.addEventListener("touchstart", cancel, { passive: true });
     window.addEventListener("pointerdown", cancel, true);
     window.addEventListener("keydown", cancel, true);
@@ -141,7 +152,7 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
       observer.current?.disconnect(); visible.current.clear();
       cancelAnimationFrame(frame.current ?? 0); cancelAnimationFrame(jumpFrame.current ?? 0);
       window.removeEventListener("scroll", onLayout); window.removeEventListener("resize", realign);
-      window.removeEventListener("wheel", cancel); window.removeEventListener("touchstart", cancel);
+      window.removeEventListener("wheel", wheel); window.removeEventListener("touchstart", cancel);
       window.removeEventListener("pointerdown", cancel, true); window.removeEventListener("keydown", cancel, true);
     };
   }, [enabled, finish, realign, onLayout, canNavigate]);

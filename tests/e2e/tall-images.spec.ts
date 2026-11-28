@@ -28,7 +28,10 @@ test("tall device pages render as lossless tiles with stable restoration and can
   await page.reload(); await expect(tiles).toHaveAttribute("data-tile-count", "3");
   await expect.poll(async () => Math.abs((await wrapper.boundingBox())!.height - height)).toBeLessThan(2);
   await expect(page.getByText("2 of 2 pages", { exact: true })).toBeVisible(); expect((await snapshot(page)).isRead).toBe(false);
-  await page.mouse.wheel(0, 40000); await expect.poll(async () => (await snapshot(page)).isRead).toBe(true);
+  // Scrolling over the fixed toolbar still scrolls the chapter beneath it.
+  await page.mouse.move(12, 20);
+  await page.mouse.wheel(0, 40000);
+  await expect.poll(async () => (await snapshot(page)).isRead).toBe(true);
 });
 test("a missing tile falls back to the complete original and downloads still own all their bytes", async ({ page }) => {
   const saved = await fixture(page), manifest = saved.pageTiles![0];
