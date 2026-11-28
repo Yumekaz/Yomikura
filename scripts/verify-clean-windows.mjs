@@ -159,6 +159,18 @@ async function verifyReaderLayout(chapterId) {
   await expect(art(3)).toHaveCSS('opacity', '1');
   await expect(position).toBeVisible();
   report.checks.push('Changing spreads, resizing the native window and adding long-strip gaps retained page 3 without marking the chapter read. Vertical page turns worked with the arrow keys.');
+
+  await layout.click();
+  await page.getByRole('button', { name: 'Width', exact: true }).click();
+  await layout.click();
+  await expect.poll(() => art(3).evaluate((image) => image.getBoundingClientRect().top)).toBeGreaterThan(55);
+  await expect.poll(() => surface.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(200);
+  await surface.evaluate((node) => { node.scrollTop = 200; });
+  await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBeGreaterThan(180);
+  await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+  await expect(art(2)).toHaveCSS('opacity', '1');
+  await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBe(0);
+  report.checks.push('Fit Width displayed the top of the tall page and reset the reader scroll after choosing a different page.');
 }
 
 async function verifyProgressiveSearch(desktopOrigin) {
