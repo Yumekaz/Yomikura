@@ -22,6 +22,7 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
   const pending = useRef<(ReaderCursor & { fraction?: number; started: number; version: number; stable: number }) | null>(null);
   const [target, setTarget] = useState<ReaderCursor | null>(null);
   const [headerInset, setHeaderInset] = useState(80);
+  const [headerHeight, setHeaderHeight] = useState(58);
   const inset = useRef(80);
   const headerObserver = useRef<ResizeObserver>();
 
@@ -95,7 +96,9 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
     headerObserver.current?.disconnect();
     if (!element) return;
     const measure = () => {
-      const next = Math.ceil(element.getBoundingClientRect().height) + 8;
+      const height = Math.ceil(element.getBoundingClientRect().height);
+      setHeaderHeight(height);
+      const next = height + 8;
       if (next > inset.current) { inset.current = next; setHeaderInset(next); onLayout(); }
     };
     headerObserver.current = new ResizeObserver(measure); headerObserver.current.observe(element); measure();
@@ -128,5 +131,5 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
     };
   }, [enabled, finish, jump, onLayout]);
   useEffect(() => () => headerObserver.current?.disconnect(), []);
-  return { jump, cancel: finish, target, onAnchor, onLayout, onImageState, onHeaderRef, headerInset };
+  return { jump, cancel: finish, target, onAnchor, onLayout, onImageState, onHeaderRef, headerInset, headerHeight };
 }

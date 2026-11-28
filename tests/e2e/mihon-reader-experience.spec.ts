@@ -63,6 +63,18 @@ test("manual scrolling cancels a queued tap before it can turn the page", async 
 
 test.describe("touch navigation guide", () => {
   test.use({ hasTouch: true, viewport: { width: 420, height: 820 } });
+  test("the vertical guide stays above the footer and its lower zone scrolls", async ({ page }) => {
+    await fixture(page, { mode: "WEBTOON", navigation: "wide", reader: { showTapZones: true, tapLayout: "vertical", webtoonTapNavigation: true, doubleTapZoom: false } });
+    await page.goto("/reader/12");
+    const lowerZone = page.locator(".yomi-tap-hints").getByText("Scroll down", { exact: true });
+    await expect(lowerZone).toBeVisible();
+    const box = (await lowerZone.boundingBox())!;
+    const footer = (await page.locator(".yomi-reader-bottom").boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(footer.y + 1);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(200);
+  });
+
   test("vertical reading without tap navigation shows one controls zone", async ({ page }) => {
     await fixture(page, { mode: "WEBTOON", navigation: "wide", reader: { showTapZones: true, tapLayout: "vertical", doubleTapZoom: false } });
     await page.goto("/reader/12");

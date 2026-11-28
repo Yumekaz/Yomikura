@@ -95,11 +95,11 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
 
   const [showOverlay, setShowOverlay] = useState(true);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [footerInset, setFooterInset] = useState(220);
+  const [footerHeight, setFooterHeight] = useState(204);
   const footerObserver = useRef<ResizeObserver>();
   const onFooterRef = useCallback((element: HTMLDivElement | null) => {
     footerObserver.current?.disconnect(); if (!element) return;
-    const measure = () => setFooterInset(Math.ceil(element.getBoundingClientRect().height) + 16);
+    const measure = () => setFooterHeight(Math.ceil(element.getBoundingClientRect().height));
     footerObserver.current = new ResizeObserver(measure); footerObserver.current.observe(element); measure();
   }, []);
   useEffect(() => () => footerObserver.current?.disconnect(), []);
@@ -432,8 +432,10 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     const gesture = zoomProgressFence.current;
     if (ready && !gesture?.pinching.current && Date.now() >= (gesture?.suppressUntil.current ?? 0)) saveProgress(owner, cursor.pageIndex, endVisible);
   }, [navigate, saveProgress, sessionToken]);
-  const visibleFooterInset = showOverlay ? footerInset : 40;
+  const visibleFooterInset = showOverlay ? footerHeight + 16 : 40;
   const webtoon = useWebtoonNavigation(readerMode === "WEBTOON", publishCursor, visibleFooterInset);
+  const tapTop = showOverlay ? webtoon.headerHeight : 0;
+  const tapBottom = showOverlay ? footerHeight : 0;
   const readingSurface = useRef<HTMLDivElement>(null);
   const zoom = useReaderZoom(readingSurface, readerMode === "WEBTOON", readerPreferences.disableZoomOut, () => { webtoon.cancel(); clearTimeout(pointerClickTimer.current); }, readerPreferences.doubleTapZoom);
   zoomProgressFence.current = zoom;
@@ -594,7 +596,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   }, [currentPage, readerMode, pageSpread, pages.length, nextChapterId, prevChapterId, navigate, changePageWithTransition, readerPreferences.pauseBetweenChapters, transitionTarget, splitWide, splitHalf, splitKey, readerPreferences.widePages, wideImages, activeChapter?.id]);
 
   const tapZones = useMemo(() => readerTapZones(readerMode, readerNavigationMode, readerPreferences), [readerMode, readerNavigationMode, readerPreferences]);
-  useEffect(() => () => clearTimeout(pointerClickTimer.current), [tapZones]);
+  useEffect(() => () => clearTimeout(pointerClickTimer.current), [tapZones, tapTop, tapBottom]);
 
   const handlePageClick = useCallback((e: React.MouseEvent) => {
     clearTimeout(pointerClickTimer.current);
@@ -603,13 +605,14 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     if (stopped || e.defaultPrevented || e.detail > 1 || !canTapReadingSurface(e.target)) return;
     const x = e.clientX, y = e.clientY;
     const run = () => {
-      const action = readerTapAction(tapZones, x, y, document.documentElement.clientWidth, document.documentElement.clientHeight);
+      const { clientWidth, clientHeight } = document.documentElement;
+      const action = readerTapAction(tapZones, x, y - tapTop, clientWidth, clientHeight - tapTop - tapBottom);
       if (action === "controls") setShowOverlay((value) => !value);
       else if (readerMode === "WEBTOON") window.scrollBy({ top: window.innerHeight * .8 * (action === "next" ? 1 : -1), behavior: "instant" });
       else navigatePage(action === "next" ? 1 : -1);
     };
     if (readerPreferences.doubleTapZoom) pointerClickTimer.current = setTimeout(run, 220); else run();
-  }, [navigatePage, readerMode, tapZones, readerPreferences.doubleTapZoom]);
+  }, [navigatePage, readerMode, tapZones, tapTop, tapBottom, readerPreferences.doubleTapZoom]);
 
   const handleJumpToPage = useCallback((pageIndex: number) => {
     const target = Math.min(Math.max(0, pageIndex), pages.length - 1);
@@ -906,7 +909,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       onPointerCancel={() => clearTimeout(pointerClickTimer.current)}
       onWheel={() => clearTimeout(pointerClickTimer.current)}
     >
-      <ReaderHints mode={readerMode} preferences={readerPreferences} zones={tapZones} />
+      <ReaderHints mode={readerMode} preferences={readerPreferences} zones={tapZones} top={tapTop} bottom={tapBottom} />
       {experience.incognito && showOverlay && <p role="status" className="yomi-reader-capability-note">Incognito · Reading progress, history and automatic tracking are paused.</p>}
       <ReaderRefreshFlash enabled={readerPreferences.eInkFlash} position={`${activeChapter.id}:${currentPage}:${splitHalf}`} />
       {readerPreferences.verticalNavigator && showOverlay && pages.length > 1 && <div className={`yomi-reader-vertical-nav ${readerPreferences.navigatorLeft ? "on-left" : ""}`} style={{ height: `${readerPreferences.navigatorHeight}vh` }}><span aria-hidden="true">{currentPage + 1}</span><input type="range" aria-label="Vertical page navigator" aria-valuetext={`Page ${currentPage + 1} of ${pages.length}`} min={0} max={pages.length - 1} value={currentPage} onChange={(event) => handleJumpToPage(Number(event.target.value))} /><span aria-hidden="true">{pages.length}</span></div>}
