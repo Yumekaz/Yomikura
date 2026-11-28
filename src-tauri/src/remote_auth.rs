@@ -7,14 +7,14 @@ use tauri::State;
 
 const JSON: &str = "application/json";
 const GRAPHQL_ACCEPT: &str = "application/graphql-response+json, application/json";
-const LIBRARY_PROBE: &str =
-    r#"{"query":"query YomikuraProtectedLibrary { categories(first: 1) { nodes { id } } }","operationName":"YomikuraProtectedLibrary"}"#;
+const LIBRARY_PROBE: &str = r#"{"query":"query YomikuraProtectedLibrary { categories(first: 1) { nodes { id } } }","operationName":"YomikuraProtectedLibrary"}"#;
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_SESSIONS: usize = 16;
-const SIGN_IN_NEEDED: &str = "This library connection has ended. Sign in again in Connection settings.";
+const SIGN_IN_NEEDED: &str =
+    "This library connection has ended. Sign in again in Connection settings.";
 const NOT_AVAILABLE: &str = "Could not access the protected library connection.";
 
 struct Session {
@@ -90,7 +90,9 @@ fn parse_https(input: &str) -> Result<Url, String> {
         || url.fragment().is_some()
         || !unambiguous_path(url.path())
     {
-        return Err("Protected libraries require an HTTPS address without embedded credentials.".into());
+        return Err(
+            "Protected libraries require an HTTPS address without embedded credentials.".into(),
+        );
     }
     Ok(url)
 }
@@ -104,11 +106,19 @@ fn base_url(input: &str) -> Result<Url, String> {
 }
 
 fn graphql_url(base: &Url) -> Result<Url, String> {
-    Url::parse(&format!("{}/api/graphql", base.as_str().trim_end_matches('/')))
-        .map_err(|_| "Enter a valid HTTPS Suwayomi address.".into())
+    Url::parse(&format!(
+        "{}/api/graphql",
+        base.as_str().trim_end_matches('/')
+    ))
+    .map_err(|_| "Enter a valid HTTPS Suwayomi address.".into())
 }
 
-fn check_destination(session_base: &Url, selected: &str, target: &str, post: bool) -> Result<Url, String> {
+fn check_destination(
+    session_base: &Url,
+    selected: &str,
+    target: &str,
+    post: bool,
+) -> Result<Url, String> {
     let selected = base_url(selected)?;
     if session_base.as_str().trim_end_matches('/') != selected.as_str().trim_end_matches('/') {
         return Err(SIGN_IN_NEEDED.into());
@@ -136,7 +146,8 @@ fn connection_error(error: reqwest::Error) -> String {
     if error.is_timeout() {
         "The protected library did not respond in time.".into()
     } else if error.is_connect() {
-        "Could not connect securely to Suwayomi. Check the address and its HTTPS certificate.".into()
+        "Could not connect securely to Suwayomi. Check the address and its HTTPS certificate."
+            .into()
     } else {
         "The protected library request could not be completed.".into()
     }
@@ -144,18 +155,25 @@ fn connection_error(error: reqwest::Error) -> String {
 
 fn basic_challenge(response: &Response) -> bool {
     response.status() == StatusCode::UNAUTHORIZED
-        && response.headers().get_all(WWW_AUTHENTICATE).iter().any(|header| {
-            header
-                .to_str()
-                .ok()
-                .and_then(|value| value.split_ascii_whitespace().next())
-                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("basic"))
-        })
+        && response
+            .headers()
+            .get_all(WWW_AUTHENTICATE)
+            .iter()
+            .any(|header| {
+                header
+                    .to_str()
+                    .ok()
+                    .and_then(|value| value.split_ascii_whitespace().next())
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("basic"))
+            })
 }
 
 async fn read_bytes(mut response: Response, limit: usize) -> Result<Vec<u8>, String> {
     const TOO_LARGE: &str = "The protected library response exceeded the size limit.";
-    if response.content_length().is_some_and(|size| size > limit as u64) {
+    if response
+        .content_length()
+        .is_some_and(|size| size > limit as u64)
+    {
         return Err(TOO_LARGE.into());
     }
     let mut bytes = Vec::new();
@@ -182,7 +200,10 @@ pub(crate) async fn sign_in_suwayomi(
         || username.len() > 4096
         || password.len() > 4096
         || username.contains(':')
-        || username.chars().chain(password.chars()).any(char::is_control)
+        || username
+            .chars()
+            .chain(password.chars())
+            .any(char::is_control)
     {
         return Err("Enter a valid Suwayomi username and password.".into());
     }
@@ -219,17 +240,22 @@ pub(crate) async fn sign_in_suwayomi(
         .ok_or_else(|| "Could not prepare the protected library connection.".to_string())?;
     authorization.set_sensitive(true);
     let response = client.execute(request).await.map_err(connection_error)?;
-    if matches!(response.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+    if matches!(
+        response.status(),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+    ) {
         return Err("Suwayomi rejected the username or password.".into());
     }
     if !response.status().is_success() {
         return Err("Suwayomi did not accept the protected library request.".into());
     }
     let probe = read_bytes(response, 64 * 1024).await?;
-    let result: serde_json::Value =
-        serde_json::from_slice(&probe).map_err(|_| "The server did not return a Suwayomi library response.".to_string())?;
+    let result: serde_json::Value = serde_json::from_slice(&probe)
+        .map_err(|_| "The server did not return a Suwayomi library response.".to_string())?;
     if !result["data"]["categories"]["nodes"].is_array()
-        || result["errors"].as_array().is_some_and(|errors| !errors.is_empty())
+        || result["errors"]
+            .as_array()
+            .is_some_and(|errors| !errors.is_empty())
     {
         return Err("The server declined access to its library.".into());
     }
@@ -318,7 +344,11 @@ pub(crate) async fn request_suwayomi(
     {
         return Err(SIGN_IN_NEEDED.into());
     }
-    Ok(LibraryResponse { status: status.as_u16(), content_type, bytes })
+    Ok(LibraryResponse {
+        status: status.as_u16(),
+        content_type,
+        bytes,
+    })
 }
 
 #[cfg(test)]
@@ -352,13 +382,16 @@ mod tests {
     fn restricts_credentials_to_the_exact_https_library_api() {
         let base = base_url("https://library.example/yomikura/").unwrap();
         let allowed = "https://library.example/yomikura/api/graphql";
-        assert!(check_destination(&base, "https://library.example/yomikura", allowed, true).is_ok());
+        assert!(
+            check_destination(&base, "https://library.example/yomikura", allowed, true).is_ok()
+        );
         assert!(check_destination(
             &base,
             base.as_str(),
             "https://library.example/yomikura/api/v1/manga/1/thumbnail?timestamp=7",
             false
-        ).is_ok());
+        )
+        .is_ok());
         for blocked in [
             "http://library.example/yomikura/api/graphql",
             "https://other.example/yomikura/api/graphql",
@@ -373,10 +406,19 @@ mod tests {
             "https://library.example/yomikura/api/graphql#test",
             "https://library.example/yomikura/apis/graphql",
         ] {
-            assert!(check_destination(&base, base.as_str(), blocked, false).is_err(), "{blocked}");
+            assert!(
+                check_destination(&base, base.as_str(), blocked, false).is_err(),
+                "{blocked}"
+            );
         }
         assert!(check_destination(&base, "https://library.example/other", allowed, true).is_err());
-        assert!(check_destination(&base, base.as_str(), "https://library.example/yomikura/api/images", true).is_err());
+        assert!(check_destination(
+            &base,
+            base.as_str(),
+            "https://library.example/yomikura/api/images",
+            true
+        )
+        .is_err());
     }
 
     #[test]
