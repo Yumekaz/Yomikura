@@ -284,7 +284,7 @@ test.describe("vertical page touch input", () => {
 });
 
 test("long-strip spacing keeps the visible page and can be remembered for one title", async ({ page }, info) => {
-  await fixture(page, { saved: 2, delayed: true });
+  const data = await fixture(page, { saved: 2, delayed: true });
   const wrapper = page.locator('[data-reader-chapter="12"][data-reader-page="2"]');
   const gap = () => wrapper.evaluate((node) => Math.round(node.getBoundingClientRect().top - node.previousElementSibling!.getBoundingClientRect().bottom));
   const spacing = page.getByRole("slider", { name: "Gap between long-strip pages" });
@@ -304,6 +304,8 @@ test("long-strip spacing keeps the visible page and can be remembered for one ti
   await remember.click();
   await spacing.fill("36");
   await expect.poll(gap).toBe(36);
+  await expect(readingSurface(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("long-strip-spacing.png") });
   await page.reload();
   await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
@@ -312,6 +314,7 @@ test("long-strip spacing keeps the visible page and can be remembered for one ti
   await remember.click();
   await expect(spacing).toHaveValue("24");
   await expect.poll(gap).toBe(24);
+  expect(data.writes.every(({ id, patch }) => id !== 12 || patch.lastPageRead === 2 && !patch.isRead)).toBe(true);
 });
 
 test("an append failure remains retryable without collapsing the current chapter", async ({ page }) => {

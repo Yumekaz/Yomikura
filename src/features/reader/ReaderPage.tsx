@@ -38,7 +38,7 @@ import { atPageEdge, useVerticalPager } from "./useVerticalPager";
 import { MAX_STRIP_PAGE_GAP } from "../../stores/readerExperience";
 
 const canTapReadingSurface = (target: EventTarget) => target instanceof Element &&
-  !target.closest("button,a,input,textarea,select,summary,.yomi-reader-top,.yomi-reader-bottom,[role=dialog],[role=alert]");
+  !target.closest("button,a,input,textarea,select,summary,.yomi-reader-top,.yomi-reader-bottom,[role=dialog],[role=alert],[role=listbox]");
 
 export default function ReaderPage() {
   const { chapterId } = useParams<{ chapterId: string }>();
@@ -440,7 +440,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     if (ready && !gesture?.pinching.current && Date.now() >= (gesture?.suppressUntil.current ?? 0)) saveProgress(owner, cursor.pageIndex, endVisible);
   }, [navigate, saveProgress, sessionToken]);
   const visibleFooterInset = showOverlay ? footerHeight + 16 : 40;
-  const webtoon = useWebtoonNavigation(readerMode === "WEBTOON", publishCursor, visibleFooterInset);
+  const webtoon = useWebtoonNavigation(readerMode === "WEBTOON", publishCursor, visibleFooterInset, canTapReadingSurface);
   const aligningStrip = !!webtoon.target;
   const tapTop = showOverlay ? webtoon.headerHeight : 0;
   const tapBottom = showOverlay ? footerHeight : 0;

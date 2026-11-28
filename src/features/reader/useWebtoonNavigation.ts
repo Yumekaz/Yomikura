@@ -6,7 +6,7 @@ type Anchor = ReaderCursor & { element: HTMLDivElement };
 const key = (chapterId: number, pageIndex: number) => `${chapterId}:${pageIndex}`;
 
 /** Stable wrapper anchors survive image virtualization and retain the owning chapter. */
-export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: ReaderCursor, ready: boolean, endVisible?: boolean) => void, bottomInset = 0) {
+export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: ReaderCursor, ready: boolean, endVisible?: boolean) => void, bottomInset: number, canNavigate: (target: EventTarget) => boolean) {
   const anchors = useRef(new Map<string, Anchor>());
   const visible = useRef(new Set<string>());
   const states = useRef(new Map<string, LoadState>());
@@ -30,7 +30,10 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
   const chooseVisible = useCallback(() => {
     if (!enabledRef.current || pending.current) return;
     const line = focusLine();
-    const candidates = [...visible.current].map((id) => anchors.current.get(id)).filter((item): item is Anchor => !!item)
+    const nearby = new Set(visible.current);
+    // Intersection entries may lag behind a just-applied jump or resize.
+    if (active.current) nearby.add(key(active.current.chapterId, active.current.pageIndex));
+    const candidates = [...nearby].map((id) => anchors.current.get(id)).filter((item): item is Anchor => !!item)
       .map((item) => ({ ...item, rect: item.element.getBoundingClientRect() })).filter((item) => item.rect.bottom > inset.current && item.rect.top < window.innerHeight - footer.current);
     // A tall page can still occupy almost the entire viewport when the
     // reading line falls in the gap just below it.
@@ -69,6 +72,7 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
     const request = { chapterId, pageIndex, fraction: offset, started: performance.now(), version: layoutVersion.current, stable: 0 };
     pending.current = request; setTarget({ chapterId, pageIndex });
     active.current = { chapterId, pageIndex };
+    fraction.current = offset ?? 0;
     const align = () => {
       if (pending.current !== request || !enabledRef.current) return;
       const anchor = anchors.current.get(key(chapterId, pageIndex));
@@ -122,7 +126,11 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
       onLayout();
     }, { threshold: 0 });
     for (const anchor of anchors.current.values()) observer.current.observe(anchor.element);
-    const cancel = () => { if (pending.current) finish(); };
+    const cancel = (event: Event) => {
+      if (!pending.current || !event.target || !canNavigate(event.target)) return;
+      if (event instanceof KeyboardEvent && !/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(event.key)) return;
+      finish();
+    };
     window.addEventListener("scroll", onLayout, { passive: true });
     window.addEventListener("resize", realign);
     window.addEventListener("wheel", cancel, { passive: true });
@@ -136,7 +144,7 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
       window.removeEventListener("wheel", cancel); window.removeEventListener("touchstart", cancel);
       window.removeEventListener("pointerdown", cancel, true); window.removeEventListener("keydown", cancel, true);
     };
-  }, [enabled, finish, realign, onLayout]);
+  }, [enabled, finish, realign, onLayout, canNavigate]);
   useEffect(() => () => headerObserver.current?.disconnect(), []);
   return { jump, realign, cancel: finish, target, onAnchor, onLayout, onImageState, onHeaderRef, headerInset, headerHeight };
 }
