@@ -250,7 +250,7 @@ try {
 
       const basic = report.cases.BASIC_AUTH = { browserSignIn: 'PASS' };
       await signIn(password + '-wrong');
-      await expect(passwords().disclosure.getByRole('alert')).toBeVisible();
+      await expect(passwords().disclosure.getByRole('alert')).toContainText('Suwayomi rejected the username or password.');
       await expect(page.getByText('Connected Successfully', { exact: true })).toHaveCount(0);
       basic.wrongPassword = 'REJECTED';
       await signIn(password);

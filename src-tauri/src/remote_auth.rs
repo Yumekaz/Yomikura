@@ -216,7 +216,11 @@ pub(crate) async fn sign_in_suwayomi(
         .build()
         .map_err(connection_error)?;
     let url = graphql_url(&base)?;
-    let challenge = graphql_request(&client, url.clone(), LIBRARY_PROBE.into())
+    // Suwayomi can return 404 for unauthenticated GraphQL. Its web root
+    // presents the Basic challenge before we send credentials to the API.
+    let challenge_url = format!("{}/", base.as_str().trim_end_matches('/'));
+    let challenge = client
+        .get(challenge_url)
         .send()
         .await
         .map_err(connection_error)?;
