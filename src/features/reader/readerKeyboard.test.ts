@@ -21,4 +21,8 @@ it("resolves previous conflicting settings in dispatch order and preserves built
     prevPage: ["X", "a", "0"],
     cycleFit: ["a", "F5", "w"],
   })]).toEqual([["escape", "toggleOverlay"], ["x", "nextPage"], ["a", "prevPage"], ["w", "cycleFit"]]);
+  const vertical = effectiveReaderKeys({ cycleFit: ["arrowup"] }, "VERTICAL");
+  expect(vertical.get("arrowup")).toBe("cycleFit");
+  expect(vertical.get("arrowdown")).toBe("nextPage");
+  expect(effectiveReaderKeys({}, "WEBTOON").has("arrowdown")).toBe(false);
 });

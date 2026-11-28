@@ -25,4 +25,6 @@ it("inverts only the selected axis and keeps disabled navigation in the controls
   expect(at(readerTapZones("RTL", "disabled", base), 5)).toBe("controls");
   expect(at(readerTapZones("WEBTOON", "wide", base), 5)).toBe("controls");
   expect(at(readerTapZones("WEBTOON", "wide", { ...base, webtoonTapNavigation: true }), 5)).toBe("previous");
+  expect(at(readerTapZones("VERTICAL", "edge", base), 50, 95)).toBe("next");
+  expect(at(readerTapZones("VERTICAL", "edge", { ...base, invertTapZones: "vertical" }), 50, 95)).toBe("previous");
 });

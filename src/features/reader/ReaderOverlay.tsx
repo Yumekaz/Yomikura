@@ -1,10 +1,12 @@
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Sliders, Settings, Play, Pause, Eye, BookOpen, RefreshCw, Maximize, Minimize, Keyboard } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Sliders, Play, Pause, BookOpen, Maximize, Minimize, Keyboard } from "lucide-react";
 import { FitMode, PageSpread, ReaderMode, type ImageFilters, useSettingsStore } from "../../stores/useSettingsStore";
 import { useReaderImageSource } from "./useReaderImageSource";
 import { ProgressSyncStatus } from "../../components/ProgressSyncStatus";
+import { StripPageGap } from "../../components/settings/StripPageGap";
+import { READER_MODES, READER_MODE_LABELS } from "../../stores/readerExperience";
 
 function ReaderThumbnail({ url, number }: { url: string; number: number }) {
   const { url: resolvedUrl, failed, ref } = useReaderImageSource(url, true);
@@ -31,6 +33,8 @@ interface ReaderOverlayProps {
   onFitModeChange: (mode: FitMode) => void;
   pageSpread: PageSpread;
   onPageSpreadChange: (spread: PageSpread) => void;
+  stripPageGap: number;
+  onStripPageGapChange: (gap: number) => void;
   imageFilters: ImageFilters;
   onImageFiltersChange: (filters: Partial<ImageFilters>) => void;
   cropBorders: boolean;
@@ -69,6 +73,8 @@ export function ReaderOverlay({
   onFitModeChange,
   pageSpread,
   onPageSpreadChange,
+  stripPageGap,
+  onStripPageGapChange,
   imageFilters,
   onImageFiltersChange: setImageFilters,
   cropBorders,
@@ -128,25 +134,14 @@ export function ReaderOverlay({
             {/* 1. LAYOUT CONTROLS */}
             {activeSubTab === "layout" && (
               <div className="flex flex-col gap-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-300">Reading Direction</span>
-                  <div className="flex items-center gap-1 rounded-lg bg-ink-950 p-1">
-                    {(["WEBTOON", "LTR", "RTL"] as ReaderMode[]).map((mode) => (
-                      <button
-                        key={mode}
-                        aria-pressed={readerMode === mode}
-                        onClick={() => onModeChange(mode)}
-                        className={`rounded px-3 py-1.5 text-xs font-semibold transition ${
-                          readerMode === mode
-                            ? "bg-yomi-jade text-ink-950 shadow-sm"
-                            : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
-                        }`}
-                      >
-                        {mode}
-                      </button>
-                    ))}
-                  </div>
+                <div className="yomi-reader-setting-row">
+                  <span className="text-xs font-semibold text-slate-300">Reading mode</span>
+                  <ThemedSelect aria-label="Reading mode" value={readerMode} onValueChange={(value) => onModeChange(value as ReaderMode)} className="yomi-select">
+                    {READER_MODES.map((mode) => <option key={mode} value={mode}>{READER_MODE_LABELS[mode]}</option>)}
+                  </ThemedSelect>
                 </div>
+
+                {readerMode === "WEBTOON" && <StripPageGap value={stripPageGap} onChange={onStripPageGapChange} />}
 
                 {readerMode !== "WEBTOON" && (
                   <>
@@ -342,7 +337,7 @@ export function ReaderOverlay({
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col">
                     <span className="text-xs font-semibold text-slate-300">Auto-Scroll Mode</span>
-                    <span className="text-xs text-slate-500">Only active in vertical webtoon mode</span>
+                    <span className="text-xs text-slate-500">Only active in long-strip mode</span>
                   </div>
                   <button
                     onClick={() => {
@@ -462,7 +457,7 @@ export function ReaderOverlay({
         {/* Bottom Status bar */}
         <div className="mt-1 flex items-center justify-between border-t border-white/10 px-1 pt-2 text-xs font-semibold text-slate-400">
           <span>{currentPage + 1} of {totalPages} pages</span>
-          <span>{readerMode} Mode</span>
+          <span>{READER_MODE_LABELS[readerMode]}</span>
         </div>
       </div>
     </div>

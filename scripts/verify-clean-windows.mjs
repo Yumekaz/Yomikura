@@ -106,6 +106,61 @@ async function downloadRecords() {
   });
 }
 
+async function verifyReaderLayout(chapterId) {
+  const layout = page.getByRole('button', { name: 'Layout', exact: true });
+  const surface = page.getByRole('region', { name: 'Reading surface', exact: true });
+  const position = page.getByText('3 of 4 pages', { exact: true });
+  const art = (number) => page.locator('[id^="reader-page-"]').getByRole('img', { name: `Page ${number}`, exact: true });
+  const chooseMode = async (mode) => {
+    await page.getByRole('combobox', { name: 'Reading mode', exact: true }).click();
+    await page.getByRole('option', { name: mode, exact: true }).click();
+  };
+
+  await layout.click();
+  await chooseMode('Left to right');
+  await page.getByRole('button', { name: 'Double', exact: true }).click();
+  await expect(art(4)).toHaveCSS('opacity', '1');
+  await expect(position).toBeVisible();
+
+  const initialWidth = await page.evaluate(() => innerWidth);
+  await ps(String.raw`
+    $process = Get-Process -Id ([int]$env:YOMIKURA_TEST_PID)
+    if ($process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Test window handle was unavailable' }
+    Add-Type -Namespace YomikuraTest -Name Window -MemberDefinition @'
+      [DllImport("user32.dll", SetLastError = true)]
+      public static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+'@
+    if (![YomikuraTest.Window]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, 0, 0, [int]$env:YOMIKURA_TEST_WIDTH, 760, 0x16)) {
+      throw 'Could not resize the installed test window'
+    }
+  `, { YOMIKURA_TEST_PID: String(app.pid), YOMIKURA_TEST_WIDTH: initialWidth > 960 ? '880' : '1100' });
+  await expect.poll(async () => Math.abs(await page.evaluate(() => innerWidth) - initialWidth)).toBeGreaterThan(50);
+  await expect(position).toBeVisible();
+
+  await chooseMode('Long strip');
+  const spacing = page.getByRole('slider', { name: 'Gap between long-strip pages' });
+  await spacing.fill('24');
+  await layout.click();
+  await expect(position).toBeVisible();
+  await expect(surface).toHaveAttribute('aria-busy', 'false');
+  const third = page.locator(`[data-reader-chapter="${chapterId}"][data-reader-page="2"]`);
+  await expect.poll(() => third.evaluate((node) => Math.round(node.getBoundingClientRect().top - node.previousElementSibling.getBoundingClientRect().bottom))).toBe(24);
+  await expect(art(3)).toBeInViewport({ ratio: 0.15 });
+  const progress = (await graphql(await currentServer(), 'query($id:Int!){chapter(id:$id){lastPageRead isRead}}', { id: chapterId })).chapter;
+  assert.deepEqual(progress, { lastPageRead: 2, isRead: false });
+
+  await layout.click();
+  await chooseMode('Vertical pages');
+  await page.getByRole('button', { name: 'Single', exact: true }).click();
+  await layout.click();
+  await surface.press('ArrowUp');
+  await expect(art(2)).toHaveCSS('opacity', '1');
+  await surface.press('ArrowDown');
+  await expect(art(3)).toHaveCSS('opacity', '1');
+  await expect(position).toBeVisible();
+  report.checks.push('Changing spreads, resizing the native window and adding long-strip gaps retained page 3 without marking the chapter read. Vertical page turns worked with the arrow keys.');
+}
+
 async function verifyProgressiveSearch(desktopOrigin) {
   // A document navigation restarts the managed-connection check. Enter search
   // through the app once that check has completed.
@@ -350,6 +405,7 @@ try {
     await expect(shortcuts).toBeFocused();
     await expect(pageThree()).toHaveCSS('opacity', '1');
     report.checks.push('The installed reader displayed its active shortcuts and Escape restored focus without leaving page 3.');
+    await verifyReaderLayout(chapterId);
     await verifyProgressiveSearch(desktopOrigin);
     await page.goto(`${desktopOrigin}/retired/reading-page`);
     await expect(page.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible();

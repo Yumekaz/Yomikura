@@ -1,11 +1,11 @@
 import { PALETTES } from "../theme/palettes";
 import { normalizeDownloadExperience } from "./downloadExperience";
-import { normalizeReaderExperience } from "./readerExperience";
+import { normalizeReaderExperience, READER_MODES } from "./readerExperience";
 import type { useSettingsStore } from "./useSettingsStore";
 import { readerKeyActions } from "../features/reader/readerKeyboard";
 
 const options = {
-  readerMode: ["WEBTOON", "LTR", "RTL"],
+  readerMode: READER_MODES,
   fitMode: ["FIT_SCREEN", "FIT_WIDTH", "FIT_HEIGHT"],
   pageSpread: ["SINGLE", "DOUBLE", "DOUBLE_COVER"],
   colorPalette: PALETTES.map(({ id }) => id),

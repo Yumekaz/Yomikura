@@ -152,8 +152,8 @@ export function ReaderImage({
   // Determine classes based on mode and fitMode
   const containerClass = mode === "webtoon"
     ? "relative flex w-full flex-col items-center justify-center bg-black min-h-[50vh] overflow-hidden"
-    : `relative flex w-full flex-col items-center justify-center bg-black overflow-hidden ${
-        fitMode === "FIT_WIDTH" ? "h-auto min-h-screen py-2" : "h-screen"
+    : `relative flex w-full flex-col items-center bg-black overflow-hidden ${
+        fitMode === "FIT_WIDTH" ? "h-auto justify-start py-2" : "h-dvh justify-center"
       }`;
 
   let imageClass = "object-contain transition-opacity duration-300";
@@ -177,7 +177,7 @@ export function ReaderImage({
       ref={containerRef}
       id={`reader-page-${instanceId}`}
       className={containerClass}
-      style={{ backgroundColor: "var(--reader-background, #000)", minHeight: mode === "webtoon" && layout ? 0 : undefined, touchAction: geometry.zoom > 1 ? "none" : "pan-y" }}
+      style={{ backgroundColor: "var(--reader-background, #000)", minHeight: mode === "webtoon" ? layout ? 0 : undefined : fitMode === "FIT_WIDTH" && !layout ? "50dvh" : undefined, touchAction: geometry.zoom > 1 ? "none" : "pan-y" }}
       data-border-crop={geometry.cropState}
       data-image-zoom={geometry.zoom.toFixed(2)}
       data-reader-half={splitHalf === undefined ? "full" : String(splitHalf)}

@@ -10,6 +10,9 @@ import { legacyPalette, paletteFor, type PaletteId } from "../theme/palettes";
 import { DEFAULT_EXPERIENCE, normalizeExperience, type ExperiencePreferences } from "./experiencePreferences";
 import type { LibrarySort } from "../features/library/libraryPreferences";
 import { DEFAULT_READER_KEYBINDS } from "../features/reader/readerKeyboard";
+import type { ReaderMode } from "./readerExperience";
+
+export type { ReaderMode } from "./readerExperience";
 
 /** Tauri v2 sets `window.isTauri`; v1 used `__TAURI__` when withGlobalTauri is enabled. */
 export const isTauri = () => {
@@ -25,7 +28,6 @@ export const isTauri = () => {
 const customTauriStorage = createSettingsStorage(isTauri);
 
 export type ConnectionStatus = "disconnected" | "connected" | "error" | "testing";
-export type ReaderMode = "WEBTOON" | "LTR" | "RTL";
 export type FitMode = "FIT_SCREEN" | "FIT_WIDTH" | "FIT_HEIGHT";
 export type PageSpread = "SINGLE" | "DOUBLE" | "DOUBLE_COVER";
 export type ReaderNavigationMode = "edge" | "wide" | "disabled";
@@ -42,6 +44,7 @@ export interface MangaOverride {
   readerMode?: ReaderMode;
   fitMode?: FitMode;
   pageSpread?: PageSpread;
+  stripPageGap?: number;
   imageFilters?: Partial<ImageFilters>;
   cropBorders?: boolean;
   pageTransition?: "fade" | "slide" | "none";

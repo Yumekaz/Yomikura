@@ -5,9 +5,10 @@ type TapStep = "next" | "previous";
 export type TapZones = { vertical: boolean; edge: number; start: TapStep; end: TapStep };
 
 export function readerTapZones(mode: ReaderMode, navigation: ReaderNavigationMode, preferences: Pick<ReaderExperience, "tapLayout" | "invertTapZones" | "webtoonTapNavigation">): TapZones {
-  const { tapLayout, invertTapZones } = preferences;
-  const vertical = tapLayout === "vertical";
-  const inverted = (invertTapZones === "both" || invertTapZones === tapLayout) !== (!vertical && mode === "RTL");
+  const { invertTapZones } = preferences;
+  const axis = mode === "VERTICAL" ? "vertical" : preferences.tapLayout;
+  const vertical = axis === "vertical";
+  const inverted = (invertTapZones === "both" || invertTapZones === axis) !== (!vertical && mode === "RTL");
   const enabled = navigation !== "disabled" && (mode !== "WEBTOON" || preferences.webtoonTapNavigation);
   return { vertical, edge: enabled ? navigation === "wide" ? 42 : 28 : 0, start: inverted ? "next" : "previous", end: inverted ? "previous" : "next" };
 }

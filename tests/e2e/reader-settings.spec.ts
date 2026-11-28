@@ -65,7 +65,8 @@ test("title controls retain their own values across backend switches, reload and
   await mkdir(".cache/beta-ui-review", { recursive: true });
   await page.screenshot({ path: ".cache/beta-ui-review/reader-settings.png" });
   await remembered(page).click();
-  await page.getByRole("button", { name: "RTL", exact: true }).click();
+  await page.getByRole("combobox", { name: "Reading mode", exact: true }).click();
+  await page.getByRole("option", { name: "Right to left", exact: true }).click();
   await chooseOption(page.getByRole("combobox", { name: "Page transition", exact: true }), "fade");
   await chooseOption(page.getByRole("combobox", { name: "Auto-download ahead", exact: true }), "3");
   await page.getByRole("button", { name: "Filters", exact: true }).click();
@@ -80,7 +81,8 @@ test("title controls retain their own values across backend switches, reload and
   await expect(remembered(page)).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator('[data-reader-chapter="12"]')).toHaveCount(1);
   await remembered(page).click();
-  await page.getByRole("button", { name: "LTR", exact: true }).click();
+  await page.getByRole("combobox", { name: "Reading mode", exact: true }).click();
+  await page.getByRole("option", { name: "Left to right", exact: true }).click();
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("slider", { name: "Invert colors", exact: true }).fill("20");
   await page.reload();

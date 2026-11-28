@@ -1,3 +1,5 @@
+import type { ReaderMode } from "../../stores/readerExperience";
+
 // Keep the order used to resolve overlapping bindings from earlier versions.
 export const DEFAULT_READER_KEYBINDS = {
   nextPage: ["arrowright", "d", " ", "enter"],
@@ -29,10 +31,14 @@ export function savedReaderKeys(bindings: Record<string, string[]>, action: Read
   return Array.isArray(keys) ? keys.filter((key) => typeof key === "string").map((key) => key.toLowerCase()) : [];
 }
 
-export function effectiveReaderKeys(bindings: Record<string, string[]>) {
+export function effectiveReaderKeys(bindings: Record<string, string[]>, mode?: ReaderMode) {
   const active = new Map<string, ReaderKeyAction>([["escape", "toggleOverlay"]]);
   for (const action of readerKeyActions) for (const key of savedReaderKeys(bindings, action)) {
     if (!isReservedReaderKey(key) && !active.has(key)) active.set(key, action);
+  }
+  if (mode === "VERTICAL") {
+    if (!active.has("arrowdown")) active.set("arrowdown", "nextPage");
+    if (!active.has("arrowup")) active.set("arrowup", "prevPage");
   }
   return active;
 }

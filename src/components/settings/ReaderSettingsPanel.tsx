@@ -7,6 +7,7 @@ import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backen
 import { legacyMangaSettings } from "../../stores/mangaReaderSettings";
 import { useFeedback } from "../ui/FeedbackProvider";
 import { ReaderExperiencePanel } from "./ReaderExperiencePanel";
+import { READER_MODES, READER_MODE_LABELS } from "../../stores/readerExperience";
 import { DEFAULT_READER_KEYBINDS, effectiveReaderKeys, isReservedReaderKey, readerActionLabels, readerKeyActions, readerKeyName, savedReaderKeys, type ReaderKeyAction } from "../../features/reader/readerKeyboard";
 
 export function ReaderSettingsPanel() {
@@ -64,7 +65,7 @@ export function ReaderSettingsPanel() {
       <h2 id="reader-preferences-title" className="flex items-center gap-2 text-lg font-semibold text-white"><BookOpen className="h-5 w-5 text-yomi-jade" />Reader preferences</h2>
       <p className="mt-2 text-sm text-slate-400">Defaults apply everywhere unless a title has its own override.</p>
       <div className="mt-6 grid gap-5 sm:grid-cols-2">
-        <label className="text-sm text-slate-300">Reading mode<ThemedSelect aria-label="Reading mode" value={store.readerMode} onValueChange={(value) => store.setReaderMode(value as ReaderMode)} className="yomi-field mt-2 w-full"><option value="WEBTOON">Vertical webtoon</option><option value="LTR">Left to right</option><option value="RTL">Right to left</option></ThemedSelect></label>
+        <label className="text-sm text-slate-300">Reading mode<ThemedSelect aria-label="Reading mode" value={store.readerMode} onValueChange={(value) => store.setReaderMode(value as ReaderMode)} className="yomi-field mt-2 w-full">{READER_MODES.map((mode) => <option key={mode} value={mode}>{READER_MODE_LABELS[mode]}</option>)}</ThemedSelect></label>
         <label className="text-sm text-slate-300">Navigation zones<ThemedSelect aria-label="Navigation zones" value={store.readerNavigationMode} onValueChange={(value) => store.setReaderNavigationMode(value as typeof store.readerNavigationMode)} className="yomi-field mt-2 w-full"><option value="edge">Edge zones</option><option value="wide">Wide zones</option><option value="disabled">Click toggles controls</option></ThemedSelect></label>
         <label className="text-sm text-slate-300">Page transitions<ThemedSelect aria-label="Page transitions" value={store.pageTransition} onValueChange={(value) => store.setPageTransition(value as typeof store.pageTransition)} className="yomi-field mt-2 w-full"><option value="none">None</option><option value="fade">Fade</option><option value="slide">Slide</option></ThemedSelect></label>
         <label className="text-sm text-slate-300">Download ahead<ThemedSelect aria-label="Download ahead" value={store.autoDownloadCount} onValueChange={(value) => store.setAutoDownloadCount(Number(value))} className="yomi-field mt-2 w-full"><option value={0}>Disabled</option><option value={1}>Next chapter</option><option value={3}>Next 3 chapters</option><option value={5}>Next 5 chapters</option><option value={10}>Next 10 chapters</option></ThemedSelect></label>

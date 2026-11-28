@@ -32,8 +32,11 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
     const line = focusLine();
     const candidates = [...visible.current].map((id) => anchors.current.get(id)).filter((item): item is Anchor => !!item)
       .map((item) => ({ ...item, rect: item.element.getBoundingClientRect() })).filter((item) => item.rect.bottom > inset.current && item.rect.top < window.innerHeight - footer.current);
+    // A tall page can still occupy almost the entire viewport when the
+    // reading line falls in the gap just below it.
+    const distance = (rect: DOMRect) => Math.max(rect.top - line, line - rect.bottom, 0);
     const selected = candidates.find((item) => item.rect.top <= line && item.rect.bottom > line)
-      ?? candidates.sort((a, b) => Math.abs(a.rect.top - line) - Math.abs(b.rect.top - line))[0];
+      ?? candidates.sort((a, b) => distance(a.rect) - distance(b.rect))[0];
     if (!selected) return;
     active.current = { chapterId: selected.chapterId, pageIndex: selected.pageIndex };
     fraction.current = Math.max(0, Math.min(1, (line - selected.rect.top) / Math.max(1, selected.rect.height)));
@@ -75,7 +78,8 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
         if (Math.abs(window.scrollY - Math.max(0, desired)) > 1) window.scrollTo({ top: Math.max(0, desired), behavior: "instant" });
         const current = anchor.element.getBoundingClientRect();
         const state = states.current.get(key(chapterId, pageIndex));
-        if (current.bottom > inset.current && current.top < window.innerHeight) callback.current({ chapterId, pageIndex }, state === "ready", current.bottom <= window.innerHeight + 2);
+        const bottom = window.innerHeight - footer.current;
+        if (current.bottom > inset.current && current.top < bottom) callback.current({ chapterId, pageIndex }, state === "ready", current.bottom <= bottom + 2);
         const waitingBefore = [...anchors.current.values()].some((item) => states.current.get(key(item.chapterId, item.pageIndex)) === "loading"
           && !!(item.element.compareDocumentPosition(anchor.element) & Node.DOCUMENT_POSITION_FOLLOWING));
         request.stable = request.version === layoutVersion.current ? request.stable + 1 : 0;
@@ -87,6 +91,10 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
     };
     jumpFrame.current = requestAnimationFrame(align);
   }, [finish]);
+  const realign = useCallback(() => {
+    const cursor = active.current;
+    if (cursor && !pending.current) jump(cursor.chapterId, cursor.pageIndex, fraction.current);
+  }, [jump]);
 
   const onImageState = useCallback((chapterId: number, pageIndex: number, state: LoadState) => {
     states.current.set(key(chapterId, pageIndex), state);
@@ -114,10 +122,9 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
       onLayout();
     }, { threshold: 0 });
     for (const anchor of anchors.current.values()) observer.current.observe(anchor.element);
-    const resized = () => { const cursor = active.current; if (cursor && !pending.current) jump(cursor.chapterId, cursor.pageIndex, fraction.current); };
     const cancel = () => { if (pending.current) finish(); };
     window.addEventListener("scroll", onLayout, { passive: true });
-    window.addEventListener("resize", resized);
+    window.addEventListener("resize", realign);
     window.addEventListener("wheel", cancel, { passive: true });
     window.addEventListener("touchstart", cancel, { passive: true });
     window.addEventListener("pointerdown", cancel, true);
@@ -125,11 +132,11 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
     return () => {
       observer.current?.disconnect(); visible.current.clear();
       cancelAnimationFrame(frame.current ?? 0); cancelAnimationFrame(jumpFrame.current ?? 0);
-      window.removeEventListener("scroll", onLayout); window.removeEventListener("resize", resized);
+      window.removeEventListener("scroll", onLayout); window.removeEventListener("resize", realign);
       window.removeEventListener("wheel", cancel); window.removeEventListener("touchstart", cancel);
       window.removeEventListener("pointerdown", cancel, true); window.removeEventListener("keydown", cancel, true);
     };
-  }, [enabled, finish, jump, onLayout]);
+  }, [enabled, finish, realign, onLayout]);
   useEffect(() => () => headerObserver.current?.disconnect(), []);
-  return { jump, cancel: finish, target, onAnchor, onLayout, onImageState, onHeaderRef, headerInset, headerHeight };
+  return { jump, realign, cancel: finish, target, onAnchor, onLayout, onImageState, onHeaderRef, headerInset, headerHeight };
 }

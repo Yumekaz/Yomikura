@@ -6,7 +6,7 @@ export function ReaderShortcutHelp({ mode, onClose }: { mode?: ReaderMode; onClo
   const bindings = useSettingsStore((state) => state.customKeybinds);
   const pageActions = useSettingsStore((state) => state.experience.reader.pageActions);
   const focus = useModalFocus(true, onClose);
-  const active = [...effectiveReaderKeys(bindings)];
+  const active = [...effectiveReaderKeys(bindings, mode)];
   const rows: [string, string[]][] = readerKeyActions.filter((action) => mode !== "WEBTOON" || (action !== "cycleFit" && action !== "cycleSpread")).map((action) => {
     const label = mode === "RTL" ? action === "nextPage" ? "Previous page" : action === "prevPage" ? "Next page" : readerActionLabels[action] : readerActionLabels[action];
     return [label, active.filter(([, usedBy]) => usedBy === action).map(([key]) => readerKeyName(key))];

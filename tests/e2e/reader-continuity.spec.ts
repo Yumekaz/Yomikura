@@ -5,9 +5,18 @@ import { chapterConnection } from "./fixtures/chapterConnection";
 const backend = "http://127.0.0.1:45677";
 const title = "Reader continuity fixture";
 const fullPage = (page: Page, chapter: number, index: number) => page.locator(`[data-reader-chapter="${chapter}"][data-reader-page="${index}"]`).getByRole("img", { name: `Page ${index + 1}`, exact: true });
+const layout = (page: Page) => page.getByRole("button", { name: "Layout", exact: true });
+const readingSurface = (page: Page) => page.getByRole("region", { name: "Reading surface", exact: true });
+const pagedImage = (page: Page, number: number) =>
+  page.locator('[id^="reader-page-"]').getByRole("img", { name: `Page ${number}`, exact: true });
+
+async function chooseMode(page: Page, mode: string) {
+  await page.getByRole("combobox", { name: "Reading mode", exact: true }).click();
+  await page.getByRole("option", { name: mode, exact: true }).click();
+}
 const picture = (chapter: number, index: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="${height}"><rect width="600" height="${height}" fill="${chapter === 12 ? "#264653" : "#563d55"}"/><text x="35" y="100" font-size="30" fill="white">Chapter ${chapter} / Page ${index + 1}</text></svg>`;
 
-async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; offline?: boolean; delayed?: boolean; cachedCount?: number } = {}) {
+async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean } = {}) {
   const records = new Map([
     [12, { name: "First chapter", number: 1, heights: options.single ? [400] : [400, 900, 700, 500], page: options.saved ?? 0, read: false }],
     [13, { name: "Second chapter", number: 2, heights: [500, 1000], page: 0, read: false }],
@@ -18,10 +27,10 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
   const metadataFetches: number[] = [];
   let allowNext = !options.failNext;
   let online = !options.offline;
-  await page.addInitScript(({ backend }) => { localStorage.setItem("yomikura-library-sessions-v1", JSON.stringify({ [backend]: { marker: "11111111-1111-4111-8111-111111111111" } })); localStorage.setItem("yomikura-settings", JSON.stringify({ state: {
-    serverBaseUrl: backend, mockMode: false, connectionStatus: "connected", readerMode: "WEBTOON", autoDownloadCount: 0,
+  await page.addInitScript(({ backend, paged, fitWidth }) => { localStorage.setItem("yomikura-library-sessions-v1", JSON.stringify({ [backend]: { marker: "11111111-1111-4111-8111-111111111111" } })); if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ state: {
+    serverBaseUrl: backend, mockMode: false, connectionStatus: "connected", readerMode: paged ? "LTR" : "WEBTOON", fitMode: fitWidth ? "FIT_WIDTH" : "FIT_SCREEN", autoDownloadCount: 0,
     autoDeleteReadChapters: false, infiniteChapterReading: true, pageTransition: "none",
-  }, version: 0 })); }, { backend });
+  }, version: 0 })); }, { backend, paged: options.paged ?? false, fitWidth: options.fitWidth ?? false });
   await page.route("**/api/graphql", async (route) => {
     if (new URL(route.request().url()).origin !== backend || !online) return route.abort("connectionrefused");
     const { query, variables = {}, operationName } = route.request().postDataJSON();
@@ -154,9 +163,9 @@ test("paged mode and thumbnails use the active appended chapter", async ({ page 
   await expect(fullPage(page, 13, 0)).toHaveCSS("opacity", "1");
   await page.mouse.wheel(0, 1400); await fullPage(page, 13, 0).scrollIntoViewIfNeeded();
   await expect(page).toHaveURL(/\/reader\/13$/);
-  await page.getByRole("button", { name: "Layout", exact: true }).click();
-  await page.getByRole("button", { name: "LTR", exact: true }).click();
-  await page.getByRole("button", { name: "Layout", exact: true }).click();
+  await layout(page).click();
+  await chooseMode(page, "Left to right");
+  await layout(page).click();
   const first = page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 1", exact: true });
   await expect(first).toHaveAttribute("src", /chapter\/2\/page\/0/);
   const readingSurface = page.getByRole("region", { name: "Reading surface", exact: true });
@@ -167,6 +176,142 @@ test("paged mode and thumbnails use the active appended chapter", async ({ page 
   await expect(next).toHaveCSS("opacity", "1");
   await expect(next).toHaveAttribute("src", /chapter\/2\/page\/1/);
   await expect.poll(() => data.records.get(13)!.page).toBe(1);
+});
+
+test("changing spread and switching to the strip keeps the selected page and leaves the chapter unread", async ({ page }) => {
+  const data = await fixture(page, { saved: 2, paged: true });
+  await expect(pagedImage(page, 3)).toHaveCSS("opacity", "1");
+  await layout(page).click();
+  await page.getByRole("button", { name: "Double", exact: true }).click();
+  await expect(pagedImage(page, 4)).toHaveCSS("opacity", "1");
+  await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
+  // Give a layout-only progress write time to reach the backend.
+  await page.waitForTimeout(1150);
+  expect(data.records.get(12)).toMatchObject({ page: 2, read: false });
+  await page.setViewportSize({ width: 760, height: 900 });
+  await expect(pagedImage(page, 3)).toBeInViewport({ ratio: 0.5 });
+  await expect(pagedImage(page, 4)).toBeInViewport({ ratio: 0.5 });
+  await page.getByRole("button", { name: "Spread", exact: true }).click();
+  await expect(pagedImage(page, 2)).toHaveCSS("opacity", "1");
+  await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
+  await chooseMode(page, "Long strip");
+  await layout(page).click();
+  await expect(fullPage(page, 12, 2)).toBeInViewport({ ratio: 0.2 });
+  await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
+  await layout(page).click();
+  await chooseMode(page, "Right to left");
+  await layout(page).click();
+  await expect(pagedImage(page, 3)).toBeInViewport({ ratio: 0.5 });
+  await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
+  expect(data.writes.every(({ id, patch }) => id !== 12 || !patch.isRead && patch.lastPageRead === 2)).toBe(true);
+  await page.getByRole("button", { name: "Go to page 4", exact: true }).click();
+  await expect(pagedImage(page, 4)).toHaveCSS("opacity", "1");
+  await expect.poll(() => data.records.get(12)!.read).toBe(true);
+});
+
+test("Fit Width starts tall pages at the top and resets the scroll offset when turning", async ({ page }) => {
+  await fixture(page, { saved: 1, paged: true, fitWidth: true });
+  const surface = readingSurface(page);
+  await expect(pagedImage(page, 2)).toHaveCSS("opacity", "1");
+  await expect.poll(() => surface.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(250);
+  await expect.poll(() => pagedImage(page, 2).evaluate((node) => node.getBoundingClientRect().top)).toBeGreaterThan(55);
+  await surface.evaluate((node) => { node.scrollTop = 420; });
+  await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBeGreaterThan(250);
+  await page.getByRole("button", { name: "Go to page 3", exact: true }).click();
+  await expect(pagedImage(page, 3)).toHaveCSS("opacity", "1");
+  await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBe(0);
+  await layout(page).click();
+  await chooseMode(page, "Vertical pages");
+  await layout(page).click();
+  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await expect(pagedImage(page, 2)).toHaveCSS("opacity", "1");
+  await surface.press("ArrowDown");
+  await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBeGreaterThan(250);
+  await expect(page.getByText("2 of 4 pages", { exact: true })).toBeVisible();
+  await surface.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await surface.press("ArrowDown");
+  await expect(pagedImage(page, 3)).toHaveCSS("opacity", "1");
+  await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBe(0);
+  await surface.press("ArrowUp");
+  await expect(pagedImage(page, 2)).toHaveCSS("opacity", "1");
+  await expect.poll(() => surface.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(3);
+});
+
+test("vertical pages turn with arrow keys, one wheel gesture and the matching touch zones", async ({ page }, info) => {
+  await fixture(page, { saved: 1, paged: true });
+  await page.setViewportSize({ width: 420, height: 820 });
+  await layout(page).click();
+  await chooseMode(page, "Vertical pages");
+  await expect(page.getByRole("combobox", { name: "Reading mode", exact: true })).toHaveAttribute("data-value", "VERTICAL");
+  await page.screenshot({ path: info.outputPath("compact-vertical-layout.png") });
+  await layout(page).click();
+  const surface = readingSurface(page);
+  await surface.press("ArrowUp");
+  await expect(pagedImage(page, 1)).toHaveCSS("opacity", "1");
+  await surface.press("ArrowDown");
+  await expect(pagedImage(page, 2)).toHaveCSS("opacity", "1");
+  await surface.evaluate((element) => {
+    for (let step = 0; step < 4; step++) element.dispatchEvent(new WheelEvent("wheel", { deltaY: 70, bubbles: true, cancelable: true }));
+  });
+  await expect(pagedImage(page, 3)).toHaveCSS("opacity", "1");
+  await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
+  await page.mouse.click(210, 515); // Lower tap zone, above the visible footer.
+  await expect(pagedImage(page, 4)).toHaveCSS("opacity", "1");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(420);
+});
+
+test.describe("vertical page touch input", () => {
+  test.use({ viewport: { width: 420, height: 820 }, hasTouch: true });
+
+  test("one vertical swipe turns one page while a horizontal swipe leaves it in place", async ({ page, context }) => {
+    await fixture(page, { paged: true });
+    await layout(page).click();
+    await chooseMode(page, "Vertical pages");
+    await layout(page).click();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 180, y: 420 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 260, y: 420 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(page.getByText("1 of 4 pages", { exact: true })).toBeVisible();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y: 450 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 200, y: 300 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(pagedImage(page, 2)).toHaveCSS("opacity", "1");
+    await expect(page.getByText("2 of 4 pages", { exact: true })).toBeVisible();
+  });
+});
+
+test("long-strip spacing keeps the visible page and can be remembered for one title", async ({ page }, info) => {
+  await fixture(page, { saved: 2, delayed: true });
+  const wrapper = page.locator('[data-reader-chapter="12"][data-reader-page="2"]');
+  const gap = () => wrapper.evaluate((node) => Math.round(node.getBoundingClientRect().top - node.previousElementSibling!.getBoundingClientRect().bottom));
+  const spacing = page.getByRole("slider", { name: "Gap between long-strip pages" });
+  await expect(fullPage(page, 12, 2)).toHaveCSS("opacity", "1");
+  await expect.poll(gap).toBe(0);
+  await layout(page).click();
+  await spacing.fill("24");
+  await expect(spacing).toHaveAttribute("aria-valuetext", "24 pixels");
+  await expect.poll(gap).toBe(24);
+  await layout(page).click();
+  await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 760, height: 900 });
+  await expect(fullPage(page, 12, 2)).toBeInViewport({ ratio: 0.2 });
+  await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
+  await layout(page).click();
+  const remember = page.getByRole("button", { name: "Remember reader settings for this manga" });
+  await remember.click();
+  await spacing.fill("36");
+  await expect.poll(gap).toBe(36);
+  await page.screenshot({ path: info.outputPath("long-strip-spacing.png") });
+  await page.reload();
+  await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
+  await layout(page).click();
+  await expect(spacing).toHaveValue("36");
+  await remember.click();
+  await expect(spacing).toHaveValue("24");
+  await expect.poll(gap).toBe(24);
 });
 
 test("an append failure remains retryable without collapsing the current chapter", async ({ page }) => {
