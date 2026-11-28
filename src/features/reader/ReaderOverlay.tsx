@@ -15,6 +15,37 @@ function ReaderThumbnail({ url, number }: { url: string; number: number }) {
   return <img ref={ref} src={resolvedUrl || undefined} alt={`Page ${number}`} className="h-full w-full object-cover" loading="lazy" draggable={false} onError={() => setFailedUrl(resolvedUrl)} />;
 }
 
+function LayoutChoices<T extends string>({ label, value, onChange, options }: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: readonly [T, string][];
+}) {
+  return (
+    <div className="flex items-center justify-between" role="group" aria-label={label}>
+      <span className="text-xs font-semibold text-slate-300">{label}</span>
+      <div className="flex items-center gap-1 rounded-lg bg-ink-950 p-1">
+        {options.map(([option, name]) => (
+          <button key={option} type="button" aria-pressed={option === value} onClick={() => onChange(option)}
+            className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
+              option === value ? "bg-yomi-jade text-ink-950 shadow-sm" : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+            }`}>{name}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ChapterLink({ id, previous }: { id?: number; previous?: boolean }) {
+  const contents = previous
+    ? <><ChevronLeft className="h-4 w-4" /> Prev</>
+    : <>Next <ChevronRight className="h-4 w-4" /></>;
+  const base = "flex items-center gap-1 p-2 text-xs font-semibold";
+  return id
+    ? <Link to={`/reader/${id}`} className={`${base} text-slate-300 hover:text-white`}>{contents}</Link>
+    : <span className={`${base} text-slate-400`} aria-disabled="true">{contents}</span>;
+}
+
 interface ReaderOverlayProps {
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
@@ -143,49 +174,12 @@ export function ReaderOverlay({
 
                 {readerMode === "WEBTOON" && <StripPageGap value={stripPageGap} onChange={onStripPageGapChange} />}
 
-                {readerMode !== "WEBTOON" && (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-300">Page Scaling</span>
-                      <div className="flex items-center gap-1 rounded-lg bg-ink-950 p-1">
-                        {(["FIT_SCREEN", "FIT_WIDTH", "FIT_HEIGHT"] as FitMode[]).map((mode) => (
-                          <button
-                            key={mode}
-                            aria-pressed={fitMode === mode}
-                            onClick={() => onFitModeChange(mode)}
-                            className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
-                              fitMode === mode
-                                ? "bg-yomi-jade text-ink-950 shadow-sm"
-                                : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
-                            }`}
-                          >
-                            {mode === "FIT_SCREEN" ? "Screen" : mode === "FIT_WIDTH" ? "Width" : "Height"}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-300">Page Spread</span>
-                      <div className="flex items-center gap-1 rounded-lg bg-ink-950 p-1">
-                        {(["SINGLE", "DOUBLE", "DOUBLE_COVER"] as PageSpread[]).map((spread) => (
-                          <button
-                            key={spread}
-                            aria-pressed={pageSpread === spread}
-                            onClick={() => onPageSpreadChange(spread)}
-                            className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
-                              pageSpread === spread
-                                ? "bg-yomi-jade text-ink-950 shadow-sm"
-                                : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
-                            }`}
-                          >
-                            {spread === "SINGLE" ? "Single" : spread === "DOUBLE" ? "Double" : "Spread"}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                )}
+                {readerMode !== "WEBTOON" && <>
+                  <LayoutChoices label="Page Scaling" value={fitMode} onChange={onFitModeChange}
+                    options={[["FIT_SCREEN", "Screen"], ["FIT_WIDTH", "Width"], ["FIT_HEIGHT", "Height"]]} />
+                  <LayoutChoices label="Page Spread" value={pageSpread} onChange={onPageSpreadChange}
+                    options={[["SINGLE", "Single"], ["DOUBLE", "Double"], ["DOUBLE_COVER", "Spread"]]} />
+                </>}
 
                 <div className="yomi-reader-setting-row border-t border-white/5 pt-3">
                   <span className="text-xs font-semibold text-slate-300">Page transition</span>
@@ -261,73 +255,26 @@ export function ReaderOverlay({
                 </div>
 
                 <p id="border-crop-description" className="text-xs text-slate-400">Removes detected blank edges. Pages that cannot be checked stay intact.</p>
-                {/* Grayscale Slider */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>Grayscale Effect</span>
-                    <span>{imageFilters.grayscale}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Grayscale effect"
-                    min="0"
-                    max="100"
-                    value={imageFilters.grayscale}
-                    onChange={(e) => setImageFilters({ grayscale: parseInt(e.target.value) })}
-                    className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
-                  />
-                </div>
-
-                {/* Inversion Slider */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>Invert Colors</span>
-                    <span>{imageFilters.invert}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Invert colors"
-                    min="0"
-                    max="100"
-                    value={imageFilters.invert}
-                    onChange={(e) => setImageFilters({ invert: parseInt(e.target.value) })}
-                    className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
-                  />
-                </div>
-
-                {/* Brightness Slider */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>Brightness Adjust</span>
-                    <span>{imageFilters.brightness}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Brightness"
-                    min="50"
-                    max="150"
-                    value={imageFilters.brightness}
-                    onChange={(e) => setImageFilters({ brightness: parseInt(e.target.value) })}
-                    className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
-                  />
-                </div>
-
-                {/* Contrast Slider */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>Contrast Adjust</span>
-                    <span>{imageFilters.contrast}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Contrast"
-                    min="50"
-                    max="150"
-                    value={imageFilters.contrast}
-                    onChange={(e) => setImageFilters({ contrast: parseInt(e.target.value) })}
-                    className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
-                  />
-                </div>
+                {([
+                  ["grayscale", "Grayscale effect", 0, 100],
+                  ["invert", "Invert colors", 0, 100],
+                  ["brightness", "Brightness", 50, 150],
+                  ["contrast", "Contrast", 50, 150],
+                ] as const).map(([key, label, min, max]) => (
+                  <label className="flex flex-col gap-1.5" key={key}>
+                    <span className="flex items-center justify-between text-xs text-slate-400">
+                      {label}<span aria-hidden="true">{imageFilters[key]}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      value={imageFilters[key]}
+                      onChange={(event) => setImageFilters({ [key]: event.currentTarget.valueAsNumber })}
+                      className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
+                    />
+                  </label>
+                ))}
               </div>
             )}
 
@@ -417,41 +364,23 @@ export function ReaderOverlay({
         {/* Progress Text & Settings Tabs Row */}
         <div className="flex items-center justify-between">
           
-          {/* Sibling Chapters navigation */}
-          {prevChapterId ? <Link to={`/reader/${prevChapterId}`} className="flex items-center gap-1 p-2 text-xs font-semibold text-slate-300 hover:text-white"><ChevronLeft className="h-4 w-4" /> Prev</Link> : <span className="flex items-center gap-1 p-2 text-xs font-semibold text-slate-400" aria-disabled="true"><ChevronLeft className="h-4 w-4" /> Prev</span>}
-
-          {/* Sub-tab Switchers Group */}
+          <ChapterLink id={prevChapterId} previous />
           <div className="flex items-center gap-1 rounded-lg bg-ink-900 p-0.5 border border-white/5">
-            <button
-              onClick={() => setActiveSubTab(activeSubTab === "layout" ? "none" : "layout")}
-              className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
-                activeSubTab === "layout" ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <BookOpen className="h-3 w-3" />
-              Layout
-            </button>
-            <button
-              onClick={() => setActiveSubTab(activeSubTab === "filters" ? "none" : "filters")}
-              className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
-                activeSubTab === "filters" ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Sliders className="h-3 w-3" />
-              Filters
-            </button>
-            <button
-              onClick={() => setActiveSubTab(activeSubTab === "scroll" ? "none" : "scroll")}
-              className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
-                activeSubTab === "scroll" ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Play className="h-3 w-3" />
-              Scroll
-            </button>
+            {([
+              ["layout", "Layout", BookOpen],
+              ["filters", "Filters", Sliders],
+              ["scroll", "Scroll", Play],
+            ] as const).map(([tab, label, Icon]) => (
+              <button type="button" key={tab} onClick={() => setActiveSubTab(activeSubTab === tab ? "none" : tab)}
+                className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
+                  activeSubTab === tab ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                }`}>
+                <Icon className="h-3 w-3" />
+                {label}
+              </button>
+            ))}
           </div>
-
-          {nextChapterId ? <Link to={`/reader/${nextChapterId}`} className="flex items-center gap-1 p-2 text-xs font-semibold text-slate-300 hover:text-white">Next <ChevronRight className="h-4 w-4" /></Link> : <span className="flex items-center gap-1 p-2 text-xs font-semibold text-slate-400" aria-disabled="true">Next <ChevronRight className="h-4 w-4" /></span>}
+          <ChapterLink id={nextChapterId} />
         </div>
 
         {/* Bottom Status bar */}

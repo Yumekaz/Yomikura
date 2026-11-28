@@ -10,9 +10,6 @@ interface ReaderImageProps {
   url: string;
   fallbackUrl?: string;
   pageNumber: number;
-  onIntersect?: (pageIndex: number) => void;
-  onVisibilityChange?: (pageIndex: number, visible: boolean) => void;
-  onReadyChange?: (ready: boolean) => void;
   onCompletionReadyChange?: (ready: boolean | undefined) => void;
   onLoadStateChange?: (state: "loading" | "ready" | "error" | "unmounted") => void;
   mode?: "webtoon" | "single";
@@ -29,9 +26,6 @@ export function ReaderImage({
   url,
   fallbackUrl,
   pageNumber,
-  onIntersect,
-  onVisibilityChange,
-  onReadyChange,
   onCompletionReadyChange,
   onLoadStateChange,
   mode = "webtoon",
@@ -54,8 +48,8 @@ export function ReaderImage({
   const [usingFallback, setUsingFallback] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout>>();
-  const callbacks = useRef({ onIntersect, onVisibilityChange, onReadyChange, onCompletionReadyChange, onLoadStateChange, onDimensions });
-  callbacks.current = { onIntersect, onVisibilityChange, onReadyChange, onCompletionReadyChange, onLoadStateChange, onDimensions };
+  const callbacks = useRef({ onCompletionReadyChange, onLoadStateChange, onDimensions });
+  callbacks.current = { onCompletionReadyChange, onLoadStateChange, onDimensions };
 
   const { imageFilters: storeFilters, cropBorders: storeCrop, experience, reducedMotion } = useSettingsStore();
   const imageFilters = imageFiltersProp ?? storeFilters;
@@ -69,7 +63,6 @@ export function ReaderImage({
   const geometry = useImageLayout({ url: displayUrl, container: containerRef, image: imageRef, mode, fit: fitMode, crop: cropBorders, preferences: experience.reader, half: splitHalf, rtl });
   const layout = geometry.layout;
   useEffect(() => { if (usingTiles && tiles) { geometry.dimensions(tiles.width, tiles.height); callbacks.current.onDimensions?.(tiles.width, tiles.height); } }, [usingTiles, tiles, geometry.dimensions]);
-  const observesVisibility = !!(onIntersect || onVisibilityChange);
 
   useEffect(() => {
     clearTimeout(longPress.current?.timer);
@@ -80,11 +73,6 @@ export function ReaderImage({
     return () => { clearTimeout(retryTimer.current); clearTimeout(longPress.current?.timer); };
   }, [url, fallbackUrl]);
 
-  useEffect(() => {
-    const publish = callbacks.current.onReadyChange;
-    publish?.(loaded);
-    return () => publish?.(false);
-  }, [loaded, imageUrl]);
   useEffect(() => { const publish = callbacks.current.onCompletionReadyChange; publish?.(completionReady); return () => publish?.(undefined); }, [completionReady, imageUrl]);
 
   useEffect(() => {
@@ -92,29 +80,6 @@ export function ReaderImage({
     publish?.(error ? "error" : loaded ? "ready" : "loading");
     return () => publish?.("unmounted");
   }, [loaded, error, imageUrl]);
-
-  useEffect(() => {
-    if (!observesVisibility) return;
-    // Streamed chapters restart page numbers. Observe this instance's element,
-    // never a document-wide lookup that could select another chapter's page.
-    const el = containerRef.current;
-    if (!el) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries[0].isIntersecting;
-        if (visible) callbacks.current.onIntersect?.(pageNumber);
-        callbacks.current.onVisibilityChange?.(pageNumber, visible);
-      },
-      { threshold: 0.5 }
-    );
-    observer.observe(el);
-    const onHidden = callbacks.current.onVisibilityChange;
-    return () => {
-      observer.disconnect();
-      onHidden?.(pageNumber, false);
-    };
-  }, [pageNumber, observesVisibility, url]);
 
   const handleError = () => {
     if (!usingFallback && fallbackUrl && fallbackUrl !== url) {
@@ -233,7 +198,7 @@ export function ReaderImage({
         onError={handleError}
       />}
       </div></div>
-      {geometry.zoom !== 1 && (!geometry.shared || mode === "single") && <button type="button" className="yomi-reader-reset-zoom" onClick={(event) => { event.stopPropagation(); geometry.reset(); }}>Fit page</button>}
+      {geometry.zoom !== 1 && mode === "single" && <button type="button" className="yomi-reader-reset-zoom" onClick={(event) => { event.stopPropagation(); geometry.reset(); }}>Fit page</button>}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backen
 import { legacyMangaSettings } from "../../stores/mangaReaderSettings";
 import { useFeedback } from "../ui/FeedbackProvider";
 import { ReaderExperiencePanel } from "./ReaderExperiencePanel";
+import { StripPageGap } from "./StripPageGap";
 import { READER_MODES, READER_MODE_LABELS } from "../../stores/readerExperience";
 import { DEFAULT_READER_KEYBINDS, effectiveReaderKeys, isReservedReaderKey, readerActionLabels, readerKeyActions, readerKeyName, savedReaderKeys, type ReaderKeyAction } from "../../features/reader/readerKeyboard";
 
@@ -71,6 +72,7 @@ export function ReaderSettingsPanel() {
         <label className="text-sm text-slate-300">Download ahead<ThemedSelect aria-label="Download ahead" value={store.autoDownloadCount} onValueChange={(value) => store.setAutoDownloadCount(Number(value))} className="yomi-field mt-2 w-full"><option value={0}>Disabled</option><option value={1}>Next chapter</option><option value={3}>Next 3 chapters</option><option value={5}>Next 5 chapters</option><option value={10}>Next 10 chapters</option></ThemedSelect></label>
         <label className="text-sm text-slate-300">Concurrent chapter downloads<ThemedSelect aria-label="Concurrent chapter downloads" value={store.downloadConcurrency} onValueChange={(value) => store.setDownloadConcurrency(Number(value))} className="yomi-field mt-2 w-full"><option value={1}>1 — conservative</option><option value={2}>2 — recommended</option><option value={3}>3 — faster</option><option value={4}>4 — maximum</option></ThemedSelect></label>
       </div>
+      <div className="mt-6"><StripPageGap value={store.experience.reader.stripPageGap} onChange={(stripPageGap) => store.updateExperience((current) => ({ reader: { ...current.reader, stripPageGap } }))} /></div>
       <div className="mt-6 space-y-3 border-t border-white/10 pt-6"><label className="flex items-center gap-3 text-sm text-slate-300"><input type="checkbox" checked={store.infiniteChapterReading} onChange={(event) => store.setInfiniteChapterReading(event.target.checked)} />{t("infinite_reading")}</label><label className="flex items-center gap-3 text-sm text-slate-300"><input type="checkbox" checked={store.autoDeleteReadChapters} onChange={(event) => store.setAutoDeleteReadChapters(event.target.checked)} />{t("auto_delete_read")}</label></div>
     </section>
 

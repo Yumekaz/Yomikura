@@ -595,32 +595,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       setSplitCursor({ key: splitKey, half: splitHalf === 0 ? 1 : 0 });
       return true;
     }
-    let next = currentPage + dir;
-    
-    if (readerMode !== "WEBTOON" && pageSpread !== "SINGLE") {
-      if (dir === 1) {
-        if (pageSpread === "DOUBLE_COVER" && currentPage === 0) {
-          next = 1;
-        } else {
-          const startIdx = pageSpread === "DOUBLE"
-            ? (currentPage % 2 === 0 ? currentPage : currentPage - 1)
-            : (currentPage % 2 !== 0 ? currentPage : currentPage - 1);
-          next = startIdx + 2;
-        }
-      } else if (dir === -1) {
-        if (pageSpread === "DOUBLE_COVER") {
-          if (currentPage <= 2) {
-            next = 0;
-          } else {
-            const startIdx = currentPage % 2 !== 0 ? currentPage : currentPage - 1;
-            next = startIdx - 2;
-          }
-        } else {
-          const startIdx = currentPage % 2 === 0 ? currentPage : currentPage - 1;
-          next = startIdx - 2;
-        }
-      }
-    }
+    const next = dir > 0 ? (idxB ?? idxA) + 1 : idxA === 0 ? -1 : Math.max(0, idxA - (idxB === null ? 1 : 2));
 
     if (next >= 0 && next < pages.length) {
       if (dir < 0 && readerPreferences.widePages === "split" && pageSpread === "SINGLE" && wideImages[`${activeChapter?.id}:${next}`]) setSplitCursor({ key: `${activeChapter?.id}:${next}`, half: 1 });
@@ -632,7 +607,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       navigate(`/reader/${prevChapterId}`);
     } else return false;
     return true;
-  }, [currentPage, readerMode, pageSpread, pages.length, nextChapterId, prevChapterId, navigate, changePageWithTransition, readerPreferences.pauseBetweenChapters, transitionTarget, splitWide, splitHalf, splitKey, readerPreferences.widePages, wideImages, activeChapter?.id, isTransitioning]);
+  }, [idxA, idxB, readerMode, pageSpread, pages.length, nextChapterId, prevChapterId, navigate, changePageWithTransition, readerPreferences.pauseBetweenChapters, transitionTarget, splitWide, splitHalf, splitKey, readerPreferences.widePages, wideImages, activeChapter?.id, isTransitioning]);
   useVerticalPager(readingSurface, readerMode === "VERTICAL" && !!pages.length && !showShortcuts, navigatePage, canTapReadingSurface, zoom.scale > 1);
 
   const tapZones = useMemo(() => readerTapZones(readerMode, readerNavigationMode, readerPreferences), [readerMode, readerNavigationMode, readerPreferences]);
@@ -916,14 +891,41 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     ? (readerMode === "RTL" ? [idxB, idxA] : [idxA, idxB])
     : [idxA];
 
-  const buildPageUrl = (pageIndex: number) => {
-    if (mockMode) return resolveBackendUrl(serverBaseUrl, pages[pageIndex]);
-    return buildSuwayomiPageUrl({
+  const pageUrl = (owner: StreamChapter, pageIndex: number) => mockMode
+    ? resolveBackendUrl(serverBaseUrl, owner.pages[pageIndex])
+    : buildSuwayomiPageUrl({
       serverBaseUrl,
-      mangaId: activeChapter.mangaId,
-      chapterSourceOrder: activeChapter.sourceOrder,
+      mangaId: owner.mangaId,
+      chapterSourceOrder: owner.sourceOrder,
       pageIndex,
     });
+  const buildPageUrl = (pageIndex: number) => pageUrl(activeChapter, pageIndex);
+  const pageToolsFor = (owner: StreamChapter, pageIndex: number) => ({
+    url: pageUrl(owner, pageIndex), title: owner.mangaTitle, page: pageIndex + 1, chapter: owner, backend: progressTarget,
+  });
+  const openPageTools = (owner: StreamChapter, index: number) => {
+    setPageToolsTarget(pageToolsFor(owner, index));
+    setShowOverlay(true);
+    setPageToolsOpen(true);
+  };
+  const renderArtwork = (owner: StreamChapter, index: number, mode: "webtoon" | "single", half?: 0 | 1) => {
+    const variant = mode === "webtoon" && half !== undefined ? `half-${half}` : "full";
+    return <ReaderImage
+      key={variant}
+      url={pageUrl(owner, index)}
+      fallbackUrl={resolveBackendUrl(serverBaseUrl, owner.pages[index])}
+      pageNumber={index}
+      onLoadStateChange={(state) => handlePageState(owner, index, variant, state)}
+      onCompletionReadyChange={(ready) => handleCompletionState(owner, index, variant, ready)}
+      mode={mode}
+      fitMode={fitMode}
+      imageFilters={effectiveImageFilters}
+      cropBorders={effectiveCropBorders}
+      rtl={readerMode === "RTL"}
+      splitHalf={half}
+      onDimensions={(width, height) => rememberDimensions(owner.id, index, width, height)}
+      onPageActions={() => openPageTools(owner, index)}
+    />;
   };
 
   // Determine transition animations
@@ -1009,7 +1011,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         onToggleFullscreen={() => void display.toggleFullscreen().catch(() => undefined)}
         onOpenShortcuts={openShortcuts}
         zoomControls={<div className="yomi-reader-zoom" role="group" aria-label="Reader zoom"><button type="button" aria-label="Zoom out" title="Zoom out" disabled={zoom.scale <= (readerPreferences.disableZoomOut ? 1 : .5)} onClick={() => zoom.change(zoom.scale / 1.2)}>−</button><button type="button" aria-label="Reset reader zoom" title="Reset zoom (double-click or double-tap a page)" onClick={zoom.reset}>{Math.round(zoom.scale * 100)}%</button><button type="button" aria-label="Zoom in" title="Zoom in" disabled={zoom.scale >= 4} onClick={() => zoom.change(zoom.scale * 1.2)}>+</button></div>}
-        pageTools={readerPreferences.pageActions && <ReaderPageTools open={pageToolsOpen} onToggle={() => { if (!pageToolsOpen) setPageToolsTarget({ url: buildPageUrl(currentPage), title: activeChapter.mangaTitle, page: currentPage + 1, chapter: activeChapter, backend: progressTarget }); setPageToolsOpen(!pageToolsOpen); }} onClose={closePageTools} url={pageToolsTarget?.url ?? buildPageUrl(currentPage)} title={pageToolsTarget?.title ?? activeChapter.mangaTitle} page={pageToolsTarget?.page ?? currentPage + 1} chapter={pageToolsTarget?.chapter ?? activeChapter} backend={pageToolsTarget?.backend ?? progressTarget} onRotate={() => updateExperience((current) => ({ reader: { ...current.reader, rotation: ((current.reader.rotation + 90) % 360) as 0 | 90 | 180 | 270 } }))} />}
+        pageTools={readerPreferences.pageActions && <ReaderPageTools {...(pageToolsTarget ?? pageToolsFor(activeChapter, currentPage))} open={pageToolsOpen} onToggle={() => { if (!pageToolsOpen) setPageToolsTarget(pageToolsFor(activeChapter, currentPage)); setPageToolsOpen(!pageToolsOpen); }} onClose={closePageTools} onRotate={() => updateExperience((current) => ({ reader: { ...current.reader, rotation: ((current.reader.rotation + 90) % 360) as 0 | 90 | 180 | 270 } }))} />}
       />
 
       {/* Pages Container */}
@@ -1029,7 +1031,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         tabIndex={0}
         onPointerUp={reselectAfterZoom}
         onTouchEnd={reselectAfterZoom}
-        onKeyDown={(event) => { if (showShortcuts || !readerShortcutAllowed(event.nativeEvent)) return; if (["+", "=", "-", "0"].includes(event.key)) { event.preventDefault(); event.stopPropagation(); if (event.key === "0") zoom.reset(); else zoom.change(zoom.scale * (event.key === "-" ? 1 / 1.2 : 1.2)); return; } if (readerPreferences.pageActions && (event.key === "ContextMenu" || event.shiftKey && event.key === "F10")) { event.preventDefault(); event.stopPropagation(); setPageToolsTarget({ url: buildPageUrl(currentPage), title: activeChapter.mangaTitle, page: currentPage + 1, chapter: activeChapter, backend: progressTarget }); setShowOverlay(true); setPageToolsOpen(true); } }}
+        onKeyDown={(event) => { if (showShortcuts || !readerShortcutAllowed(event.nativeEvent)) return; if (["+", "=", "-", "0"].includes(event.key)) { event.preventDefault(); event.stopPropagation(); if (event.key === "0") zoom.reset(); else zoom.change(zoom.scale * (event.key === "-" ? 1 / 1.2 : 1.2)); return; } if (readerPreferences.pageActions && (event.key === "ContextMenu" || event.shiftKey && event.key === "F10")) { event.preventDefault(); event.stopPropagation(); openPageTools(activeChapter, currentPage); } }}
       >
         <p id="reader-keyboard-help" className="sr-only">Press ? for reader shortcuts. Use Tab and Shift+Tab to reach controls.</p>
         {readerMode === "WEBTOON" ? (
@@ -1042,31 +1044,15 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
                   </div>
                 )}
                 <div className="flex flex-col" style={{ rowGap: stripPageGap }}>
-                  {streamCh.pages.map((url, i) => (
+                  {streamCh.pages.map((_, i) => (
                     <WebtoonPage key={`${streamCh.id}-${i}`} chapterId={streamCh.id} pageIndex={i}
                       scale={zoom.scale}
                       preloadMargin={preloadCount > 0 ? 1200 : 0}
                       forceVisible={webtoon.target?.chapterId === streamCh.id && webtoon.target.pageIndex === i}
                       onAnchor={webtoon.onAnchor} onLayout={webtoon.onLayout}>
-                      {(readerPreferences.wideWebtoon === "split" && wideImages[`${streamCh.id}:${i}`] ? [0, 1] as const : [undefined]).map((half) => <ReaderImage key={half === undefined ? "full" : `half-${half}`}
-                        url={mockMode
-                          ? resolveBackendUrl(serverBaseUrl, url)
-                          : buildSuwayomiPageUrl({
-                              serverBaseUrl,
-                              mangaId: streamCh.mangaId,
-                              chapterSourceOrder: streamCh.sourceOrder,
-                              pageIndex: i,
-                            })}
-                        fallbackUrl={resolveBackendUrl(serverBaseUrl, url)}
-                        pageNumber={i}
-                        onLoadStateChange={(state) => handlePageState(streamCh, i, half === undefined ? "full" : `half-${half}`, state)}
-                        onCompletionReadyChange={(ready) => handleCompletionState(streamCh, i, half === undefined ? "full" : `half-${half}`, ready)}
-                        imageFilters={effectiveImageFilters}
-                        cropBorders={effectiveCropBorders}
-                        splitHalf={half}
-                        onDimensions={(width, height) => rememberDimensions(streamCh.id, i, width, height)}
-                        onPageActions={() => { setShowOverlay(true); setPageToolsTarget({ url: mockMode ? resolveBackendUrl(serverBaseUrl, url) : buildSuwayomiPageUrl({ serverBaseUrl, mangaId: streamCh.mangaId, chapterSourceOrder: streamCh.sourceOrder, pageIndex: i }), title: streamCh.mangaTitle, page: i + 1, chapter: streamCh, backend: progressTarget }); setPageToolsOpen(true); }}
-                      />)}
+                      {readerPreferences.wideWebtoon === "split" && wideImages[`${streamCh.id}:${i}`]
+                        ? [renderArtwork(streamCh, i, "webtoon", 0), renderArtwork(streamCh, i, "webtoon", 1)]
+                        : renderArtwork(streamCh, i, "webtoon")}
                     </WebtoonPage>
                   ))}
                 </div>
@@ -1096,24 +1082,10 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
               const isDouble = pageIndices.length > 1;
               return (
                 <div 
-                  key={idx} 
+                  key={`${activeChapter.id}:${idx}`}
                   className={`${isDouble ? "w-1/2" : "w-full"} min-w-0`}
                 >
-                  <ReaderImage
-                    url={buildPageUrl(idx)}
-                    fallbackUrl={resolveBackendUrl(serverBaseUrl, pages[idx])}
-                    pageNumber={idx}
-                    onLoadStateChange={(state) => handlePageState(activeChapter, idx, "full", state)}
-                    onCompletionReadyChange={(ready) => handleCompletionState(activeChapter, idx, "full", ready)}
-                    mode="single"
-                    fitMode={fitMode}
-                    imageFilters={effectiveImageFilters}
-                    cropBorders={effectiveCropBorders}
-                    rtl={readerMode === "RTL"}
-                    splitHalf={splitWide ? (readerMode === "RTL" ? splitHalf === 0 ? 1 : 0 : splitHalf) : undefined}
-                    onDimensions={(width, height) => rememberDimensions(activeChapter.id, idx, width, height)}
-                    onPageActions={() => { setShowOverlay(true); setPageToolsTarget({ url: buildPageUrl(idx), title: activeChapter.mangaTitle, page: idx + 1, chapter: activeChapter, backend: progressTarget }); setPageToolsOpen(true); }}
-                  />
+                  {renderArtwork(activeChapter, idx, "single", splitWide ? (readerMode === "RTL" ? splitHalf === 0 ? 1 : 0 : splitHalf) : undefined)}
                 </div>
               );
             })}

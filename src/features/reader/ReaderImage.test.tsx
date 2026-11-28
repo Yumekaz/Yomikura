@@ -78,32 +78,32 @@ it("uses only session-bound blobs for protected pages and lazy covers", async ()
 describe("reader image readiness", () => {
   it("does not report loading or failed pages as ready, and clears readiness on unmount", async () => {
     const ready = vi.fn();
-    view = await render(<ReaderImage url="https://pages.example/one.jpg" pageNumber={0} onReadyChange={ready} />);
-    expect(ready).toHaveBeenLastCalledWith(false);
+    view = await render(<ReaderImage url="https://pages.example/one.jpg" pageNumber={0} onLoadStateChange={ready} />);
+    expect(ready).toHaveBeenLastCalledWith("loading");
     const img = view.container.querySelector("img")!;
     await waitForRender(() => expect(img.src).toBe("https://pages.example/one.jpg"));
     await act(async () => img.dispatchEvent(new Event("load")));
-    expect(ready).toHaveBeenLastCalledWith(true);
+    expect(ready).toHaveBeenLastCalledWith("ready");
     await act(async () => img.dispatchEvent(new Event("error")));
-    expect(ready).toHaveBeenLastCalledWith(false);
+    expect(ready).toHaveBeenLastCalledWith("loading");
     await view.unmount();
     view = undefined;
-    expect(ready).toHaveBeenLastCalledWith(false);
+    expect(ready).toHaveBeenLastCalledWith("unmounted");
   });
 
   it("requires the replacement image to load even when the page number stays the same", async () => {
     const ready = vi.fn();
-    view = await render(<ReaderImage url="https://pages.example/one.jpg" pageNumber={0} onReadyChange={ready} />);
+    view = await render(<ReaderImage url="https://pages.example/one.jpg" pageNumber={0} onLoadStateChange={ready} />);
     const img = view.container.querySelector("img")!;
     await waitForRender(() => expect(img.src).toContain("one.jpg"));
     await act(async () => img.dispatchEvent(new Event("load")));
-    expect(ready).toHaveBeenLastCalledWith(true);
-    await view.rerender(<ReaderImage url="https://pages.example/two.jpg" pageNumber={0} onReadyChange={ready} />);
-    expect(ready).toHaveBeenLastCalledWith(false);
+    expect(ready).toHaveBeenLastCalledWith("ready");
+    await view.rerender(<ReaderImage url="https://pages.example/two.jpg" pageNumber={0} onLoadStateChange={ready} />);
+    expect(ready).toHaveBeenLastCalledWith("loading");
     await waitForRender(() => expect(img.src).toContain("two.jpg"));
-    expect(ready).toHaveBeenLastCalledWith(false);
+    expect(ready).toHaveBeenLastCalledWith("loading");
     await act(async () => img.dispatchEvent(new Event("load")));
-    expect(ready).toHaveBeenLastCalledWith(true);
+    expect(ready).toHaveBeenLastCalledWith("ready");
   });
 });
 
@@ -117,39 +117,16 @@ function intersect(observation: Observation) {
   observation.callback([{ isIntersecting: true, target: observation.target } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
 
-describe("reader image visibility ownership", () => {
-  it("observes each chapter's own page zero and uses unique element IDs", async () => {
-    const first = vi.fn();
-    const second = vi.fn();
-    view = await render(<>
-      <ReaderImage url="https://pages.example/chapter-1/0.jpg" pageNumber={0} onIntersect={first} />
-      <ReaderImage url="https://pages.example/chapter-2/0.jpg" pageNumber={0} onIntersect={second} />
-    </>);
-    const images = view.container.querySelectorAll("img");
-    expect(observations).toHaveLength(2);
-    expect(observations[0].target).toBe(images[0].closest('[id^="reader-page-"]'));
-    expect(observations[1].target).toBe(images[1].closest('[id^="reader-page-"]'));
-    expect(observations[0].target!.id).not.toBe(observations[1].target!.id);
-    await act(async () => intersect(observations[1]));
-    expect(second).toHaveBeenCalledWith(0);
-    expect(first).not.toHaveBeenCalled();
-  });
-
-  it("disconnects replaced/unmounted observers and uses the current page callback", async () => {
-    const previous = vi.fn();
-    const current = vi.fn();
-    view = await render(<ReaderImage url="https://pages.example/page.jpg" pageNumber={0} onIntersect={previous} />);
-    const originalElement = observations[0].target;
-    const originalId = originalElement!.id;
-    await view.rerender(<ReaderImage url="https://pages.example/page.jpg" pageNumber={1} onIntersect={current} />);
-    expect(observations[0].disconnect).toHaveBeenCalledOnce();
-    expect(observations[1].target).toBe(originalElement);
-    expect(originalElement!.id).toBe(originalId);
-    await act(async () => intersect(observations[1]));
-    expect(current).toHaveBeenCalledWith(1);
-    expect(previous).not.toHaveBeenCalled();
-    await view.unmount();
-    view = undefined;
-    expect(observations[1].disconnect).toHaveBeenCalledOnce();
-  });
+it("keeps readiness separate for page zero in two chapters", async () => {
+  const first = vi.fn();
+  const second = vi.fn();
+  view = await render(<>
+    <ReaderImage url="https://pages.example/chapter-1/0.jpg" pageNumber={0} onLoadStateChange={first} />
+    <ReaderImage url="https://pages.example/chapter-2/0.jpg" pageNumber={0} onLoadStateChange={second} />
+  </>);
+  const [firstImage, secondImage] = view.container.querySelectorAll("img");
+  expect(firstImage.closest('[id^="reader-page-"]')!.id).not.toBe(secondImage.closest('[id^="reader-page-"]')!.id);
+  await act(async () => secondImage.dispatchEvent(new Event("load")));
+  expect(first).toHaveBeenLastCalledWith("loading");
+  expect(second).toHaveBeenLastCalledWith("ready");
 });
