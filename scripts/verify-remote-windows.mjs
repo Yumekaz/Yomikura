@@ -163,12 +163,27 @@ async function verifyAuthenticatedReading(browserControl, origin, originalHashes
   await page.getByRole('button', { name: 'Go to page 3', exact: true }).click();
   const pageThree = page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 3', exact: true });
   await expect(pageThree).toHaveCSS('opacity', '1');
-  const readingHash = await pageThree.evaluate(async (image) => {
-    const response = await fetch(image.src);
-    const digest = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
-    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  });
-  assert.equal(readingHash, originalHashes[2], 'The installed reader must show the original protected page');
+  await expect(pageThree).toHaveAttribute('src', /^blob:/);
+  const original = (await readFile(`public/demo/${originalPages[2]}.webp`)).toString('base64');
+  const matchesImage = await pageThree.evaluate(async (image, encoded) => {
+    // The app permits blob-backed images in img-src while limiting connect-src.
+    // Compare the actual decoded image with the original art through a canvas.
+    const expected = new Image();
+    expected.src = 'data:image/webp;base64,' + encoded;
+    await Promise.all([image.decode(), expected.decode()]);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const context = canvas.getContext('2d');
+    const pixels = (source) => {
+      context.clearRect(0, 0, 64, 64);
+      context.drawImage(source, 0, 0, 64, 64);
+      return context.getImageData(0, 0, 64, 64).data;
+    };
+    const actual = pixels(image), reference = pixels(expected);
+    return image.naturalWidth === expected.naturalWidth && image.naturalHeight === expected.naturalHeight
+      && actual.every((channel, index) => channel === reference[index]);
+  }, original);
+  assert.ok(matchesImage, 'The installed reader must show the original protected page');
   await waitForFixture('progress acknowledged by the protected library', async () => {
     const data = await libraryOperation(browserControl, origin, 'query($id:Int!){chapter(id:$id){lastPageRead}}', { id: chapterId });
     return data?.chapter?.lastPageRead === 2;
