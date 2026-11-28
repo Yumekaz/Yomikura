@@ -17,6 +17,8 @@ import { getCachedChapters, normalizeCacheServerUrl } from "../../api/suwayomi/o
 import { useProgressSynchronization } from "../../hooks/useProgressSynchronization";
 import { useDownloadCleanup } from "../../hooks/useDownloadCleanup";
 import { ProgressSyncStatus } from "../ProgressSyncStatus";
+import { ReaderShortcutHelp } from "../../features/reader/ReaderShortcutHelp";
+import { readerShortcutAllowed } from "../../features/reader/readerKeyboard";
 import { LibraryUpdateNotice } from "../library/LibraryUpdateNotice";
 import { ReadingModeNotice } from "../ReadingModeNotice";
 import { BrandLogo, SidebarCompanion, SanctuaryArt } from "../Brand";
@@ -157,26 +159,17 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   }, [themeMode]);
 
   useEffect(() => {
+    if (location.pathname.startsWith("/reader/") || showShortcuts) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        (e.target as HTMLElement).isContentEditable
-      ) {
-        return;
-      }
-
-      if (e.key === "?") {
+      if (e.key === "?" && !e.repeat && readerShortcutAllowed(e)) {
         e.preventDefault();
-        setShowShortcuts((prev) => !prev);
-      } else if (e.key === "Escape" && showShortcuts) {
-        setShowShortcuts(false);
+        setShowShortcuts(true);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showShortcuts]);
+  }, [location.pathname, showShortcuts]);
 
   useEffect(() => {
     // Demo mode is an explicit user choice. A healthy local server must not
@@ -314,80 +307,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
         </ErrorBoundary>
       </main>
       <MobileNav />
-      {showShortcuts && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md animate-fade-in"
-          onClick={() => setShowShortcuts(false)}
-        >
-          <div 
-            className="w-full max-w-lg rounded-2xl border border-white/10 bg-ink-900/80 p-8 backdrop-blur-2xl shadow-2xl relative"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button 
-              onClick={() => setShowShortcuts(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-200 text-sm font-semibold transition"
-            >
-              ✕
-            </button>
-            <h2 className="text-xl font-bold text-white flex items-center gap-2 mb-6 border-b border-white/5 pb-3">
-              <Sparkles className="h-5 w-5 text-yomi-jade" />
-              Keyboard Shortcuts Help
-            </h2>
-
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-yomi-jade">Navigation</h3>
-                  <div className="flex items-center justify-between text-xs text-slate-300">
-                    <span>Next Page</span>
-                    <span className="flex items-center gap-1">
-                      <kbd className="px-2 py-0.5 rounded bg-white/10 border border-white/5 text-xs">D</kbd>
-                      <span className="text-slate-500">or</span>
-                      <kbd className="px-2 py-0.5 rounded bg-white/10 border border-white/5 text-xs">➜</kbd>
-                      <span className="text-slate-500">or</span>
-                      <kbd className="px-2 py-0.5 rounded bg-white/10 border border-white/5 text-xs">Space</kbd>
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-slate-300">
-                    <span>Previous Page</span>
-                    <span className="flex items-center gap-1">
-                      <kbd className="px-2 py-0.5 rounded bg-white/10 border border-white/5 text-xs">A</kbd>
-                      <span className="text-slate-500">or</span>
-                      <kbd className="px-2 py-0.5 rounded bg-white/10 border border-white/5 text-xs">⬅</kbd>
-                      <span className="text-slate-500">or</span>
-                      <kbd className="px-2 py-0.5 rounded bg-white/10 border border-white/5 text-xs">Backspace</kbd>
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-slate-300">
-                    <span>Exit Reader</span>
-                    <kbd className="px-2 py-0.5 rounded bg-white/10 border border-white/5 text-xs">Esc</kbd>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-yomi-jade">Reader Settings</h3>
-                  <div className="flex items-center justify-between text-xs text-slate-300">
-                    <span>Cycle Fit Mode</span>
-                    <kbd className="px-2 py-0.5 rounded bg-white/10 border border-white/5 text-xs">W</kbd>
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-slate-300">
-                    <span>Cycle Page Spread</span>
-                    <kbd className="px-2 py-0.5 rounded bg-white/10 border border-white/5 text-xs">S</kbd>
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-slate-300">
-                    <span>Show Keyboard Help</span>
-                    <kbd className="px-2 py-0.5 rounded bg-white/10 border border-white/5 text-xs">?</kbd>
-                  </div>
-                </div>
-              </div>
-            </div>
-            
-            <p className="mt-8 text-xs text-slate-500 text-center border-t border-white/5 pt-4">
-              Press <kbd className="px-1 rounded bg-white/5 border border-white/5">?</kbd> at any time to toggle this help cheatsheet.
-            </p>
-          </div>
-        </div>
-      )}
+      {showShortcuts && <ReaderShortcutHelp onClose={() => setShowShortcuts(false)} />}
     </div></>
   );
 }

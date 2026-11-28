@@ -341,6 +341,15 @@ try {
   report.checks.push('The installed app added the original-art book, read page 3, and resumed there after the app and managed server restarted.');
   await page.screenshot({ path: path.join(root, 'resume.png') });
   if (!bootstrap) {
+    const shortcuts = page.getByRole('button', { name: 'Reader shortcuts', exact: true });
+    await shortcuts.click();
+    const help = page.getByRole('dialog', { name: 'Reader shortcuts', exact: true });
+    await expect(help.getByText('Right arrow', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(help).toHaveCount(0);
+    await expect(shortcuts).toBeFocused();
+    await expect(pageThree()).toHaveCSS('opacity', '1');
+    report.checks.push('The installed reader displayed its active shortcuts and Escape restored focus without leaving page 3.');
     await verifyProgressiveSearch(desktopOrigin);
     await page.goto(`${desktopOrigin}/retired/reading-page`);
     await expect(page.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible();

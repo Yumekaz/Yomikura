@@ -1,7 +1,7 @@
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Sliders, Settings, Play, Pause, Eye, BookOpen, RefreshCw, Maximize, Minimize } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Sliders, Settings, Play, Pause, Eye, BookOpen, RefreshCw, Maximize, Minimize, Keyboard } from "lucide-react";
 import { FitMode, PageSpread, ReaderMode, type ImageFilters, useSettingsStore } from "../../stores/useSettingsStore";
 import { useReaderImageSource } from "./useReaderImageSource";
 import { ProgressSyncStatus } from "../../components/ProgressSyncStatus";
@@ -16,6 +16,7 @@ function ReaderThumbnail({ url, number }: { url: string; number: number }) {
 interface ReaderOverlayProps {
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
+  onOpenShortcuts: () => void;
   pageTools?: ReactNode;
   zoomControls?: ReactNode;
   show: boolean;
@@ -53,6 +54,7 @@ interface ReaderOverlayProps {
 export function ReaderOverlay({
   fullscreen,
   onToggleFullscreen,
+  onOpenShortcuts,
   pageTools,
   zoomControls,
   show,
@@ -112,7 +114,7 @@ export function ReaderOverlay({
             <span className="text-xs sm:text-sm font-semibold text-slate-200 line-clamp-1">{chapterName}</span>
           </div>
         </div>
-        <div className="flex items-center gap-2"><ProgressSyncStatus />{pageTools}{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={fullscreen ? "Leave fullscreen" : "Enter fullscreen"} onClick={onToggleFullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</button>}</div>
+        <div className="flex items-center gap-2"><ProgressSyncStatus />{pageTools}<button type="button" className="yomi-icon-button" aria-label="Reader shortcuts" title="Reader shortcuts" onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={fullscreen ? "Leave fullscreen" : "Enter fullscreen"} onClick={onToggleFullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</button>}</div>
       </div>
 
       {/* Bottom Nav */}

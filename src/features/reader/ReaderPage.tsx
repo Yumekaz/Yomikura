@@ -20,10 +20,11 @@ import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
 import type { ImageFilters, MangaOverride } from "../../stores/useSettingsStore";
 import { normalizeChapterPolicy } from "../manga/chapterPolicy";
 import { loadReadingSequence } from "./readingSequence";
-import { readerShortcutAllowed } from "./readerKeyboard";
+import { effectiveReaderKeys, readerShortcutAllowed } from "./readerKeyboard";
 import { useReaderDisplay } from "./useReaderDisplay";
 import { ReaderHints } from "./ReaderHints";
-import { readerTapAction } from "./tapNavigation";
+import { readerTapAction, readerTapZones } from "./tapNavigation";
+import { ReaderShortcutHelp } from "./ReaderShortcutHelp";
 import { ReaderPageTools } from "./ReaderPageTools";
 import { ReaderRefreshFlash } from "./ReaderRefreshFlash";
 import { ChapterEndBoundary } from "./ChapterEndBoundary";
@@ -33,6 +34,9 @@ import { ReaderZoomContext, useReaderZoom, type ReaderZoom } from "./useReaderZo
 import { ReaderEndStatus } from "./ReaderEndStatus";
 import { hasDesktopAuth, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
 import { deriveReaderEndState } from "./readerEndState";
+
+const canTapReadingSurface = (target: EventTarget) => target instanceof Element &&
+  !target.closest("button,a,input,textarea,select,summary,.yomi-reader-top,.yomi-reader-bottom,[role=dialog],[role=alert]");
 
 export default function ReaderPage() {
   const { chapterId } = useParams<{ chapterId: string }>();
@@ -90,6 +94,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   const { downloadChapter, cachedChapters } = useDownloadStore();
 
   const [showOverlay, setShowOverlay] = useState(true);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [footerInset, setFooterInset] = useState(220);
   const footerObserver = useRef<ResizeObserver>();
   const onFooterRef = useCallback((element: HTMLDivElement | null) => {
@@ -109,6 +114,12 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   const [currentPage, setCurrentPage] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [isAutoScrolling, setIsAutoScrolling] = useState(false);
+  const tapStoppedScroll = useRef(false);
+  const openShortcuts = useCallback(() => {
+    clearTimeout(pointerClickTimer.current);
+    setIsAutoScrolling(false);
+    setShowShortcuts(true);
+  }, []);
   const lastSavedPagesRef = useRef(new Map<number, string>());
   const [progressSaveError, setProgressSaveError] = useState("");
   const failedProgressRef = useRef<{ backend: ProgressBackend; progress: ProgressSnapshot } | null>(null);
@@ -582,19 +593,23 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     }
   }, [currentPage, readerMode, pageSpread, pages.length, nextChapterId, prevChapterId, navigate, changePageWithTransition, readerPreferences.pauseBetweenChapters, transitionTarget, splitWide, splitHalf, splitKey, readerPreferences.widePages, wideImages, activeChapter?.id]);
 
+  const tapZones = useMemo(() => readerTapZones(readerMode, readerNavigationMode, readerPreferences), [readerMode, readerNavigationMode, readerPreferences]);
+  useEffect(() => () => clearTimeout(pointerClickTimer.current), [tapZones]);
+
   const handlePageClick = useCallback((e: React.MouseEvent) => {
-    if (e.defaultPrevented || (e.target as Element).closest("button,a,input,textarea,summary")) return;
     clearTimeout(pointerClickTimer.current);
-    if (e.detail > 1) return;
+    const stopped = tapStoppedScroll.current;
+    tapStoppedScroll.current = false;
+    if (stopped || e.defaultPrevented || e.detail > 1 || !canTapReadingSurface(e.target)) return;
     const x = e.clientX, y = e.clientY;
     const run = () => {
-      const action = readerNavigationMode === "disabled" || readerMode === "WEBTOON" && !readerPreferences.webtoonTapNavigation ? "controls" : readerTapAction(x, y, window.innerWidth, window.innerHeight, readerNavigationMode === "wide", readerMode === "RTL", readerPreferences);
+      const action = readerTapAction(tapZones, x, y, document.documentElement.clientWidth, document.documentElement.clientHeight);
       if (action === "controls") setShowOverlay((value) => !value);
       else if (readerMode === "WEBTOON") window.scrollBy({ top: window.innerHeight * .8 * (action === "next" ? 1 : -1), behavior: "instant" });
       else navigatePage(action === "next" ? 1 : -1);
     };
     if (readerPreferences.doubleTapZoom) pointerClickTimer.current = setTimeout(run, 220); else run();
-  }, [navigatePage, readerMode, readerNavigationMode, readerPreferences]);
+  }, [navigatePage, readerMode, tapZones, readerPreferences.doubleTapZoom]);
 
   const handleJumpToPage = useCallback((pageIndex: number) => {
     const target = Math.min(Math.max(0, pageIndex), pages.length - 1);
@@ -738,77 +753,55 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     };
 
     window.addEventListener("wheel", stopScroll, { passive: true });
-    window.addEventListener("touchstart", stopScroll, { passive: true });
-    window.addEventListener("mousedown", stopScroll, { passive: true });
 
     return () => {
       window.removeEventListener("wheel", stopScroll);
-      window.removeEventListener("touchstart", stopScroll);
-      window.removeEventListener("mousedown", stopScroll);
     };
   }, [isAutoScrolling]);
 
   // Keyboard binding listener
+  const activeKeys = useMemo(() => effectiveReaderKeys(customKeybinds), [customKeybinds]);
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!readerShortcutAllowed(e)) {
+      if (showShortcuts || !readerShortcutAllowed(e)) return;
+      const key = e.key.toLowerCase();
+      if (key === "?") {
+        e.preventDefault();
+        if (!e.repeat) openShortcuts();
         return;
       }
-
-      const key = e.key.toLowerCase();
-      if ((key === "enter" || key === " ") && e.target instanceof Element && e.target.closest("button, a")) return;
-
-      const isNext = customKeybinds?.nextPage?.includes(key);
-      const isPrev = customKeybinds?.prevPage?.includes(key);
-      const isExit = customKeybinds?.toggleOverlay?.includes(key) || key === "escape";
-      const isCycleFit = customKeybinds?.cycleFit?.includes(key);
-      const isCycleSpread = customKeybinds?.cycleSpread?.includes(key);
-
-      if (isNext) {
-        e.preventDefault();
-        const dir = readerMode === "RTL" ? -1 : 1;
-        navigatePage(dir);
-      } else if (isPrev) {
-        e.preventDefault();
-        const dir = readerMode === "RTL" ? 1 : -1;
-        navigatePage(dir);
-      } else if (isExit) {
-        e.preventDefault();
-        if (showOverlay) {
-          navigate(activeChapter?.mangaId ? `/manga/${activeChapter.mangaId}` : "/library");
-        } else {
-          setShowOverlay(true);
-        }
-      } else if (isCycleFit) {
-        e.preventDefault();
+      const action = activeKeys.get(key);
+      if (!action || readerMode === "WEBTOON" && (action === "cycleFit" || action === "cycleSpread")) return;
+      e.preventDefault();
+      if (action === "nextPage" || action === "prevPage") {
+        navigatePage((action === "nextPage") !== (readerMode === "RTL") ? 1 : -1);
+      } else if (action === "toggleOverlay") {
+        if (showOverlay) navigate(activeChapter?.mangaId ? `/manga/${activeChapter.mangaId}` : "/library");
+        else setShowOverlay(true);
+      } else if (action === "cycleFit") {
         const modes: FitMode[] = ["FIT_SCREEN", "FIT_WIDTH", "FIT_HEIGHT"];
-        const nextIdx = (modes.indexOf(fitMode) + 1) % modes.length;
-        handleFitModeChange(modes[nextIdx]);
-      } else if (isCycleSpread) {
-        e.preventDefault();
-        if (readerMode !== "WEBTOON") {
-          const spreads: PageSpread[] = ["SINGLE", "DOUBLE", "DOUBLE_COVER"];
-          const nextIdx = (spreads.indexOf(pageSpread) + 1) % spreads.length;
-          handlePageSpreadChange(spreads[nextIdx]);
-        }
+        handleFitModeChange(modes[(modes.indexOf(fitMode) + 1) % modes.length]);
+      } else {
+        const spreads: PageSpread[] = ["SINGLE", "DOUBLE", "DOUBLE_COVER"];
+        handlePageSpreadChange(spreads[(spreads.indexOf(pageSpread) + 1) % spreads.length]);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
-    currentPage, 
     readerMode, 
     fitMode, 
     pageSpread, 
-    pages.length, 
     navigatePage, 
     navigate, 
     activeChapter?.mangaId,
     handleFitModeChange, 
     handlePageSpreadChange, 
-    customKeybinds, 
-    showOverlay
+    activeKeys,
+    openShortcuts,
+    showOverlay,
+    showShortcuts,
   ]);
 
   if (!serverBaseUrl) {
@@ -901,8 +894,19 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   }
 
   return (
-    <ReaderZoomContext.Provider value={zoom}><div className="min-h-screen yomi-reader-surface" data-reader-session style={{ "--reader-background": readerPreferences.background === "black" ? "#000" : readerPreferences.background === "paper" ? "#f4ecdc" : readerPreferences.background === "gray" ? "#303030" : "var(--ink-950)", "--reader-end-height": `max(320px, calc(100dvh - ${webtoon.headerInset}px - ${visibleFooterInset}px))` } as CSSProperties}>
-      <ReaderHints mode={readerMode} preferences={readerPreferences} />
+    <ReaderZoomContext.Provider value={zoom}>
+    {showShortcuts && <ReaderShortcutHelp mode={readerMode} onClose={() => setShowShortcuts(false)} />}
+    <div className="min-h-screen yomi-reader-surface" data-reader-session style={{ "--reader-background": readerPreferences.background === "black" ? "#000" : readerPreferences.background === "paper" ? "#f4ecdc" : readerPreferences.background === "gray" ? "#303030" : "var(--ink-950)", "--reader-end-height": `max(320px, calc(100dvh - ${webtoon.headerInset}px - ${visibleFooterInset}px))` } as CSSProperties}
+      onClick={handlePageClick}
+      onPointerDown={(event) => {
+        clearTimeout(pointerClickTimer.current);
+        tapStoppedScroll.current = isAutoScrolling && canTapReadingSurface(event.target);
+        if (tapStoppedScroll.current) setIsAutoScrolling(false);
+      }}
+      onPointerCancel={() => clearTimeout(pointerClickTimer.current)}
+      onWheel={() => clearTimeout(pointerClickTimer.current)}
+    >
+      <ReaderHints mode={readerMode} preferences={readerPreferences} zones={tapZones} />
       {experience.incognito && showOverlay && <p role="status" className="yomi-reader-capability-note">Incognito · Reading progress, history and automatic tracking are paused.</p>}
       <ReaderRefreshFlash enabled={readerPreferences.eInkFlash} position={`${activeChapter.id}:${currentPage}:${splitHalf}`} />
       {readerPreferences.verticalNavigator && showOverlay && pages.length > 1 && <div className={`yomi-reader-vertical-nav ${readerPreferences.navigatorLeft ? "on-left" : ""}`} style={{ height: `${readerPreferences.navigatorHeight}vh` }}><span aria-hidden="true">{currentPage + 1}</span><input type="range" aria-label="Vertical page navigator" aria-valuetext={`Page ${currentPage + 1} of ${pages.length}`} min={0} max={pages.length - 1} value={currentPage} onChange={(event) => handleJumpToPage(Number(event.target.value))} /><span aria-hidden="true">{pages.length}</span></div>}
@@ -952,6 +956,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         onToggleAutoScroll={() => setIsAutoScrolling(!isAutoScrolling)}
         fullscreen={display.fullscreen}
         onToggleFullscreen={() => void display.toggleFullscreen().catch(() => undefined)}
+        onOpenShortcuts={openShortcuts}
         zoomControls={<div className="yomi-reader-zoom" role="group" aria-label="Reader zoom"><button type="button" aria-label="Zoom out" title="Zoom out" disabled={zoom.scale <= (readerPreferences.disableZoomOut ? 1 : .5)} onClick={() => zoom.change(zoom.scale / 1.2)}>−</button><button type="button" aria-label="Reset reader zoom" title="Reset zoom (double-click or double-tap a page)" onClick={zoom.reset}>{Math.round(zoom.scale * 100)}%</button><button type="button" aria-label="Zoom in" title="Zoom in" disabled={zoom.scale >= 4} onClick={() => zoom.change(zoom.scale * 1.2)}>+</button></div>}
         pageTools={readerPreferences.pageActions && <ReaderPageTools open={pageToolsOpen} onToggle={() => { if (!pageToolsOpen) setPageToolsTarget({ url: buildPageUrl(currentPage), title: activeChapter.mangaTitle, page: currentPage + 1, chapter: activeChapter, backend: progressTarget }); setPageToolsOpen(!pageToolsOpen); }} onClose={closePageTools} url={pageToolsTarget?.url ?? buildPageUrl(currentPage)} title={pageToolsTarget?.title ?? activeChapter.mangaTitle} page={pageToolsTarget?.page ?? currentPage + 1} chapter={pageToolsTarget?.chapter ?? activeChapter} backend={pageToolsTarget?.backend ?? progressTarget} onRotate={() => updateExperience((current) => ({ reader: { ...current.reader, rotation: ((current.reader.rotation + 90) % 360) as 0 | 90 | 180 | 270 } }))} />}
       />
@@ -971,12 +976,11 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         aria-busy={readerMode === "WEBTOON" && !!webtoon.target}
         aria-describedby="reader-keyboard-help"
         tabIndex={0}
-        onClick={handlePageClick}
         onPointerUp={reselectAfterZoom}
         onTouchEnd={reselectAfterZoom}
-        onKeyDown={(event) => { if (!(event.target as Element).closest("button,a,input,textarea,select") && ["+", "=", "-", "0"].includes(event.key)) { event.preventDefault(); event.stopPropagation(); if (event.key === "0") zoom.reset(); else zoom.change(zoom.scale * (event.key === "-" ? 1 / 1.2 : 1.2)); return; } if (readerPreferences.pageActions && (event.key === "ContextMenu" || event.shiftKey && event.key === "F10")) { event.preventDefault(); event.stopPropagation(); setPageToolsTarget({ url: buildPageUrl(currentPage), title: activeChapter.mangaTitle, page: currentPage + 1, chapter: activeChapter, backend: progressTarget }); setShowOverlay(true); setPageToolsOpen(true); } }}
+        onKeyDown={(event) => { if (showShortcuts || !readerShortcutAllowed(event.nativeEvent)) return; if (["+", "=", "-", "0"].includes(event.key)) { event.preventDefault(); event.stopPropagation(); if (event.key === "0") zoom.reset(); else zoom.change(zoom.scale * (event.key === "-" ? 1 / 1.2 : 1.2)); return; } if (readerPreferences.pageActions && (event.key === "ContextMenu" || event.shiftKey && event.key === "F10")) { event.preventDefault(); event.stopPropagation(); setPageToolsTarget({ url: buildPageUrl(currentPage), title: activeChapter.mangaTitle, page: currentPage + 1, chapter: activeChapter, backend: progressTarget }); setShowOverlay(true); setPageToolsOpen(true); } }}
       >
-        <p id="reader-keyboard-help" className="sr-only">Reader shortcuts work here. Use Tab and Shift+Tab to reach the controls.</p>
+        <p id="reader-keyboard-help" className="sr-only">Press ? for reader shortcuts. Use Tab and Shift+Tab to reach controls.</p>
         {readerMode === "WEBTOON" ? (
           <div className="flex flex-col w-full" style={{ paddingTop: webtoon.headerInset, paddingBottom: visibleFooterInset, paddingInline: `${readerPreferences.sidePadding}%` }}>
             {streamChapters.map((streamCh, ci) => (

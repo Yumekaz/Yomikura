@@ -9,6 +9,7 @@ import { createSettingsStorage } from "./settingsStorage";
 import { legacyPalette, paletteFor, type PaletteId } from "../theme/palettes";
 import { DEFAULT_EXPERIENCE, normalizeExperience, type ExperiencePreferences } from "./experiencePreferences";
 import type { LibrarySort } from "../features/library/libraryPreferences";
+import { DEFAULT_READER_KEYBINDS } from "../features/reader/readerKeyboard";
 
 /** Tauri v2 sets `window.isTauri`; v1 used `__TAURI__` when withGlobalTauri is enabled. */
 export const isTauri = () => {
@@ -248,13 +249,7 @@ export const useSettingsStore = create<SettingsState>()(
       libraryViewMode: "grid",
       librarySortMode: "title",
       librarySortDescending: false,
-      customKeybinds: {
-        prevPage: ["arrowleft", "a", "backspace"],
-        nextPage: ["arrowright", "d", " ", "enter"],
-        toggleOverlay: ["escape"],
-        cycleFit: ["w"],
-        cycleSpread: ["s"]
-      },
+      customKeybinds: DEFAULT_READER_KEYBINDS,
       savedSearches: [],
 
       // Phase 3 default state
@@ -537,13 +532,7 @@ export const useSettingsStore = create<SettingsState>()(
           libraryViewMode: "grid",
           librarySortMode: "title",
           librarySortDescending: false,
-          customKeybinds: {
-            prevPage: ["arrowleft", "a", "backspace"],
-            nextPage: ["arrowright", "d", " ", "enter"],
-            toggleOverlay: ["escape"],
-            cycleFit: ["w"],
-            cycleSpread: ["s"]
-          },
+          customKeybinds: DEFAULT_READER_KEYBINDS,
           savedSearches: [],
           language: "en",
           autoDeleteReadChapters: false,

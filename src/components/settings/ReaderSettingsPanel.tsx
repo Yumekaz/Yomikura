@@ -1,5 +1,5 @@
 import { ThemedSelect } from "../ui/ThemedSelect";
-import { useEffect, useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { BookOpen, Palette, Plus, Sliders, Trash2 } from "lucide-react";
 import { useTranslation } from "../../hooks/useTranslation";
 import { type ReaderMode, useSettingsStore } from "../../stores/useSettingsStore";
@@ -7,6 +7,7 @@ import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backen
 import { legacyMangaSettings } from "../../stores/mangaReaderSettings";
 import { useFeedback } from "../ui/FeedbackProvider";
 import { ReaderExperiencePanel } from "./ReaderExperiencePanel";
+import { DEFAULT_READER_KEYBINDS, effectiveReaderKeys, isReservedReaderKey, readerActionLabels, readerKeyActions, readerKeyName, savedReaderKeys, type ReaderKeyAction } from "../../features/reader/readerKeyboard";
 
 export function ReaderSettingsPanel() {
   const { t } = useTranslation();
@@ -25,23 +26,32 @@ export function ReaderSettingsPanel() {
   };
   const [presetName, setPresetName] = useState("");
   const [addingPreset, setAddingPreset] = useState(false);
-  const [recordingAction, setRecordingAction] = useState<string | null>(null);
+  const [recordingAction, setRecordingAction] = useState<ReaderKeyAction | null>(null);
+  const [shortcutMessage, setShortcutMessage] = useState("");
+  const activeKeys = effectiveReaderKeys(store.customKeybinds);
+  const saveKeys = (action: ReaderKeyAction, keys: string[]) => store.setCustomKeybinds({ ...store.customKeybinds, [action]: keys });
 
-  useEffect(() => {
-    if (!recordingAction) return;
-    const record = (event: KeyboardEvent) => {
-      event.preventDefault();
-      const key = event.key.toLowerCase();
-      const keys = store.customKeybinds[recordingAction] || [];
-      if (!keys.includes(key)) store.setCustomKeybinds({ ...store.customKeybinds, [recordingAction]: [...keys, key] });
+  function recordShortcut(event: KeyboardEvent<HTMLButtonElement>, action: ReaderKeyAction) {
+    if (recordingAction !== action || event.key === "Tab" || event.nativeEvent.isComposing) return;
+    if (event.ctrlKey || event.altKey || event.metaKey) { setShortcutMessage("Choose a single key."); return; }
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    const key = event.key.toLowerCase();
+    if (key === "escape") {
       setRecordingAction(null);
-    };
-    window.addEventListener("keydown", record, { once: true });
-    return () => window.removeEventListener("keydown", record);
-  }, [recordingAction, store]);
-
-  const friendlyName: Record<string, string> = { prevPage: "Previous page", nextPage: "Next page", toggleOverlay: "Toggle controls or exit", cycleFit: "Cycle fit mode", cycleSpread: "Cycle page spread" };
-  const resetKeybinds = () => store.setCustomKeybinds({ prevPage: ["arrowleft", "a", "backspace"], nextPage: ["arrowright", "d", " ", "enter"], toggleOverlay: ["escape"], cycleFit: ["w"], cycleSpread: ["s"] });
+      setShortcutMessage("Recording cancelled.");
+      return;
+    }
+    const assigned = activeKeys.get(key);
+    if (isReservedReaderKey(key)) setShortcutMessage(`${readerKeyName(key)} is reserved. Choose another key.`);
+    else if (assigned) setShortcutMessage(`${readerKeyName(key)} is already assigned to ${readerActionLabels[assigned]}.`);
+    else {
+      saveKeys(action, [...savedReaderKeys(store.customKeybinds, action), key]);
+      setRecordingAction(null);
+      setShortcutMessage(`${readerKeyName(key)} assigned to ${readerActionLabels[action]}.`);
+    }
+  }
 
   return <div className="space-y-6">
     {legacyCount > 0 && !store.legacyMangaOverridesBackend && <section className="rounded-2xl border border-white/10 bg-ink-900 p-6 shadow-panel" aria-labelledby="earlier-reader-settings-title">
@@ -73,9 +83,30 @@ export function ReaderSettingsPanel() {
 
     <section className="rounded-2xl border border-white/10 bg-ink-900 p-6 shadow-panel" aria-labelledby="reader-shortcuts-title">
       <h2 id="reader-shortcuts-title" className="flex items-center gap-2 text-lg font-semibold text-white"><Sliders className="h-5 w-5 text-yomi-jade" />Keyboard shortcuts</h2>
-      <p className="mt-2 text-sm text-slate-400">Record keys for frequent reader actions. Keyboard actions remain immediate and unanimated.</p>
-      <div className="mt-5 space-y-3">{Object.entries(store.customKeybinds).map(([action, keys]) => <div key={action} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-ink-950/30 p-3"><div><p className="text-sm font-semibold text-slate-200">{friendlyName[action] || action}</p><div className="mt-2 flex flex-wrap gap-1.5">{keys.length ? keys.map((key) => <span key={key} className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-xs font-semibold uppercase text-slate-300">{key === " " ? "Space" : key}<button type="button" aria-label={`Remove ${key || "Space"} from ${friendlyName[action] || action}`} className="ml-1 text-slate-400 hover:text-red-300" onClick={() => store.setCustomKeybinds({ ...store.customKeybinds, [action]: keys.filter((item) => item !== key) })}>×</button></span>) : <span className="text-xs text-slate-400">No keys bound</span>}</div></div><button type="button" className={`yomi-button ${recordingAction === action ? "yomi-button-danger" : "yomi-button-secondary"}`} onClick={() => setRecordingAction(action)}>{recordingAction === action ? "Press a key…" : "Record"}</button></div>)}</div>
-      <button type="button" className="yomi-button yomi-button-secondary mt-5" onClick={resetKeybinds}>Reset shortcuts</button>
+      <p className="mt-2 text-sm text-slate-400">Choose Record, then press a key. Esc cancels. Page keys follow the reading direction.</p>
+      <p role="status" className="mt-2 text-sm text-yomi-jade">{shortcutMessage}</p>
+      <div className="mt-4 space-y-3">{readerKeyActions.map((action) => {
+        const label = readerActionLabels[action];
+        const saved = savedReaderKeys(store.customKeybinds, action);
+        const keys = [...new Set(action === "toggleOverlay" ? ["escape", ...saved] : saved)];
+        return <div key={action} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 p-3">
+          <div>
+            <p className="text-sm font-semibold">{label}</p>
+            <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+              {keys.length ? keys.map((key) => <span key={key} className="inline-flex items-center gap-1 rounded border border-white/10 px-2 py-1">
+                {readerKeyName(key)}{activeKeys.get(key) !== action && <span className="text-amber-200">· Inactive</span>}
+                {(key !== "escape" || action !== "toggleOverlay") && <button type="button" className="grid h-6 w-6 place-items-center rounded hover:bg-white/10" aria-label={`Remove ${readerKeyName(key)} from ${label}`} onClick={() => saveKeys(action, saved.filter((item) => item !== key))}>×</button>}
+              </span>) : "Unassigned"}
+            </div>
+          </div>
+          <button type="button" className="yomi-button yomi-button-secondary" aria-label={`Record for ${label}`} aria-pressed={recordingAction === action}
+            onClick={(event) => { event.currentTarget.focus(); setShortcutMessage(""); setRecordingAction(recordingAction === action ? null : action); }}
+            onBlur={() => setRecordingAction(null)} onKeyDown={(event) => recordShortcut(event, action)}>
+            {recordingAction === action ? "Press a key…" : "Record"}
+          </button>
+        </div>;
+      })}</div>
+      <button type="button" className="yomi-button yomi-button-secondary mt-5" onClick={() => { store.setCustomKeybinds(DEFAULT_READER_KEYBINDS); setShortcutMessage("Default shortcuts restored."); }}>Reset shortcuts</button>
     </section>
   </div>;
 }

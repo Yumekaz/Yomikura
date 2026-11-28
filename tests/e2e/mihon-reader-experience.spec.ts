@@ -5,12 +5,12 @@ import type { ReaderExperience } from "../../src/stores/readerExperience";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 const backend = "http://127.0.0.1:45679";
-async function fixture(page: Page, options: { mode?: string; wide?: boolean; crop?: boolean; count?: number; reader?: Partial<ReaderExperience> } = {}) {
+async function fixture(page: Page, options: { mode?: string; wide?: boolean; crop?: boolean; count?: number; reader?: Partial<ReaderExperience>; navigation?: "edge" | "wide" | "disabled" } = {}) {
   const count = options.count ?? 3;
   const chapter = { id: 12, name: "Chapter 1", chapterNumber: 1, sourceOrder: 1, mangaId: 10002, isRead: false, isBookmarked: false, lastPageRead: 0, pageCount: count, scanlator: "A" };
   const writes: { isRead?: boolean; lastPageRead?: number }[] = [];
   await page.addInitScript(({ backend, options }) => {
-    if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, readerMode: options.mode ?? "LTR", fitMode: "FIT_SCREEN", pageSpread: "SINGLE", connectionStatus: "connected", infiniteChapterReading: false, autoDownloadCount: 0, cropBorders: options.crop ?? false, experience: { reader: { showReadingMode: false, ...options.reader } } } }));
+    if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, readerMode: options.mode ?? "LTR", fitMode: "FIT_SCREEN", pageSpread: "SINGLE", connectionStatus: "connected", infiniteChapterReading: false, autoDownloadCount: 0, cropBorders: options.crop ?? false, readerNavigationMode: options.navigation ?? "edge", experience: { reader: { showReadingMode: false, ...options.reader } } } }));
   }, { backend, options });
   await page.route("**/api/graphql", async (route) => {
     const { query, variables = {}, operationName } = route.request().postDataJSON();
@@ -29,6 +29,50 @@ async function fixture(page: Page, options: { mode?: string; wide?: boolean; cro
   return { chapter, writes };
 }
 const images = (page: Page) => page.locator('[id^="reader-page-"]');
+
+test("the wide tap guide matches mouse navigation at its labels and in the reader margin", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 850 });
+  await fixture(page, { navigation: "wide", reader: { showTapZones: true, doubleTapZoom: false } });
+  await page.goto("/reader/12");
+  const guide = page.locator(".yomi-tap-hints");
+  const next = guide.getByText("Next page", { exact: true });
+  await expect(next).toBeVisible();
+  const box = (await next.boundingBox())!;
+  expect(box.x).toBeCloseTo(1400 * .58, 0);
+  expect(box.width).toBeCloseTo(1400 * .42, 0);
+  await page.mouse.click(910, 330);
+  await expect(images(page).getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
+  await page.mouse.click(1380, 330);
+  await expect(images(page).getByRole("img", { name: "Page 3", exact: true })).toBeVisible();
+});
+
+test("manual scrolling cancels a queued tap before it can turn the page", async ({ page }) => {
+  await fixture(page, { reader: { doubleTapZoom: true } });
+  await page.goto("/reader/12");
+  const first = images(page).getByRole("img", { name: "Page 1", exact: true });
+  await expect(first).toHaveCSS("opacity", "1");
+  await page.clock.install();
+  await page.mouse.click(page.viewportSize()!.width - 20, 340);
+  await page.locator("[data-reader-session]").dispatchEvent("wheel", { deltaY: 16 });
+  await page.clock.runFor(300);
+  await expect(first).toBeVisible();
+  await page.mouse.click(page.viewportSize()!.width - 20, 340);
+  await page.clock.runFor(300);
+  await expect(images(page).getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
+});
+
+test.describe("touch navigation guide", () => {
+  test.use({ hasTouch: true, viewport: { width: 420, height: 820 } });
+  test("vertical reading without tap navigation shows one controls zone", async ({ page }) => {
+    await fixture(page, { mode: "WEBTOON", navigation: "wide", reader: { showTapZones: true, tapLayout: "vertical", doubleTapZoom: false } });
+    await page.goto("/reader/12");
+    const guide = page.locator(".yomi-tap-hints");
+    await expect(guide.locator("span")).toHaveCount(1);
+    await expect(guide).toHaveText("Toggle controls");
+    await page.touchscreen.tap(380, 230);
+    await expect(page.getByRole("button", { name: "Reader shortcuts", exact: true })).toHaveCount(0);
+  });
+});
 
 test("chapter exports preserve image bytes and page order without advancing reading progress", async ({ page }) => {
   const state = await fixture(page); await page.goto("/reader/12");
