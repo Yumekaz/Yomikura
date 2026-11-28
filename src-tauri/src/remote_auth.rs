@@ -220,7 +220,7 @@ pub(crate) async fn sign_in_suwayomi(
     // presents the Basic challenge before we send credentials to the API.
     let challenge_url = format!("{}/", base.as_str().trim_end_matches('/'));
     let challenge = client
-        .get(challenge_url)
+        .get(challenge_url.as_str())
         .send()
         .await
         .map_err(connection_error)?;
@@ -233,7 +233,8 @@ pub(crate) async fn sign_in_suwayomi(
         .lock()
         .map_err(|_| NOT_AVAILABLE)?
         .check_generation(generation)?;
-    let request = graphql_request(&client, url, LIBRARY_PROBE.into())
+    let request = client
+        .get(challenge_url.as_str())
         .basic_auth(username, Some(password))
         .build()
         .map_err(connection_error)?;
@@ -250,6 +251,11 @@ pub(crate) async fn sign_in_suwayomi(
     ) {
         return Err("Suwayomi rejected the username or password.".into());
     }
+    let response = graphql_request(&client, url, LIBRARY_PROBE.into())
+        .header(AUTHORIZATION, authorization.clone())
+        .send()
+        .await
+        .map_err(connection_error)?;
     if !response.status().is_success() {
         return Err("Suwayomi did not accept the protected library request.".into());
     }
