@@ -29,6 +29,7 @@ export function SourceRecoveryPanel({
     problem?.detail ||
     "The current source did not return usable data. This does not mean Yomikura or your whole library is broken.";
   const hints = getSourceRecoveryHints(problem);
+  const missingSource = problem?.kind === "source-missing";
 
   return (
     <section
@@ -80,11 +81,11 @@ export function SourceRecoveryPanel({
           {problem?.kind === "app-network" ? "Read saved chapters" : "Browse alternate sources"}
         </Link>
         <Link
-          to="/settings/connection"
+          to={missingSource ? "/extensions" : "/settings/connection"}
           className="yomi-button yomi-button-secondary justify-center"
         >
           <Settings className="h-4 w-4" />
-          Connection settings
+          {missingSource ? "Open Extensions" : "Connection settings"}
         </Link>
       </div>
     </section>

@@ -863,6 +863,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
           problem={pageProblem}
           title={pageProblem?.title || "Failed to load pages."}
           detail={pageProblem?.detail || "The chapter metadata or page list could not be loaded."}
+          searchedTitle={chapter?.manga?.title}
           onRetry={retryReaderLoad}
           retryLabel="Retry reader"
           className="bg-ink-950/90"

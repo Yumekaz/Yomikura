@@ -17,9 +17,13 @@ const require = createRequire(path.join(build.source, "package.json"));
 const { chromium, expect } = require("@playwright/test");
 const runtimes = candidate ? [{ version: '2.4.2373', sha256: 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217' }]
   : JSON.parse(await readFile(new URL("./server-runtimes.json", import.meta.url), "utf8"));
-for (const runtime of runtimes) await verifyRuntime(runtime);
+const mihon = candidate && process.env.YOMIKURA_MIHON_FIXTURE ? await import("../../scripts/fixtures/mihon-migration.mjs") : null;
+for (const runtime of runtimes) {
+  await verifyRuntime(runtime);
+  if (mihon) await verifyRuntime(runtime, mihon);
+}
 
-async function verifyRuntime({ version, sha256 }) {
+async function verifyRuntime({ version, sha256 }, migration) {
 const cache = process.env.SUWAYOMI_CACHE || path.join(checkoutRoot, ".cache/site-server-deps"); await mkdir(cache, { recursive: true });
 assert.match(version, /^\d+\.\d+\.\d+$/); assert.match(sha256, /^[a-f0-9]{64}$/);
 const jarName = `Suwayomi-Server-v${version}.jar`, expected = sha256;
@@ -37,12 +41,16 @@ if (!await stat(jar).catch(() => null) || await digest(jar) !== expected) {
 const parent = path.join(checkoutRoot, ".cache/web-guide-live"); await mkdir(parent, { recursive: true });
 const root = await mkdtemp(path.join(parent, `library-${version}-`));
 await cp(build.webRoot, path.join(root, "webUI"), { recursive: true });
-const chapter = path.join(root, "local/Web Guide Story/Chapter 1"); await mkdir(chapter, { recursive: true });
-await cp(path.join(build.source, "public/demo/moonlit-courier-page.webp"), path.join(chapter, "001.webp"));
-await cp(path.join(build.source, "public/demo/paper-garden-page.webp"), path.join(chapter, "002.webp"));
-await cp(path.join(build.source, "public/demo/moonlit-courier-page.webp"), path.join(chapter, "003.webp"));
-await cp(path.join(build.source, "public/demo/paper-garden-page.webp"), path.join(chapter, "004.webp"));
-await cp(path.join(build.source, "public/demo/moonlit-courier.webp"), path.join(root, "local/Web Guide Story/cover.webp"));
+if (migration) {
+  await migration.seedMihonLocalPages(root, build.source);
+} else {
+  const chapter = path.join(root, "local/Web Guide Story/Chapter 1"); await mkdir(chapter, { recursive: true });
+  await cp(path.join(build.source, "public/demo/moonlit-courier-page.webp"), path.join(chapter, "001.webp"));
+  await cp(path.join(build.source, "public/demo/paper-garden-page.webp"), path.join(chapter, "002.webp"));
+  await cp(path.join(build.source, "public/demo/moonlit-courier-page.webp"), path.join(chapter, "003.webp"));
+  await cp(path.join(build.source, "public/demo/paper-garden-page.webp"), path.join(chapter, "004.webp"));
+  await cp(path.join(build.source, "public/demo/moonlit-courier.webp"), path.join(root, "local/Web Guide Story/cover.webp"));
+}
 const log = createWriteStream(path.join(root, "server.log"));
 const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, "bin", process.platform === "win32" ? "java.exe" : "java") : "java";
 const origin = "http://127.0.0.1:4599";
@@ -83,6 +91,12 @@ try {
   await expect(page.getByText("Your library is connected. Next, choose your sources below.", { exact: true })).toBeVisible({ timeout: 30000 });
   await page.evaluate(() => navigator.serviceWorker.ready);
   await expect(page.getByText(/An app update is ready/)).toHaveCount(0);
+  if (migration) {
+    const result = { runtime: version, webZipSha256: build.sha256, ...await migration.verifyMihonRestore(page, origin, origin) };
+    await writeFile(path.join(root, "result.json"), JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result));
+    return;
+  }
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Add books", exact: true }).click();

@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { chromium, expect } from '@playwright/test';
 import { installStagedUpdate, startStagingFeed } from './fixtures/staging-updater.mjs';
+import { mihonFixture, seedMihonLocalPages, verifyMihonRestore } from './fixtures/mihon-migration.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.RUNNER_OS, 'Windows');
@@ -277,6 +278,12 @@ try {
   for await (const chunk of createReadStream(path.join(serverData, 'Suwayomi-Server-v2.4.2373.jar'))) jar.update(chunk);
   assert.equal(jar.digest('hex'), 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217');
   report.checks.push('The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
+
+  if (mihonFixture) {
+    await seedMihonLocalPages(serverData, process.cwd());
+    report.mihonMigration = await verifyMihonRestore(page, desktopOrigin, origin);
+    await page.goto(desktopOrigin + '/library');
+  }
 
   const chapter = path.join(serverData, 'local', 'First Reading', 'Chapter 1');
   await mkdir(chapter, { recursive: true });

@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       mihon_migration:
-        description: Export a disposable library with the pinned official Mihon APK
+        description: Test a backup exported by the pinned Mihon APK on Windows and web
         type: boolean
         default: false
       staging_updater:
@@ -58,7 +58,8 @@ jobs:
           sudo chown "$(id -u)" /dev/kvm
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-35;google_apis;x86_64"
-          "$sdk/sdkmanager" --install "$image"
+          "$sdk/sdkmanager" --install platform-tools "$image"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
           echo no | "$sdk/avdmanager" create avd --force --name yomikura-mihon --package "$image" --device pixel_7
           mkdir -p "$RUNNER_TEMP/mihon-backup"
           adb start-server
@@ -432,8 +433,8 @@ jobs:
 
   clean-setup-windows:
     name: ${{ inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in' || 'Clean Windows setup and first chapter' }}
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.clean_windows_run || (inputs.release_journey && needs.desktop-installer-windows.result == 'success')) }}
-    needs: desktop-installer-windows
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.clean_windows_run || (inputs.release_journey && needs.desktop-installer-windows.result == 'success' && (!inputs.mihon_migration || needs.mihon-backup.result == 'success'))) }}
+    needs: [desktop-installer-windows, mihon-backup]
     runs-on: windows-latest
     timeout-minutes: 24
     permissions:
@@ -489,11 +490,17 @@ jobs:
           foreach ($app in @('app.exe', 'Yomikura.exe')) {
             New-ItemProperty -Path $key -Name $app -Value '--remote-debugging-port=9237 --remote-debugging-address=127.0.0.1' -PropertyType String -Force | Out-Null
           }
+      - uses: actions/download-artifact@v4
+        if: inputs.mihon_migration && !inputs.clean_windows_run
+        with:
+          name: mihon-migration-backup
+          path: ${{ runner.temp }}/mihon-backup
       - name: Exercise the installed app without seeded Java or Suwayomi
         if: ${{ !(inputs.clean_windows_run && inputs.hosting_journey) }}
         run: node scripts/verify-clean-windows.mjs
         env:
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
+          YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration && !inputs.clean_windows_run && format('{0}/mihon-backup', runner.temp) || '' }}
       - name: Verify HTTPS remote access in the installed app
         if: inputs.clean_windows_run && inputs.hosting_journey
         timeout-minutes: 8
@@ -521,8 +528,8 @@ jobs:
 
   candidate-web:
     name: Candidate self-hosted web package
-    if: github.event_name == 'workflow_dispatch' && inputs.release_journey
-    needs: desktop-installer-windows
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.release_journey && needs.desktop-installer-windows.result == 'success' && (!inputs.mihon_migration || needs.mihon-backup.result == 'success') }}
+    needs: [desktop-installer-windows, mihon-backup]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -546,9 +553,15 @@ jobs:
           path: dist/
       - name: Package and extract the candidate web download
         run: node scripts/prepare-candidate-web.mjs
+      - uses: actions/download-artifact@v4
+        if: inputs.mihon_migration
+        with:
+          name: mihon-migration-backup
+          path: ${{ runner.temp }}/mihon-backup
       - name: Exercise the extracted candidate on real Suwayomi
         env:
           YOMIKURA_CANDIDATE_WEB: '1'
+          YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration && format('{0}/mihon-backup', runner.temp) || '' }}
         run: node website/scripts/live-web-guide.mjs
       - name: Preserve the matching web candidate and setup evidence
         if: always()

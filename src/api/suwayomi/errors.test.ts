@@ -10,6 +10,7 @@ describe("classifySourceProblem", () => {
     ["HTTP 403 forbidden", "access-denied"],
     ["HTTP 500 internal server error", "source-down"],
     ["HTTP 503 service unavailable", "source-down"],
+    ["Exception while fetching data (/fetchChapterPages): Source not installed: 4176279093936321841", "source-missing"],
   ])("maps %s to %s", (message, kind) => {
     expect(classifySourceProblem(new Error(message)).kind).toBe(kind);
   });
