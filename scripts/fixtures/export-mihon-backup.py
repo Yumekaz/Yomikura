@@ -176,8 +176,21 @@ def tap(*labels, scroll=False):
 
 
 def downloads():
+    def picker():
+        nodes = hierarchy()
+        return nodes if any(node.get("package", "").endswith(".documentsui") for node in nodes.iter("node")) else None
+
+    nodes = wait_for("Android file picker", picker)
+    if find_ui(nodes, SEED_NAME) or any(node.get("text", "").casefold() in ("download", "downloads")
+                                       and node.get("resource-id", "").endswith("/breadcrumb_text")
+                                       for node in nodes.iter("node")):
+        return
+    directory = find_ui(nodes, "Download")
+    if directory:
+        adb("shell", "input", "tap", *directory)
+        return
     tap("Show roots", "Open navigation drawer", "Open from", "com.google.android.documentsui:id/toolbar_nav")
-    tap("Downloads")
+    tap("Downloads", "Download")
 
 
 def export(output):
@@ -194,7 +207,7 @@ def export(output):
     for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         adb("shell", "settings", "put", "global", setting, "0")
     adb("install", "-g", str(apk), timeout=75)
-    adb("shell", "mkdir", "-p", f"/sdcard/Download/{FOLDER}")
+    adb("shell", "mkdir", "-p", f"/sdcard/Documents/{FOLDER}")
     seed = output.parent / SEED_NAME
     seed.write_bytes(make_seed())
     adb("push", str(seed), f"/sdcard/Download/{SEED_NAME}")
@@ -202,7 +215,7 @@ def export(output):
     print("Selecting the fixture storage folder in Mihon", flush=True)
     tap("Next")
     tap("Select a folder")
-    downloads()
+    tap("Documents")
     tap(FOLDER)
     tap("Use this folder")
     tap("Allow")
