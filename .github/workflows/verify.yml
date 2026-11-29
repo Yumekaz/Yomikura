@@ -31,6 +31,10 @@ on:
         description: Exercise unseeded Windows onboarding and the matching self-hosted web package
         type: boolean
         default: false
+      mihon_migration:
+        description: Export a disposable library with the pinned official Mihon APK
+        type: boolean
+        default: false
       staging_updater:
         description: Verify the signed candidate through a runner-only HTTPS update feed
         type: boolean
@@ -40,6 +44,49 @@ permissions:
   contents: read
 
 jobs:
+  mihon-backup:
+    name: Export a real Mihon backup
+    if: github.event_name == 'workflow_dispatch' && inputs.mihon_migration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v5
+      - name: Export and validate the Mihon fixture on Android
+        shell: bash
+        run: |
+          test -c /dev/kvm
+          sudo chown "$(id -u)" /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          "$sdk/sdkmanager" --install "$image"
+          echo no | "$sdk/avdmanager" create avd --force --name yomikura-mihon --package "$image" --device pixel_7
+          mkdir -p "$RUNNER_TEMP/mihon-backup"
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd yomikura-mihon -accel on -gpu swiftshader_indirect -no-window -no-audio -no-snapshot -no-boot-anim >"$RUNNER_TEMP/mihon-backup/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 180 adb wait-for-device
+          python3 scripts/fixtures/export-mihon-backup.py "$RUNNER_TEMP/mihon-backup"
+      - name: Preserve the verified fixture and its provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: mihon-migration-backup
+          path: |
+            ${{ runner.temp }}/mihon-backup/mihon-migration.tachibk
+            ${{ runner.temp }}/mihon-backup/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve disposable emulator diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mihon-export-diagnostics
+          path: |
+            ${{ runner.temp }}/mihon-backup/failed-ui.*
+            ${{ runner.temp }}/mihon-backup/emulator.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   frontend:
     name: Frontend
     if: ${{ !inputs.hosted_web_run && !inputs.clean_windows_run }}
