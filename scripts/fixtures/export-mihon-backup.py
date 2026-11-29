@@ -175,6 +175,21 @@ def tap(*labels, scroll=False):
     adb("shell", "input", "tap", *wait_for(" or ".join(labels), locate))
 
 
+def advance_onboarding(current, following):
+    def advance():
+        nodes = hierarchy()
+        if find_ui(nodes, following):
+            return True
+        if find_ui(nodes, current):
+            next_button = find_ui(nodes, "Next")
+            if next_button:
+                adb("shell", "input", "tap", *next_button)
+        return False
+
+    print(f"Android UI: {current} → {following}", flush=True)
+    wait_for(following, advance)
+
+
 def downloads():
     def picker():
         nodes = hierarchy()
@@ -213,14 +228,14 @@ def export(output):
     adb("push", str(seed), f"/sdcard/Download/{SEED_NAME}")
     adb("shell", "monkey", "-p", "app.mihon", "-c", "android.intent.category.LAUNCHER", "1")
     print("Selecting the fixture storage folder in Mihon", flush=True)
-    tap("Next")
+    advance_onboarding("Light", "Select a folder")
     tap("Select a folder")
     tap("Documents")
     tap(FOLDER)
     tap("Use this folder")
     tap("Allow")
-    tap("Next")
-    tap("Next")
+    advance_onboarding("Select a folder", "Install apps permission")
+    advance_onboarding("Install apps permission", "Get started")
     tap("Restore backup")
     wait_for("Data and storage settings", lambda: find_ui(hierarchy(), "Data and storage"))
     tap("Restore backup", scroll=True)
