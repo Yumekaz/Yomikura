@@ -32,9 +32,10 @@ on:
         type: boolean
         default: false
       mihon_migration:
-        description: Test a backup exported by the pinned Mihon APK on Windows and web
-        type: boolean
-        default: false
+        description: Export a pinned Mihon backup, with optional Windows and web restore verification
+        type: choice
+        options: ['off', export, verify]
+        default: 'off'
       staging_updater:
         description: Verify the signed candidate through a runner-only HTTPS update feed
         type: boolean
@@ -46,7 +47,7 @@ permissions:
 jobs:
   mihon-backup:
     name: Export a real Mihon backup
-    if: github.event_name == 'workflow_dispatch' && inputs.mihon_migration
+    if: github.event_name == 'workflow_dispatch' && (inputs.mihon_migration == 'export' || inputs.mihon_migration == 'verify')
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -97,7 +98,7 @@ jobs:
 
   frontend:
     name: Frontend
-    if: ${{ !inputs.hosted_web_run && !inputs.clean_windows_run }}
+    if: ${{ !inputs.hosted_web_run && !inputs.clean_windows_run && inputs.mihon_migration != 'export' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -165,7 +166,7 @@ jobs:
 
   desktop-windows:
     name: Desktop (Windows)
-    if: ${{ !inputs.hosted_web_run && !inputs.clean_windows_run }}
+    if: ${{ !inputs.hosted_web_run && !inputs.clean_windows_run && inputs.mihon_migration != 'export' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -203,7 +204,7 @@ jobs:
 
   desktop-installer-windows:
     name: Desktop installer (Windows)
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.hosted_web_run && !inputs.clean_windows_run)
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.hosted_web_run && !inputs.clean_windows_run && inputs.mihon_migration != 'export')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -309,7 +310,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Preserve the installer build's browser interface for migration
-        if: inputs.extension_migration || inputs.release_journey
+        if: inputs.extension_migration || inputs.release_journey || inputs.mihon_migration == 'verify'
         uses: actions/upload-artifact@v4
         with:
           name: yomikura-extension-migration-web
@@ -440,7 +441,7 @@ jobs:
 
   clean-setup-windows:
     name: ${{ inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in' || 'Clean Windows setup and first chapter' }}
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.clean_windows_run || (inputs.release_journey && needs.desktop-installer-windows.result == 'success' && (!inputs.mihon_migration || needs.mihon-backup.result == 'success'))) }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.clean_windows_run || ((inputs.release_journey || inputs.mihon_migration == 'verify') && needs.desktop-installer-windows.result == 'success' && (inputs.mihon_migration != 'verify' || needs.mihon-backup.result == 'success'))) }}
     needs: [desktop-installer-windows, mihon-backup]
     runs-on: windows-latest
     timeout-minutes: 24
@@ -498,7 +499,7 @@ jobs:
             New-ItemProperty -Path $key -Name $app -Value '--remote-debugging-port=9237 --remote-debugging-address=127.0.0.1' -PropertyType String -Force | Out-Null
           }
       - uses: actions/download-artifact@v4
-        if: inputs.mihon_migration && !inputs.clean_windows_run
+        if: inputs.mihon_migration == 'verify' && !inputs.clean_windows_run
         with:
           name: mihon-migration-backup
           path: ${{ runner.temp }}/mihon-backup
@@ -507,7 +508,7 @@ jobs:
         run: node scripts/verify-clean-windows.mjs
         env:
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
-          YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration && !inputs.clean_windows_run && format('{0}/mihon-backup', runner.temp) || '' }}
+          YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && !inputs.clean_windows_run && format('{0}/mihon-backup', runner.temp) || '' }}
       - name: Verify HTTPS remote access in the installed app
         if: inputs.clean_windows_run && inputs.hosting_journey
         timeout-minutes: 8
@@ -535,7 +536,7 @@ jobs:
 
   candidate-web:
     name: Candidate self-hosted web package
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.release_journey && needs.desktop-installer-windows.result == 'success' && (!inputs.mihon_migration || needs.mihon-backup.result == 'success') }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.release_journey || inputs.mihon_migration == 'verify') && needs.desktop-installer-windows.result == 'success' && (inputs.mihon_migration != 'verify' || needs.mihon-backup.result == 'success') }}
     needs: [desktop-installer-windows, mihon-backup]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -561,14 +562,14 @@ jobs:
       - name: Package and extract the candidate web download
         run: node scripts/prepare-candidate-web.mjs
       - uses: actions/download-artifact@v4
-        if: inputs.mihon_migration
+        if: inputs.mihon_migration == 'verify'
         with:
           name: mihon-migration-backup
           path: ${{ runner.temp }}/mihon-backup
       - name: Exercise the extracted candidate on real Suwayomi
         env:
           YOMIKURA_CANDIDATE_WEB: '1'
-          YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration && format('{0}/mihon-backup', runner.temp) || '' }}
+          YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && format('{0}/mihon-backup', runner.temp) || '' }}
         run: node website/scripts/live-web-guide.mjs
       - name: Preserve the matching web candidate and setup evidence
         if: always()

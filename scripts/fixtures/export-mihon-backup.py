@@ -140,8 +140,14 @@ def wait_for(description, check, seconds=40):
 
 
 def hierarchy():
-    adb("shell", "uiautomator", "dump", "/sdcard/yomikura-ui.xml")
-    return ElementTree.fromstring(adb("shell", "cat", "/sdcard/yomikura-ui.xml"))
+    try:
+        response = adb("shell", "uiautomator", "dump", "/sdcard/yomikura-ui.xml")
+        if "dumped to" in response:
+            return ElementTree.fromstring(adb("shell", "cat", "/sdcard/yomikura-ui.xml"))
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ElementTree.ParseError):
+        pass
+    # The accessibility root can briefly disappear while an activity opens.
+    return ElementTree.Element("hierarchy")
 
 
 def find_ui(nodes, *labels):
@@ -165,6 +171,7 @@ def tap(*labels, scroll=False):
             adb("shell", "input", "swipe", "520", "1380", "520", "575", "350")
         return bounds
 
+    print("Android UI: " + labels[0], flush=True)
     adb("shell", "input", "tap", *wait_for(" or ".join(labels), locate))
 
 
