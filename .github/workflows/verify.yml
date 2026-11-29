@@ -60,13 +60,20 @@ jobs:
           image="system-images;android-35;google_apis;x86_64"
           "$sdk/sdkmanager" --install platform-tools "$image"
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          echo no | "$sdk/avdmanager" create avd --force --name yomikura-mihon --package "$image" --device pixel_7
-          mkdir -p "$RUNNER_TEMP/mihon-backup"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/yomikura-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/mihon-backup"
+          echo no | "$sdk/avdmanager" create avd --force --name yomikura-mihon --path "$ANDROID_AVD_HOME/yomikura-mihon.avd" --package "$image" --device pixel_7
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx yomikura-mihon
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd yomikura-mihon -accel on -gpu swiftshader_indirect -no-window -no-audio -no-snapshot -no-boot-anim >"$RUNNER_TEMP/mihon-backup/emulator.log" 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-          timeout 180 adb wait-for-device
+          if ! timeout 120 adb wait-for-device; then
+            tail -50 "$RUNNER_TEMP/mihon-backup/emulator.log"
+            exit 1
+          fi
           python3 scripts/fixtures/export-mihon-backup.py "$RUNNER_TEMP/mihon-backup"
       - name: Preserve the verified fixture and its provenance
         uses: actions/upload-artifact@v4
