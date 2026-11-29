@@ -222,9 +222,11 @@ def export(output):
     for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         adb("shell", "settings", "put", "global", setting, "0")
     adb("install", "-g", str(apk), timeout=75)
-    adb("shell", "mkdir", "-p", f"/sdcard/Documents/{FOLDER}")
+    storage = f"/sdcard/Documents/{FOLDER}"
+    adb("shell", "mkdir", "-p", storage)
     seed = output.parent / SEED_NAME
     seed.write_bytes(make_seed())
+    adb("push", str(seed), f"{storage}/{SEED_NAME}")
     adb("push", str(seed), f"/sdcard/Download/{SEED_NAME}")
     adb("shell", "monkey", "-p", "app.mihon", "-c", "android.intent.category.LAUNCHER", "1")
     print("Selecting the fixture storage folder in Mihon", flush=True)
@@ -249,12 +251,11 @@ def export(output):
     print("Exporting through Mihon's Create backup screen", flush=True)
     tap("Create backup", scroll=True)
     tap("Create")
-    downloads()
     tap("Save")
     archive_path = wait_for("an archive written by Mihon", lambda: adb(
-        "shell", "find", "/sdcard/Download", "-maxdepth", "1", "-name", "app.mihon_*.tachibk",
+        "shell", "find", storage, "/sdcard/Download", "/sdcard/Documents", "-maxdepth", "1", "-name", "app.mihon_*.tachibk",
     ))
-    assert re.fullmatch(r"/sdcard/Download/app\.mihon_[\d_-]+\.tachibk", archive_path)
+    assert re.fullmatch(rf"/sdcard/(?:Download|Documents(?:/{FOLDER})?)/app\.mihon_[\d_-]+\.tachibk", archive_path)
     wait_for("Mihon's completed archive", lambda: len(adb("exec-out", "cat", archive_path, binary=True)) > 40)
     archive = adb("exec-out", "cat", archive_path, binary=True)
     verify_export(archive)
