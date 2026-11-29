@@ -106,9 +106,9 @@ def verify_export(archive):
     fields = backup_fields(gzip.decompress(archive))
     books = {entry[3][0].decode(): entry for entry in map(backup_fields, fields[1])}
     assert set(books) == {LOCAL_TITLE, MISSING_TITLE}, "Mihon export must contain both fixture books"
-    categories = {entry[1][0].decode(): entry[2][0] for entry in map(backup_fields, fields[2])}
+    categories = {entry[1][0].decode(): entry.get(2, [0])[0] for entry in map(backup_fields, fields[2])}
     assert set(categories) == set(CATEGORIES), "Mihon export lost the fixture categories"
-    sources = {entry[2][0]: entry[1][0].decode() for entry in map(backup_fields, fields[101])}
+    sources = {entry[2][0]: entry.get(1, [b""])[0].decode() for entry in map(backup_fields, fields[101])}
     assert sources[MISSING_ID] == MISSING_CATALOG, "Mihon export lost the missing source label"
     for title, expected_categories, source in (
         (LOCAL_TITLE, set(categories.values()), 0),
