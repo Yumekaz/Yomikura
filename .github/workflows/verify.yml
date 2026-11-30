@@ -23,6 +23,10 @@ on:
         description: Verify two-tab upgrade and rollback from the released web ZIP to hosted_web_run
         type: boolean
         default: false
+      web_asset_updates:
+        description: Test real offline shell upgrades when only a fixed-name asset changes
+        type: boolean
+        default: false
       extension_migration:
         description: Verify a populated extension library against the Suwayomi hotfix
         type: boolean
@@ -138,6 +142,26 @@ jobs:
           retention-days: 7
       - name: Install browser for interaction tests
         run: pnpm exec playwright install --with-deps chromium
+      - name: Verify asset-only updates with real web ZIPs
+        if: inputs.web_asset_updates
+        env:
+          YOMIKURA_TEST_WEB_SHELL_UPDATES: '1'
+        run: |
+          node scripts/prepare-web-shell-fixtures.mjs
+          pnpm exec playwright test tests/e2e/pwa-offline.spec.ts --grep 'asset-only deployment' --output .cache/web-shell-update/browser
+      - name: Preserve asset-only web update evidence
+        if: always() && inputs.web_asset_updates
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-shell-update-evidence
+          path: |
+            .cache/web-shell-update/builds.json
+            .cache/web-shell-update/*.zip
+            .cache/web-shell-update/*.sha256
+            .cache/web-shell-update/browser/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
       - name: Check chapter menu focus and positioning
         run: pnpm exec playwright test tests/e2e/reading-controls.spec.ts --grep "chapter actions remain inside the viewport"
       - name: Check offline reader continuity after completion
