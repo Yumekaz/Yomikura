@@ -1,6 +1,7 @@
 import { rememberedLibrary } from "./librarySession";
 import { normalizeCacheServerUrl } from "./offlineCache";
 import { pendingLibraryRestore } from "./restoreIdentity";
+import { openDeviceDatabase } from "./deviceDatabase";
 
 // Metadata is independent of downloaded page bytes. A listing never grants
 // permission to open an unsaved chapter, replay a mutation or trust another DB.
@@ -11,11 +12,10 @@ export function isMetadataSnapshot(value: unknown) { return !!value && typeof va
 export function metadataScope(server: string, marker = rememberedLibrary(server)?.marker) {
   return marker && !pendingLibraryRestore(server) ? JSON.stringify([normalizeCacheServerUrl(server), marker]) : undefined;
 }
-async function database() {
-  return new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open(DB, 1);
-    open.onupgradeneeded = () => { open.result.createObjectStore("snapshots", { keyPath: "key" }); open.result.createObjectStore("covers", { keyPath: "key" }); };
-    open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error);
+function database() {
+  return openDeviceDatabase(DB, 1, (db) => {
+    db.createObjectStore("snapshots", { keyPath: "key" });
+    db.createObjectStore("covers", { keyPath: "key" });
   });
 }
 async function read<T>(store: string, key: string): Promise<T | undefined> {

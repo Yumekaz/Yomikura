@@ -1,6 +1,7 @@
 import { chapterIdentityMatches, type ChapterProgressIdentity, type ProgressBackend } from "./backendIdentity";
 import { rememberedLibrary } from "./librarySession";
 import { assertManagedDeviceDataAddress } from "./managedLibraryLocations";
+import { openDeviceDatabase } from "./deviceDatabase";
 
 export const PROGRESS_CHANGED_EVENT = "yomikura-progress-changed";
 const DATABASE = "yomikura-progress";
@@ -66,27 +67,17 @@ export function progressChanged(backend: ProgressBackend, kind: "queued" | "chan
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(PROGRESS_CHANGED_EVENT, { detail: { backendKey: backend.key, kind } }));
 }
 
-async function openProgressDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 2);
-    request.onupgradeneeded = (event) => {
-      const db = request.result;
-      if (event.oldVersion < 1) {
-        const heads = db.createObjectStore("heads", { keyPath: "entityKey" });
-        heads.createIndex("backend", "backend.key");
-        const operations = db.createObjectStore("operations", { keyPath: "sequence", autoIncrement: true });
-        operations.createIndex("backend", "backend.key");
-        operations.createIndex("entity", "entityKey");
-        db.createObjectStore("leases", { keyPath: "key" });
-      }
-      db.createObjectStore("recovered");
-    };
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("Close other Yomikura tabs to open progress storage."));
-    request.onsuccess = () => {
-      request.result.onversionchange = () => request.result.close();
-      resolve(request.result);
-    };
+function openProgressDB() {
+  return openDeviceDatabase(DATABASE, 2, (db, oldVersion) => {
+    if (oldVersion < 1) {
+      const heads = db.createObjectStore("heads", { keyPath: "entityKey" });
+      heads.createIndex("backend", "backend.key");
+      const operations = db.createObjectStore("operations", { keyPath: "sequence", autoIncrement: true });
+      operations.createIndex("backend", "backend.key");
+      operations.createIndex("entity", "entityKey");
+      db.createObjectStore("leases", { keyPath: "key" });
+    }
+    db.createObjectStore("recovered");
   });
 }
 

@@ -1,5 +1,6 @@
 import { rememberedLibrary } from "./librarySession";
 import { assertManagedDeviceDataAddress } from "./managedLibraryLocations";
+import { openDeviceDatabase } from "./deviceDatabase";
 export type CachedPageTiles = { index: number; width: number; height: number; tiles: { url: string; height: number }[] };
 export const cachedPageUrls = (chapter: CachedChapter) => [...chapter.cachedUrls, ...(chapter.pageTiles ?? []).flatMap((page) => page.tiles.map((tile) => tile.url))];
 export interface CachedChapter {
@@ -97,30 +98,24 @@ export const belongsToLibrary = (record: { libraryId?: string }, server: string,
 const storedKey = (server: string, id: number, demo: boolean, libraryId?: string) => getChapterCacheKey(server, id, demo, libraryId ?? "");
 
 export function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => { request.result.onversionchange = () => request.result.close(); resolve(request.result); };
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        const store = db.createObjectStore(STORE_NAME, { keyPath: "cacheKey" });
-        store.createIndex("serverBaseUrl", "serverBaseUrl", { unique: false });
-        store.createIndex("id", "id", { unique: false });
-        store.createIndex("mangaId", "mangaId", { unique: false });
-      }
-      if (!db.objectStoreNames.contains(HISTORY_STORE_NAME)) {
-        const historyStore = db.createObjectStore(HISTORY_STORE_NAME, { keyPath: "historyKey" });
-        historyStore.createIndex("serverBaseUrl", "serverBaseUrl", { unique: false });
-        historyStore.createIndex("readAt", "readAt", { unique: false });
-        historyStore.createIndex("mangaId", "mangaId", { unique: false });
-      }
-      if (!db.objectStoreNames.contains(DOWNLOAD_JOB_STORE_NAME)) {
-        const downloadStore = db.createObjectStore(DOWNLOAD_JOB_STORE_NAME, { keyPath: "jobKey" });
-        downloadStore.createIndex("serverBaseUrl", "serverBaseUrl", { unique: false });
-        downloadStore.createIndex("updatedAt", "updatedAt", { unique: false });
-      }
-    };
+  return openDeviceDatabase(DB_NAME, DB_VERSION, (db) => {
+    if (!db.objectStoreNames.contains(STORE_NAME)) {
+      const store = db.createObjectStore(STORE_NAME, { keyPath: "cacheKey" });
+      store.createIndex("serverBaseUrl", "serverBaseUrl", { unique: false });
+      store.createIndex("id", "id", { unique: false });
+      store.createIndex("mangaId", "mangaId", { unique: false });
+    }
+    if (!db.objectStoreNames.contains(HISTORY_STORE_NAME)) {
+      const historyStore = db.createObjectStore(HISTORY_STORE_NAME, { keyPath: "historyKey" });
+      historyStore.createIndex("serverBaseUrl", "serverBaseUrl", { unique: false });
+      historyStore.createIndex("readAt", "readAt", { unique: false });
+      historyStore.createIndex("mangaId", "mangaId", { unique: false });
+    }
+    if (!db.objectStoreNames.contains(DOWNLOAD_JOB_STORE_NAME)) {
+      const downloadStore = db.createObjectStore(DOWNLOAD_JOB_STORE_NAME, { keyPath: "jobKey" });
+      downloadStore.createIndex("serverBaseUrl", "serverBaseUrl", { unique: false });
+      downloadStore.createIndex("updatedAt", "updatedAt", { unique: false });
+    }
   });
 }
 

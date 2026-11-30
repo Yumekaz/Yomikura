@@ -1,6 +1,7 @@
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { rememberedLibrary } from "../../api/suwayomi/librarySession";
 import { assertManagedDeviceDataAddress } from "../../api/suwayomi/managedLibraryLocations";
+import { openDeviceDatabase } from "../../api/suwayomi/deviceDatabase";
 export const BOOK_NOTE_KEY = "yomikura.notes.v1";
 export interface BookNoteDraft { key: string; value: string; base: string | null; revision: string; pending: boolean }
 export const bookNoteScope = (backend: ProgressBackend, mangaId: number, title: string) => {
@@ -11,8 +12,7 @@ export function remoteNote(meta: { key: string; value: string }[]) { return meta
 export function noteHasConflict(draft: Pick<BookNoteDraft, "base" | "value">, remote: string) { return remote !== draft.value && (draft.base === null ? remote !== "" : remote !== draft.base); }
 
 async function noteTransaction<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => Promise<T>) {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open("yomikura-book-notes", 1); request.onupgradeneeded = () => request.result.createObjectStore("notes", { keyPath: "key" }); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
-  db.onversionchange = () => db.close();
+  const db = await openDeviceDatabase("yomikura-book-notes", 1, (db) => db.createObjectStore("notes", { keyPath: "key" }));
   const tx = db.transaction("notes", mode);
   const done = new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error ?? new Error("Note storage could not be written.")); });
   try { const result = await work(tx.objectStore("notes")); await done; return result; } catch (error) { try { tx.abort(); } catch { /* Already settled. */ } await done.catch(() => undefined); throw error; } finally { db.close(); }

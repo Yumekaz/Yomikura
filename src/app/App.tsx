@@ -5,6 +5,7 @@ import { FeedbackProvider } from "../components/ui/FeedbackProvider";
 import { NavigationScroll } from "./NavigationScroll";
 import { BookNavigation } from "./BookNavigation";
 import { PrivacyGuard } from "../components/PrivacyGuard";
+import { useBlockedStorageUpgrades } from "../api/suwayomi/deviceDatabase";
 
 const AppShell = lazy(() => import("../components/layout/AppShell"));
 const SettingsPage = lazy(() => import("../pages/SettingsPage"));
@@ -49,10 +50,15 @@ function ReadingRoute({ parameter, children }: { parameter: "mangaId" | "chapter
 }
 
 function App() {
+  const storageWaiting = useBlockedStorageUpgrades((count) => count > 0);
   return (
     <QueryClientProvider client={queryClient}>
       <NavigationScroll />
       <PrivacyGuard><FeedbackProvider><BookNavigation>
+      {storageWaiting && <aside className="yomi-content-surface fixed inset-x-4 bottom-24 z-50 mx-auto max-w-lg p-4 text-sm" role="status" aria-label="Saved data update">
+        <strong>Saved data update is waiting</strong>
+        <p>Close your other Yomikura tabs or windows. The update will continue here.</p>
+      </aside>}
       <Suspense fallback={<div className="yomi-route-loading"><span className="yomi-skeleton h-8 w-40" /><span className="yomi-skeleton h-24 w-full" /></div>}>
       <Routes>
         <Route path="/" element={<Navigate to="/library" replace />} />

@@ -3,6 +3,7 @@ import { normalizeCacheServerUrl } from "./offlineCache";
 import { progressBackend } from "./backendIdentity";
 import { captureNoteExport, parseNoteExport } from "../../features/manga/notePortability";
 import { validLibraryMarker } from "./libraryIdentity";
+import { openDeviceDatabase } from "./deviceDatabase";
 
 export const MAX_LIBRARY_BACKUP_BYTES = 512 * 1024 * 1024;
 export const BACKUPS_CHANGED_EVENT = "yomikura-library-backups-changed";
@@ -112,16 +113,10 @@ function changed(serverBaseUrl: string) {
   }
 }
 
-async function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      const store = request.result.createObjectStore(STORE, { keyPath: "id" });
-      store.createIndex("serverBaseUrl", "serverBaseUrl");
-    };
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new LibraryBackupError("Close other Yomikura tabs so backup storage can open."));
-    request.onsuccess = () => resolve(request.result);
+function openDB() {
+  return openDeviceDatabase(DB_NAME, 1, (db) => {
+    const store = db.createObjectStore(STORE, { keyPath: "id" });
+    store.createIndex("serverBaseUrl", "serverBaseUrl");
   });
 }
 

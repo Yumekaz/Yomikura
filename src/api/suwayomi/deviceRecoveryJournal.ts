@@ -1,4 +1,5 @@
 import type { RecoveryPreferences } from "../../stores/recoveryPreferences";
+import { openDeviceDatabase } from "./deviceDatabase";
 
 export type RecoveryJob = {
   id: string;
@@ -19,10 +20,7 @@ function request<T>(operation: IDBRequest<T>) {
 }
 
 async function transact<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => Promise<T>) {
-  const open = indexedDB.open("yomikura-device-recovery", 1);
-  open.onupgradeneeded = () => open.result.createObjectStore("staged");
-  const db = await request(open);
-  db.onversionchange = () => db.close();
+  const db = await openDeviceDatabase("yomikura-device-recovery", 1, (db) => db.createObjectStore("staged"));
   const tx = db.transaction("staged", mode, { durability: "strict" });
   const done = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
