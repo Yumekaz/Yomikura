@@ -122,7 +122,7 @@ async function writeDraft(page, bookPath, value) {
 // Live WebUI normally downloads to Suwayomi. Seed one existing portable
 // device copy with real page bytes to test browser storage and offline reading.
 async function seedDeviceCopy(page, chapter, hashes) {
-  await page.evaluate(async ({ chapter, hashes }) => {
+  return page.evaluate(async ({ chapter, hashes, title }) => {
     const marker = JSON.parse(localStorage.getItem('yomikura-library-sessions-v1'))[location.origin]?.marker;
     if (!marker) throw new Error('The fixture needs a verified library identity');
     const cache = await caches.open('yomikura-page-cache');
@@ -152,15 +152,16 @@ async function seedDeviceCopy(page, chapter, hashes) {
         tx.onabort = tx.onerror = () => reject(tx.error);
         tx.objectStore('chapters').put({
           ...chapter, serverBaseUrl: location.origin, libraryId: marker, isDemo: false,
-          cacheKey: `${location.origin}::${chapter.id}::library:${marker}`, mangaTitle: 'Web Upgrade Story',
+          cacheKey: `${location.origin}::${chapter.id}::library:${marker}`, mangaTitle: title,
           pages, cachedUrls: pages, pageCount: pages.length, totalSizeBytes, cachedAt: Date.now(),
         });
       });
     } finally { db.close(); }
-  }, { chapter, hashes });
+    return pages;
+  }, { chapter, hashes, title });
 }
 
-async function expectOffline(page, readerPath, number, expected) {
+async function expectOffline(page, readerPath, number, deviceCopy) {
   await context.setOffline(true);
   try {
     await page.goto(origin + readerPath);
@@ -173,7 +174,17 @@ async function expectOffline(page, readerPath, number, expected) {
       return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
         (value) => value.toString(16).padStart(2, '0')).join('');
     });
-    assert.equal(hash, expected, 'The offline reader must show the original saved bytes');
+    assert.equal(hash, deviceCopy.hashes[number - 1], 'The offline reader must show the original saved bytes');
+    const savedHashes = await page.evaluate(async (urls) => {
+      const cache = await caches.open('yomikura-page-cache');
+      return Promise.all(urls.map(async (url) => {
+        const file = await cache.match(url);
+        if (!file) return null;
+        const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+        return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('');
+      }));
+    }, deviceCopy.pages);
+    assert.deepEqual(savedHashes, deviceCopy.hashes, 'All saved page bytes must survive');
     assert.equal(await page.evaluate(async () =>
       (await (await caches.open('unrelated-web-upgrade-fixture')).match('/fixture'))?.text()), 'preserve');
   } finally { await context.setOffline(false); }
@@ -242,7 +253,7 @@ try {
   const chapterState = async () => (await graphql('query($id:Int!){chapter(id:$id){id name mangaId sourceOrder chapterNumber lastPageRead isRead}}', { id: chapterId })).chapter;
   await first.getByRole('button', { name: 'Go to page 3', exact: true }).click();
   await expect.poll(async () => (await chapterState()).lastPageRead).toBe(2);
-  await seedDeviceCopy(first, await chapterState(), hashes);
+  const deviceCopy = { pages: await seedDeviceCopy(first, await chapterState(), hashes), hashes };
   await writeDraft(first, bookPath, originalNote);
   await first.goto(origin + '/settings/theme');
   await first.getByRole('button', { name: 'Light', exact: true }).click();
@@ -255,19 +266,21 @@ try {
   report.checks.push('The released ZIP created a real Suwayomi library entry, acknowledged page 3, and saved a draft and light theme.');
 
   const [updated, updatedReader] = await replaceOpenTabs(jar, released, candidate, [first, second], readerPath, 3, 'upgrade');
-  await expect(updated.getByRole('link', { name: title, exact: true })).toBeVisible();
+  await expect(updated.getByRole('link', { name: title, exact: true }).first()).toBeVisible();
   await expect(updated.locator('html')).toHaveClass(/light-theme/);
   await expect(await openNote(updated, bookPath)).toHaveValue(originalNote);
-  await expectOffline(updatedReader, readerPath, 3, hashes[2]);
-  report.checks.push('Upgrade prompted while both released tabs remained usable. Both reopened on the candidate with the draft, theme and byte-identical page 3 available offline.');
+  await expectOffline(updatedReader, readerPath, 3, deviceCopy);
+  report.checks.push('Upgrade prompted while both released tabs remained usable. Both reopened on the candidate with the draft, theme and all four original saved page hashes. The offline reader resumed on page 3.');
 
   await writeDraft(updated, bookPath, newerNote);
+  await updatedReader.goto(origin + readerPath);
+  await expect(pageImage(updatedReader, 3)).toHaveCSS('opacity', '1');
   await updatedReader.getByRole('button', { name: 'Go to page 2', exact: true }).click();
   await expect.poll(async () => (await chapterState()).lastPageRead).toBe(1);
   const [rolledBack, restoredReader] = await replaceOpenTabs(jar, candidate, released, [updated, updatedReader], readerPath, 2, 'rollback');
   await expect(await openNote(rolledBack, bookPath)).toHaveValue(newerNote);
   await expect(rolledBack.locator('html')).toHaveClass(/light-theme/);
-  await expectOffline(restoredReader, readerPath, 2, hashes[1]);
+  await expectOffline(restoredReader, readerPath, 2, deviceCopy);
   assert.equal((await chapterState()).lastPageRead, 1);
   report.checks.push('Rollback prompted and returned both tabs to the published ZIP with the newer draft, same theme and byte-identical page 2 available offline.');
   report.result = 'PASS';
