@@ -32,11 +32,11 @@ jobs:
     name: Frontend
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -57,7 +57,7 @@ jobs:
       - name: Check production bundle budget
         run: pnpm run check:bundle
       - name: Preserve GitHub-built browser preview
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: yomikura-web-preview
           path: dist/
@@ -75,7 +75,7 @@ jobs:
         run: pnpm run test:e2e
       - name: Preserve demo visual review screens
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: beta-visual-review
           path: |
@@ -88,7 +88,7 @@ jobs:
           retention-days: 7
       - name: Preserve browser failure evidence
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-failure-evidence
           path: test-results/
@@ -99,11 +99,11 @@ jobs:
     name: Desktop (Windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -111,7 +111,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -137,11 +137,11 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -150,12 +150,12 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: installer
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
       - name: Cache current and baseline Suwayomi JARs
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/yomikura-smoke-deps
           key: ${{ runner.os }}-suwayomi-smoke-${{ hashFiles('scripts/smoke-test-installer.ps1') }}
@@ -217,7 +217,7 @@ jobs:
           node scripts/verify-library-identity.mjs "--jar=$backendJar" "--java=$javaBinary" "--candidate-jar=$candidateJar" "--candidate-version=$candidateVersion"
       - name: Preserve live identity evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: library-identity-live-evidence
           path: .cache/library-identity-live/**/*.log
@@ -225,7 +225,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: yomikura-windows-installer
           path: src-tauri/target/release/bundle/nsis/*.exe
@@ -233,7 +233,7 @@ jobs:
           retention-days: 7
       - name: Upload the candidate's Tauri signature
         if: inputs.staging_updater
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: yomikura-windows-updater-signature
           path: src-tauri/target/release/bundle/nsis/*-setup.exe.sig
@@ -241,7 +241,7 @@ jobs:
           retention-days: 7
       - name: Preserve the installer build's browser interface for migration
         if: inputs.extension_migration || inputs.release_journey
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: yomikura-extension-migration-web
           path: dist/
@@ -255,25 +255,25 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 24
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install chromium
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-migration-installer
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-extension-migration-web
           path: dist/
@@ -301,7 +301,7 @@ jobs:
           YOMIKURA_PRIVATE_JAVA: ${{ steps.private-runtime.outputs.java_home }}
       - name: Preserve original-fixture evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: extension-migration-evidence
           path: |
@@ -319,20 +319,20 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-candidate-installer
@@ -357,7 +357,7 @@ jobs:
           node scripts/released-windows-upgrade.mjs
       - name: Preserve candidate upgrade evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: candidate-upgrade-evidence
           path: |
@@ -376,16 +376,16 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 24
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-clean-installer
@@ -401,7 +401,7 @@ jobs:
         run: node scripts/verify-clean-windows.mjs
       - name: Preserve clean setup evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: clean-windows-evidence
           path: .cache/clean-windows/
@@ -416,21 +416,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-extension-migration-web
           path: dist/
@@ -442,7 +442,7 @@ jobs:
         run: node website/scripts/live-web-guide.mjs
       - name: Preserve the matching web candidate and setup evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: candidate-web-evidence
           path: |
@@ -464,11 +464,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -477,16 +477,16 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: installer
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-signed-installer
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-windows-updater-signature
           path: ${{ runner.temp }}/yomikura-signed-installer
@@ -513,7 +513,7 @@ jobs:
           node scripts/verify-clean-windows.mjs
       - name: Preserve signed-update evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: staging-updater-evidence
           path: .cache/clean-windows/
