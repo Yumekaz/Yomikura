@@ -17,10 +17,11 @@ export function LocalImportSection() {
     queryFn: ({ signal }) => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { signal, libraryId: backend.libraryId ?? null }, "live").GetServerSettings() });
   const localSourcePath = settings.data?.settings?.localSourcePath ?? "";
   const destination = useQuery({ queryKey: ["managed-import-target", backend.key, localSourcePath], enabled: isTauri() && !mockMode && settings.isSuccess,
-    queryFn: async () => { const { invoke } = await import("@tauri-apps/api/core"); return invoke<string | null>("get_local_import_target", { serverBaseUrl: backend.serverBaseUrl, reportedPath: localSourcePath }); }, retry: false });
-  const serverDirectory = destination.data || localSourcePath || (settings.isSuccess ? "The local folder in Suwayomi’s data directory" : "Check the Local source directory in Suwayomi.");
+    queryFn: async () => { const { invoke } = await import("@tauri-apps/api/core"); return invoke<{ path: string; supportsEpub: boolean } | null>("get_local_import_target", { serverBaseUrl: backend.serverBaseUrl, reportedPath: localSourcePath }); }, retry: false });
+  const supportsEpub = destination.data?.supportsEpub ?? false;
+  const serverDirectory = destination.data?.path || localSourcePath || (settings.isSuccess ? "The local folder in Suwayomi’s data directory" : "Check the Local source directory in Suwayomi.");
   const applyFiles = (files: File[]) => {
-    try { validateImportSelection(files); setSelectedFiles(files); setMessage(""); setStatus("idle");
+    try { validateImportSelection(files, supportsEpub); setSelectedFiles(files); setMessage(""); setStatus("idle");
       if (!mangaTitle) setMangaTitle(files[0].name.replace(/\.[^.]+$/, "").replace(/[-_]ch(?:apter)?\s*\d+/i, "").trim());
     } catch (error) { setSelectedFiles([]); setStatus("error"); setMessage(error instanceof Error ? error.message : "Archive selection is invalid."); }
   };
@@ -29,7 +30,7 @@ export function LocalImportSection() {
     const captured = backend; const title = mangaTitle.trim(); const files = selectedFiles; const reportedPath = localSourcePath;
     setStatus("importing"); setMessage("");
     try {
-      validateImportSelection(files);
+      validateImportSelection(files, supportsEpub);
       const archives = [];
       for (const file of files) {
         const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
@@ -48,12 +49,12 @@ export function LocalImportSection() {
   if (mockMode) return <section className="yomi-surface p-6"><h2 className="text-lg font-semibold text-white">Local archive import</h2><p className="mt-2 text-sm text-slate-400">Connect a server to import your archives. The demo sandbox contains sample titles.</p></section>;
   return <section className="rounded-md border border-white/10 bg-ink-900 p-6 shadow-panel" aria-labelledby="local-import-heading">
     <h2 id="local-import-heading" className="flex items-center gap-2 text-lg font-semibold text-white"><FolderOpen className="h-5 w-5 text-yomi-jade" />Local archive import</h2>
-    <p className="mt-2 text-sm text-slate-400">Read image folders, CBZ/ZIP and image-based EPUBs. For CBR/RAR, 7z or tar, extract the images into a chapter folder or make a CBZ.</p>
+    <p className="mt-2 text-sm text-slate-400">Read image folders or CBZ/ZIP. For CBR/RAR, 7z or tar, extract the images first. Image-based EPUB support depends on the server.</p>
     {settings.isLoading ? <p role="status" className="mt-4 text-sm text-slate-400">Checking the server's Local source directory…</p> : <div className="mt-4 rounded-lg border border-white/5 bg-ink-950/40 p-3 text-sm text-slate-300"><strong>Directory on the server</strong><p className="mt-1 break-all font-mono text-xs">{serverDirectory}</p></div>}
     {destination.data ? <form onSubmit={importFiles} className="mt-5 max-w-xl space-y-4">
-      <p className="text-sm text-slate-400">This app owns the running local engine and has verified its import directory. Up to 128 MiB per archive and 256 MiB per batch.</p>
+      <p className="text-sm text-slate-400">Up to 128 MiB per archive and 256 MiB per batch. {supportsEpub ? "Image-based EPUBs can be copied here." : "For EPUBs, extract the images into a chapter folder or make a CBZ."}</p>
       <label className="block text-sm text-slate-300">Manga title<input className="yomi-field mt-2 w-full" required value={mangaTitle} onChange={(event) => setMangaTitle(event.target.value)} disabled={status === "importing"} /></label>
-      <label className="block text-sm text-slate-300">Archive files<input className="yomi-field mt-2 w-full" type="file" multiple accept=".cbz,.zip,.epub" disabled={status === "importing"} onChange={(event) => { applyFiles(Array.from(event.target.files ?? [])); event.currentTarget.value = ""; }} /></label>
+      <label className="block text-sm text-slate-300">Archive files<input className="yomi-field mt-2 w-full" type="file" multiple accept={supportsEpub ? ".cbz,.zip,.epub" : ".cbz,.zip"} disabled={status === "importing"} onChange={(event) => { applyFiles(Array.from(event.target.files ?? [])); event.currentTarget.value = ""; }} /></label>
       {selectedFiles.length > 0 && <p className="text-xs text-slate-400">{selectedFiles.map((file) => file.name).join(", ")}</p>}
       <button type="submit" className="yomi-button yomi-button-primary" disabled={status === "importing" || !selectedFiles.length || !mangaTitle.trim()}>{status === "importing" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{status === "importing" ? "Copying archives…" : "Import to Local source"}</button>
     </form> : <p className="mt-5 text-sm text-slate-300">Copy files on the computer running Suwayomi using the steps below.</p>}

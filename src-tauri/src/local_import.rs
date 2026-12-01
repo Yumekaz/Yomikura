@@ -18,6 +18,13 @@ pub(crate) struct ImportResult {
     error: Option<String>,
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LocalImportTarget {
+    path: String,
+    supports_epub: bool,
+}
+
 fn valid_component(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").to_uppercase();
     !name.is_empty()
@@ -167,6 +174,12 @@ fn validate_archives(
                 archive.name
             ));
         }
+        if cfg!(windows) && extension == "epub" {
+            return Err(format!(
+                "Extract the images from {} into a chapter folder or create a CBZ from them.",
+                archive.name
+            ));
+        }
         let supported = matches!(extension.as_str(), "cbz" | "zip" | "epub")
             && (archive.bytes.starts_with(b"PK\x03\x04")
                 || archive.bytes.starts_with(b"PK\x05\x06"));
@@ -244,14 +257,19 @@ pub(crate) fn get_local_import_target(
     state: State<'_, BackendState>,
     server_base_url: String,
     reported_path: String,
-) -> Result<Option<String>, String> {
+) -> Result<Option<LocalImportTarget>, String> {
     let mut lock = state
         .backend
         .lock()
         .map_err(|_| "Local engine state is unavailable.")?;
     match lock.as_mut() {
-        Some(running) => Ok(verified_target(running, &server_base_url, &reported_path)?
-            .map(|path| path.to_string_lossy().into_owned())),
+        Some(running) => {
+            let target = verified_target(running, &server_base_url, &reported_path)?;
+            Ok(target.map(|path| LocalImportTarget {
+                path: path.to_string_lossy().into_owned(),
+                supports_epub: !cfg!(windows),
+            }))
+        }
         None => Ok(None),
     }
 }
@@ -348,6 +366,12 @@ mod tests {
             assert!(error.contains(version));
             assert!(!root.join("Title").exists());
         }
+    }
+    #[test]
+    fn follows_the_managed_servers_epub_support() {
+        let root = root();
+        let result = validate_archives(&root, "Title", &[archive("Chapter 1.epub")]);
+        assert_eq!(result.is_ok(), !cfg!(windows));
     }
     #[test]
     fn rejects_path_and_windows_reserved_components() {

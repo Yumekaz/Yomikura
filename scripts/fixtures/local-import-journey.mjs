@@ -16,8 +16,9 @@ export async function verifyLocalImport({ page, appOrigin, backend, rootDir, sou
 
   const title = 'Local Import Story';
   const destination = path.join(rootDir, 'local', title);
-  const accepted = ['Chapter 01.cbz', 'Chapter 03.epub'];
-  const rarArchives = ['Chapter 02.cbr', 'Chapter 05.rar'];
+  const epub = 'Chapter 03.epub';
+  const accepted = ['Chapter 01.cbz', 'Chapter 02.zip'];
+  if (!desktop) accepted.push(epub);
   const files = accepted.map((name) => path.join(fixtures, name));
   await page.goto(appOrigin + '/settings/advanced');
   const importer = page.getByRole('region', { name: 'Local archive import', exact: true });
@@ -33,7 +34,8 @@ export async function verifyLocalImport({ page, appOrigin, backend, rootDir, sou
       await submit.click();
     };
     await expect(picker).toBeEnabled({ timeout: 30000 });
-    for (const name of rarArchives) {
+    await expect(picker).toHaveAttribute('accept', '.cbz,.zip');
+    for (const name of ['Chapter 02.cbr', 'Chapter 05.rar', epub]) {
       await picker.setInputFiles([files[0], path.join(fixtures, name)]);
       await expect(importer.getByRole('alert').filter({ hasText: name })).toContainText('Extract the images into a chapter folder');
       await expect(submit).toBeDisabled();
@@ -62,6 +64,13 @@ export async function verifyLocalImport({ page, appOrigin, backend, rootDir, sou
   const firstPage = path.join(artwork, 'paper-garden-page.webp');
   await copyFile(firstPage, path.join(folder, '001.webp'));
   await copyFile(path.join(artwork, 'moonlit-courier-page.webp'), path.join(folder, '002.webp'));
+  if (desktop) {
+    const epubFolder = path.join(destination, 'Chapter 03');
+    await mkdir(epubFolder);
+    for (const name of ['001.webp', '002.webp']) {
+      await copyFile(path.join(fixtures, 'epub-pages', name), path.join(epubFolder, name));
+    }
+  }
   const expectedPage = sha256(await readFile(firstPage));
 
   await page.goto(appOrigin + '/library');
@@ -70,7 +79,7 @@ export async function verifyLocalImport({ page, appOrigin, backend, rootDir, sou
   await page.getByRole('link', { name: title, exact: true }).click({ timeout: 45000 });
   const book = page.url();
   const pageHashes = {};
-  for (const number of ['01', '03', '04']) {
+  for (const number of ['01', '02', '03', '04']) {
     await page.goto(book);
     await page.getByRole('link', { name: new RegExp(`^Chapter ${number}\\b`) }).click({ timeout: 30000 });
     const image = page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 1', exact: true });
@@ -87,7 +96,8 @@ export async function verifyLocalImport({ page, appOrigin, backend, rootDir, sou
   }
   return {
     archiveHashes, pageHashes,
-    rarFallback: desktop ? 'RAR4 and RAR5 batches rejected before writing. Folder and CBZ alternatives displayed the original page.' : 'Server folder instructions explained converting RAR. Folder and CBZ alternatives displayed the original page.',
+    rarFallback: desktop ? 'RAR4 and RAR5 batches rejected before writing' : 'Server folder instructions explained unpacking RAR',
+    epub: desktop ? 'The picker directed EPUB to an image folder. The extracted page displayed.' : 'The image EPUB opened directly on the Linux server.',
     input: desktop ? 'Verified managed importer and server image folder' : 'Verified server folder instructions and reader',
   };
 }

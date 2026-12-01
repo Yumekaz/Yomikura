@@ -91,6 +91,12 @@ if __name__ == "__main__":
     with ZipFile(output / "Chapter 01.cbz", "w", ZIP_STORED) as archive:
         for name, content in pages.items():
             archive.writestr(name, content)
+    (output / "Chapter 02.zip").write_bytes((output / "Chapter 01.cbz").read_bytes())
     write_rar4(output / "Chapter 02.cbr", pages)
     write_epub(output / "Chapter 03.epub", pages)
+    extracted = output / "epub-pages"
+    extracted.mkdir(exist_ok=True)
+    with ZipFile(output / "Chapter 03.epub") as archive:
+        for name in pages:
+            (extracted / name).write_bytes(archive.read(f"OEBPS/{name}"))
     write_rar5(output / "Chapter 05.rar", pages)
