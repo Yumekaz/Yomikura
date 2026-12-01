@@ -99,7 +99,7 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
   const afterFailure = (await library()).find(({ id }) => id === missingBook.id).chapters.nodes[0];
   assert.deepEqual(afterFailure, missingChapter, 'The failed read must preserve the restored bookmark and progress');
 
-  await verifySelectedSections({ page, appOrigin, backend, graphql, library, local, localChapter });
+  const retainedPages = await verifySelectedSections({ page, appOrigin, backend, graphql, library, local, localChapter });
 
   return {
     backupSha256: manifest.backupSha256, mihon: manifest.version,
@@ -107,8 +107,8 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
       'Two categories with correct membership', 'Bookmarks, read state and page positions survived',
       'Opened copied local art and resumed at page 3', 'Missing source offers Extensions and preserves its chapter data',
       'Escape and final cancellation preserved server state and backup count',
-      'Collections-only restore kept chapter progress, settings, notes, device download and the library identity',
-      'Settings-only restore applied the saved preference and retained all books, collections and chapter progress'],
+      'Collections-only restore kept chapter progress, settings, notes and the library identity',
+      'Settings-only restore applied the saved preference and retained all books, collections and chapter progress', retainedPages],
   };
 }
 
@@ -133,11 +133,14 @@ async function verifySelectedSections({ page, appOrigin, backend, graphql, libra
   const downloaded = page.getByRole('button', { name: 'Remove offline download of Chapter 1', exact: true });
 
   await page.goto(bookUrl);
+  const desktop = await page.evaluate(() => '__TAURI_INTERNALS__' in window);
   await page.locator('summary').filter({ hasText: 'My notes' }).click();
   await note.fill(savedNote);
   await expect(page.getByText(/Saved on this device/).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Save Chapter 1 for offline reading', exact: true }).click();
-  await expect(downloaded).toBeVisible({ timeout: 60000 });
+  if (desktop) {
+    await page.getByRole('button', { name: 'Save Chapter 1 for offline reading', exact: true }).click();
+    await expect(downloaded).toBeVisible({ timeout: 60000 });
+  }
 
   await setParallelSources(2);
   const { createBackup } = await graphql('mutation { createBackup(input:{}) { url } }');
@@ -207,7 +210,7 @@ async function verifySelectedSections({ page, appOrigin, backend, graphql, libra
   await page.goto(bookUrl);
   await page.locator('summary').filter({ hasText: 'My notes' }).click();
   await expect(note).toHaveValue(savedNote);
-  await expect(downloaded).toBeVisible();
+  if (desktop) await expect(downloaded).toBeVisible();
 
   await page.goto(`${appOrigin}/settings/backup`);
   const beforeSettings = { library: await library(), categories: await categories() };
@@ -219,4 +222,12 @@ async function verifySelectedSections({ page, appOrigin, backend, graphql, libra
   assert.equal(await settings(), 2);
   assert.deepEqual({ library: await library(), categories: await categories() }, beforeSettings);
   assert.equal(await libraryMarker(), originalMarker);
+  if (desktop) {
+    await page.goto(bookUrl);
+    await expect(downloaded).toBeVisible();
+    return 'The Windows device download stayed available after both selective restores';
+  }
+  await page.goto(`${appOrigin}/reader/${localChapter.id}`);
+  await expect(page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 1', exact: true })).toHaveCSS('opacity', '1', { timeout: 30000 });
+  return 'The web reader decoded the original chapter from Suwayomi after both selective restores';
 }

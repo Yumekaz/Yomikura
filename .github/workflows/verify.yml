@@ -57,6 +57,10 @@ on:
         type: choice
         options: ['off', export, verify]
         default: 'off'
+      mihon_fixture_run:
+        description: Actions run ID supplying a previously exported Mihon backup for the restore tests
+        type: string
+        required: false
       staging_updater:
         description: Verify the signed candidate through a runner-only HTTPS update feed
         type: boolean
@@ -73,7 +77,7 @@ permissions:
 jobs:
   mihon-backup:
     name: Export a real Mihon backup
-    if: github.event_name == 'workflow_dispatch' && (inputs.mihon_migration == 'export' || inputs.mihon_migration == 'verify')
+    if: github.event_name == 'workflow_dispatch' && (inputs.mihon_migration == 'export' || (inputs.mihon_migration == 'verify' && !inputs.mihon_fixture_run))
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -492,7 +496,7 @@ jobs:
       ((inputs.release_journey || inputs.windows_stale_shell || inputs.windows_rollback || inputs.windows_recovery == 'settings' ||
       inputs.windows_recovery == 'tray' || inputs.mihon_migration == 'verify') &&
       needs.desktop-installer-windows.result == 'success' &&
-      (inputs.mihon_migration != 'verify' || needs.mihon-backup.result == 'success'))) }}
+      (inputs.mihon_migration != 'verify' || inputs.mihon_fixture_run || needs.mihon-backup.result == 'success'))) }}
     needs: [desktop-installer-windows, mihon-backup]
     runs-on: windows-latest
     timeout-minutes: 24
@@ -542,6 +546,8 @@ jobs:
         with:
           name: mihon-migration-backup
           path: ${{ runner.temp }}/mihon-backup
+          run-id: ${{ inputs.mihon_fixture_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Exercise the installed app without seeded Java or Suwayomi
         if: ${{ !inputs.windows_stale_shell && !inputs.windows_rollback && !(inputs.clean_windows_run && inputs.hosting_journey) }}
         run: node scripts/verify-clean-windows.mjs
@@ -604,7 +610,7 @@ jobs:
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
       (inputs.release_journey || inputs.mihon_migration == 'verify') &&
       (needs.desktop-installer-windows.result == 'success' || (inputs.clean_windows_run && inputs.mihon_migration == 'verify')) &&
-      (inputs.mihon_migration != 'verify' || needs.mihon-backup.result == 'success') }}
+      (inputs.mihon_migration != 'verify' || inputs.mihon_fixture_run || needs.mihon-backup.result == 'success') }}
     needs: [desktop-installer-windows, mihon-backup]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -656,6 +662,8 @@ jobs:
         with:
           name: mihon-migration-backup
           path: ${{ runner.temp }}/mihon-backup
+          run-id: ${{ inputs.mihon_fixture_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Exercise the extracted candidate on real Suwayomi
         env:
           YOMIKURA_CANDIDATE_WEB: '1'
