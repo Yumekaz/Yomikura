@@ -384,7 +384,7 @@ async function verifyRestoreQuit(desktopOrigin, bookPath, chapterId, originalHas
 
 async function verifyUpdateWaitsForRestore(desktopOrigin, unchanged) {
   const fixture = await startFixtureRestore(desktopOrigin);
-  const block = /Finish or review the local library restore in Backups before installing this update/;
+  const block = /Finish or review the library restore before updating/;
   const attempts = [];
   const confirmActive = async (surface) => {
     const active = (await fixture.status()).restoreStatus;

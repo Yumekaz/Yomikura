@@ -49,7 +49,7 @@ it("explains how to finish the owned library restore before installing", async (
   beginLibraryRestore("http://localhost:4567");
   const { container, click } = mount();
   await click("Check for Updates"); await click("Download & Relaunch Update");
-  expect(container.querySelector('[role="status"]')?.textContent).toContain("Finish or review the local library restore");
+  expect(container.querySelector('[role="status"]')?.textContent).toContain("Finish or review the library restore");
   expect(container.querySelector('a[href="/settings/backup"]')).toBeTruthy();
   expect(update.download).not.toHaveBeenCalled(); expect(update.install).not.toHaveBeenCalled();
 });

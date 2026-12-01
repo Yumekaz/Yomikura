@@ -33,10 +33,9 @@ export function UpdateNotificationBanner() {
   };
 
   useEffect(() => {
-    if (!isTauri()) return;
-
     let cancelled = false;
-    (async () => {
+    const checkForUpdate = async () => {
+      if (!isTauri()) return;
       try {
         const { check } = await import("@tauri-apps/plugin-updater");
         const update = await check();
@@ -44,10 +43,17 @@ export function UpdateNotificationBanner() {
       } catch {
         // offline or dev build
       }
-    })();
+    };
+    const onUpdateCheck = () => {
+      setDismissed(false);
+      void checkForUpdate();
+    };
 
+    void checkForUpdate();
+    window.addEventListener("yomikura-check-updates", onUpdateCheck);
     return () => {
       cancelled = true;
+      window.removeEventListener("yomikura-check-updates", onUpdateCheck);
     };
   }, []);
 
@@ -80,22 +86,6 @@ export function UpdateNotificationBanner() {
       cancelled = true;
     };
   }, [connectionStatus, serverBaseUrl]);
-
-  useEffect(() => {
-    const handler = () => {
-      setDismissed(false);
-      if (isTauri()) {
-        import("@tauri-apps/plugin-updater")
-          .then(({ check }) => check())
-          .then((update) => {
-            if (update) setAppUpdate(update);
-          })
-          .catch(() => undefined);
-      }
-    };
-    window.addEventListener("yomikura-check-updates", handler);
-    return () => window.removeEventListener("yomikura-check-updates", handler);
-  }, []);
 
   if (dismissed || (!appUpdate && !serverUpdate)) return null;
 

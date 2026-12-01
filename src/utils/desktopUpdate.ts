@@ -3,8 +3,8 @@ import { pendingLibraryRestore, tryBeginAppUpdate } from "../api/suwayomi/restor
 import type { UpdatePhase } from "./updateFailure";
 
 export const UPDATE_BLOCK_MESSAGES = {
-  restore: "Finish or review the local library restore in Backups before installing this update.",
-  update: "A Yomikura update is already in progress.",
+  restore: "Finish or review the library restore before updating.",
+  update: "An update is already running.",
 };
 export type UpdateBlock = keyof typeof UPDATE_BLOCK_MESSAGES;
 
