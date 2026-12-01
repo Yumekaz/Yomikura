@@ -170,6 +170,19 @@ try {
   appProcess.stdout.pipe(appLog); appProcess.stderr.pipe(appLog);
   await attach();
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 60000 });
+  const chapterProgress = () => graphql('query($id:Int!){chapter(id:$id){isRead lastPageRead isBookmarked}}', { id: chapter.id });
+  if (verifyStaleShell) {
+    // Save from the old reader itself. A server-side update alone does not
+    // establish the position recorded by the old device for offline use.
+    await page.goto(`http://tauri.localhost/reader/${chapter.id}`);
+    await page.getByRole('button', { name: 'Go to page 1', exact: true }).click();
+    await until(async () => (await chapterProgress()).chapter.lastPageRead === 0);
+    const pageTwo = page.getByRole('button', { name: 'Go to page 2', exact: true });
+    await pageTwo.click();
+    await expect(pageTwo).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 2', exact: true })).toHaveCSS('opacity', '1');
+    await until(async () => (await chapterProgress()).chapter.lastPageRead === 1);
+  }
   await page.goto(`http://tauri.localhost/manga/${book.id}`);
   await expect(page.getByRole('heading', { name: 'Upgrade Story', exact: true })).toBeVisible({ timeout: 30000 });
   const download = page.getByRole('button', { name: `Download ${chapter.name} for offline reading`, exact: true });
@@ -178,10 +191,13 @@ try {
   await until(async () => (await records())['yomikura-offline'].chapters?.some((item) => item.id === chapter.id), 120000);
   const before = await records(); await writeFile(path.join(root, 'before.json'), JSON.stringify(before, null, 2));
   // Loading a previously uninitialized Local chapter can set its page count.
-  // Establish and record the partial-read baseline after that initialization,
-  // so this upgrade check cannot misattribute an earlier change to migration.
-  await graphql('mutation($id:Int!){updateChapter(input:{id:$id,patch:{isRead:false,lastPageRead:1,isBookmarked:true}}){chapter{id}}}', { id: chapter.id });
-  const progressBefore = await graphql('query($id:Int!){chapter(id:$id){isRead lastPageRead isBookmarked}}', { id: chapter.id });
+  // For the other journeys establish the server baseline after initialization.
+  if (!verifyStaleShell) await graphql('mutation($id:Int!){updateChapter(input:{id:$id,patch:{isRead:false,lastPageRead:1,isBookmarked:true}}){chapter{id}}}', { id: chapter.id });
+  else {
+    report.oldOfflinePageIndex = before['yomikura-offline'].chapters.find((item) => item.id === chapter.id).lastPageRead;
+    assert.equal(report.oldOfflinePageIndex, 1, 'The earlier app must save page 2 in the device copy before upgrade');
+  }
+  const progressBefore = await chapterProgress();
   assert.deepEqual(progressBefore.chapter, { isRead: false, lastPageRead: 1, isBookmarked: true });
   await writeFile(path.join(root, 'progress-before.json'), JSON.stringify(progressBefore));
   if (testNotes) {
@@ -244,7 +260,7 @@ try {
   assert.deepEqual(await cachedDigests(), savedBytes, 'Saved page bytes changed or disappeared during upgrade');
   const settingsAfter = await page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings') || 'null'));
   assert.equal(settingsAfter.state.serverBaseUrl, backend); assert.equal(settingsAfter.state.themeMode, settingsBefore?.state.themeMode || 'light');
-  const progress = await graphql('query($id:Int!){chapter(id:$id){isRead lastPageRead isBookmarked}}', { id: chapter.id });
+  const progress = await chapterProgress();
   assert.deepEqual(progress.chapter, { isRead: false, lastPageRead: 1, isBookmarked: true });
   report.checks.push(`${candidate ? 'Candidate installed in place and launched' : 'Real updater installed target release and relaunched'}; library membership, partial progress, bookmark, saved record, server profile and theme survived`);
   if (testNotes) {
@@ -256,6 +272,8 @@ try {
   report.checks.push('Every saved page retained its original SHA-256 and byte length');
   await page.screenshot({ path: path.join(root, 'after-upgrade.png') });
   if (verifyStaleShell) {
+    report.candidateOfflinePageIndex = after['yomikura-offline'].chapters.find((item) => item.id === chapter.id).lastPageRead;
+    assert.equal(report.candidateOfflinePageIndex, report.oldOfflinePageIndex, 'The saved copy must retain its earlier page index');
     backendProcess.kill();
     await until(async () => !await fetch(backend + '/api/graphql', { signal: AbortSignal.timeout(1000) }).then(() => true, () => false));
     await page.goto(`http://tauri.localhost/reader/${chapter.id}`);
