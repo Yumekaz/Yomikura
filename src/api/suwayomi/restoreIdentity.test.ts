@@ -44,3 +44,11 @@ it("keeps the verified library identity after a restore limited to collections o
   expect(pendingLibraryRestore(server)).toBeUndefined();
   expect(replaceLibraryIdentity).not.toHaveBeenCalled();
 });
+
+it("renews the identity if the library marker changed during a limited restore", async () => {
+  const changed = "33333333-3333-4333-8333-333333333333";
+  vi.mocked(establishLibraryIdentity).mockResolvedValue({ marker: changed });
+  await finishLibraryRestore(server, beginLibraryRestore(server, first));
+  expect(replaceLibraryIdentity).toHaveBeenCalledWith(server, { marker: changed });
+  expect(rememberedLibrary(server)?.marker).toBe(next);
+});

@@ -155,6 +155,7 @@ async function verifySelectedSections({ page, appOrigin, backend, graphql, libra
   const picker = page.locator('input[type="file"][accept=".tachibk"]');
   const options = page.getByRole('dialog', { name: 'Choose what to restore' });
   const saved = page.getByRole('region', { name: 'Saved backups' });
+  await expect(saved.getByText(/Safety copy/).first()).toBeVisible();
   const backupCount = await saved.getByRole('listitem').count();
   assert.ok(backupCount > 0);
   const before = { library: await library(), categories: await categories(), settings: await settings() };
