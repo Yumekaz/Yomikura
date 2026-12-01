@@ -8,6 +8,18 @@ export const UPDATE_BLOCK_MESSAGES = {
 };
 export type UpdateBlock = keyof typeof UPDATE_BLOCK_MESSAGES;
 
+export async function checkStableDesktopUpdate(): Promise<Update | null> {
+  const { check } = await import("@tauri-apps/plugin-updater");
+  const update = await check({ timeout: 15000 });
+  const channel = update?.rawJson?.channel;
+  if (update && (update.version.split("+", 1)[0].includes("-") || update.rawJson?.prerelease === true
+    || channel !== undefined && channel !== "stable")) {
+    await update.close().catch(() => undefined);
+    return null;
+  }
+  return update;
+}
+
 export async function installDesktopUpdate(
   update: Pick<Update, "download" | "install">,
   onPhase: (phase: UpdatePhase) => void,

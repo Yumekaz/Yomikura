@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mocks.relaunch }));
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: mocks.invoke }));
 vi.mock("../../stores/useSettingsStore", () => ({ useSettingsStore: vi.fn() }));
 import { beginLibraryRestore } from "../../api/suwayomi/restoreIdentity";
-import { installDesktopUpdate } from "../../utils/desktopUpdate";
+import { checkStableDesktopUpdate, installDesktopUpdate } from "../../utils/desktopUpdate";
 import { TauriUpdaterRow } from "./UpdatePanels";
 let cleanup = () => {};
 beforeEach(() => { mocks.invoke.mockResolvedValue(null); });
@@ -32,6 +32,37 @@ it("failed checks expose a recovery action and can retry without false success",
   expect(container.querySelector('a[href="https://github.com/Yumekaz/Yomikura/releases/latest"]')).toBeTruthy();
   await click("Check for Updates"); await vi.waitFor(() => expect(container.textContent).toContain("No newer stable release"));
   expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("removes an install offer after a failed refresh and offers it again on retry", async () => {
+  const update = { version: "9.0.0", rawJson: { channel: "stable" } };
+  mocks.check.mockResolvedValueOnce(update).mockRejectedValueOnce(new Error("connection reset")).mockResolvedValueOnce(update);
+  const { container, click } = mount();
+  await click("Check for Updates");
+  expect(container.textContent).toContain("Download & Relaunch Update");
+  await click("Check for Updates");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("could not be checked");
+  expect(container.textContent).not.toContain("Download & Relaunch Update");
+  await click("Check for Updates");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.textContent).toContain("Download & Relaunch Update");
+});
+
+it.each([
+  { version: "9.0.0-beta.1", rawJson: {} },
+  { version: "9.0.0", rawJson: { channel: "preview" } },
+  { version: "9.0.0", rawJson: { prerelease: true } },
+])("ignores a preview offered by the stable feed ($version $rawJson)", async (release) => {
+  const close = vi.fn().mockResolvedValue(undefined);
+  mocks.check.mockResolvedValue({ ...release, close });
+  await expect(checkStableDesktopUpdate()).resolves.toBeNull();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("accepts a legacy stable manifest with hyphens in build metadata", async () => {
+  const release = { version: "9.0.0+build-info", rawJson: {} };
+  mocks.check.mockResolvedValue(release);
+  await expect(checkStableDesktopUpdate()).resolves.toBe(release);
 });
 it("successful installation followed by relaunch failure explains how to reopen", async () => {
   const update = { version: "9.0.0", download: vi.fn(), install: vi.fn() };

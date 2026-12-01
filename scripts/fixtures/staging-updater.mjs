@@ -16,9 +16,10 @@ export async function startStagingFeed(installer) {
   assert.ok(signature.trim(), 'The exact candidate must have a Tauri updater signature');
   const bad = Buffer.from(payload);
   bad[bad.length - 1] ^= 1;
-  let altered = true, payloadRequests = 0, mode = 'stable';
+  let altered = true, payloadRequests = 0, manifestRequests = 0, mode = 'stable';
   const server = createServer({ key, cert }, (request, response) => {
     if (request.url === '/latest.json') {
+      manifestRequests++;
       if (mode === 'unreachable') { response.destroy(); return; }
       const manifest = {
         version: mode === 'preview-version' ? `${version}-beta.1` : version,
@@ -36,7 +37,7 @@ export async function startStagingFeed(installer) {
     response.writeHead(404).end();
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(9238, '127.0.0.1', resolve); });
-  return { server, version, setMode: (next) => { mode = next; }, serveSignedBytes: () => { altered = false; }, payloadRequests: () => payloadRequests };
+  return { server, version, setMode: (next) => { mode = next; }, serveSignedBytes: () => { altered = false; }, payloadRequests: () => payloadRequests, manifestRequests: () => manifestRequests };
 }
 
 export async function exerciseStagedFeed(page, feed, { origin, readerPath, unchanged, control }) {
@@ -66,13 +67,17 @@ export async function exerciseStagedFeed(page, feed, { origin, readerPath, uncha
     await expect(page.getByText('3 of 4 pages', { exact: true })).toBeVisible({ timeout: 60000 });
     await expect(page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 3', exact: true })).toHaveCSS('opacity', '1');
     await page.goto(`${origin}/settings/about`);
+    await expect(page.getByRole('button', { name: 'Retry update check', exact: true })).toBeVisible();
   }
   await unchanged();
 
   for (const mode of ['preview-version', 'preview-channel']) {
     feed.setMode(mode);
-    await refreshBanner();
+    const requests = feed.manifestRequests();
+    if (!control && mode === 'preview-version') await page.getByRole('button', { name: 'Retry update check', exact: true }).click();
+    else await refreshBanner();
     await checkSettings();
+    await expect.poll(feed.manifestRequests).toBeGreaterThanOrEqual(requests + 2);
     if (control) {
       const version = mode === 'preview-version' ? `${feed.version}-beta.1` : feed.version;
       await expect(page.getByText(`Update Available: v${version}`, { exact: true })).toBeVisible();
