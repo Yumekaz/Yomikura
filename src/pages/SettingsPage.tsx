@@ -43,12 +43,21 @@ import { fetchAllLibrary } from "../api/library/fetchAllLibrary";
 import { backupErrorMessage, LibraryBackupError } from "../api/suwayomi/backupStorage";
 import { createLibraryBackup, exportLibraryBackup, restoreWithSafetyBackup } from "../api/suwayomi/libraryBackups";
 import { normalizeCacheServerUrl } from "../api/suwayomi/offlineCache";
-import { restoreBackupUpload, validateBackupUpload } from "../api/suwayomi/backupUpload";
+import { restoreBackupUpload, validateBackupUpload, type RestoreSelection } from "../api/suwayomi/backupUpload";
 import { progressBackend } from "../api/suwayomi/backendIdentity";
 import { verifyLibraryIdentity } from "../api/suwayomi/libraryIdentity";
 import { hasDesktopAuth } from "../api/suwayomi/desktopAuth";
 
 const DesktopSignIn = lazy(() => import("../components/settings/DesktopSignIn"));
+const RestoreBackupDialog = lazy(() => import("../components/settings/RestoreBackupDialog"));
+
+type RestoreDraft = { file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string };
+
+function describeMissing(kind: string, entries: { name: string }[]) {
+  if (!entries.length) return "";
+  const names = entries.slice(0, 5).map(({ name }) => name || "Unnamed").join(", ");
+  return `Missing ${kind} include ${names}${entries.length > 5 ? ` and ${entries.length - 5} more` : ""}.`;
+}
 
 type SettingsTab = SettingsSection;
 const SETTINGS_TABS: SettingsTab[] = ["appearance", "reader", "library", "privacy", "browse", "offline", "backup", "connection", "advanced", "about"];
@@ -84,6 +93,7 @@ function SettingsPage() {
   const routeTab = SETTINGS_TABS.includes(section as SettingsTab) ? section as SettingsTab : "appearance";
   const [activeTab, setActiveTab] = useState<SettingsTab>(routeTab);
   const [backupMessage, setBackupMessage] = useState<BackupMessage | null>(null);
+  const [restoreDraft, setRestoreDraft] = useState<RestoreDraft | null>(null);
   useEffect(() => setBackupMessage(null), [serverBaseUrl]);
 
   useEffect(() => setActiveTab(routeTab), [routeTab]);
@@ -200,7 +210,7 @@ function SettingsPage() {
   // Mutation: Restore Backup
   const { mutateAsync: restoreBackup, isPending: restoringBackup } = useMutation({
     mutationKey: RESTORE_BACKUP_MUTATION_KEY,
-    mutationFn: async ({ file, server, endpoint, client, marker }: { file: File; server: string; endpoint: string; client: typeof sdk; marker: string }) => {
+    mutationFn: async ({ file, server, endpoint, client, marker, selection }: RestoreDraft & { selection: RestoreSelection }) => {
       const checkSelectedLibrary = () => {
         const current = useSettingsStore.getState();
         if (current.mockMode || normalizeCacheServerUrl(current.serverBaseUrl) !== normalizeCacheServerUrl(server)) {
@@ -212,21 +222,18 @@ function SettingsPage() {
       if (hasDesktopAuth(server)) throw new LibraryBackupError("Open the signed-in Suwayomi web interface to upload and restore a backup.");
       await verifyLibraryIdentity(server, { marker });
       const validation = await validateBackupUpload(endpoint, file);
-      if (validation.missingSources.length || validation.missingTrackers.length) {
-        checkSelectedLibrary();
-        const describeMissing = (kind: string, entries: { name: string }[]) => {
-          if (!entries.length) return "";
-          const names = entries.slice(0, 5).map(({ name }) => name || "Unnamed").join(", ");
-          const more = entries.length > 5 ? ` and ${entries.length - 5} more` : "";
-          return `Missing ${kind} include ${names}${more}.`;
-        };
-        const detail = [
-          describeMissing("sources", validation.missingSources),
-          describeMissing("trackers", validation.missingTrackers),
-          "Some restored entries may remain unavailable until you set up these sources or trackers.",
-        ].filter(Boolean).join(" ");
-        if (!await confirm({ title: "Restore with missing sources or trackers?", detail, confirmLabel: "Back up and restore anyway", danger: true })) return null;
-      }
+      const { flags, sections } = selection;
+      const warnings = [
+        flags.includeManga && describeMissing("sources", validation.missingSources),
+        flags.includeTracking && describeMissing("trackers", validation.missingTrackers),
+      ].filter(Boolean).join(" ");
+      checkSelectedLibrary();
+      if (!await confirm({
+        title: warnings ? "Restore with missing sources or trackers?" : "Restore this backup?",
+        detail: `Restore ${sections.join(", ")} from “${file.name}” into the selected library. Yomikura will save and verify a safety backup first.${warnings ? ` ${warnings} Some restored entries may need these sources or trackers.` : ""}`,
+        confirmLabel: warnings ? "Back up and restore anyway" : "Back up and restore",
+        danger: true,
+      })) return null;
       checkSelectedLibrary();
       await verifyLibraryIdentity(server, { marker });
       setBackupMessage({ kind: "info", text: "Saving and verifying a safety backup before restore…" });
@@ -240,8 +247,9 @@ function SettingsPage() {
           if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) === normalizeCacheServerUrl(server)) {
             setBackupMessage({ kind: "info", text: "Safety backup saved and verified. Restoring the selected file…" });
           }
-          const token = beginLibraryRestore(server);
-          const restore = await restoreBackupUpload(endpoint, file);
+          const retainedMarker = flags.includeManga || flags.includeClientData ? undefined : marker;
+          const token = beginLibraryRestore(server, retainedMarker);
+          const restore = await restoreBackupUpload(endpoint, file, undefined, flags);
           recordLibraryRestore(server, token, restore.id);
           const result = await waitForRestoreStatus((id) => client.GetRestoreStatus({ id }, undefined, AbortSignal.timeout(10000)), restore.id);
           if (result.completed) { await finishLibraryRestore(server, token); if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) === normalizeCacheServerUrl(server) && !useSettingsStore.getState().mockMode) useSettingsStore.setState({ connectionStatus: "connected", errorMessage: "" }); }
@@ -265,7 +273,7 @@ function SettingsPage() {
             : "Suwayomi no longer has a restore result. Review the current library in Restore recovery. The safety backup is retained in Saved backups.",
       });
       if (result.completed) queryClient.invalidateQueries();
-      if (result.completed) notify("Backup restored successfully. Earlier device updates are kept separate; the safety backup is retained.", "success");
+      if (result.completed) notify("Backup restored. Your safety copy is in Saved backups.", "success");
     },
     onError: (err) => {
       setBackupMessage({
@@ -276,6 +284,7 @@ function SettingsPage() {
   });
 
   const requestBackupRestore = async (file: File) => {
+    if (restoreDraft || restoringBackup) return;
     const server = serverBaseUrl;
     const validationError = await validateBackupFile(file);
     if (validationError) {
@@ -288,15 +297,12 @@ function SettingsPage() {
       return;
     }
 
-    const confirmRestore = await confirm({ title: "Restore this backup?", detail: `Check that “${file.name}” is the backup you intend to restore. A server address can be reused by a different library. Yomikura will first save and verify a safety backup on this device. Library, history, and categories may change.`, confirmLabel: "Back up and restore", danger: true });
+    setRestoreDraft({ file, server, endpoint: graphqlEndpoint, client: sdk, marker });
+  };
 
-    if (confirmRestore) {
-      if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) !== normalizeCacheServerUrl(server)) {
-        setBackupMessage({ kind: "error", text: "The selected server changed. Select the backup again for the current server." });
-        return;
-      }
-      await restoreBackup({ file, server, endpoint: graphqlEndpoint, client: sdk, marker }).catch(() => undefined);
-    }
+  const selectRestoreSections = (selection: RestoreSelection | null) => {
+    if (selection && restoreDraft) void restoreBackup({ ...restoreDraft, selection }).catch(() => undefined);
+    setRestoreDraft(null);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -722,6 +728,9 @@ function SettingsPage() {
           {activeTab === "advanced" && <AdvancedSettingsPanel />}
 
           {activeTab === "about" && <AboutSettingsPanel />}
+          {restoreDraft && <Suspense fallback={<p role="status">Opening restore options…</p>}>
+            <RestoreBackupDialog fileName={restoreDraft.file.name} onSelect={selectRestoreSections} />
+          </Suspense>}
         </div>
 
       </div>

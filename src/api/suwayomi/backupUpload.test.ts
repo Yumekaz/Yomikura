@@ -10,11 +10,22 @@ describe("Suwayomi backup upload contract", () => {
     const operations = JSON.parse(body.get("operations") as string);
     expect(operations.variables).toEqual({ backup: null });
     expect(operations.query).toContain("$backup: Upload!");
-    expect(operations.query).toContain("input: { backup: $backup }");
+    expect(operations.query).toContain("input: { backup: $backup, flags: $flags }");
     expect(JSON.parse(body.get("map") as string)).toEqual({ "0": ["variables.backup"] });
     const uploaded = body.get("0") as File;
     expect(uploaded.name).toBe(file.name);
     expect(new Uint8Array(await uploaded.arrayBuffer())).toEqual(new Uint8Array(await file.arrayBuffer()));
+  });
+
+  it("includes false flags so excluded sections do not fall back to server defaults", async () => {
+    const flags = { includeManga: false, includeCategories: true, includeChapters: false,
+      includeHistory: false, includeTracking: false, includeClientData: false, includeServerSettings: false };
+    const file = new File(["fixture"], "fixture.tachibk");
+    const request = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: { restoreBackup: { id: "job" } } })));
+    await restoreBackupUpload("http://localhost/api/graphql", file, request, flags);
+    const form = request.mock.calls[0][1]!.body as FormData;
+    expect(JSON.parse(form.get("operations") as string).variables).toEqual({ backup: null, flags });
+    expect(JSON.parse(form.get("map") as string)).toEqual({ "0": ["variables.backup"] });
   });
 
   it("requires a restore job ID and preserves a server-reported upload failure", async () => {

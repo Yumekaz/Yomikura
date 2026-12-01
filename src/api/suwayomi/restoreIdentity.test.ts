@@ -35,3 +35,12 @@ it("keeps writes paused when the new library generation cannot be confirmed", as
   await expect(finishLibraryRestore(server, token)).rejects.toThrow("network loss");
   expect(pendingLibraryRestore(server)?.token).toBe(token); expect(rememberedLibrary(server)?.marker).toBe(first);
 });
+
+it("keeps the verified library identity after a restore limited to collections or server settings", async () => {
+  const token = beginLibraryRestore(server, first);
+  expect(pendingLibraryRestore(server)?.retainedMarker).toBe(first);
+  await finishLibraryRestore(server, token);
+  expect(rememberedLibrary(server)?.marker).toBe(first);
+  expect(pendingLibraryRestore(server)).toBeUndefined();
+  expect(replaceLibraryIdentity).not.toHaveBeenCalled();
+});

@@ -339,6 +339,7 @@ Path(sys.argv[2]).write_bytes(gzip.compress(b"".join(book(i) for i in range(2200
   const picker = page.locator('input[type="file"][accept=".tachibk"]');
   await expect(picker).toBeEnabled();
   await picker.setInputFiles(archive);
+  await page.getByRole('button', { name: 'Review restore', exact: true }).click();
   await page.getByRole('alertdialog', { name: 'Restore this backup?', exact: true }).getByRole('button', { name: 'Back up and restore', exact: true }).click();
   const pending = () => page.evaluate((server) => JSON.parse(localStorage.getItem('yomikura-library-restores-v1') ?? '{}')[server], origin);
   const restore = await waitFor('installed app recorded the real restore ID', async () => {

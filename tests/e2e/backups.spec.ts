@@ -7,6 +7,7 @@ import { mockSdk } from "../../src/api/graphql/mockSdk";
 
 const backend = "http://127.0.0.1:45679";
 const archive = gzipSync("Synthetic library backup fixture");
+const reviewRestore = (page: import("@playwright/test").Page) => page.getByRole("dialog", { name: "Choose what to restore" }).getByRole("button", { name: "Review restore" }).click();
 
 async function connectFixture(context: BrowserContext, options: { offline?: boolean; failStorage?: boolean; restoreFails?: boolean; expiredStatus?: boolean; missingSource?: string; invalidBackup?: boolean } = {}) {
   const state = { validations: 0, restores: 0, safetyVerifiedBeforeRestore: false, exports: 0, marker: "11111111-1111-4111-8111-111111111111",
@@ -139,6 +140,7 @@ test("a failed safety-copy write blocks restore and cannot report automatic back
   const state = await connectFixture(context, { failStorage: true });
   await page.goto("/settings/backup");
   await page.locator('input[type="file"][accept=".tachibk"]').setInputFiles({ name: "fixture.tachibk", mimeType: "application/gzip", buffer: archive });
+  await reviewRestore(page);
   await page.getByRole("button", { name: "Back up and restore", exact: true }).click();
   await expect(page.getByText(/Restore stopped because its safety backup could not be saved and verified/)).toBeVisible();
   expect(state.restores).toBe(0);
@@ -170,6 +172,7 @@ for (const restoreFails of [false, true]) {
     const state = await connectFixture(context, { restoreFails });
     await page.goto("/settings/backup");
     await page.locator('input[type="file"][accept=".tachibk"]').setInputFiles({ name: "fixture.tachibk", mimeType: "application/gzip", buffer: archive });
+    await reviewRestore(page);
     await page.getByRole("button", { name: "Back up and restore", exact: true }).click();
     await expect(page.getByText(restoreFails ? /Restore could not be confirmed\. The safety backup/ : /Backup restored successfully/)).toBeVisible();
     expect(state.restores).toBe(1);
@@ -182,7 +185,7 @@ test("rejects a server-invalid backup before making a safety copy or uploading a
   const state = await connectFixture(context, { invalidBackup: true });
   await page.goto("/settings/backup");
   await page.locator('input[type="file"][accept=".tachibk"]').setInputFiles({ name: "fixture.tachibk", mimeType: "application/gzip", buffer: archive });
-  await page.getByRole("button", { name: "Back up and restore", exact: true }).click();
+  await reviewRestore(page);
   await expect(page.getByRole("alert").filter({ hasText: "Suwayomi could not validate this backup" })).toBeVisible();
   expect(state.validations).toBe(1);
   expect(state.exports).toBe(0);
@@ -193,7 +196,7 @@ test("makes missing sources visible before restoring", async ({ context, page })
   const state = await connectFixture(context, { missingSource: "Fixture source" });
   await page.goto("/settings/backup");
   await page.locator('input[type="file"][accept=".tachibk"]').setInputFiles({ name: "fixture.tachibk", mimeType: "application/gzip", buffer: archive });
-  await page.getByRole("button", { name: "Back up and restore", exact: true }).click();
+  await reviewRestore(page);
   const review = page.getByRole("alertdialog", { name: "Restore with missing sources or trackers?" });
   await expect(review.getByText(/Fixture source/)).toBeVisible();
   expect(state.exports).toBe(0);
@@ -208,6 +211,7 @@ test("keeps writes paused after restore status expires and rechecks before expli
   const oldMarker = state.marker;
   await page.goto("/settings/backup");
   await page.locator('input[type="file"][accept=".tachibk"]').setInputFiles({ name: "fixture.tachibk", mimeType: "application/gzip", buffer: archive });
+  await reviewRestore(page);
   await page.getByRole("button", { name: "Back up and restore", exact: true }).click();
   const recovery = page.getByRole("region", { name: "Restore recovery" });
   await expect(recovery.getByText(/Suwayomi no longer has a result/)).toBeVisible();

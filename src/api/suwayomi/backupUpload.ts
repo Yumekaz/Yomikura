@@ -1,8 +1,12 @@
 import { LibraryBackupError } from "./backupStorage";
+import type { PartialBackupFlagsInput } from "../graphql/generated/graphql";
+
+export type RestoreFlags = { [Key in keyof PartialBackupFlagsInput]-?: boolean };
+export type RestoreSelection = { flags: RestoreFlags; sections: string[] };
 
 const RESTORE_BACKUP_UPLOAD_QUERY = `
-  mutation RestoreBackup($backup: Upload!) {
-    restoreBackup(input: { backup: $backup }) {
+  mutation RestoreBackup($backup: Upload!, $flags: PartialBackupFlagsInput) {
+    restoreBackup(input: { backup: $backup, flags: $flags }) {
       id
       status { state mangaProgress totalManga }
     }
@@ -18,11 +22,11 @@ const VALIDATE_BACKUP_UPLOAD_QUERY = `
   }
 `;
 
-function backupUploadForm(query: string, file: File) {
+function backupUploadForm(query: string, file: File, flags?: RestoreFlags) {
   const formData = new FormData();
   // Suwayomi v2.3.2243 maps multipart files into top-level variables only.
   // Its request parser does not traverse a nested variables.input.backup path.
-  formData.append("operations", JSON.stringify({ query, variables: { backup: null } }));
+  formData.append("operations", JSON.stringify({ query, variables: flags ? { backup: null, flags } : { backup: null } }));
   formData.append("map", JSON.stringify({ "0": ["variables.backup"] }));
   formData.append("0", file, file.name);
   return formData;
@@ -43,8 +47,8 @@ export async function validateBackupUpload(endpoint: string, file: File, request
   return { missingSources: validation.missingSources, missingTrackers: validation.missingTrackers };
 }
 
-export async function restoreBackupUpload(endpoint: string, file: File, request: typeof fetch = fetch) {
-  const response = await request(endpoint, { method: "POST", body: backupUploadForm(RESTORE_BACKUP_UPLOAD_QUERY, file), redirect: "error" });
+export async function restoreBackupUpload(endpoint: string, file: File, request: typeof fetch = fetch, flags?: RestoreFlags) {
+  const response = await request(endpoint, { method: "POST", body: backupUploadForm(RESTORE_BACKUP_UPLOAD_QUERY, file, flags), redirect: "error" });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.errors?.length) {
     throw new Error(result?.errors?.map((item: { message?: string }) => item.message).filter(Boolean).join("; ") || `Restore upload failed (HTTP ${response.status}).`);

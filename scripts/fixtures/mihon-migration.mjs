@@ -28,23 +28,24 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
   const archive = await readFile(path.join(mihonFixture, 'mihon-migration.tachibk'));
   assert.equal(sha256(archive), manifest.backupSha256);
   assert.match(backend, /^http:\/\/127\.0\.0\.1:\d+$/);
-  async function library() {
+  async function graphql(query, variables) {
     const response = await fetch(backend + '/api/graphql', {
       method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10000),
-      body: JSON.stringify({ query: `{
-        mangas(filter: { inLibrary: { equalTo: true } }) {
-          nodes {
-            id title sourceId
-            categories { nodes { name } }
-            chapters { nodes { id name lastPageRead isBookmarked isRead } }
-          }
-        }
-      }` }),
+      body: JSON.stringify({ query, variables }),
     });
     const body = await response.json();
     assert.ok(response.ok && body.data && !body.errors, JSON.stringify(body.errors));
-    return body.data.mangas.nodes;
+    return body.data;
   }
+  const library = async () => (await graphql(`{
+    mangas(filter: { inLibrary: { equalTo: true } }) {
+      nodes {
+        id title sourceId
+        categories { nodes { id name } }
+        chapters { nodes { id name lastPageRead isBookmarked isRead } }
+      }
+    }
+  }`)).mangas.nodes;
   assert.deepEqual(await library(), [], 'Start with an empty Suwayomi library');
 
   await page.goto(appOrigin + '/settings/backup');
@@ -53,7 +54,7 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
   async function openMissingSourceReview() {
     await expect(picker).toBeEnabled({ timeout: 30000 });
     await picker.setInputFiles({ name: 'mihon-migration.tachibk', mimeType: 'application/gzip', buffer: archive });
-    await page.getByRole('button', { name: 'Back up and restore', exact: true }).click();
+    await page.getByRole('button', { name: 'Review restore', exact: true }).click();
     await expect(missing.getByText(new RegExp(manifest.missingCatalog))).toBeVisible({ timeout: 30000 });
   }
   await openMissingSourceReview();
@@ -98,10 +99,121 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
   const afterFailure = (await library()).find(({ id }) => id === missingBook.id).chapters.nodes[0];
   assert.deepEqual(afterFailure, missingChapter, 'The failed read must preserve the restored bookmark and progress');
 
+  await verifySelectedSections({ page, appOrigin, backend, graphql, library, local, localChapter });
+
   return {
     backupSha256: manifest.backupSha256, mihon: manifest.version,
     checks: ['Named warning before restore and cancel without changes', 'Verified safety backup',
       'Two categories with correct membership', 'Bookmarks, read state and page positions survived',
-      'Opened copied local art and resumed at page 3', 'Missing source offers Extensions and preserves its chapter data'],
+      'Opened copied local art and resumed at page 3', 'Missing source offers Extensions and preserves its chapter data',
+      'Escape and final cancellation preserved server state and backup count',
+      'Collections-only restore kept chapter progress, settings, notes, device download and the library identity',
+      'Settings-only restore applied the saved preference and retained all books, collections and chapter progress'],
   };
+}
+
+async function verifySelectedSections({ page, appOrigin, backend, graphql, library, local, localChapter }) {
+  const settings = async () => (await graphql('{ settings { maxSourcesInParallel } }')).settings.maxSourcesInParallel;
+  const setParallelSources = async (value) => {
+    await graphql('mutation($input:SetSettingsInput!){setSettings(input:$input){settings{maxSourcesInParallel}}}', {
+      input: { settings: { maxSourcesInParallel: value } },
+    });
+    assert.equal(await settings(), value);
+  };
+  const libraryMarker = async () => (await graphql('{ metas { nodes { key value } } }')).metas.nodes.find((item) => item.key === 'yomikura.library.identity.v1')?.value;
+  const categories = async () => (await graphql('{ categories { nodes { id name order } } }')).categories.nodes;
+  const booksAndChapters = async () => (await library()).map(({ categories, ...book }) => ({ ...book, collectionIds: categories.nodes.map(({ id }) => id) }));
+  const originalMarker = await libraryMarker();
+  assert.ok(originalMarker);
+  const savedNote = 'Keep this draft through a collections-only restore.';
+  const bookUrl = `${appOrigin}/manga/${local.id}`;
+  const note = page.getByLabel(`A note for ${local.title}`, { exact: true });
+  const downloaded = page.getByRole('button', { name: 'Remove offline download of Chapter 1', exact: true });
+
+  await page.goto(bookUrl);
+  await page.getByText('My notes', { exact: true }).click();
+  await note.fill(savedNote);
+  await expect(page.getByText(/Saved on this device/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Save Chapter 1 for offline reading', exact: true }).click();
+  await expect(downloaded).toBeVisible({ timeout: 60000 });
+
+  await setParallelSources(2);
+  const { createBackup } = await graphql('mutation { createBackup(input:{}) { url } }');
+  const archiveUrl = new URL(createBackup.url, backend);
+  assert.equal(archiveUrl.origin, backend);
+  const response = await fetch(archiveUrl, { signal: AbortSignal.timeout(10000) });
+  assert.ok(response.ok);
+  const mixedBackup = { name: 'mixed-sections.tachibk', mimeType: 'application/gzip', buffer: Buffer.from(await response.arrayBuffer()) };
+  await setParallelSources(3);
+  const collection = local.categories.nodes[0];
+  await graphql('mutation($input:UpdateCategoryInput!){updateCategory(input:$input){category{id name}}}', {
+    input: { id: collection.id, patch: { name: 'Local name after backup' } },
+  });
+  await graphql('mutation($id:Int!){updateChapter(input:{id:$id,patch:{lastPageRead:0,isBookmarked:false}}){chapter{id}}}', { id: localChapter.id });
+
+  await page.goto(`${appOrigin}/settings/backup`);
+  const picker = page.locator('input[type="file"][accept=".tachibk"]');
+  const options = page.getByRole('dialog', { name: 'Choose what to restore' });
+  const saved = page.getByRole('region', { name: 'Saved backups' });
+  const backupCount = await saved.getByRole('listitem').count();
+  assert.ok(backupCount > 0);
+  const before = { library: await library(), categories: await categories(), settings: await settings() };
+  const chapterState = await booksAndChapters();
+  const openOptions = async (section) => {
+    await expect(picker).toBeEnabled();
+    await picker.setInputFiles(mixedBackup);
+    await expect(options.getByRole('checkbox', { name: 'Server settings', exact: true })).not.toBeChecked();
+    await options.getByRole('checkbox', { name: 'Books', exact: true }).uncheck();
+    for (const name of ['Chapters and progress', 'Reading history', 'Tracking links']) {
+      await expect(options.getByRole('checkbox', { name, exact: true })).toBeDisabled();
+      await expect(options.getByRole('checkbox', { name, exact: true })).not.toBeChecked();
+    }
+    await options.getByRole('checkbox', { name: 'Client metadata', exact: true }).uncheck();
+    if (section === 'Server settings') {
+      await options.getByRole('checkbox', { name: 'Collections', exact: true }).uncheck();
+      await expect(options.getByRole('button', { name: 'Review restore' })).toBeDisabled();
+      await options.getByRole('checkbox', { name: 'Server settings', exact: true }).check();
+    }
+  };
+  const review = page.getByRole('alertdialog', { name: 'Restore this backup?', exact: true });
+  const reviewSelection = async (section) => {
+    await options.getByRole('button', { name: 'Review restore', exact: true }).click();
+    await expect(review.getByText(`Restore ${section} from`, { exact: false })).toBeVisible({ timeout: 30000 });
+  };
+
+  await openOptions('Collections');
+  await page.keyboard.press('Escape');
+  await expect(options).toHaveCount(0);
+  await openOptions('Collections');
+  await reviewSelection('Collections');
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  assert.deepEqual({ library: await library(), categories: await categories(), settings: await settings() }, before);
+  await expect(saved.getByRole('listitem')).toHaveCount(backupCount);
+
+  await openOptions('Collections');
+  await reviewSelection('Collections');
+  await review.getByRole('button', { name: 'Back up and restore', exact: true }).click();
+  await expect(page.getByText(/^Backup restored successfully/).first()).toBeVisible({ timeout: 45000 });
+  await expect(saved.getByRole('listitem')).toHaveCount(backupCount + 1);
+  assert.ok((await categories()).some(({ name }) => name === collection.name));
+  assert.deepEqual(await booksAndChapters(), chapterState);
+  assert.equal(await settings(), 3);
+  assert.equal(await libraryMarker(), originalMarker);
+
+  await page.goto(bookUrl);
+  await page.getByText('My notes', { exact: true }).click();
+  await expect(note).toHaveValue(savedNote);
+  await expect(downloaded).toBeVisible();
+
+  await page.goto(`${appOrigin}/settings/backup`);
+  const beforeSettings = { library: await library(), categories: await categories() };
+  await openOptions('Server settings');
+  await reviewSelection('Server settings');
+  await review.getByRole('button', { name: 'Back up and restore', exact: true }).click();
+  await expect(page.getByText(/^Backup restored successfully/).first()).toBeVisible({ timeout: 45000 });
+  await expect(saved.getByRole('listitem')).toHaveCount(backupCount + 2);
+  assert.equal(await settings(), 2);
+  assert.deepEqual({ library: await library(), categories: await categories() }, beforeSettings);
+  assert.equal(await libraryMarker(), originalMarker);
 }
