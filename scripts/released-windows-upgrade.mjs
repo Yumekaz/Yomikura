@@ -15,8 +15,10 @@ assert.equal(process.env.RUNNER_OS, 'Windows');
 assert.ok(process.env.RUNNER_TEMP && process.env.JAVA_HOME);
 const from = process.env.FROM_RELEASE;
 const candidate = process.env.YOMIKURA_CANDIDATE_INSTALLER;
+const verifyStaleShell = process.env.YOMIKURA_WINDOWS_STALE_SHELL === '1';
 assert.ok(candidate ? from === 'v1.0.25' && path.isAbsolute(candidate) : ['v1.0.24', 'v1.0.25-beta.5'].includes(from));
-const target = candidate ? process.env.GITHUB_SHA : 'v1.0.25', run = promisify(execFile);
+assert.ok(!verifyStaleShell || candidate, 'The stale-shell check requires a candidate installer');
+const target = candidate ? process.env.YOMIKURA_TESTED_COMMIT || process.env.GITHUB_SHA : 'v1.0.25', run = promisify(execFile);
 const testNotes = from !== 'v1.0.24';
 const root = path.resolve('.cache/released-upgrade', from); await mkdir(root, { recursive: true });
 const report = { from, target, checks: [], failures: [], boundaries: ['fresh GitHub Windows runner', candidate ? 'manual in-place installation of the candidate artifact' : 'official unmodified installers and real updater', 'synthetic Local source and original artwork', 'no third-party tracker authentication', 'WebView automation, not physical input'] };
@@ -61,6 +63,73 @@ async function records() {
     return result;
   });
 }
+const staleMarker = 'yomikura-stale-shell-fixture';
+const legacyCache = 'yomikura-v1';
+const unrelatedCache = 'upgrade-check-unrelated';
+async function prepareStaleShell() {
+  const probe = await page.evaluate(async () => {
+    const reply = await fetch('/sw.js', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    const buildId = (await reply.text()).match(/const BUILD_ID = "([a-f0-9]+)"/)?.[1];
+    const result = { origin: location.origin, secure: isSecureContext, status: reply.status, buildId, registrationError: null };
+    try {
+      await Promise.race([
+        navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Worker script did not register in time')), 8000)),
+      ]);
+    } catch (error) {
+      result.registrationError = String(error);
+    }
+    return result;
+  });
+  report.staleShell = probe;
+  assert.equal(probe.status, 200);
+  assert.ok(probe.buildId, 'The old executable must contain a built service worker');
+  if (!probe.registrationError) {
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated', undefined, { timeout: 12000 }).catch((error) => {
+      probe.registrationError = String(error);
+    });
+  }
+  probe.cachedShell = `yomikura-shell-${probe.buildId}`;
+  await page.evaluate(async ({ shell, legacy, unrelated, marker }) => {
+    const markup = `<!doctype html><html lang="en"><head><meta name="${marker}"></head><body>Previous installed shell fixture</body></html>`;
+    for (const key of [shell, legacy, unrelated]) {
+      const cache = await caches.open(key);
+      await cache.put('/index.html', new Response(markup, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+    }
+  }, { shell: probe.cachedShell, legacy: legacyCache, unrelated: unrelatedCache, marker: staleMarker });
+  probe.controlledOldNavigation = false;
+  if (!probe.registrationError) {
+    const response = await page.goto('http://tauri.localhost/library');
+    probe.controlledOldNavigation = response?.fromServiceWorker() === true && await page.locator(`meta[name="${staleMarker}"]`).count() === 1;
+    assert.ok(probe.controlledOldNavigation, 'The worker must serve the seeded older shell during the control navigation');
+  }
+  console.log('Old WebView shell fixture', JSON.stringify(probe));
+}
+async function checkFirstLaunch() {
+  const probe = report.staleShell;
+  probe.initialDocument = await page.evaluate((marker) => ({
+    route: location.pathname,
+    stale: Boolean(document.querySelector(`meta[name="${marker}"]`)),
+    controller: navigator.serviceWorker?.controller?.scriptURL ?? null,
+    module: document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? null,
+  }), staleMarker);
+  console.log('First candidate document', JSON.stringify(probe.initialDocument));
+  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole('link', { name: 'Upgrade Story', exact: true }).first()).toBeVisible();
+  await expect(page.locator(`meta[name="${staleMarker}"]`)).toHaveCount(0);
+  const state = () => page.evaluate(async ({ shell, legacy, unrelated }) => {
+    const keys = await caches.keys();
+    return {
+      legacyShells: keys.filter((key) => key === shell || key === legacy),
+      unrelated: keys.includes(unrelated) ? await (await (await caches.open(unrelated)).match('/index.html'))?.text() : null,
+      registrations: (await navigator.serviceWorker.getRegistrations()).map((entry) => entry.scope),
+      controller: navigator.serviceWorker.controller?.scriptURL ?? null,
+    };
+  }, { shell: probe.cachedShell, legacy: legacyCache, unrelated: unrelatedCache });
+  await expect.poll(state).toEqual({ legacyShells: [], unrelated: expect.stringContaining(staleMarker), registrations: [], controller: null });
+  probe.launch = await state();
+  report.checks.push('First launch reached the existing library and removed the seeded shell caches while retaining the unrelated cache');
+}
 try {
   const old = await github('releases/tags/' + from), current = candidate ? undefined : await github('releases/latest');
   assert.equal(old.draft, false);
@@ -72,6 +141,7 @@ try {
   const bytes = Buffer.from(await response.arrayBuffer()); assert.equal(hash(bytes), installer.digest.slice(7));
   const installerPath = path.join(root, 'old-setup.exe'); await writeFile(installerPath, bytes);
   const targetArtifact = candidate ? { commit: target, sha256: hash(await readFile(candidate)) } : { tag: target, commit: current.target_commitish };
+  report.installer = { fromSha256: installer.digest.slice(7), target: targetArtifact };
   await writeFile(path.join(root, 'releases.json'), JSON.stringify({ old: { tag: from, digest: installer.digest, bytes: bytes.length }, target: targetArtifact }, null, 2));
   const jarPath = path.join(process.env.RUNNER_TEMP, 'yomikura-reliability-deps/Suwayomi-Server-v2.3.2243.jar'); await mkdir(path.dirname(jarPath), { recursive: true });
   const jarDigest = '821141b32e170d4a02d3cbdfed577ed8f07bd22383ff5f4132ebb5ae40e98dd5';
@@ -137,6 +207,7 @@ try {
   report.checks.push('Official old installer digest verified, real Local library loaded and chapter saved through UI');
   await page.screenshot({ path: path.join(root, 'before-upgrade.png') });
   if (candidate) {
+    if (verifyStaleShell) await prepareStaleShell();
     const beforeHash = hash(await readFile(installed));
     await browser.close().catch(() => {});
     await ps(String.raw`$process = Get-Process -Id $env:UPGRADE_PID; if (!$process.CloseMainWindow()) { throw 'Could not close the released Yomikura window' }; if (!$process.WaitForExit(15000)) { throw 'The released app did not exit' }`, { UPGRADE_PID: String(appProcess.pid) });
@@ -161,7 +232,9 @@ try {
     await writeFile(path.join(root, 'target-file-verified.json'), JSON.stringify({ productVersion: target }));
     await browser?.close().catch(() => {});
   }
-  await attach(); await page.goto('http://tauri.localhost/library');
+  await attach();
+  if (verifyStaleShell) await checkFirstLaunch();
+  await page.goto('http://tauri.localhost/library');
   if (candidate) {
     await page.goto('http://tauri.localhost/settings/backup');
     await expect(page.getByRole('button', { name: 'Export device recovery' })).toBeVisible();
@@ -185,7 +258,17 @@ try {
   }
   report.checks.push('Every saved page retained its original SHA-256 and byte length');
   await page.screenshot({ path: path.join(root, 'after-upgrade.png') });
-  if (testNotes) {
+  if (verifyStaleShell) {
+    backendProcess.kill();
+    await until(async () => !await fetch(backend + '/api/graphql', { signal: AbortSignal.timeout(1000) }).then(() => true, () => false));
+    await page.goto(`http://tauri.localhost/reader/${chapter.id}`);
+    await expect(page.getByRole('button', { name: 'Go to page 2', exact: true })).toHaveAttribute('aria-current', 'page', { timeout: 30000 });
+    const image = page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 2', exact: true });
+    await expect(image).toHaveAttribute('src', /^blob:/);
+    await expect(image).toHaveCSS('opacity', '1');
+    report.checks.push('With Suwayomi stopped, the candidate opened the original saved chapter at page 2');
+    report.boundaries.push('Focused first-launch check without the sustained reading loop');
+  } else if (testNotes) {
     const started = Date.now(), samples = [];
     const chapters = details.fetchMangaAndChapters.chapters;
     let cycle = 0, decodedPageVisits = 0, chapterVisits = 0;

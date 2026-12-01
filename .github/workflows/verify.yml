@@ -19,6 +19,10 @@ on:
         description: Check authenticated downloads, web subpath hosting and Windows remote sign-in on existing artifacts
         type: boolean
         default: false
+      windows_stale_shell:
+        description: Check first Windows launch after upgrading a profile with a stale shell
+        type: boolean
+        default: false
       web_upgrade:
         description: Verify two-tab upgrade and rollback from the released web ZIP to hosted_web_run
         type: boolean
@@ -468,8 +472,8 @@ jobs:
           retention-days: 14
 
   clean-setup-windows:
-    name: ${{ inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in' || 'Clean Windows setup and first chapter' }}
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.clean_windows_run || ((inputs.release_journey || inputs.mihon_migration == 'verify') && needs.desktop-installer-windows.result == 'success' && (inputs.mihon_migration != 'verify' || needs.mihon-backup.result == 'success'))) }}
+    name: ${{ inputs.windows_stale_shell && 'Windows upgrade with a stale shell' || (inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in') || 'Clean Windows setup and first chapter' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.clean_windows_run || ((inputs.release_journey || inputs.windows_stale_shell || inputs.mihon_migration == 'verify') && needs.desktop-installer-windows.result == 'success' && (inputs.mihon_migration != 'verify' || needs.mihon-backup.result == 'success'))) }}
     needs: [desktop-installer-windows, mihon-backup]
     runs-on: windows-latest
     timeout-minutes: 24
@@ -508,7 +512,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - uses: actions/setup-java@v5
-        if: inputs.clean_windows_run && inputs.hosting_journey
+        if: inputs.windows_stale_shell || (inputs.clean_windows_run && inputs.hosting_journey)
         with:
           distribution: temurin
           java-version: '21'
@@ -532,19 +536,42 @@ jobs:
           name: mihon-migration-backup
           path: ${{ runner.temp }}/mihon-backup
       - name: Exercise the installed app without seeded Java or Suwayomi
-        if: ${{ !(inputs.clean_windows_run && inputs.hosting_journey) }}
+        if: ${{ !inputs.windows_stale_shell && !(inputs.clean_windows_run && inputs.hosting_journey) }}
         run: node scripts/verify-clean-windows.mjs
         env:
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
           YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && !inputs.clean_windows_run && format('{0}/mihon-backup', runner.temp) || '' }}
       - name: Verify HTTPS remote access in the installed app
-        if: inputs.clean_windows_run && inputs.hosting_journey
+        if: inputs.clean_windows_run && inputs.hosting_journey && !inputs.windows_stale_shell
         timeout-minutes: 8
         run: node scripts/verify-remote-windows.mjs
         env:
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit }}
+      - name: Verify first launch after an in-place upgrade with an older shell
+        if: inputs.windows_stale_shell
+        shell: pwsh
+        env:
+          FROM_RELEASE: v1.0.25
+          GITHUB_TOKEN: ${{ github.token }}
+          YOMIKURA_WINDOWS_STALE_SHELL: '1'
+          YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'yomikura-clean-installer'
+          $installers = @(Get-ChildItem -LiteralPath $directory -File -Filter '*-setup.exe')
+          if ($installers.Count -ne 1) { throw 'Expected one candidate installer.' }
+          $env:YOMIKURA_CANDIDATE_INSTALLER = $installers[0].FullName
+          node scripts/released-windows-upgrade.mjs
+      - name: Preserve Windows stale-shell evidence
+        if: always() && inputs.windows_stale_shell
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-stale-shell-evidence
+          path: .cache/released-upgrade/v1.0.25/result.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
       - name: Preserve sanitized Windows remote sign-in evidence
-        if: always() && inputs.clean_windows_run && inputs.hosting_journey
+        if: always() && inputs.clean_windows_run && inputs.hosting_journey && !inputs.windows_stale_shell
         uses: actions/upload-artifact@v4
         with:
           name: windows-remote-evidence
@@ -553,7 +580,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve clean setup evidence
-        if: always() && !(inputs.clean_windows_run && inputs.hosting_journey)
+        if: always() && !inputs.windows_stale_shell && !(inputs.clean_windows_run && inputs.hosting_journey)
         uses: actions/upload-artifact@v4
         with:
           name: clean-windows-evidence
