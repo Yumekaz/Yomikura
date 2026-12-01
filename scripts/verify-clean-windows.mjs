@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { chromium, expect } from '@playwright/test';
 import { installStagedUpdate, startStagingFeed } from './fixtures/staging-updater.mjs';
 import { mihonFixture, seedMihonLocalPages, verifyMihonRestore } from './fixtures/mihon-migration.mjs';
@@ -249,24 +250,87 @@ const isRunning = (pid) => ps(`if (Get-Process -Id ${pid} -ErrorAction SilentlyC
 async function setCloseToTray(desktopOrigin, enabled) {
   await page.goto(`${desktopOrigin}/settings/privacy`);
   const toggle = page.getByRole('checkbox', { name: 'Keep the library running when closing', exact: true });
-  await toggle.setChecked(enabled);
-  await expect(toggle).toBeEnabled();
+  if (await toggle.isChecked() !== enabled) await toggle.click();
   await expect(toggle).toBeChecked({ checked: enabled });
+  await expect(toggle).toBeEnabled();
 }
 
-async function quitFromTray() {
+async function quitFromTray(restore) {
   const managedPid = await backendPid();
   assert.ok(Number.isSafeInteger(managedPid) && managedPid > 0);
   const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const result = await exec(windowsPowerShell, [
+  const args = [
     '-NoProfile', '-NonInteractive', '-File', path.resolve('scripts/fixtures/windows-tray-quit.ps1'),
     '-AppPid', String(app.pid), '-Executable', executable, '-BackendPid', String(managedPid),
-  ], { timeout: 45000, windowsHide: true });
-  report.trayInput = result.stdout.trim();
+  ];
+  if (restore) args.push('-RestoreOrigin', restore.origin, '-RestoreId', restore.id);
+  const result = await exec(windowsPowerShell, args, { timeout: 45000, windowsHide: true }).catch((error) => {
+    throw new Error([String(error), error.stdout, error.stderr].filter(Boolean).join('\n'));
+  });
+  (report.trayInput ??= []).push(result.stdout.trim());
   await waitFor('tray Quit exited the app and stopped its managed Suwayomi process', async () =>
     app.exitCode !== null && !await isRunning(managedPid) && !await stat(pidFile).catch(() => null), 12000);
   assert.equal(app.exitCode, 0);
   await browser.close().catch(() => {});
+}
+
+async function verifyRestoreQuit(desktopOrigin, bookPath, chapterId, originalHashes) {
+  await setCloseToTray(desktopOrigin, true);
+  const origin = await currentServer();
+  const libraryState = () => graphql(origin, 'query($manga:Int!,$chapter:Int!){manga(id:$manga){title inLibrary} chapter(id:$chapter){lastPageRead isRead}}', {
+    manga: Number(bookPath.split('/').at(-1)), chapter: chapterId,
+  });
+  const before = await libraryState();
+  assert.equal(before.manga.inLibrary, true);
+  const archive = path.join(process.env.RUNNER_TEMP, 'yomikura-tray-restore.tachibk');
+  // Use the repository's existing fixture encoder. Distinct Local entries and
+  // chapters keep the real backend busy long enough to sample a running job.
+  await exec('python', ['-c', String.raw`
+from pathlib import Path
+import gzip, runpy, sys
+field = runpy.run_path(sys.argv[1])["field"]
+def book(i):
+    title = f"Restore Test Book {i:04}"
+    manga = field(1, 0) + field(2, title) + field(3, title)
+    for j in range(1, 17):
+        chapter = field(1, f"{title}/Chapter {j}") + field(2, f"Chapter {j}") + field(9, float(j)) + field(10, j)
+        manga += field(16, chapter)
+    return field(1, manga)
+Path(sys.argv[2]).write_bytes(gzip.compress(b"".join(book(i) for i in range(2200)), mtime=0))
+  `, path.resolve('scripts/fixtures/export-mihon-backup.py'), archive], { timeout: 20000, windowsHide: true });
+  await page.goto(`${desktopOrigin}/settings/backup`);
+  const picker = page.locator('input[type="file"][accept=".tachibk"]');
+  await expect(picker).toBeEnabled();
+  await picker.setInputFiles(archive);
+  await page.getByRole('alertdialog', { name: 'Restore this backup?', exact: true }).getByRole('button', { name: 'Back up and restore', exact: true }).click();
+  const pending = () => page.evaluate((server) => JSON.parse(localStorage.getItem('yomikura-library-restores-v1') ?? '{}')[server], origin);
+  const restore = await waitFor('installed app recorded the real restore ID', async () => {
+    const state = await pending();
+    return state?.id && !state.completedMarker && state;
+  }, 30000);
+  const backupFolder = path.join(data, 'library-backups');
+  const files = (await readdir(backupFolder)).filter((name) => name.endsWith('.tachibk'));
+  assert.equal(files.length, 1, 'There must be one safety copy before the first restore');
+  const safetyCopy = path.join(backupFolder, files[0]);
+  const savedBackup = await readFile(safetyCopy);
+  assert.ok(gunzipSync(savedBackup).includes(Buffer.from('First Reading')));
+  const status = () => graphql(origin, 'query($id:String!){restoreStatus(id:$id){state mangaProgress totalManga}}', { id: restore.id });
+  await waitFor('Suwayomi started restoring titles', async () => (await status()).restoreStatus?.state === 'RESTORING_MANGA', 8000);
+  await quitFromTray({ origin, id: restore.id });
+  assert.ok(!(await readFile(path.join(serverData, 'suwayomi.log'), 'utf8')).includes(`restore(${restore.id}): finished with state SUCCESS`));
+
+  await launch();
+  await page.goto(`${desktopOrigin}/settings/backup`);
+  const recovery = page.getByRole('region', { name: 'Restore recovery' });
+  await expect(recovery.getByRole('status')).toContainText('Suwayomi no longer has a result for this restore. Device updates remain paused', { timeout: 60000 });
+  await expect(page.getByRole('region', { name: 'Saved backups' }).getByText(/Safety copy/)).toBeVisible();
+  assert.deepEqual(await pending(), restore, 'The interrupted restore must remain pending review after restart');
+  assert.equal((await status()).restoreStatus, null);
+  assert.deepEqual(await libraryState(), before, 'Previously committed reading progress and library membership must survive');
+  assert.deepEqual(await readFile(safetyCopy), savedBackup, 'The safety backup must remain byte-identical');
+  assert.deepEqual(await savedPageHashes(), originalHashes);
+  await setCloseToTray(desktopOrigin, false);
+  report.checks.push('Quit interrupted a confirmed active Suwayomi restore. The installed app reopened with updates paused for review, the original book and reading position, an unchanged safety backup and all previously downloaded pages.');
 }
 
 try {
@@ -469,6 +533,7 @@ try {
   if (process.env.YOMIKURA_WINDOWS_RECOVERY === 'settings') {
     await verifyWindowsSettingsRecovery({ page: () => page, origin: desktopOrigin, closeWindow, launch, waitFor, savedPageHashes, originalHashes, report });
   }
+  if (trayJourney) await verifyRestoreQuit(desktopOrigin, bookPath, chapterId, originalHashes);
   await closeWindow(updatedAppPid);
   report.result = 'PASS';
 } catch (error) {

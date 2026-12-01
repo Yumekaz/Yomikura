@@ -1,7 +1,9 @@
 param(
     [Parameter(Mandatory)][int] $AppPid,
     [Parameter(Mandatory)][string] $Executable,
-    [Parameter(Mandatory)][int] $BackendPid
+    [Parameter(Mandatory)][int] $BackendPid,
+    [ValidatePattern('^http://127\.0\.0\.1:\d+$')][string] $RestoreOrigin,
+    [ValidatePattern('^\d+$')][string] $RestoreId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -81,5 +83,14 @@ $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.
 $item = $menu.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 if (!$item -or !$item.Current.IsEnabled) { throw 'The Quit Yomikura menu item was unavailable.' }
 $pattern = $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+if ($RestoreId) {
+    $body = @{
+        query = 'query($id:String!){restoreStatus(id:$id){state mangaProgress totalManga}}'
+        variables = @{ id = $RestoreId }
+    } | ConvertTo-Json -Compress
+    $status = (Invoke-RestMethod -Uri "$RestoreOrigin/api/graphql" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 4).data.restoreStatus
+    if ($status.state -ne 'RESTORING_MANGA' -or $status.mangaProgress -ge $status.totalManga) { throw 'The backend restore must still be running immediately before Quit.' }
+    Write-Output ($status | ConvertTo-Json -Compress)
+}
 $pattern.Invoke()
 Write-Output 'Invoked the Quit Yomikura item through the native menu.'
