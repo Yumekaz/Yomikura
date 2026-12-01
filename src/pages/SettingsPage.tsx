@@ -43,7 +43,7 @@ import { fetchAllLibrary } from "../api/library/fetchAllLibrary";
 import { backupErrorMessage, LibraryBackupError } from "../api/suwayomi/backupStorage";
 import { createLibraryBackup, exportLibraryBackup, restoreWithSafetyBackup } from "../api/suwayomi/libraryBackups";
 import { normalizeCacheServerUrl } from "../api/suwayomi/offlineCache";
-import { restoreBackupUpload, validateBackupUpload, type RestoreSelection } from "../api/suwayomi/backupUpload";
+import type { RestoreSelection } from "../api/suwayomi/backupUpload";
 import { progressBackend } from "../api/suwayomi/backendIdentity";
 import { verifyLibraryIdentity } from "../api/suwayomi/libraryIdentity";
 import { hasDesktopAuth } from "../api/suwayomi/desktopAuth";
@@ -51,7 +51,7 @@ import { hasDesktopAuth } from "../api/suwayomi/desktopAuth";
 const DesktopSignIn = lazy(() => import("../components/settings/DesktopSignIn"));
 const RestoreBackupDialog = lazy(() => import("../components/settings/RestoreBackupDialog"));
 
-type RestoreDraft = { file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string };
+type RestoreDraft = { file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string; libraryName: string };
 
 function describeMissing(kind: string, entries: { name: string }[]) {
   if (!entries.length) return "";
@@ -210,7 +210,7 @@ function SettingsPage() {
   // Mutation: Restore Backup
   const { mutateAsync: restoreBackup, isPending: restoringBackup } = useMutation({
     mutationKey: RESTORE_BACKUP_MUTATION_KEY,
-    mutationFn: async ({ file, server, endpoint, client, marker, selection }: RestoreDraft & { selection: RestoreSelection }) => {
+    mutationFn: async ({ file, server, endpoint, client, marker, libraryName, selection }: RestoreDraft & { selection: RestoreSelection }) => {
       const checkSelectedLibrary = () => {
         const current = useSettingsStore.getState();
         if (current.mockMode || normalizeCacheServerUrl(current.serverBaseUrl) !== normalizeCacheServerUrl(server)) {
@@ -221,6 +221,7 @@ function SettingsPage() {
       checkRestoreCanStart();
       if (hasDesktopAuth(server)) throw new LibraryBackupError("Open the signed-in Suwayomi web interface to upload and restore a backup.");
       await verifyLibraryIdentity(server, { marker });
+      const { restoreBackupUpload, validateBackupUpload } = await import("../api/suwayomi/backupUpload");
       const validation = await validateBackupUpload(endpoint, file);
       const { flags, sections } = selection;
       const warnings = [
@@ -230,7 +231,7 @@ function SettingsPage() {
       checkSelectedLibrary();
       if (!await confirm({
         title: warnings ? "Restore with missing sources or trackers?" : "Restore this backup?",
-        detail: `Restore ${sections.join(", ")} from “${file.name}” into the selected library. Yomikura will save and verify a safety backup first.${warnings ? ` ${warnings} Some restored entries may need these sources or trackers.` : ""}`,
+        detail: `Restore ${sections.join(", ")} from “${file.name}” into “${libraryName}”. Yomikura will save and verify a safety backup first.${warnings ? ` ${warnings} Some restored entries may need these sources or trackers.` : ""}`,
         confirmLabel: warnings ? "Back up and restore anyway" : "Back up and restore",
         danger: true,
       })) return null;
@@ -297,7 +298,7 @@ function SettingsPage() {
       return;
     }
 
-    setRestoreDraft({ file, server, endpoint: graphqlEndpoint, client: sdk, marker });
+    setRestoreDraft({ file, server, endpoint: graphqlEndpoint, client: sdk, marker, libraryName: activeProfile?.name || server });
   };
 
   const selectRestoreSections = (selection: RestoreSelection | null) => {

@@ -10,7 +10,7 @@ const limits = {
   identityBytes: 768 * 1024,
   javascriptBytes: 1024 * 1024 + 80 * 1024,
   deviceRecoveryBytes: 32 * 1024,
-  restoreOptionsBytes: 4 * 1024,
+  restoreToolsBytes: 6 * 1024,
   largestJavaScriptBytes: 350 * 1024,
 };
 
@@ -37,8 +37,8 @@ try {
   const javascript = sizes.filter((item) => item.file.endsWith(".js"));
   const javascriptBytes = javascript.reduce((sum, item) => sum + item.bytes, 0);
   const deviceRecoveryBytes = javascript.filter(({ file }) => /^DeviceRecoveryPanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const restoreOptionsBytes = javascript.filter(({ file }) => /^RestoreBackupDialog-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyBackupBytes = deviceRecoveryBytes + restoreOptionsBytes;
+  const restoreToolsBytes = javascript.filter(({ file }) => /^(RestoreBackupDialog|backupUpload)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const lazyBackupBytes = deviceRecoveryBytes + restoreToolsBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -47,7 +47,7 @@ try {
   if (identityBytes > limits.identityBytes) failures.push(`identity artwork is ${identityBytes} bytes`);
   if (javascriptBytes - lazyBackupBytes > limits.javascriptBytes) failures.push(`JavaScript output excluding lazy backup tools is ${javascriptBytes - lazyBackupBytes} bytes`);
   if (deviceRecoveryBytes > limits.deviceRecoveryBytes) failures.push(`device recovery is ${deviceRecoveryBytes} bytes`);
-  if (restoreOptionsBytes > limits.restoreOptionsBytes) failures.push(`restore options are ${restoreOptionsBytes} bytes`);
+  if (restoreToolsBytes > limits.restoreToolsBytes) failures.push(`restore tools are ${restoreToolsBytes} bytes`);
   if (largestJavaScript?.bytes > limits.largestJavaScriptBytes) {
     failures.push(`largest JavaScript chunk is ${largestJavaScript.bytes} bytes (${path.basename(largestJavaScript.file)})`);
   }
@@ -56,7 +56,7 @@ try {
   console.log(`Identity artwork: ${identityBytes} bytes`);
   console.log(`Runtime license notices: ${licenseNoticeBytes} bytes (separate bounded text allowance)`);
   console.log(`Device recovery: ${deviceRecoveryBytes} bytes (separately loaded from Backups)`);
-  console.log(`Restore options: ${restoreOptionsBytes} bytes (loaded when a backup is selected)`);
+  console.log(`Restore tools: ${restoreToolsBytes} bytes (loaded when reviewing a backup)`);
   if (largestJavaScript) console.log(`Largest JavaScript chunk: ${path.basename(largestJavaScript.file)} (${largestJavaScript.bytes} bytes)`);
 
   if (failures.length) {

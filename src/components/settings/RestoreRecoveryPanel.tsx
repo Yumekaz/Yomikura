@@ -76,7 +76,7 @@ export function RestoreRecoveryPanel() {
         const status = await fetchRestoreStatus(serverBaseUrl, jobId, AbortSignal.any([active.signal, AbortSignal.timeout(10000)]));
         if (active.signal.aborted) return;
         if (status?.state === "SUCCESS") {
-          if (await resumeLibrary(serverBaseUrl, token)) notify("Restore confirmed. Earlier device updates are kept separate. Your safety copy is retained.", "success");
+          if (await resumeLibrary(serverBaseUrl, token)) notify("Restore confirmed. Your safety copy is retained.", "success");
         } else {
           update(status === null ? "expired" : status.state === "FAILURE" ? "failed" : "running");
         }
@@ -104,7 +104,7 @@ export function RestoreRecoveryPanel() {
     try {
       const accepted = await confirm({
         title: "Keep the current library?",
-        detail: "Check in Suwayomi that no restore is running and that this is the library you intend to keep. Yomikura will give it a fresh identity and resume updates. Earlier device data and the safety backup remain available for review.",
+        detail: "Check in Suwayomi that no restore is running and that this is the library you intend to keep. Your safety copy will remain available when device updates resume.",
         confirmLabel: "Keep current library",
       });
       if (!accepted || !isCurrentRestore(serverBaseUrl, token)) return;
