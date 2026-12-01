@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 
@@ -92,4 +92,22 @@ export async function verifyWindowsSettingsRecovery({ page, origin, closeWindow,
     holder.stdin.end('\n');
     await waitFor('settings file lock to release', () => holder.exitCode !== null, 5000).catch(() => holder.kill());
   }
+
+  // Even a valid-looking staged file is uncommitted. If both committed copies
+  // are damaged, the reader should start from defaults and retain the library.
+  const oldPreferences = await readFile(mirror, 'utf8');
+  await page().evaluate((malformed) => localStorage.setItem('yomikura-settings', malformed), invalid);
+  await closeWindow();
+  await writeFile(`${mirror}.pending`, oldPreferences);
+  await writeFile(mirror, invalid);
+  await launch();
+  const book = page().getByRole('link', { name: 'First Reading', exact: true }).first();
+  const setup = page().getByRole('button', { name: 'Set up my library', exact: true });
+  await expect(book.or(setup).first()).toBeVisible({ timeout: 60000 });
+  if (await setup.isVisible()) await setup.click();
+  await expect(book).toBeVisible({ timeout: 60000 });
+  assert.equal((await settings()).themeMode, 'dark');
+  assert.equal((await settings()).readerMode, 'WEBTOON');
+  assert.deepEqual(await savedPageHashes(), originalHashes);
+  report.checks.push('With both committed settings copies damaged, the installed app ignored a valid-looking uncommitted file and reopened the same library with default preferences and identical downloaded pages.');
 }
