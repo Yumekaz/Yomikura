@@ -12,6 +12,20 @@ const sdk = (url: string | null = "/api/v1/backup/file/test.tachibk") => ({ Crea
 const download = () => vi.fn<typeof fetch>(async () => new Response(new Uint8Array(bytes)));
 
 describe("durable library backup lifecycle", () => {
+  it.each([
+    { scope: undefined, host: false, expectedScope: "library" },
+    { scope: "host" as const, host: true, expectedScope: "host" },
+  ])("sets all manual backup flags for $expectedScope", async ({ scope, host, expectedScope }) => {
+    const client = sdk();
+    const save = vi.fn(async () => ({ ...backup, purpose: "manual" as const }));
+    await createLibraryBackup(client, backup.serverBaseUrl, "manual", { scope, fetch: download(), save });
+    expect(client.CreateBackup).toHaveBeenCalledWith({ input: { flags: {
+      includeManga: true, includeCategories: true, includeChapters: true, includeHistory: true,
+      includeTracking: true, includeClientData: host, includeServerSettings: host,
+    } } });
+    expect(save).toHaveBeenCalledWith(backup.serverBaseUrl, bytes, "manual", backup.libraryId, expectedScope);
+  });
+
   it("never confirms an export from a library replaced at the same address", async () => {
     vi.mocked(verifyLibraryIdentity).mockRejectedValueOnce(new Error("Library changed"));
     const save = vi.fn();
@@ -31,9 +45,11 @@ describe("durable library backup lifecycle", () => {
     const save = vi.fn(() => new Promise<LibraryBackup>((resolve) => { finish = resolve; }));
     let completed = false;
     const request = download();
-    const pending = createLibraryBackup(sdk(), "http://localhost:4567/", "safety", { fetch: request, save }).then((result) => { completed = true; return result; });
+    const client = sdk();
+    const pending = createLibraryBackup(client, "http://localhost:4567/", "safety", { fetch: request, save }).then((result) => { completed = true; return result; });
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
-    expect(save).toHaveBeenCalledWith("http://localhost:4567", bytes, "safety", "11111111-1111-4111-8111-111111111111");
+    expect(client.CreateBackup).toHaveBeenCalledWith({ input: {} });
+    expect(save).toHaveBeenCalledWith("http://localhost:4567", bytes, "safety", backup.libraryId, undefined);
     expect(String(request.mock.calls[0][0])).toBe("http://localhost:4567/api/v1/backup/file/test.tachibk");
     expect(request.mock.calls[0][1]?.redirect).toBe("error");
     expect(completed).toBe(false);

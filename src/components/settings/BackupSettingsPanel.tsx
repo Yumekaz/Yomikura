@@ -1,10 +1,11 @@
 import { ThemedSelect } from "../ui/ThemedSelect";
-import { lazy, Suspense, type ChangeEvent } from "react";
+import { lazy, Suspense, useState, type ChangeEvent } from "react";
 import { Download, Layout, Loader2, Upload } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { SavedBackupsPanel } from "./SavedBackupsPanel";
 import { NotePortabilityPanel } from "./NotePortabilityPanel";
 import { Link } from "react-router-dom";
+import type { ManualBackupScope } from "../../api/suwayomi/backupStorage";
 
 const DeviceRecoveryPanel = lazy(async () => ({ default: (await import("./DeviceRecoveryPanel")).DeviceRecoveryPanel }));
 
@@ -17,7 +18,7 @@ type BackupSettingsPanelProps = {
   backupMessage: BackupMessage | null;
   creatingBackup: boolean;
   restoringBackup: boolean;
-  createBackup: () => void;
+  createBackup: (scope: ManualBackupScope) => void;
   handleFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
   exportLibraryCsv: () => void;
   restoreSavedBackup: (file: File) => Promise<void>;
@@ -33,6 +34,8 @@ export function BackupSettingsPanel({
   restoreSavedBackup,
 }: BackupSettingsPanelProps) {
   const { mockMode, connectionStatus, backupIntervalHours, setBackupIntervalHours, lastScheduledBackupAt, scheduledBackupStatus, scheduledBackupError } = useSettingsStore();
+  const [includeHost, setIncludeHost] = useState(false);
+  const backupUnavailable = creatingBackup || restoringBackup || mockMode || connectionStatus !== "connected";
   return (
     <div className="rounded-md border border-white/10 bg-ink-900 p-6 shadow-panel space-y-6">
       <div>
@@ -41,8 +44,7 @@ export function BackupSettingsPanel({
           Backup & Restore
         </h2>
         <p className="mt-2 text-sm text-slate-400">
-          Export your library metadata, history, and categories from Suwayomi, or restore a
-          compatible .tachibk library backup.
+          Create or restore a Suwayomi-compatible .tachibk backup.
         </p>
       </div>
 
@@ -77,10 +79,37 @@ export function BackupSettingsPanel({
         </div>
       </div>
 
+      <div className="space-y-3">
+        <p className="text-sm text-slate-400">
+          A library backup includes books, collections, reading history, chapter progress, bookmarks, and tracker links.
+          Use Device recovery for device settings, notes, and downloaded chapters.
+        </p>
+        <div>
+          <label className="flex items-start gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              className="mt-0.5 shrink-0 accent-yomi-jade"
+              checked={includeHost}
+              disabled={backupUnavailable}
+              onChange={(event) => setIncludeHost(event.target.checked)}
+              aria-describedby="host-backup-detail"
+            />
+            Include server settings and client metadata
+          </label>
+          <p id="host-backup-detail" className="ml-5 mt-1 text-xs leading-5 text-slate-400">
+            Use this option to recover a Suwayomi server. The file can contain private server configuration, so keep it private.
+          </p>
+        </div>
+      </div>
+
       <div className="flex flex-col sm:flex-row gap-4">
         <button
-          onClick={createBackup}
-          disabled={creatingBackup || restoringBackup || mockMode || connectionStatus !== "connected"}
+          type="button"
+          onClick={() => {
+            createBackup(includeHost ? "host" : "library");
+            setIncludeHost(false);
+          }}
+          disabled={backupUnavailable}
           className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-yomi-jade px-4 py-3 font-semibold text-ink-950 hover:bg-yomi-jade/90 disabled:opacity-50 transition"
         >
           {creatingBackup ? <Loader2 className="h-5 w-5 animate-spin" /> : <Download className="h-5 w-5" />}
@@ -95,7 +124,7 @@ export function BackupSettingsPanel({
             accept=".tachibk"
             onChange={handleFileChange}
             className="hidden"
-            disabled={creatingBackup || restoringBackup || mockMode || connectionStatus !== "connected"}
+            disabled={backupUnavailable}
           />
         </label>
       </div>

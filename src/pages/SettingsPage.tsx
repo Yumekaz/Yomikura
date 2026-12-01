@@ -40,7 +40,7 @@ import { PrivacySettingsPanel } from "../components/settings/PrivacySettingsPane
 import { validateBackupFile } from "../components/settings/backupValidation";
 import { RESTORE_BACKUP_MUTATION_KEY, waitForRestoreStatus } from "../components/settings/backupRestore";
 import { fetchAllLibrary } from "../api/library/fetchAllLibrary";
-import { backupErrorMessage, LibraryBackupError } from "../api/suwayomi/backupStorage";
+import { backupErrorMessage, LibraryBackupError, type ManualBackupScope } from "../api/suwayomi/backupStorage";
 import { createLibraryBackup, exportLibraryBackup, restoreWithSafetyBackup } from "../api/suwayomi/libraryBackups";
 import { normalizeCacheServerUrl } from "../api/suwayomi/offlineCache";
 import type { RestoreSelection } from "../api/suwayomi/backupUpload";
@@ -185,9 +185,9 @@ function SettingsPage() {
 
   // Mutation: Create Backup
   const { mutate: createBackup, isPending: creatingBackup } = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (scope: ManualBackupScope) => {
       if (mockMode) throw new LibraryBackupError("Connect to Suwayomi before creating a backup.");
-      const backup = await createLibraryBackup(sdk, serverBaseUrl, "manual");
+      const backup = await createLibraryBackup(sdk, serverBaseUrl, "manual", { scope });
       try { await exportLibraryBackup(backup.serverBaseUrl, backup.id); }
       catch (error) { throw new LibraryBackupError(`The backup is retained in Saved backups, but export could not start. Export “${backup.fileName}” again from the list.`, { cause: error }); }
       return backup;
@@ -704,10 +704,11 @@ function SettingsPage() {
 
           {activeTab === "backup" && (
             <BackupSettingsPanel
+              key={serverBaseUrl}
               backupMessage={backupMessage}
               creatingBackup={creatingBackup}
               restoringBackup={restoringBackup}
-              createBackup={() => createBackup()}
+              createBackup={createBackup}
               handleFileChange={handleFileChange}
               exportLibraryCsv={() => void exportLibraryCsv()}
               restoreSavedBackup={requestBackupRestore}

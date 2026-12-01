@@ -12,6 +12,7 @@ const STORE = "backups";
 const NATIVE_FOLDER = "library-backups";
 
 export type BackupPurpose = "manual" | "scheduled" | "safety";
+export type ManualBackupScope = "library" | "host";
 export type LibraryBackup = {
   id: string;
   serverBaseUrl: string;
@@ -142,7 +143,9 @@ async function nativeFS() {
   return { fs, options: { baseDir: fs.BaseDirectory.AppLocalData } };
 }
 
-export async function saveLibraryBackup(serverBaseUrl: string, bytes: Uint8Array, purpose: BackupPurpose, libraryId?: string): Promise<LibraryBackup> {
+export async function saveLibraryBackup(
+  serverBaseUrl: string, bytes: Uint8Array, purpose: BackupPurpose, libraryId?: string, scope?: ManualBackupScope,
+): Promise<LibraryBackup> {
   await verifyLibraryBackupArchive(bytes);
   const server = normalizeCacheServerUrl(serverBaseUrl);
   if (!server) throw new LibraryBackupError("Choose a server before saving a backup.");
@@ -155,7 +158,7 @@ export async function saveLibraryBackup(serverBaseUrl: string, bytes: Uint8Array
   catch (error) { throw new LibraryBackupError("Device notes could not be included in the safety snapshot. Check note storage or export your notes separately before retrying.", { cause: error }); }
   const record: LibraryBackup = {
     id, serverBaseUrl: server, purpose, createdAt, size: bytes.length,
-    fileName: `yomikura-${purpose}-${new Date(createdAt).toISOString().replace(/[:.]/g, "-")}-${suffix.slice(-8)}.tachibk`,
+    fileName: `yomikura-${scope ?? purpose}-${new Date(createdAt).toISOString().replace(/[:.]/g, "-")}-${suffix.slice(-8)}.tachibk`,
     sha256: await checksum(bytes), storage: isTauri() ? "native" : "browser",
     notesSnapshot, libraryId,
   };
