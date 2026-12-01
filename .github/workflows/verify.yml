@@ -23,6 +23,10 @@ on:
         description: Check first Windows launch after upgrading a profile with a stale shell
         type: boolean
         default: false
+      windows_rollback:
+        description: Check Windows downgrade and recovery of newer device data
+        type: boolean
+        default: false
       windows_recovery:
         description: Extend the installed Windows journey with settings recovery or tray shutdown checks
         type: choice
@@ -482,10 +486,10 @@ jobs:
           retention-days: 14
 
   clean-setup-windows:
-    name: ${{ inputs.windows_stale_shell && 'Windows upgrade with a stale shell' || (inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in') || (inputs.windows_recovery == 'settings' && 'Installed Windows settings recovery') || (inputs.windows_recovery == 'tray' && 'Installed Windows tray shutdown') || 'Clean Windows setup and first chapter' }}
+    name: ${{ inputs.windows_rollback && 'Windows downgrade and recovery' || inputs.windows_stale_shell && 'Windows upgrade with a stale shell' || (inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in') || (inputs.windows_recovery == 'settings' && 'Installed Windows settings recovery') || (inputs.windows_recovery == 'tray' && 'Installed Windows tray shutdown') || 'Clean Windows setup and first chapter' }}
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.clean_windows_run ||
-      ((inputs.release_journey || inputs.windows_stale_shell || inputs.windows_recovery == 'settings' ||
+      ((inputs.release_journey || inputs.windows_stale_shell || inputs.windows_rollback || inputs.windows_recovery == 'settings' ||
       inputs.windows_recovery == 'tray' || inputs.mihon_migration == 'verify') &&
       needs.desktop-installer-windows.result == 'success' &&
       (inputs.mihon_migration != 'verify' || needs.mihon-backup.result == 'success'))) }}
@@ -515,7 +519,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - uses: actions/setup-java@v5
-        if: inputs.windows_stale_shell || (inputs.clean_windows_run && inputs.hosting_journey)
+        if: inputs.windows_stale_shell || inputs.windows_rollback || (inputs.clean_windows_run && inputs.hosting_journey)
         with:
           distribution: temurin
           java-version: '21'
@@ -539,25 +543,26 @@ jobs:
           name: mihon-migration-backup
           path: ${{ runner.temp }}/mihon-backup
       - name: Exercise the installed app without seeded Java or Suwayomi
-        if: ${{ !inputs.windows_stale_shell && !(inputs.clean_windows_run && inputs.hosting_journey) }}
+        if: ${{ !inputs.windows_stale_shell && !inputs.windows_rollback && !(inputs.clean_windows_run && inputs.hosting_journey) }}
         run: node scripts/verify-clean-windows.mjs
         env:
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
           YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && !inputs.clean_windows_run && format('{0}/mihon-backup', runner.temp) || '' }}
           YOMIKURA_WINDOWS_RECOVERY: ${{ inputs.windows_recovery }}
       - name: Verify HTTPS remote access in the installed app
-        if: inputs.clean_windows_run && inputs.hosting_journey && !inputs.windows_stale_shell
+        if: inputs.clean_windows_run && inputs.hosting_journey && !inputs.windows_stale_shell && !inputs.windows_rollback
         timeout-minutes: 8
         run: node scripts/verify-remote-windows.mjs
         env:
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit }}
-      - name: Verify first launch after an in-place upgrade with an older shell
-        if: inputs.windows_stale_shell
+      - name: Verify a Windows installation over existing device data
+        if: inputs.windows_stale_shell || inputs.windows_rollback
         shell: pwsh
         env:
           FROM_RELEASE: v1.0.25
           GITHUB_TOKEN: ${{ github.token }}
-          YOMIKURA_WINDOWS_STALE_SHELL: '1'
+          YOMIKURA_WINDOWS_STALE_SHELL: ${{ inputs.windows_stale_shell && '1' || '0' }}
+          YOMIKURA_WINDOWS_ROLLBACK: ${{ inputs.windows_rollback && '1' || '0' }}
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
         run: |
           $directory = Join-Path $env:RUNNER_TEMP 'yomikura-clean-installer'
@@ -565,17 +570,17 @@ jobs:
           if ($installers.Count -ne 1) { throw 'Expected one candidate installer.' }
           $env:YOMIKURA_CANDIDATE_INSTALLER = $installers[0].FullName
           node scripts/released-windows-upgrade.mjs
-      - name: Preserve Windows stale-shell evidence
-        if: always() && inputs.windows_stale_shell
+      - name: Preserve Windows installation evidence
+        if: always() && (inputs.windows_stale_shell || inputs.windows_rollback)
         uses: actions/upload-artifact@v4
         with:
-          name: windows-stale-shell-evidence
+          name: ${{ inputs.windows_rollback && 'windows-rollback-evidence' || 'windows-stale-shell-evidence' }}
           path: .cache/released-upgrade/v1.0.25/result.json
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve sanitized Windows remote sign-in evidence
-        if: always() && inputs.clean_windows_run && inputs.hosting_journey && !inputs.windows_stale_shell
+        if: always() && inputs.clean_windows_run && inputs.hosting_journey && !inputs.windows_stale_shell && !inputs.windows_rollback
         uses: actions/upload-artifact@v4
         with:
           name: windows-remote-evidence
@@ -584,7 +589,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve clean setup evidence
-        if: always() && !inputs.windows_stale_shell && !(inputs.clean_windows_run && inputs.hosting_journey)
+        if: always() && !inputs.windows_stale_shell && !inputs.windows_rollback && !(inputs.clean_windows_run && inputs.hosting_journey)
         uses: actions/upload-artifact@v4
         with:
           name: clean-windows-evidence

@@ -16,12 +16,14 @@ assert.ok(process.env.RUNNER_TEMP && process.env.JAVA_HOME);
 const from = process.env.FROM_RELEASE;
 const candidate = process.env.YOMIKURA_CANDIDATE_INSTALLER;
 const verifyStaleShell = process.env.YOMIKURA_WINDOWS_STALE_SHELL === '1';
+const verifyRollback = process.env.YOMIKURA_WINDOWS_ROLLBACK === '1';
 assert.ok(candidate ? from === 'v1.0.25' && path.isAbsolute(candidate) : ['v1.0.24', 'v1.0.25-beta.5'].includes(from));
-assert.ok(!verifyStaleShell || candidate, 'The stale-shell check requires a candidate installer');
+assert.ok(!(verifyStaleShell || verifyRollback) || candidate, 'The Windows upgrade journey requires a candidate installer');
+assert.ok(!verifyStaleShell || !verifyRollback, 'Run stale shell and rollback on separate profiles');
 const target = candidate ? process.env.YOMIKURA_TESTED_COMMIT || process.env.GITHUB_SHA : 'v1.0.25', run = promisify(execFile);
 const testNotes = from !== 'v1.0.24';
 const root = path.resolve('.cache/released-upgrade', from); await mkdir(root, { recursive: true });
-const report = { from, target, checks: [], failures: [], boundaries: ['fresh GitHub Windows runner', candidate ? 'manual in-place installation of the candidate artifact' : 'official unmodified installers and real updater', 'synthetic Local source and original artwork', 'no third-party tracker authentication', 'WebView automation, not physical input'] };
+const report = { from, target, verificationCommit: process.env.GITHUB_SHA, checks: [], failures: [], boundaries: ['fresh GitHub Windows runner', candidate ? 'manual in-place installation of the candidate artifact' : 'official unmodified installers and real updater', 'synthetic Local source and original artwork', 'no third-party tracker authentication', 'WebView automation, not physical input'] };
 const backend = 'http://127.0.0.1:4596';
 let browser, page, backendProcess, appProcess;
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -50,10 +52,14 @@ async function attach() {
 async function install(filename) {
   return ps(String.raw`$ErrorActionPreference="Stop"; $p=Start-Process -FilePath $env:UPGRADE_INSTALLER -ArgumentList "/S" -WindowStyle Hidden -Wait -PassThru; if($p.ExitCode -ne 0){throw "Install failed"}; $e=Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" | Where-Object {$_.DisplayName -eq "Yomikura"} | Select-Object -First 1; if(-not $e){throw "No installation record"}; ($e.DisplayIcon -replace ',\d+$', '').Trim([char]34)`, { UPGRADE_INSTALLER: filename });
 }
-async function records() {
-  return page.evaluate(async () => {
+async function closeApp() {
+  await browser.close().catch(() => {});
+  await ps(String.raw`$process = Get-Process -Id $env:UPGRADE_PID; if (!$process.CloseMainWindow()) { throw 'Could not close the installed Yomikura window' }; if (!$process.WaitForExit(15000)) { throw 'The installed app did not exit' }`, { UPGRADE_PID: String(appProcess.pid) });
+}
+async function records(names = ['yomikura-offline', 'yomikura-book-notes']) {
+  return page.evaluate(async (databaseNames) => {
     const result = {};
-    for (const name of ['yomikura-offline', 'yomikura-book-notes']) {
+    for (const name of databaseNames) {
       if (!(await indexedDB.databases()).some((db) => db.name === name)) { result[name] = {}; continue; }
       const db = await new Promise((resolve, reject) => { const request = indexedDB.open(name); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
       result[name] = {};
@@ -61,7 +67,14 @@ async function records() {
       db.close();
     }
     return result;
-  });
+  }, names);
+}
+async function progressVersion() {
+  return page.evaluate(async () => (await indexedDB.databases()).find((db) => db.name === 'yomikura-progress')?.version);
+}
+async function pendingPage(chapterId) {
+  const stored = (await records(['yomikura-progress']))['yomikura-progress'].heads;
+  return stored?.find((head) => head.chapter.chapterId === chapterId && head.sequence > head.acknowledgedSequence);
 }
 const staleMarker = 'yomikura-stale-shell-fixture';
 const legacyCache = 'yomikura-v1';
@@ -147,7 +160,7 @@ try {
   const library = path.join(root, 'library');
   for (const name of ['Chapter 1', 'Chapter 2']) {
     const folder = path.join(library, 'local/Upgrade Story', name); await mkdir(folder, { recursive: true });
-    for (let i = 1; i <= 3; i++) await copyFile(path.resolve(`public/demo/${i % 2 ? 'moonlit-courier-page' : 'paper-garden-page'}.webp`), path.join(folder, `00${i}.webp`));
+    for (let i = 1; i <= (verifyRollback ? 4 : 3); i++) await copyFile(path.resolve(`public/demo/${i % 2 ? 'moonlit-courier-page' : 'paper-garden-page'}.webp`), path.join(folder, `00${i}.webp`));
   }
   const backendLog = createWriteStream(path.join(root, 'backend.log'));
   backendProcess = spawn(path.join(process.env.JAVA_HOME, 'bin/java.exe'), ['-Xmx512m', '-XX:ActiveProcessorCount=2', `-Dsuwayomi.tachidesk.config.server.rootDir=${library}`, '-Dsuwayomi.tachidesk.config.server.port=4596', '-Dsuwayomi.tachidesk.config.server.ip=127.0.0.1', '-Dsuwayomi.tachidesk.config.server.initialOpenInBrowserEnabled=false', '-Dsuwayomi.tachidesk.config.server.webUIEnabled=false', '-Dsuwayomi.tachidesk.config.server.kcefEnabled=false', '-jar', jarPath], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -164,6 +177,7 @@ try {
   await writeFile(path.join(configDirectory, 'yomikura-settings.json'), JSON.stringify({ version: 0, state: { serverBaseUrl: backend, serverDataPath: '', mockMode: false, connectionStatus: 'connected', profiles: [{ id: 'upgrade-test', name: 'Upgrade test library', url: backend }], activeProfileId: 'upgrade-test', themeMode: 'light', readerMode: 'LTR', reducedMotion: true, backupIntervalHours: 0, autoDeleteReadChapters: false, autoDownloadCount: 0 } }));
   const installed = await install(installerPath);
   assert.ok(path.isAbsolute(installed));
+  const olderExecutable = candidate && hash(await readFile(installed));
   const appLog = createWriteStream(path.join(root, 'app.log'));
   await writeFile(path.join(root, 'installed.json'), JSON.stringify({ path: installed, productVersion: await ps('(Get-Item -LiteralPath $env:UPGRADE_APP).VersionInfo.ProductVersion', { UPGRADE_APP: installed }) }));
   appProcess = spawn(installed, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9237 --remote-debugging-address=127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -171,7 +185,7 @@ try {
   await attach();
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 60000 });
   const chapterProgress = () => graphql('query($id:Int!){chapter(id:$id){isRead lastPageRead isBookmarked}}', { id: chapter.id });
-  if (verifyStaleShell) {
+  if (verifyStaleShell || verifyRollback) {
     // Save from the old reader itself. A server-side update alone does not
     // establish the position recorded by the old device for offline use.
     await page.goto(`http://tauri.localhost/reader/${chapter.id}`);
@@ -192,7 +206,7 @@ try {
   const before = await records(); await writeFile(path.join(root, 'before.json'), JSON.stringify(before, null, 2));
   // Loading a previously uninitialized Local chapter can set its page count.
   // For the other journeys establish the server baseline after initialization.
-  if (!verifyStaleShell) await graphql('mutation($id:Int!){updateChapter(input:{id:$id,patch:{isRead:false,lastPageRead:1,isBookmarked:true}}){chapter{id}}}', { id: chapter.id });
+  if (!verifyStaleShell && !verifyRollback) await graphql('mutation($id:Int!){updateChapter(input:{id:$id,patch:{isRead:false,lastPageRead:1,isBookmarked:true}}){chapter{id}}}', { id: chapter.id });
   else {
     report.oldOfflinePageIndex = before['yomikura-offline'].chapters.find((item) => item.id === chapter.id).lastPageRead;
     assert.equal(report.oldOfflinePageIndex, 1, 'The earlier app must save page 2 in the device copy before upgrade');
@@ -217,17 +231,19 @@ try {
   const savedBytes = await cachedDigests(); assert.ok(savedBytes.length >= 3, 'A saved record without page bytes is not a successful download');
   await writeFile(path.join(root, 'download-verified.json'), JSON.stringify({ count: savedBytes.length, pages: savedBytes }, null, 2));
   const settingsBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings') || 'null'));
+  if (verifyRollback) {
+    report.rollback = { previousProgressSchema: await progressVersion() };
+    assert.equal(report.rollback.previousProgressSchema, 1);
+  }
   report.checks.push('Official old installer digest verified, real Local library loaded and chapter saved through UI');
   await page.screenshot({ path: path.join(root, 'before-upgrade.png') });
   if (candidate) {
     if (verifyStaleShell) await prepareStaleShell();
-    const beforeHash = hash(await readFile(installed));
-    await browser.close().catch(() => {});
-    await ps(String.raw`$process = Get-Process -Id $env:UPGRADE_PID; if (!$process.CloseMainWindow()) { throw 'Could not close the released Yomikura window' }; if (!$process.WaitForExit(15000)) { throw 'The released app did not exit' }`, { UPGRADE_PID: String(appProcess.pid) });
+    await closeApp();
     assert.equal(await install(candidate), installed, 'The candidate must replace the app in the same install directory');
     const afterHash = hash(await readFile(installed));
-    assert.notEqual(afterHash, beforeHash, 'The candidate executable must replace the released executable');
-    await writeFile(path.join(root, 'target-file-verified.json'), JSON.stringify({ beforeHash, afterHash }));
+    assert.notEqual(afterHash, olderExecutable, 'The candidate executable must replace the released executable');
+    await writeFile(path.join(root, 'target-file-verified.json'), JSON.stringify({ beforeHash: olderExecutable, afterHash }));
     appProcess = spawn(installed, [], { windowsHide: true, stdio: 'ignore' });
   } else {
     // The original release probe continues to drive the public updater.
@@ -271,7 +287,78 @@ try {
   }
   report.checks.push('Every saved page retained its original SHA-256 and byte length');
   await page.screenshot({ path: path.join(root, 'after-upgrade.png') });
-  if (verifyStaleShell) {
+  if (verifyRollback) {
+    const reader = `http://tauri.localhost/reader/${chapter.id}`;
+    const bookAddress = `http://tauri.localhost/manga/${book.id}`;
+    const newerNote = 'This draft was written after the Windows upgrade.';
+    const noteField = () => page.getByLabel('A note for Upgrade Story', { exact: true });
+    await noteField().fill(newerNote);
+    await until(async () => JSON.stringify((await records(['yomikura-book-notes']))['yomikura-book-notes']).includes(newerNote));
+    const candidateExecutable = hash(await readFile(installed));
+
+    backendProcess.kill();
+    await until(async () => !await fetch(backend + '/api/graphql', { signal: AbortSignal.timeout(1000) }).then(() => true, () => false));
+    await page.goto(reader);
+    const thirdPage = () => page.getByRole('button', { name: 'Go to page 3', exact: true });
+    const thirdImage = () => page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 3', exact: true });
+    await thirdPage().click({ timeout: 30000 });
+    await expect(thirdImage()).toHaveAttribute('src', /^blob:/);
+    const savedProgress = await until(() => pendingPage(chapter.id));
+    assert.equal(savedProgress.patch.lastPageRead, 2);
+    assert.equal(savedProgress.patch.isRead, false);
+    report.rollback.currentProgressSchema = await progressVersion();
+    assert.equal(report.rollback.currentProgressSchema, 2);
+
+    const reinstall = async (filename, expectedExecutable) => {
+      await closeApp();
+      assert.equal(await install(filename), installed);
+      assert.equal(hash(await readFile(installed)), expectedExecutable);
+      appProcess = spawn(installed, [], { windowsHide: true, stdio: 'ignore' });
+      await attach();
+    };
+    await reinstall(installerPath, olderExecutable);
+    await page.addInitScript(() => {
+      const open = IDBFactory.prototype.open;
+      window.rollbackProgressErrors = [];
+      IDBFactory.prototype.open = function (name, version) {
+        const request = open.call(this, name, version);
+        if (name === 'yomikura-progress') request.addEventListener('error', () => {
+          window.rollbackProgressErrors.push({ version, name: request.error?.name });
+        });
+        return request;
+      };
+    });
+    await page.goto(reader);
+    const rejected = await until(() => page.evaluate(() => window.rollbackProgressErrors.some((error) => error.version === 1 && error.name === 'VersionError')), 30000);
+    assert.ok(rejected);
+    report.rollback.olderReaderRejectedNewerProgress = true;
+    assert.equal(await progressVersion(), 2, 'Downgrade must not replace the newer journal');
+    assert.deepEqual(await pendingPage(chapter.id), savedProgress);
+    assert.deepEqual(await cachedDigests(), savedBytes);
+    report.checks.push('The official older Windows installer could replace the binary. Its reader requested progress schema 1 while schema 2 was present and IndexedDB refused that read. The newer pending progress and saved pages were still intact.');
+
+    await reinstall(candidate, candidateExecutable);
+    assert.deepEqual(await pendingPage(chapter.id), savedProgress);
+    await page.goto(reader);
+    await expect(thirdPage()).toHaveAttribute('aria-current', 'page', { timeout: 30000 });
+    await expect(thirdImage()).toHaveAttribute('src', /^blob:/);
+    await expect(thirdImage()).toHaveCSS('opacity', '1');
+    await page.goto(bookAddress);
+    await page.locator('summary').filter({ hasText: 'My notes' }).click();
+    await expect(noteField()).toHaveValue(newerNote);
+    assert.deepEqual(await cachedDigests(), savedBytes);
+
+    const reopenedLog = createWriteStream(path.join(root, 'rollback-reconnect.log'));
+    backendProcess = spawn(backendProcess.spawnfile, backendProcess.spawnargs.slice(1), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    backendProcess.stdout.pipe(reopenedLog); backendProcess.stderr.pipe(reopenedLog);
+    await until(async () => (await graphql('{ __typename }')).__typename);
+    await page.goto('http://tauri.localhost/library');
+    await expect(page.getByRole('link', { name: 'Upgrade Story', exact: true }).first()).toBeVisible();
+    await until(async () => (await chapterProgress()).chapter.lastPageRead === 2);
+    assert.deepEqual((await chapterProgress()).chapter, { isRead: false, lastPageRead: 2, isBookmarked: true });
+    report.checks.push('Reinstalling the exact newer app recovered the post-upgrade note, displayed the original saved page 3 offline, and synchronized its pending position to the same library after reconnecting.');
+    report.boundaries.push('Externally started Suwayomi held at the same version while testing the Windows client downgrade');
+  } else if (verifyStaleShell) {
     report.candidateOfflinePageIndex = after['yomikura-offline'].chapters.find((item) => item.id === chapter.id).lastPageRead;
     assert.equal(report.candidateOfflinePageIndex, report.oldOfflinePageIndex, 'The saved copy must retain its earlier page index');
     backendProcess.kill();
