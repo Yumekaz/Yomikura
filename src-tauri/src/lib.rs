@@ -1072,7 +1072,7 @@ pub fn run() {
     ));
     #[cfg(windows)]
     let builder = builder.plugin(
-        tauri::plugin::Builder::new("desktop-shell")
+        tauri::plugin::Builder::<tauri::Wry>::new("desktop-shell")
             .js_init_script(include_str!("desktop_shell.js"))
             .build(),
     );
