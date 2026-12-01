@@ -24,6 +24,7 @@ const serverData = path.join(data, 'server-data');
 const report = { commit: process.env.YOMIKURA_TESTED_COMMIT || process.env.GITHUB_SHA, verificationCommit: process.env.GITHUB_SHA, checks: [] };
 const bootstrap = process.env.YOMIKURA_STAGING_INSTALLER;
 const candidate = process.env.YOMIKURA_CANDIDATE_INSTALLER;
+const stagingWork = process.env.YOMIKURA_STAGING_WORK;
 const trayJourney = process.env.YOMIKURA_WINDOWS_RECOVERY === 'tray';
 if (bootstrap) assert.ok(candidate && path.isAbsolute(bootstrap) && path.isAbsolute(candidate));
 const env = { ...process.env };
@@ -274,15 +275,9 @@ async function quitFromTray(restore) {
   await browser.close().catch(() => {});
 }
 
-async function verifyRestoreQuit(desktopOrigin, bookPath, chapterId, originalHashes) {
-  await setCloseToTray(desktopOrigin, true);
+async function startFixtureRestore(desktopOrigin) {
   const origin = await currentServer();
-  const libraryState = () => graphql(origin, 'query($manga:Int!,$chapter:Int!){manga(id:$manga){title inLibrary} chapter(id:$chapter){lastPageRead isRead}}', {
-    manga: Number(bookPath.split('/').at(-1)), chapter: chapterId,
-  });
-  const before = await libraryState();
-  assert.equal(before.manga.inLibrary, true);
-  const archive = path.join(process.env.RUNNER_TEMP, 'yomikura-tray-restore.tachibk');
+  const archive = path.join(process.env.RUNNER_TEMP, 'yomikura-lifecycle-restore.tachibk');
   // Use the repository's existing fixture encoder. Distinct Local entries and
   // chapters keep the real backend busy long enough to sample a running job.
   await exec('python', ['-c', String.raw`
@@ -316,6 +311,18 @@ Path(sys.argv[2]).write_bytes(gzip.compress(b"".join(book(i) for i in range(2200
   assert.ok(gunzipSync(savedBackup).includes(Buffer.from('First Reading')));
   const status = () => graphql(origin, 'query($id:String!){restoreStatus(id:$id){state mangaProgress totalManga}}', { id: restore.id });
   await waitFor('Suwayomi started restoring titles', async () => (await status()).restoreStatus?.state === 'RESTORING_MANGA', 8000);
+  return { origin, restore, pending, status, safetyCopy, savedBackup };
+}
+
+async function verifyRestoreQuit(desktopOrigin, bookPath, chapterId, originalHashes) {
+  await setCloseToTray(desktopOrigin, true);
+  const server = await currentServer();
+  const libraryState = () => graphql(server, 'query($manga:Int!,$chapter:Int!){manga(id:$manga){title inLibrary} chapter(id:$chapter){lastPageRead isRead}}', {
+    manga: Number(bookPath.split('/').at(-1)), chapter: chapterId,
+  });
+  const before = await libraryState();
+  assert.equal(before.manga.inLibrary, true);
+  const { origin, restore, pending, status, safetyCopy, savedBackup } = await startFixtureRestore(desktopOrigin);
   await quitFromTray({ origin, id: restore.id });
   assert.ok(!(await readFile(path.join(serverData, 'suwayomi.log'), 'utf8')).includes(`restore(${restore.id}): finished with state SUCCESS`));
 
@@ -333,7 +340,7 @@ Path(sys.argv[2]).write_bytes(gzip.compress(b"".join(book(i) for i in range(2200
   report.checks.push('Quit interrupted a confirmed active Suwayomi restore. The installed app reopened with updates paused for review, the original book and reading position, an unchanged safety backup and all previously downloaded pages.');
 }
 
-try {
+async function verifyInstalledJourney() {
   assert.ok(!await stat(serverData).catch(() => null), 'A clean runner has no managed library');
   assert.ok(!await stat(path.join(process.env.APPDATA, 'app.yomikura', 'yomikura-settings.json')).catch(() => null), 'A clean runner has no Yomikura settings');
   await assert.rejects(exec('java', ['-version'], { cwd: root, env }), { code: 'ENOENT' });
@@ -462,20 +469,33 @@ try {
   await waitFor('server saved page 3', async () => (await graphql(origin, 'query($id:Int!){chapter(id:$id){lastPageRead}}', { id: chapterId })).chapter.lastPageRead === 2);
   await delay(1500); // Exercise ordinary restart after the just-confirmed database write has settled.
   let updatedAppPid;
+  let restoreControl;
   if (feed) {
     assert.equal(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:app|version')), '1.0.25');
     const before = createHash('sha256').update(await readFile(executable)).digest('hex');
     const initialPid = await backendPid();
     assert.ok(Number.isSafeInteger(initialPid) && initialPid > 0);
     const initialAppPid = app.pid;
-    await installStagedUpdate(page, feed, async () => {
-      assert.equal(createHash('sha256').update(await readFile(executable)).digest('hex'), before);
-      assert.ok(await isRunning(initialPid), 'Failed signature verification must leave the owned library running.');
-    });
+    if (stagingWork === 'control') {
+      restoreControl = await startFixtureRestore(desktopOrigin);
+      const update = page.getByRole('button', { name: 'Update', exact: true });
+      await expect(update).toBeVisible({ timeout: 8000 });
+      const active = (await restoreControl.status()).restoreStatus;
+      assert.equal(active?.state, 'RESTORING_MANGA');
+      assert.ok(active.mangaProgress < active.totalManga);
+      report.restoreBeforeInstall = active;
+      feed.serveSignedBytes();
+      await update.click({ timeout: 5000 }).catch((error) => { if (!page.isClosed()) throw error; });
+    } else {
+      await installStagedUpdate(page, feed, async () => {
+        assert.equal(createHash('sha256').update(await readFile(executable)).digest('hex'), before);
+        assert.ok(await isRunning(initialPid), 'Failed signature verification must leave the owned library running.');
+      });
+    }
     await waitFor('signed installer replaced the running release', async () => {
       return (await ps('(Get-Item -LiteralPath $env:YOMIKURA_EXE).VersionInfo.ProductVersion', { YOMIKURA_EXE: executable })).startsWith(feed.version);
     }, 180000);
-    assert.equal(feed.payloadRequests(), 2);
+    assert.equal(feed.payloadRequests(), restoreControl ? 1 : 2);
     await browser.close().catch(() => {});
     await attach();
     assert.equal(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:app|version')), feed.version);
@@ -485,6 +505,19 @@ try {
     const newPid = await ps(String.raw`$process=Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:YOMIKURA_EXE -and $_.ProcessId -ne [int]$env:YOMIKURA_OLD_PID } | Select-Object -First 1; $process.ProcessId`, { YOMIKURA_EXE: executable, YOMIKURA_OLD_PID: String(initialAppPid) });
     updatedAppPid = Number(newPid);
     assert.ok(updatedAppPid > 0);
+    if (restoreControl) {
+      const { restore, pending, status, safetyCopy, savedBackup } = restoreControl;
+      await page.goto(`${desktopOrigin}/settings/backup`);
+      await expect(page.getByRole('region', { name: 'Restore recovery' })).toContainText('Suwayomi no longer has a result for this restore.', { timeout: 60000 });
+      assert.deepEqual(await pending(), restore);
+      assert.equal((await status()).restoreStatus, null);
+      assert.ok(!(await readFile(path.join(serverData, 'suwayomi.log'), 'utf8')).includes(`restore(${restore.id}): finished with state SUCCESS`));
+      assert.deepEqual(await readFile(safetyCopy), savedBackup);
+      assert.deepEqual(await savedPageHashes(), originalHashes);
+      report.checks.push('Control reproduced that the signed updater replaced the app, stopped the original Suwayomi process during a confirmed active restore, and reopened with the restore pending review. The safety backup and original downloaded page bytes survived.');
+      await closeWindow(updatedAppPid);
+      return;
+    }
     report.checks.push('The native updater rejected altered bytes and installed the signed candidate. The previous managed backend exited.');
   } else {
     await closeWindow();
@@ -538,6 +571,10 @@ try {
   }
   if (trayJourney) await verifyRestoreQuit(desktopOrigin, bookPath, chapterId, originalHashes);
   await closeWindow(updatedAppPid);
+}
+
+try {
+  await verifyInstalledJourney();
   report.result = 'PASS';
 } catch (error) {
   report.result = 'FAIL';

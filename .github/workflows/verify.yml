@@ -57,6 +57,11 @@ on:
         description: Verify the signed candidate through a runner-only HTTPS update feed
         type: boolean
         default: false
+      staging_update_work:
+        description: Exercise the staged updater while the managed library is busy
+        type: choice
+        options: ['off', control, verify]
+        default: 'off'
 
 permissions:
   contents: read
@@ -755,11 +760,15 @@ jobs:
           retention-days: 7
 
   staging-updater-windows:
-    name: Windows signed update rehearsal
+    name: Windows signed update rehearsal (${{ matrix.work }})
     if: github.event_name == 'workflow_dispatch' && inputs.staging_updater
     needs: desktop-installer-windows
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        work: ${{ fromJSON(inputs.staging_update_work == 'verify' && '["restore","download"]' || inputs.staging_update_work == 'control' && '["control"]' || '["normal"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -796,6 +805,8 @@ jobs:
         run: pnpm tauri build --bundles nsis --config (Join-Path $env:RUNNER_TEMP 'yomikura-test-feed\tauri.conf.json')
       - name: Verify rejection and installation through the native updater
         shell: pwsh
+        env:
+          YOMIKURA_STAGING_WORK: ${{ matrix.work }}
         run: |
           $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item -Path $key -Force | Out-Null
@@ -812,7 +823,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: staging-updater-evidence
+          name: ${{ matrix.work == 'normal' && 'staging-updater-evidence' || format('staging-updater-{0}-evidence', matrix.work) }}
           path: .cache/clean-windows/
           include-hidden-files: true
           if-no-files-found: warn
