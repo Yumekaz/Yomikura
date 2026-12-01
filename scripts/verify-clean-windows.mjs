@@ -301,7 +301,7 @@ async function setCloseToTray(desktopOrigin, enabled) {
   await expect(toggle).toBeEnabled();
 }
 
-async function quitFromTray(restore, alreadyHidden = false) {
+async function runTrayFixture(restore, { alreadyHidden = false, hideOnly = false } = {}) {
   const managedPid = await backendPid();
   assert.ok(Number.isSafeInteger(managedPid) && managedPid > 0);
   const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -311,10 +311,16 @@ async function quitFromTray(restore, alreadyHidden = false) {
   ];
   if (restore) args.push('-RestoreOrigin', restore.origin, '-RestoreId', restore.id);
   if (alreadyHidden) args.push('-AlreadyHidden');
+  if (hideOnly) args.push('-HideOnly');
   const result = await exec(windowsPowerShell, args, { timeout: 45000, windowsHide: true }).catch((error) => {
     throw new Error([String(error), error.stdout, error.stderr].filter(Boolean).join('\n'));
   });
   (report.trayInput ??= []).push(result.stdout.trim());
+  return managedPid;
+}
+
+async function quitFromTray(restore, alreadyHidden = false) {
+  const managedPid = await runTrayFixture(restore, { alreadyHidden });
   await waitFor('tray Quit exited the app and stopped its managed Suwayomi process', async () =>
     app.exitCode !== null && !await isRunning(managedPid) && !await stat(pidFile).catch(() => null), 12000);
   assert.equal(app.exitCode, 0);
@@ -464,7 +470,7 @@ async function verifyInstalledJourney() {
   report.checks.push('The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
 
   if (libraryJourney === 'local-import') {
-    report.localImport = await verifyLocalImport({ page, appOrigin: desktopOrigin, rootDir: serverData, source: process.cwd(), desktop: true });
+    report.localImport = await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
     await closeWindow();
     return;
   }
@@ -473,13 +479,7 @@ async function verifyInstalledJourney() {
     report.serverSchedule = await verifyServerSchedule({
       page, appOrigin: desktopOrigin, rootDir: serverData, source: process.cwd(),
       server: { origin, query: (query, variables) => graphql(origin, query, variables) },
-      hideReader: async () => {
-        const managedPid = await backendPid();
-        await ps(String.raw`$p = Get-Process -Id $env:YOMIKURA_PID; if (!$p.CloseMainWindow()) { throw 'Could not close the test window to the tray' }`, { YOMIKURA_PID: String(app.pid) });
-        await waitFor('test window hidden with Suwayomi still running', async () =>
-          await ps(String.raw`if ((Get-Process -Id $env:YOMIKURA_PID).MainWindowHandle -eq [IntPtr]::Zero) { 'yes' }`, { YOMIKURA_PID: String(app.pid) }) === 'yes'
-          && await isRunning(managedPid), 12000);
-      },
+      hideReader: () => runTrayFixture(undefined, { hideOnly: true }),
       stopServer: () => quitFromTray(undefined, true),
       restartServer: async () => {
         await launch();

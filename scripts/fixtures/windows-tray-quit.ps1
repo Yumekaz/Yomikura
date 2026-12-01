@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string] $Executable,
     [Parameter(Mandatory)][int] $BackendPid,
     [switch] $AlreadyHidden,
+    [switch] $HideOnly,
     [ValidatePattern('^http://127\.0\.0\.1:\d+$')][string] $RestoreOrigin,
     [ValidatePattern('^\d+$')][string] $RestoreId
 )
@@ -110,6 +111,7 @@ if ($AlreadyHidden) {
 }
 $null = Get-Process -Id $BackendPid
 Write-Output 'Close hid the app while its original managed server remained running.'
+if ($HideOnly) { return }
 
 # tray-icon v0.25.1 uses this notification callback for a right-click.
 # https://github.com/tauri-apps/tray-icon/blob/tray-icon-v0.25.1/src/platform_impl/windows/mod.rs

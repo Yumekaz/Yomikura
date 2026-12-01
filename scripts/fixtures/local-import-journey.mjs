@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { expect } from '@playwright/test';
 import { sha256 } from './hosted-suwayomi.mjs';
 
-export async function verifyLocalImport({ page, appOrigin, rootDir, source, desktop }) {
+export async function verifyLocalImport({ page, appOrigin, backend, rootDir, source, desktop }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   const artwork = path.join(source, 'public', 'demo');
   const fixtures = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'local-import-fixtures-'));
@@ -16,13 +16,13 @@ export async function verifyLocalImport({ page, appOrigin, rootDir, source, desk
 
   const title = 'Local Import Story';
   const destination = path.join(rootDir, 'local', title);
-  const accepted = ['Chapter 01.cbz', 'Chapter 02.cbr', 'Chapter 03.epub'];
-  const rar5 = 'Chapter 05.rar';
+  const accepted = ['Chapter 01.cbz', 'Chapter 03.epub'];
+  const rarArchives = ['Chapter 02.cbr', 'Chapter 05.rar'];
   const files = accepted.map((name) => path.join(fixtures, name));
   await page.goto(appOrigin + '/settings/advanced');
   const importer = page.getByRole('region', { name: 'Local archive import', exact: true });
   await expect(importer.getByRole('region', { name: 'Server folder instructions' })).toContainText('Manga Title/Chapter 02/001.jpg');
-  await expect(importer).toContainText('For RAR5');
+  await expect(importer).toContainText('For CBR/RAR');
   const picker = importer.getByLabel('Archive files', { exact: true });
   if (desktop) {
     const manga = importer.getByLabel('Manga title', { exact: true });
@@ -33,12 +33,15 @@ export async function verifyLocalImport({ page, appOrigin, rootDir, source, desk
       await submit.click();
     };
     await expect(picker).toBeEnabled({ timeout: 30000 });
-    await select([files[0], path.join(fixtures, rar5)]);
-    await expect(importer.getByRole('alert').filter({ hasText: 'uses RAR5' })).toContainText('Extract the images into a chapter folder');
-    await assert.rejects(stat(destination), { code: 'ENOENT' });
+    for (const name of rarArchives) {
+      await picker.setInputFiles([files[0], path.join(fixtures, name)]);
+      await expect(importer.getByRole('alert').filter({ hasText: name })).toContainText('Extract the images into a chapter folder');
+      await expect(submit).toBeDisabled();
+      await assert.rejects(stat(destination), { code: 'ENOENT' });
+    }
 
     await select(files);
-    await expect(importer.getByRole('status').filter({ hasText: '3 archives copied and verified' })).toBeVisible();
+    await expect(importer.getByRole('status').filter({ hasText: '2 archives copied and verified' })).toBeVisible();
     assert.deepEqual((await readdir(destination)).sort(), [...accepted].sort());
     await select([files[0]]);
     await expect(importer.getByRole('alert').filter({ hasText: 'already exists' })).toBeVisible();
@@ -46,7 +49,7 @@ export async function verifyLocalImport({ page, appOrigin, rootDir, source, desk
     await expect(picker).toHaveCount(0);
     await expect(importer).toContainText('The local folder in Suwayomi’s data directory');
     await mkdir(destination, { recursive: true });
-    for (const name of [...accepted, rar5]) await copyFile(path.join(fixtures, name), path.join(destination, name));
+    for (const name of accepted) await copyFile(path.join(fixtures, name), path.join(destination, name));
   }
 
   const archiveHashes = {};
@@ -67,29 +70,24 @@ export async function verifyLocalImport({ page, appOrigin, rootDir, source, desk
   await page.getByRole('link', { name: title, exact: true }).click({ timeout: 45000 });
   const book = page.url();
   const pageHashes = {};
-  for (const number of ['01', '02', '03', '04']) {
+  for (const number of ['01', '03', '04']) {
     await page.goto(book);
     await page.getByRole('link', { name: new RegExp(`^Chapter ${number}\\b`) }).click({ timeout: 30000 });
     const image = page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 1', exact: true });
-    await expect(image).toHaveCSS('opacity', '1', { timeout: 30000 });
-    pageHashes[number] = await image.evaluate(async (element) => {
+    await expect(image, `Chapter ${number} should decode its first image`).toHaveCSS('opacity', '1', { timeout: 30000 });
+    const displayedPage = await image.evaluate((element) => {
       if (!element.naturalWidth) throw new Error('The reader did not decode the fixture image');
-      const response = await fetch(element.currentSrc);
-      if (!response.ok) throw new Error('The decoded reader page cannot be fetched');
-      const bytes = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
-      return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      return element.currentSrc;
     });
+    assert.equal(new URL(displayedPage).origin, backend);
+    const response = await fetch(displayedPage, { signal: AbortSignal.timeout(10000) });
+    assert.ok(response.ok, `Get the page displayed for Chapter ${number}`);
+    pageHashes[number] = sha256(Buffer.from(await response.arrayBuffer()));
     assert.equal(pageHashes[number], expectedPage, `Chapter ${number} should display the original page`);
-  }
-  if (!desktop) {
-    await page.goto(book);
-    await page.getByRole('link', { name: /^Chapter 05\b/ }).click({ timeout: 30000 });
-    await expect(page.getByRole('button', { name: 'Retry reader', exact: true })
-      .or(page.getByText('No pages returned.', { exact: true }))).toBeVisible({ timeout: 30000 });
   }
   return {
     archiveHashes, pageHashes,
-    rar5: desktop ? 'Rejected before writing any archive' : 'Bundled Suwayomi failed to read the RAR5 chapter',
+    rarFallback: desktop ? 'RAR4 and RAR5 batches rejected before writing. Folder and CBZ alternatives displayed the original page.' : 'Server folder instructions explained converting RAR. Folder and CBZ alternatives displayed the original page.',
     input: desktop ? 'Verified managed importer and server image folder' : 'Verified server folder instructions and reader',
   };
 }

@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { validateImportSelection } from "./importValidation";
-it.each(["cbz", "zip", "cbr", "rar", "epub"])("accepts supported %s archives", (extension) => { expect(() => validateImportSelection([{ name: `Chapter.${extension}`, size: 100 }])).not.toThrow(); });
-it("rejects the entire selection when an unsupported file is present", () => {
-  expect(() => validateImportSelection([{ name: "good.cbz", size: 20 }, { name: "bad.pdf", size: 20 }])).toThrow("bad.pdf");
+it.each(["cbz", "zip", "epub"])("accepts supported %s archives", (extension) => { expect(() => validateImportSelection([{ name: `Chapter.${extension}`, size: 100 }])).not.toThrow(); });
+it.each(["pdf", "cbr", "rar"])("rejects the entire selection when a %s file is present", (extension) => {
+  expect(() => validateImportSelection([{ name: "good.cbz", size: 20 }, { name: `bad.${extension}`, size: 20 }])).toThrow(`bad.${extension}`);
 });
 it("rejects duplicates and oversized/empty input before native work", () => {
   expect(() => validateImportSelection([{ name: "a.cbz", size: 10 }, { name: "A.CBZ", size: 10 }])).toThrow("unique");

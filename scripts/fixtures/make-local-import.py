@@ -21,7 +21,7 @@ def write_rar4(output, pages):
                 0x58210000, 20, 0x30, len(filename), 0o100644,
             )
             archive.write(rar4_block(0x74, 0x8000, header + filename) + content)
-        archive.write(rar4_block(0x7B, 0, b""))
+        archive.write(rar4_block(0x7B, 0x4000, b""))
 
 
 def vint(value):

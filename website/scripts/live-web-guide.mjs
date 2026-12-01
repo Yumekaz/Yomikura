@@ -82,7 +82,8 @@ async function stopServer(requireGraceful = false) {
 }
 async function openReader(libraryExists = false) {
   browser = await chromium.launch();
-  page = await browser.newPage({ viewport: { width: 1440, height: 980 }, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 980 }, reducedMotion: "reduce" });
+  page = await context.newPage();
   await page.goto(origin + "/setup");
   await expect(page.getByRole("heading", { name: "Your browser. Your reading room.", exact: true })).toBeVisible({ timeout: 30000 });
   await page.getByLabel("Your Suwayomi address", { exact: true }).fill(origin);
@@ -99,7 +100,7 @@ try {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
-      result.localImport = await verifyLocalImport({ page, appOrigin: origin, rootDir: root, source: build.source, desktop: false });
+      result.localImport = await verifyLocalImport({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false });
     } else {
       const { verifyDeviceSchedule, verifyServerSchedule } = await import("../../scripts/fixtures/scheduled-backup-journey.mjs");
       result.serverSchedule = await verifyServerSchedule({
