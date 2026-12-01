@@ -301,7 +301,7 @@ async function setCloseToTray(desktopOrigin, enabled) {
   await expect(toggle).toBeEnabled();
 }
 
-async function runTrayFixture(restore, { alreadyHidden = false, hideOnly = false } = {}) {
+async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false } = {}) {
   const managedPid = await backendPid();
   assert.ok(Number.isSafeInteger(managedPid) && managedPid > 0);
   const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -310,17 +310,17 @@ async function runTrayFixture(restore, { alreadyHidden = false, hideOnly = false
     '-AppPid', String(app.pid), '-Executable', executable, '-BackendPid', String(managedPid),
   ];
   if (restore) args.push('-RestoreOrigin', restore.origin, '-RestoreId', restore.id);
-  if (alreadyHidden) args.push('-AlreadyHidden');
+  if (hiddenWindowHandle) args.push('-HiddenWindowHandle', hiddenWindowHandle);
   if (hideOnly) args.push('-HideOnly');
   const result = await exec(windowsPowerShell, args, { timeout: 45000, windowsHide: true }).catch((error) => {
     throw new Error([String(error), error.stdout, error.stderr].filter(Boolean).join('\n'));
   });
   (report.trayInput ??= []).push(result.stdout.trim());
-  return managedPid;
+  return { managedPid, hiddenWindowHandle: result.stdout.match(/Hidden window handle (\d+)/)?.[1] };
 }
 
-async function quitFromTray(restore, alreadyHidden = false) {
-  const managedPid = await runTrayFixture(restore, { alreadyHidden });
+async function quitFromTray(restore, hiddenWindowHandle) {
+  const { managedPid } = await runTrayFixture(restore, { hiddenWindowHandle });
   await waitFor('tray Quit exited the app and stopped its managed Suwayomi process', async () =>
     app.exitCode !== null && !await isRunning(managedPid) && !await stat(pidFile).catch(() => null), 12000);
   assert.equal(app.exitCode, 0);
@@ -476,11 +476,15 @@ async function verifyInstalledJourney() {
   }
   if (libraryJourney === 'scheduled-backups') {
     await setCloseToTray(desktopOrigin, true);
+    let hiddenWindowHandle;
     report.serverSchedule = await verifyServerSchedule({
       page, appOrigin: desktopOrigin, rootDir: serverData, source: process.cwd(),
       server: { origin, query: (query, variables) => graphql(origin, query, variables) },
-      hideReader: () => runTrayFixture(undefined, { hideOnly: true }),
-      stopServer: () => quitFromTray(undefined, true),
+      hideReader: async () => {
+        ({ hiddenWindowHandle } = await runTrayFixture(undefined, { hideOnly: true }));
+        assert.ok(hiddenWindowHandle, 'Capture the actual hidden reader window');
+      },
+      stopServer: () => quitFromTray(undefined, hiddenWindowHandle),
       restartServer: async () => {
         await launch();
         await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 60000 });

@@ -168,7 +168,8 @@ fn validate_archives(
             ));
         }
         let supported = matches!(extension.as_str(), "cbz" | "zip" | "epub")
-            && (archive.bytes.starts_with(b"PK\x03\x04") || archive.bytes.starts_with(b"PK\x05\x06"));
+            && (archive.bytes.starts_with(b"PK\x03\x04")
+                || archive.bytes.starts_with(b"PK\x05\x06"));
         if !supported {
             return Err(format!(
                 "{} needs to be a valid CBZ/ZIP or EPUB archive.",
