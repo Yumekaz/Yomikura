@@ -610,8 +610,11 @@ export const useSettingsStore = create<SettingsState>()(
       }),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<SettingsState> | undefined;
-        
-        const mergedBaseUrl = persisted?.serverBaseUrl?.trim() || currentState.serverBaseUrl;
+
+        // An unreadable profile has no verified server. The default loopback
+        // URL can refer to a previous library and hide connection setup.
+        const needsConnectionSetup = !persisted && customTauriStorage.needsConnectionSetup();
+        const mergedBaseUrl = persisted?.serverBaseUrl?.trim() ?? (needsConnectionSetup ? "" : currentState.serverBaseUrl);
         const mergedProfiles = persisted?.profiles && persisted.profiles.length > 0
           ? persisted.profiles
           : [{ id: "default", name: "Default Server", url: mergedBaseUrl }];
@@ -637,7 +640,7 @@ export const useSettingsStore = create<SettingsState>()(
           coverDensity: persisted?.coverDensity ?? currentState.coverDensity,
           themeMode: persisted?.themeMode ?? currentState.themeMode,
           mockMode: persisted?.mockMode ?? currentState.mockMode,
-          serverDataPath: persisted?.serverDataPath ?? currentState.serverDataPath,
+          serverDataPath: needsConnectionSetup ? "" : persisted?.serverDataPath ?? currentState.serverDataPath,
           mangaSettingsOverrides: persisted?.mangaSettingsOverrides ?? currentState.mangaSettingsOverrides,
           chapterPolicies: persisted?.chapterPolicies ?? currentState.chapterPolicies,
           legacyMangaOverridesBackend: persisted?.legacyMangaOverridesBackend ?? null,

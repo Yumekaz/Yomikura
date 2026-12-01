@@ -62,6 +62,17 @@ it("does not import invalid settings or an uncommitted mirror write", async () =
   expect(localStorage.getItem("settings")).toBe('{"state":');
 });
 
+it("returns to connection setup after both desktop settings copies fail", async () => {
+  vi.stubGlobal("isTauri", true);
+  localStorage.setItem("yomikura-settings", '{"state":');
+  fs.files.set("yomikura-settings.json", '{"state":[]}');
+  fs.files.set("yomikura-settings.json.pending", old);
+  await useSettingsStore.persist.rehydrate();
+  expect(useSettingsStore.getState()).toMatchObject({ serverBaseUrl: "", serverDataPath: "", connectionStatus: "disconnected" });
+  await useSettingsStore.persist.rehydrate();
+  expect(useSettingsStore.getState().serverBaseUrl).toBe("");
+});
+
 it("reads a previous Windows settings mirror with a UTF-8 BOM", async () => {
   fs.files.set("settings.json", `\uFEFF${current}`);
   expect(await createSettingsStorage(() => true).getItem("settings")).toBe(current);

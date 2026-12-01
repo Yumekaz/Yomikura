@@ -13,25 +13,38 @@ function isSettingsSnapshot(value: string): boolean {
 }
 
 /** The synchronous local copy is authoritative; the native file is an ordered recovery mirror. */
-export function createSettingsStorage(native: () => boolean): StateStorage {
+export function createSettingsStorage(native: () => boolean): StateStorage & { needsConnectionSetup: () => boolean } {
   let writes: Promise<void> = Promise.resolve();
+  let unreadable = false;
   const enqueue = (work: () => Promise<void>) => { const operation = writes.catch(() => undefined).then(work); writes = operation.catch(() => undefined); return operation; };
   return {
+    needsConnectionSetup: () => unreadable,
     getItem: async (name) => {
+      unreadable = false;
       const local = localStorage.getItem(name)?.replace(/^\uFEFF/, "") ?? null;
       if (local === "null" || local !== null && isSettingsSnapshot(local)) return local;
-      if (native()) try {
+      if (!native()) return null;
+      unreadable = local !== null;
+      try {
         const { readTextFile, exists, BaseDirectory } = await import("@tauri-apps/plugin-fs");
         if (await exists(`${name}.json`, { baseDir: BaseDirectory.AppConfig })) {
           const value = (await readTextFile(`${name}.json`, { baseDir: BaseDirectory.AppConfig })).replace(/^\uFEFF/, "");
           const current = localStorage.getItem(name)?.replace(/^\uFEFF/, "") ?? null;
-          if (current === "null" || current !== null && isSettingsSnapshot(current)) return current;
+          if (current === "null" || current !== null && isSettingsSnapshot(current)) {
+            unreadable = false;
+            return current;
+          }
           if (isSettingsSnapshot(value)) {
             localStorage.setItem(name, value);
+            unreadable = false;
             return value;
           }
+          unreadable = true;
         }
-      } catch (error) { console.warn("Native settings recovery copy could not be read.", error); }
+      } catch (error) {
+        unreadable = true;
+        console.warn("Native settings recovery copy could not be read.", error);
+      }
       return null;
     },
     setItem: async (name, value) => {
