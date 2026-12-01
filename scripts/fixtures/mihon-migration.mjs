@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import { sha256 } from './hosted-suwayomi.mjs';
 
@@ -25,6 +26,7 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
   assert.equal(manifest.commit, 'feadad5e1e2bf638be6e2ca317d11657b09d4596');
   assert.equal(manifest.apkSha256, 'ec762db5e17d334a2dc0adf6c6ae9aec400499217e7625e8b7fbd40a86887671');
   assert.equal(manifest.export, 'Mihon Create backup screen');
+  assert.ok(manifest.history?.[manifest.localTitle]?.['Chapter 1'] && manifest.tracker, 'Use the verified Mihon export with history and tracker metadata');
   const archive = await readFile(path.join(mihonFixture, 'mihon-migration.tachibk'));
   assert.equal(sha256(archive), manifest.backupSha256);
   assert.match(backend, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -42,7 +44,7 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
       nodes {
         id title sourceId
         categories { nodes { id name } }
-        chapters { nodes { id name lastPageRead isBookmarked isRead } }
+        chapters { nodes { id name lastPageRead lastReadAt isBookmarked isRead } }
       }
     }
   }`)).mangas.nodes;
@@ -50,12 +52,14 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
 
   await page.goto(appOrigin + '/settings/backup');
   const picker = page.locator('input[type="file"][accept=".tachibk"]');
+  await rejectIncompatibleBackups(page, picker, graphql, library);
   const missing = page.getByRole('alertdialog', { name: 'Restore with missing sources or trackers?' });
   async function openMissingSourceReview() {
     await expect(picker).toBeEnabled({ timeout: 30000 });
     await picker.setInputFiles({ name: 'mihon-migration.tachibk', mimeType: 'application/gzip', buffer: archive });
     await page.getByRole('button', { name: 'Review restore', exact: true }).click();
     await expect(missing.getByText(new RegExp(manifest.missingCatalog))).toBeVisible({ timeout: 30000 });
+    await expect(missing).toContainText(manifest.tracker.name);
   }
   await openMissingSourceReview();
   await missing.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -82,6 +86,8 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
   assert.deepEqual([localChapter?.lastPageRead, localChapter?.isBookmarked, localChapter?.isRead], [2, true, false]);
   assert.deepEqual([missingChapter?.lastPageRead, missingChapter?.isBookmarked, missingChapter?.isRead], [1, true, false]);
 
+  await verifyRestoredHistoryAndTracking({ page, appOrigin, graphql, manifest, books, local });
+
   await page.goto(`${appOrigin}/manga/${local.id}`);
   await expect(page.getByRole('heading', { name: manifest.localTitle, exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Resume', exact: true }).first().click();
@@ -103,13 +109,78 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
 
   return {
     backupSha256: manifest.backupSha256, mihon: manifest.version,
-    checks: ['Named warning before restore and cancel without changes', 'Verified safety backup',
+    checks: ['Unsupported file and invalid gzip payload rejected before library or backup writes',
+      'Named source and tracker warning before restore and cancel without changes', 'Verified safety backup',
       'Two categories with correct membership', 'Bookmarks, read state and page positions survived',
+      'Exact restored chapter timestamps and latest entries shown in History',
+      'Supported tracker retained its provider, remote and library IDs and fractional chapter progress while signed out',
       'Opened copied local art and resumed at page 3', 'Missing source offers Extensions and preserves its chapter data',
       'Escape and final cancellation preserved server state and backup count',
       'Collections-only restore kept chapter progress, settings, notes and the library identity',
       'Settings-only restore applied the saved preference and retained all books, collections and chapter progress', retainedPages],
   };
+}
+
+async function rejectIncompatibleBackups(page, picker, graphql, library) {
+  const backups = page.getByRole('region', { name: 'Saved backups' });
+  await expect(backups.getByText('No saved backups for this server.')).toBeVisible();
+  const serverState = async () => ({ books: await library(), categories: (await graphql('{ categories { nodes { id name } } }')).categories.nodes });
+  const journal = () => page.evaluate(() => localStorage.getItem('yomikura-library-restores-v1'));
+  const before = await serverState(), priorJournal = await journal();
+
+  await expect(picker).toBeEnabled();
+  await picker.setInputFiles({ name: 'unsupported.json', mimeType: 'application/json', buffer: Buffer.from('{"library":[]}') });
+  await expect(page.getByRole('alert').filter({ hasText: 'Choose a Suwayomi-compatible .tachibk library backup.' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Choose what to restore' })).toHaveCount(0);
+
+  // A real gzip envelope with a truncated Protobuf length field must fail server preflight.
+  await picker.setInputFiles({ name: 'invalid-payload.tachibk', mimeType: 'application/gzip', buffer: gzipSync(Buffer.from([0x0a, 0x80])) });
+  await page.getByRole('button', { name: 'Review restore', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Suwayomi could not validate this backup' })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole('alertdialog', { name: 'Restore this backup?', exact: true })).toHaveCount(0);
+  await expect(backups.getByRole('listitem')).toHaveCount(0);
+  assert.deepEqual(await serverState(), before);
+  assert.equal(await journal(), priorJournal);
+}
+
+async function verifyRestoredHistoryAndTracking({ page, appOrigin, graphql, manifest, books, local }) {
+  const expectedHistory = Object.entries(manifest.history).map(([title, chapters]) => {
+    const book = books.find((entry) => entry.title === title);
+    assert.ok(book);
+    for (const [chapter, readAt] of Object.entries(chapters)) {
+      const restored = book.chapters.nodes.find((entry) => entry.name === chapter);
+      assert.equal(Number(restored?.lastReadAt), readAt / 1000, `${title} ${chapter} should retain its last-read timestamp`);
+    }
+    const [[chapter, readAt]] = Object.entries(chapters).sort((a, b) => b[1] - a[1]);
+    return { title, chapter, readAt };
+  }).sort((a, b) => b.readAt - a.readAt);
+
+  await page.goto(`${appOrigin}/history`);
+  await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible();
+  const rows = page.locator('article.yomi-history-row');
+  await expect(rows.locator('.yomi-history-title')).toHaveText(expectedHistory.map((item) => item.title));
+  for (const item of expectedHistory) {
+    const row = rows.filter({ has: page.getByRole('link', { name: item.title, exact: true }) });
+    await expect(row.getByText(item.chapter, { exact: true })).toBeVisible();
+    await expect(row.locator('time')).toHaveAttribute('datetime', new Date(item.readAt).toISOString());
+  }
+
+  const tracker = manifest.tracker;
+  const result = await graphql(`query($id:Int!){
+    trackers { nodes { id name isLoggedIn } }
+    manga(id:$id) { trackRecords { nodes { trackerId remoteId libraryId title remoteUrl lastChapterRead totalChapters status } } }
+  }`, { id: local.id });
+  const provider = result.trackers.nodes.find((entry) => entry.id === tracker.trackerId);
+  assert.deepEqual(provider, { id: tracker.trackerId, name: tracker.name, isLoggedIn: false });
+  assert.equal(result.manga.trackRecords.nodes.length, 1);
+  const record = result.manga.trackRecords.nodes[0];
+  const { name, ...expectedTrack } = tracker;
+  assert.deepEqual({ ...record, remoteId: String(record.remoteId), libraryId: String(record.libraryId) }, expectedTrack);
+
+  await page.goto(`${appOrigin}/manga/${local.id}`);
+  const card = page.getByRole('region', { name: 'Tracking', exact: true }).getByRole('region', { name, exact: true });
+  await expect(card.getByRole('link', { name: tracker.title, exact: true })).toHaveAttribute('href', tracker.remoteUrl);
+  await expect(card.getByText(`${tracker.lastChapterRead} / ${tracker.totalChapters}`, { exact: true })).toBeVisible();
 }
 
 async function verifySelectedSections({ page, appOrigin, backend, graphql, library, local, localChapter }) {
