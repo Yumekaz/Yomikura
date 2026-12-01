@@ -23,6 +23,7 @@ const serverData = path.join(data, 'server-data');
 const report = { commit: process.env.YOMIKURA_TESTED_COMMIT || process.env.GITHUB_SHA, verificationCommit: process.env.GITHUB_SHA, checks: [] };
 const bootstrap = process.env.YOMIKURA_STAGING_INSTALLER;
 const candidate = process.env.YOMIKURA_CANDIDATE_INSTALLER;
+const trayJourney = process.env.YOMIKURA_WINDOWS_RECOVERY === 'tray';
 if (bootstrap) assert.ok(candidate && path.isAbsolute(bootstrap) && path.isAbsolute(candidate));
 const env = { ...process.env };
 for (const name of Object.keys(env)) if (/^(?:path|java_home|jdk_home|jre_home|java_tool_options|_java_options)$/i.test(name)) delete env[name];
@@ -245,6 +246,29 @@ const pidFile = path.join(data, 'backend.pid');
 const backendPid = async () => Number(await readFile(pidFile, 'utf8'));
 const isRunning = (pid) => ps(`if (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { 'yes' }`).then((value) => value === 'yes');
 
+async function setCloseToTray(desktopOrigin, enabled) {
+  await page.goto(`${desktopOrigin}/settings/privacy`);
+  const toggle = page.getByRole('checkbox', { name: 'Keep the library running when closing', exact: true });
+  await toggle.setChecked(enabled);
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toBeChecked({ checked: enabled });
+}
+
+async function quitFromTray() {
+  const managedPid = await backendPid();
+  assert.ok(Number.isSafeInteger(managedPid) && managedPid > 0);
+  const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const result = await exec(windowsPowerShell, [
+    '-NoProfile', '-NonInteractive', '-File', path.resolve('scripts/fixtures/windows-tray-quit.ps1'),
+    '-AppPid', String(app.pid), '-Executable', executable, '-BackendPid', String(managedPid),
+  ], { timeout: 45000, windowsHide: true });
+  report.trayInput = result.stdout.trim();
+  await waitFor('tray Quit exited the app and stopped its managed Suwayomi process', async () =>
+    app.exitCode !== null && !await isRunning(managedPid) && !await stat(pidFile).catch(() => null), 12000);
+  assert.equal(app.exitCode, 0);
+  await browser.close().catch(() => {});
+}
+
 try {
   assert.ok(!await stat(serverData).catch(() => null), 'A clean runner has no managed library');
   assert.ok(!await stat(path.join(process.env.APPDATA, 'app.yomikura', 'yomikura-settings.json')).catch(() => null), 'A clean runner has no Yomikura settings');
@@ -304,6 +328,10 @@ try {
   await page.getByRole('button', { name: 'Add to Library', exact: true }).click();
   await page.getByRole('button', { name: 'Save to library', exact: true }).click();
   const bookPath = new URL(page.url()).pathname;
+  if (trayJourney) {
+    await setCloseToTray(desktopOrigin, true);
+    await page.goto(`${desktopOrigin}${bookPath}`);
+  }
   const note = 'Keep this draft when the library reopens.';
   await page.getByText('My notes', { exact: false }).click();
   await page.getByRole('textbox', { name: 'A note for First Reading', exact: true }).fill(note);
@@ -330,7 +358,8 @@ try {
     assert.deepEqual(Object.keys(jobs[0].checkpoint.pages), ['0']);
     assert.equal(chapters.length, 0, 'A partial chapter must not be available offline');
     verifiedPage = { ...jobs[0].checkpoint.pages[0], chapterId: jobs[0].chapterId };
-    await closeWindow();
+    if (trayJourney) await quitFromTray();
+    else await closeWindow();
     await launch();
     await expect(page.getByRole('link', { name: 'First Reading', exact: true }).first()).toBeVisible({ timeout: 60000 });
     await page.getByRole('link', { name: 'First Reading', exact: true }).first().click();
@@ -348,7 +377,11 @@ try {
       return btoa(String.fromCharCode(...new Uint8Array(digest)));
     }, verifiedPage.url);
     assert.equal(bytes, verifiedPage.checksum);
-    report.checks.push('The installed app closed during a device download, reused the first verified page byte-for-byte, and published the complete four-page chapter on relaunch.');
+    if (trayJourney) {
+      report.checks.push('Close hid the installed app and left the managed server running. Quit from the native tray menu exited both. The download resumed from the identical verified page and completed all four pages after relaunch.');
+      await setCloseToTray(desktopOrigin, false);
+      await page.goto(`${desktopOrigin}${bookPath}`);
+    } else report.checks.push('The installed app closed during a device download, reused the first verified page byte-for-byte, and published the complete four-page chapter on relaunch.');
   }
   const originalHashes = await savedPageHashes();
   assert.ok(originalHashes.length >= 4, 'The release should retain all four fixture pages before restart');

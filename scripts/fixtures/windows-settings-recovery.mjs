@@ -60,6 +60,7 @@ export async function verifyWindowsSettingsRecovery({ page, origin, closeWindow,
   holder.stdout.on('data', (chunk) => { lockOutput += chunk; });
   holder.stderr.on('data', (chunk) => { lockError += chunk; });
   holder.on('error', (error) => { lockError += String(error); });
+  holder.stdin.on('error', (error) => { lockError += String(error); });
   try {
     await waitFor('Windows settings file lock', () => {
       if (lockError) throw new Error(lockError);
@@ -77,8 +78,8 @@ export async function verifyWindowsSettingsRecovery({ page, origin, closeWindow,
 
     await page().goto(`${origin}/settings/advanced`);
     await page().getByRole('button', { name: 'Reset settings', exact: true }).click();
-    await page().getByRole('dialog', { name: 'Reset all settings?', exact: true }).getByRole('button', { name: 'Continue', exact: true }).click();
-    await page().getByRole('dialog', { name: 'Final confirmation', exact: true }).getByRole('button', { name: 'Reset settings', exact: true }).click();
+    await page().getByRole('alertdialog', { name: 'Reset all settings?', exact: true }).getByRole('button', { name: 'Continue', exact: true }).click();
+    await page().getByRole('alertdialog', { name: 'Final confirmation', exact: true }).getByRole('button', { name: 'Reset settings', exact: true }).click();
     await waitFor('reset written to the local settings', async () => (await settings()).readerMode === 'WEBTOON');
     await closeWindow();
     await launch();
