@@ -58,9 +58,9 @@ on:
         type: boolean
         default: false
       staging_update_work:
-        description: Exercise the staged updater while the managed library is busy
+        description: Select the staged Windows updater journey
         type: choice
-        options: ['off', control, restore, verify]
+        options: ['off', control, restore, verify, feed-control, feed]
         default: 'off'
 
 permissions:

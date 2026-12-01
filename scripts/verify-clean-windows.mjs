@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { chromium, expect } from '@playwright/test';
-import { installStagedUpdate, startStagingFeed } from './fixtures/staging-updater.mjs';
+import { exerciseStagedFeed, installStagedUpdate, startStagingFeed } from './fixtures/staging-updater.mjs';
 import { mihonFixture, seedMihonLocalPages, verifyMihonRestore } from './fixtures/mihon-migration.mjs';
 import { verifyWindowsSettingsRecovery } from './fixtures/windows-settings-recovery.mjs';
 
@@ -551,6 +551,14 @@ async function verifyInstalledJourney() {
     };
     if (stagingWork === 'restore') {
       finishedRestore = await verifyUpdateWaitsForRestore(desktopOrigin, unchanged);
+    } else if (stagingWork === 'feed' || stagingWork === 'feed-control') {
+      await exerciseStagedFeed(page, feed, { origin: desktopOrigin, readerPath, unchanged, control: stagingWork === 'feed-control' });
+      if (stagingWork === 'feed-control') {
+        report.checks.push('Control reproduced both update surfaces offering preview manifests. The unreachable feed was explained in Settings only, and the prior installer offer remained visible after the failed check.');
+        await closeWindow();
+        return;
+      }
+      report.checks.push('An unreachable feed produced a retryable failure in both surfaces while the reader still opened page 3. Signed preview manifests with either a version suffix or a numeric version and preview channel never offered installation.');
     } else if (stagingWork === 'control') {
       restoreControl = await startFixtureRestore(desktopOrigin);
       const update = page.getByRole('button', { name: 'Update', exact: true });
@@ -576,7 +584,7 @@ async function verifyInstalledJourney() {
     await waitFor('signed installer replaced the running release', async () => {
       return (await ps('(Get-Item -LiteralPath $env:YOMIKURA_EXE).VersionInfo.ProductVersion', { YOMIKURA_EXE: executable })).startsWith(feed.version);
     }, 180000);
-    assert.equal(feed.payloadRequests(), restoreControl || finishedRestore ? 1 : 2);
+    assert.equal(feed.payloadRequests(), restoreControl || finishedRestore || stagingWork === 'feed' ? 1 : 2);
     await browser.close().catch(() => {});
     await attach();
     assert.equal(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:app|version')), feed.version);
@@ -617,7 +625,9 @@ async function verifyInstalledJourney() {
       await checkResumedDownload(updateDownloadPage);
       report.checks.push('The signed update interrupted an active chapter download. The updated app reused the verified page byte-for-byte and published all four pages on relaunch.');
     }
-    report.checks.push('The native updater rejected altered bytes and installed the signed candidate. The previous managed backend exited.');
+    report.checks.push(stagingWork === 'feed'
+      ? 'A healthy stable feed restored the update offer in both surfaces. The exact signed candidate installed and relaunched.'
+      : 'The native updater rejected altered bytes and installed the signed candidate. The previous managed backend exited.');
   } else {
     await closeWindow();
     // Occupy the managed engine's original port with a test-owned listener.
