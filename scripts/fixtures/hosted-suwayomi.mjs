@@ -27,10 +27,10 @@ export async function downloadSuwayomi(output) {
   return jar;
 }
 
-export function startSuwayomi(jar, { rootDir, port, ...config }, extra = []) {
+export function startSuwayomi(jar, { rootDir, port, java = 'java', ...config }, extra = []) {
   const settings = { rootDir, port, ip: '127.0.0.1', webUIEnabled: true, initialOpenInBrowserEnabled: false, kcefEnabled: false, ...config };
   const properties = Object.entries(settings).map(([key, value]) => `-Dsuwayomi.tachidesk.config.server.${key}=${value}`);
-  return spawn('java', ['-Xmx512m', '-XX:ActiveProcessorCount=2', ...extra, ...properties, '-jar', jar], { stdio: 'ignore', windowsHide: true });
+  return spawn(java, ['-Xmx512m', '-XX:ActiveProcessorCount=2', ...extra, ...properties, '-jar', jar], { stdio: 'ignore', windowsHide: true });
 }
 
 export async function stopSuwayomi(child) {

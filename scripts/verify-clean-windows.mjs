@@ -453,14 +453,15 @@ async function verifyInstalledJourney() {
   const javaRelative = path.relative(path.join(serverData, 'jre-21.0.13.1'), liveJava);
   assert.ok(javaRelative && !path.isAbsolute(javaRelative) && !javaRelative.split(path.sep).includes('..'));
   assert.match((await exec(liveJava, ['-version'], { env })).stderr, /(?:java|openjdk) version "21\.0\.13\.1/);
-  const jar = createHash('sha256');
-  for await (const chunk of createReadStream(path.join(serverData, 'Suwayomi-Server-v2.4.2373.jar'))) jar.update(chunk);
-  assert.equal(jar.digest('hex'), 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217');
+  const jar = path.join(serverData, 'Suwayomi-Server-v2.4.2373.jar');
+  const jarDigest = createHash('sha256');
+  for await (const chunk of createReadStream(jar)) jarDigest.update(chunk);
+  assert.equal(jarDigest.digest('hex'), 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217');
   report.checks.push('The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
 
   if (mihonFixture) {
     await seedMihonLocalPages(serverData, process.cwd());
-    report.mihonMigration = await verifyMihonRestore(page, desktopOrigin, origin);
+    report.mihonMigration = await verifyMihonRestore(page, desktopOrigin, origin, { java: liveJava, jar });
     await page.goto(desktopOrigin + '/library');
   }
 

@@ -92,7 +92,7 @@ try {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await expect(page.getByText(/An app update is ready/)).toHaveCount(0);
   if (migration) {
-    const result = { runtime: version, webZipSha256: build.sha256, ...await migration.verifyMihonRestore(page, origin, origin) };
+    const result = { runtime: version, webZipSha256: build.sha256, ...await migration.verifyMihonRestore(page, origin, origin, { java, jar }) };
     await writeFile(path.join(root, "result.json"), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result));
     return;

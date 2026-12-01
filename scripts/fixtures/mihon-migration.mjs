@@ -4,6 +4,7 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import { sha256 } from './hosted-suwayomi.mjs';
+import { verifyManualBackupScopes } from './manual-backup-scopes.mjs';
 
 export const mihonFixture = process.env.YOMIKURA_MIHON_FIXTURE;
 
@@ -18,7 +19,7 @@ export async function seedMihonLocalPages(root, source) {
   }
 }
 
-export async function verifyMihonRestore(page, appOrigin, backend) {
+export async function verifyMihonRestore(page, appOrigin, backend, runtime) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.ok(path.isAbsolute(mihonFixture), 'The Mihon export must come from the downloaded fixture artifact');
   const manifest = JSON.parse(await readFile(path.join(mihonFixture, 'manifest.json'), 'utf8'));
@@ -105,10 +106,12 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
   const afterFailure = (await library()).find(({ id }) => id === missingBook.id).chapters.nodes[0];
   assert.deepEqual(afterFailure, missingChapter, 'The failed read must preserve the restored bookmark and progress');
 
+  const manualBackupScopes = await verifyManualBackupScopes({ page, appOrigin, graphql, runtime });
   const retainedPages = await verifySelectedSections({ page, appOrigin, backend, graphql, library, local, localChapter });
 
   return {
     backupSha256: manifest.backupSha256, mihon: manifest.version,
+    manualBackupScopes,
     checks: ['Unsupported file and invalid gzip payload rejected before library or backup writes',
       'Named source and tracker warning before restore and cancel without changes', 'Verified safety backup',
       'Two categories with correct membership', 'Bookmarks, read state and page positions survived',
