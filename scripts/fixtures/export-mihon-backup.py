@@ -25,6 +25,21 @@ MISSING_ID = 4176279093936321841
 SEED_NAME = "yomikura-fixture-seed.tachibk"
 FOLDER = "YomikuraMihonFixture"
 CATEGORIES = {"Migration Reading": 1, "Migration Keep": 2}
+HISTORY = {
+    LOCAL_TITLE: {"Chapter 1": 1700180000000, "Chapter 2": 1700000000000},
+    MISSING_TITLE: {"Chapter 1": 1700090000000},
+}
+TRACKER = {
+    "trackerId": 1,
+    "name": "MyAnimeList",
+    "remoteId": "424242",
+    "libraryId": "112233445566",
+    "title": "Mihon Fixture Tracker Title",
+    "remoteUrl": "https://example.invalid/mihon-fixture-tracker",
+    "lastChapterRead": 8.5,
+    "totalChapters": 30,
+    "status": 1,
+}
 
 
 def varint(value):
@@ -55,10 +70,21 @@ def make_seed():
         ))
 
     def manga(title, source, url, chapters, categories):
+        chapter_urls = {item[2][0].decode(): item[1][0].decode() for item in map(backup_fields, chapters)}
+        history = [field(1, chapter_urls[name]) + field(2, read_at) for name, read_at in HISTORY[title].items()]
+        tracking = []
+        if title == LOCAL_TITLE:
+            tracking.append(b"".join(field(index, value) for index, value in (
+                (1, TRACKER["trackerId"]), (2, int(TRACKER["libraryId"])), (4, TRACKER["remoteUrl"]),
+                (5, TRACKER["title"]), (6, TRACKER["lastChapterRead"]), (7, TRACKER["totalChapters"]),
+                (9, TRACKER["status"]), (100, int(TRACKER["remoteId"])),
+            )))
         return b"".join([
             field(1, source), field(2, url), field(3, title), field(13, 1700000000000),
             *(field(16, item) for item in chapters),
             *(field(17, CATEGORIES[category]) for category in categories),
+            *(field(18, item) for item in tracking),
+            *(field(104, item) for item in history),
         ])
 
     return gzip.compress(b"".join([
@@ -119,8 +145,19 @@ def verify_export(archive):
         chapters = {chapter[2][0].decode(): chapter for chapter in map(backup_fields, book[16])}
         chapter = chapters["Chapter 1"]
         assert chapter[5] == [1] and chapter[6] == [2 if source == 0 else 1] and chapter[4] in ([], [0])
+        last_reads = {item[1][0]: item[2][0] for item in map(backup_fields, book[104])}
+        assert last_reads == {chapters[name][1][0]: value for name, value in HISTORY[title].items()}, "Mihon dropped or changed the fixture history"
         if source == 0:
             assert chapters["Chapter 2"][4] == [1], "Mihon export lost the completed chapter"
+            assert len(book[18]) == 1, "Mihon export must contain the supported synthetic tracker"
+            track = backup_fields(book[18][0])
+            assert track[1] == [TRACKER["trackerId"]]
+            assert track[2] == [int(TRACKER["libraryId"])]
+            assert track[4] == [TRACKER["remoteUrl"].encode()]
+            assert track[5] == [TRACKER["title"].encode()]
+            assert struct.unpack("<f", track[6][0])[0] == TRACKER["lastChapterRead"]
+            assert track[7] == [TRACKER["totalChapters"]] and track[9] == [TRACKER["status"]]
+            assert track[100] == [int(TRACKER["remoteId"])]
 
 
 def adb(*args, timeout=25, binary=False):
@@ -266,6 +303,7 @@ def export(output):
         "export": "Mihon Create backup screen", "localTitle": LOCAL_TITLE,
         "missingTitle": MISSING_TITLE, "missingCatalog": MISSING_CATALOG,
         "missingSourceId": str(MISSING_ID), "categories": list(CATEGORIES),
+        "history": HISTORY, "tracker": TRACKER,
     }, indent=2) + "\n", encoding="utf-8")
     print(f"Mihon {VERSION} exported and verified fixture SHA-256 {digest}", flush=True)
 
