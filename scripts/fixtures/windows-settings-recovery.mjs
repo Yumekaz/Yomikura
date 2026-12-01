@@ -45,6 +45,8 @@ export async function verifyWindowsSettingsRecovery({ page, origin, closeWindow,
   assert.deepEqual(restored.profiles.find((profile) => profile.id === restored.activeProfileId), recoveredProfile);
   await expect(page().locator('html')).toHaveClass(/\blight-theme\b/);
   report.checks.push('A malformed WebView settings copy recovered the saved profile, appearance and reading mode from the native mirror. All downloaded page hashes survived.');
+  const oldPreferences = await readFile(mirror, 'utf8');
+  assert.equal(JSON.parse(oldPreferences).state.readerMode, 'RTL');
 
   // Deny replacement of the committed file using a real Windows file handle.
   // The staged write can finish, but the native rename must fail.
@@ -95,7 +97,6 @@ export async function verifyWindowsSettingsRecovery({ page, origin, closeWindow,
 
   // Even a valid-looking staged file is uncommitted. If both committed copies
   // are damaged, the reader should start from defaults and retain the library.
-  const oldPreferences = await readFile(mirror, 'utf8');
   await page().evaluate((malformed) => localStorage.setItem('yomikura-settings', malformed), invalid);
   await closeWindow();
   await writeFile(`${mirror}.pending`, oldPreferences);

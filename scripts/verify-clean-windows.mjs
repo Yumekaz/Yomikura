@@ -393,6 +393,9 @@ try {
   await page.getByRole('button', { name: 'Save to library', exact: true }).click();
   const bookPath = new URL(page.url()).pathname;
   if (trayJourney) {
+    const manga = Number(bookPath.split('/').at(-1));
+    await waitFor('Suwayomi acknowledged the library save before tray preparation', async () =>
+      (await graphql(origin, 'query($id:Int!){manga(id:$id){inLibrary}}', { id: manga })).manga.inLibrary);
     await setCloseToTray(desktopOrigin, true);
     await page.goto(`${desktopOrigin}${bookPath}`);
   }
