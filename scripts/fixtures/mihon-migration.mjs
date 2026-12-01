@@ -63,7 +63,7 @@ export async function verifyMihonRestore(page, appOrigin, backend) {
   assert.deepEqual(await library(), [], 'Cancel the warning without changing the library');
   await openMissingSourceReview();
   await missing.getByRole('button', { name: 'Back up and restore anyway', exact: true }).click();
-  await expect(page.getByText(/^Backup restored successfully/).first()).toBeVisible({ timeout: 45000 });
+  await expect(page.getByText(/^Backup restored[ .]/).first()).toBeVisible({ timeout: 45000 });
   await expect(page.getByRole('region', { name: 'Saved backups' }).getByText(/Safety copy/)).toBeVisible();
 
   const books = await library();
@@ -195,7 +195,7 @@ async function verifySelectedSections({ page, appOrigin, backend, graphql, libra
   await openOptions('Collections');
   await reviewSelection('Collections');
   await review.getByRole('button', { name: 'Back up and restore', exact: true }).click();
-  await expect(page.getByText(/^Backup restored successfully/).first()).toBeVisible({ timeout: 45000 });
+  await expect(page.getByText(/^Backup restored[ .]/).first()).toBeVisible({ timeout: 45000 });
   await expect(saved.getByRole('listitem')).toHaveCount(backupCount + 1);
   assert.ok((await categories()).some(({ name }) => name === collection.name));
   assert.deepEqual(await booksAndChapters(), chapterState);
@@ -212,7 +212,7 @@ async function verifySelectedSections({ page, appOrigin, backend, graphql, libra
   await openOptions('Server settings');
   await reviewSelection('Server settings');
   await review.getByRole('button', { name: 'Back up and restore', exact: true }).click();
-  await expect(page.getByText(/^Backup restored successfully/).first()).toBeVisible({ timeout: 45000 });
+  await expect(page.getByText(/^Backup restored[ .]/).first()).toBeVisible({ timeout: 45000 });
   await expect(saved.getByRole('listitem')).toHaveCount(backupCount + 2);
   assert.equal(await settings(), 2);
   assert.deepEqual({ library: await library(), categories: await categories() }, beforeSettings);

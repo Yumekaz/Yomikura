@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -10,8 +11,18 @@ const source = process.cwd(), root = path.resolve('.cache/candidate-web');
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 await mkdir(root, { recursive: true });
 const archive = path.join(root, `Yomikura-web-${version}.zip`);
-const digest = await packageWebReader({ source, webRoot: path.resolve('dist'), destination: archive, version, reader: { commit: process.env.GITHUB_SHA } });
+const commit = process.env.YOMIKURA_TESTED_COMMIT || process.env.GITHUB_SHA;
+let digest;
+if (process.env.YOMIKURA_TESTED_COMMIT) {
+  const built = JSON.parse(await readFile(path.join(root, 'build.json'), 'utf8'));
+  const file = await readFile(archive);
+  assert.equal(built.commit, commit);
+  assert.equal(built.version, version);
+  assert.equal(built.sha256, createHash('sha256').update(file).digest('hex'));
+  assert.equal(built.bytes, file.length);
+  digest = { sha256: built.sha256, bytes: built.bytes };
+} else digest = await packageWebReader({ source, webRoot: path.resolve('dist'), destination: archive, version, reader: { commit } });
 const webRoot = path.join(root, 'extracted');
 await promisify(execFile)('python3', ['-m', 'zipfile', '-e', archive, webRoot]);
 await stat(path.join(webRoot, 'index.html'));
-await writeFile(path.join(root, 'build.json'), JSON.stringify({ source, webRoot, version, commit: process.env.GITHUB_SHA, ...digest }, null, 2));
+await writeFile(path.join(root, 'build.json'), JSON.stringify({ source, webRoot, version, commit, ...digest }, null, 2));

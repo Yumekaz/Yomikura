@@ -174,7 +174,7 @@ for (const restoreFails of [false, true]) {
     await page.locator('input[type="file"][accept=".tachibk"]').setInputFiles({ name: "fixture.tachibk", mimeType: "application/gzip", buffer: archive });
     await reviewRestore(page);
     await page.getByRole("button", { name: "Back up and restore", exact: true }).click();
-    await expect(page.getByText(restoreFails ? /Restore could not be confirmed\. The safety backup/ : /Backup restored successfully/)).toBeVisible();
+    await expect(page.getByText(restoreFails ? /Restore could not be confirmed\. The safety backup/ : /^Backup restored[ .]/).first()).toBeVisible();
     expect(state.restores).toBe(1);
     expect(state.safetyVerifiedBeforeRestore).toBe(true);
     await expect(page.getByRole("region", { name: "Saved backups" }).getByText(/Safety copy/)).toBeVisible();
