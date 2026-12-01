@@ -111,6 +111,48 @@ async function downloadRecords() {
   });
 }
 
+async function holdSecondPageWrite() {
+  await page.evaluate(() => {
+    const put = Cache.prototype.put;
+    Cache.prototype.put = function (key, value) {
+      const address = new URL(key instanceof Request ? key.url : key);
+      if (address.searchParams.has('__yomi_cache_attempt') && address.searchParams.get('__yomi_cache_page') === '1') {
+        window.fixturePageWritePending = true;
+        return new Promise(() => {});
+      }
+      return put.call(this, key, value);
+    };
+  });
+}
+
+async function verifiedDownloadPage() {
+  await waitFor('second page write to pause', () => page.evaluate(() => window.fixturePageWritePending));
+  const { jobs, chapters } = await downloadRecords();
+  assert.equal(jobs.length, 1);
+  const [job] = jobs;
+  assert.equal(job.status, 'downloading');
+  assert.ok(job.libraryId, 'The device download should belong to the verified library');
+  assert.deepEqual(Object.keys(job.checkpoint.pages), ['0']);
+  assert.ok(!chapters.some((chapter) => chapter.id === job.chapterId), 'A partial chapter must not be available offline');
+  return { ...job.checkpoint.pages[0], chapterId: job.chapterId };
+}
+
+async function checkResumedDownload(verifiedPage) {
+  await waitFor('the previously interrupted chapter to finish', async () => {
+    const { jobs, chapters } = await downloadRecords();
+    return jobs.length === 0 && chapters.some((chapter) => chapter.id === verifiedPage.chapterId && chapter.cachedUrls.length === 4);
+  });
+  const { chapters } = await downloadRecords();
+  const saved = chapters.find((item) => item.id === verifiedPage.chapterId);
+  assert.equal(saved.cachedUrls[0], verifiedPage.url, 'Restart should reuse the original verified page');
+  const bytes = await page.evaluate(async (url) => {
+    const response = await (await caches.open('yomikura-page-cache')).match(url);
+    const digest = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
+    return btoa(String.fromCharCode(...new Uint8Array(digest)));
+  }, verifiedPage.url);
+  assert.equal(bytes, verifiedPage.checksum);
+}
+
 async function verifyReaderLayout(chapterId) {
   const layout = page.getByRole('button', { name: 'Layout', exact: true });
   const surface = page.getByRole('region', { name: 'Reading surface', exact: true });
@@ -340,6 +382,42 @@ async function verifyRestoreQuit(desktopOrigin, bookPath, chapterId, originalHas
   report.checks.push('Quit interrupted a confirmed active Suwayomi restore. The installed app reopened with updates paused for review, the original book and reading position, an unchanged safety backup and all previously downloaded pages.');
 }
 
+async function verifyUpdateWaitsForRestore(desktopOrigin, unchanged) {
+  const fixture = await startFixtureRestore(desktopOrigin);
+  const block = /Finish or review the local library restore in Backups before installing this update/;
+  const attempts = [];
+  const confirmActive = async (surface) => {
+    const active = (await fixture.status()).restoreStatus;
+    assert.equal(active?.state, 'RESTORING_MANGA', `${surface} must be tested during a real restore`);
+    assert.ok(active.mangaProgress < active.totalManga);
+    attempts.push({ surface, ...active });
+  };
+  const notice = page.getByRole('button', { name: 'Update', exact: true });
+  await expect(notice).toBeVisible();
+  await confirmActive('banner');
+  await notice.click();
+  await expect(page.getByText(block)).toHaveCount(1);
+  await unchanged();
+
+  await page.getByRole('button', { name: 'About', exact: true }).click();
+  await page.getByRole('button', { name: 'Check for Updates', exact: true }).click();
+  await expect(page.getByText(`Update Available: v${feed.version}`, { exact: true })).toBeVisible();
+  const install = page.getByRole('button', { name: 'Download & Relaunch Update', exact: true });
+  await confirmActive('Settings');
+  await install.click();
+  await expect(page.getByText(block)).toHaveCount(2);
+  await unchanged();
+  assert.equal(feed.payloadRequests(), 0, 'Neither update button should fetch an installer during restore');
+  report.restoreBlockedAttempts = attempts;
+  report.checks.push('The update banner and Settings both deferred installation during the same real Suwayomi restore. The installer was never requested and the running executable and server stayed in place.');
+
+  await waitFor('the real restore completed successfully', async () => (await fixture.status()).restoreStatus?.state === 'SUCCESS', 120000);
+  await waitFor('Yomikura confirmed the restored library', async () => (await fixture.pending())?.completedMarker, 30000);
+  feed.serveSignedBytes();
+  await install.click({ timeout: 5000 }).catch((error) => { if (!page.isClosed()) throw error; });
+  return fixture;
+}
+
 async function verifyInstalledJourney() {
   assert.ok(!await stat(serverData).catch(() => null), 'A clean runner has no managed library');
   assert.ok(!await stat(path.join(process.env.APPDATA, 'app.yomikura', 'yomikura-settings.json')).catch(() => null), 'A clean runner has no Yomikura settings');
@@ -384,6 +462,11 @@ async function verifyInstalledJourney() {
   const chapter = path.join(serverData, 'local', 'First Reading', 'Chapter 1');
   await mkdir(chapter, { recursive: true });
   for (let i = 1; i <= 4; i++) await copyFile(`public/demo/${i % 2 ? 'paper-garden-page' : 'moonlit-courier-page'}.webp`, path.join(chapter, `00${i}.webp`));
+  if (stagingWork === 'download') {
+    const additional = path.join(serverData, 'local', 'Update Download', 'Chapter 1');
+    await mkdir(additional, { recursive: true });
+    for (let i = 1; i <= 4; i++) await copyFile(path.join(chapter, `00${i}.webp`), path.join(additional, `00${i}.webp`));
+  }
   await page.getByRole('link', { name: 'Add books', exact: true }).click();
   await page.getByRole('link', { name: 'Browse Local source', exact: true }).click();
   const catalogUrl = page.url();
@@ -410,28 +493,11 @@ async function verifyInstalledJourney() {
   await page.getByText('My notes', { exact: false }).click();
   await page.getByRole('textbox', { name: 'A note for First Reading', exact: true }).fill(note);
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-  if (!bootstrap) await page.evaluate(() => {
-    const put = Cache.prototype.put;
-    Cache.prototype.put = function (key, value) {
-      const address = new URL(key instanceof Request ? key.url : key);
-      if (address.searchParams.has('__yomi_cache_attempt') && address.searchParams.get('__yomi_cache_page') === '1') {
-        window.fixturePageWritePending = true;
-        return new Promise(() => {});
-      }
-      return put.call(this, key, value);
-    };
-  });
+  if (!bootstrap) await holdSecondPageWrite();
   await page.getByRole('button', { name: /^Save .* for offline reading$/ }).click();
   let verifiedPage;
   if (!bootstrap) {
-    await waitFor('second page write to pause', () => page.evaluate(() => window.fixturePageWritePending));
-    const { jobs, chapters } = await downloadRecords();
-    assert.equal(jobs.length, 1);
-    assert.equal(jobs[0].status, 'downloading');
-    assert.ok(jobs[0].libraryId, 'The device download should belong to the verified library');
-    assert.deepEqual(Object.keys(jobs[0].checkpoint.pages), ['0']);
-    assert.equal(chapters.length, 0, 'A partial chapter must not be available offline');
-    verifiedPage = { ...jobs[0].checkpoint.pages[0], chapterId: jobs[0].chapterId };
+    verifiedPage = await verifiedDownloadPage();
     if (trayJourney) await quitFromTray();
     else await closeWindow();
     await launch();
@@ -440,17 +506,7 @@ async function verifyInstalledJourney() {
   }
   await expect(page.getByRole('button', { name: /^Remove offline download of / })).toBeVisible({ timeout: 60000 });
   if (verifiedPage) {
-    const { jobs, chapters } = await downloadRecords();
-    assert.equal(jobs.length, 0);
-    const saved = chapters.find((item) => item.id === verifiedPage.chapterId);
-    assert.equal(saved?.cachedUrls.length, 4);
-    assert.equal(saved.cachedUrls[0], verifiedPage.url, 'Restart should keep the original verified page');
-    const bytes = await page.evaluate(async (url) => {
-      const response = await (await caches.open('yomikura-page-cache')).match(url);
-      const digest = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
-      return btoa(String.fromCharCode(...new Uint8Array(digest)));
-    }, verifiedPage.url);
-    assert.equal(bytes, verifiedPage.checksum);
+    await checkResumedDownload(verifiedPage);
     if (trayJourney) {
       report.checks.push('Close hid the installed app and left the managed server running. Quit from the native tray menu exited both. The download resumed from the identical verified page and completed all four pages after relaunch.');
       await setCloseToTray(desktopOrigin, false);
@@ -470,13 +526,28 @@ async function verifyInstalledJourney() {
   await delay(1500); // Exercise ordinary restart after the just-confirmed database write has settled.
   let updatedAppPid;
   let restoreControl;
+  let finishedRestore;
+  let updateDownloadPage;
   if (feed) {
+    if (stagingWork === 'download') {
+      await page.goto(catalogUrl);
+      await page.getByRole('link', { name: 'Update Download', exact: true }).click({ timeout: 45000 });
+      await holdSecondPageWrite();
+      await page.getByRole('button', { name: /^Save .* for offline reading$/ }).click();
+      updateDownloadPage = await verifiedDownloadPage();
+    }
     assert.equal(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:app|version')), '1.0.25');
     const before = createHash('sha256').update(await readFile(executable)).digest('hex');
     const initialPid = await backendPid();
     assert.ok(Number.isSafeInteger(initialPid) && initialPid > 0);
     const initialAppPid = app.pid;
-    if (stagingWork === 'control') {
+    const unchanged = async () => {
+      assert.equal(createHash('sha256').update(await readFile(executable)).digest('hex'), before);
+      assert.ok(await isRunning(initialPid), 'The original managed server must remain running until installation begins');
+    };
+    if (stagingWork === 'restore') {
+      finishedRestore = await verifyUpdateWaitsForRestore(desktopOrigin, unchanged);
+    } else if (stagingWork === 'control') {
       restoreControl = await startFixtureRestore(desktopOrigin);
       const update = page.getByRole('button', { name: 'Update', exact: true });
       await expect(update).toBeVisible({ timeout: 8000 });
@@ -486,16 +557,22 @@ async function verifyInstalledJourney() {
       report.restoreBeforeInstall = active;
       feed.serveSignedBytes();
       await update.click({ timeout: 5000 }).catch((error) => { if (!page.isClosed()) throw error; });
+    } else if (updateDownloadPage) {
+      const update = page.getByRole('button', { name: 'Update', exact: true });
+      await expect(update).toBeVisible();
+      await update.click();
+      await expect(page.getByRole('alert').filter({ hasText: /unverified file|could not be verified/i })).toBeVisible({ timeout: 45000 });
+      await unchanged();
+      assert.deepEqual(await verifiedDownloadPage(), updateDownloadPage);
+      feed.serveSignedBytes();
+      await update.click({ timeout: 5000 }).catch((error) => { if (!page.isClosed()) throw error; });
     } else {
-      await installStagedUpdate(page, feed, async () => {
-        assert.equal(createHash('sha256').update(await readFile(executable)).digest('hex'), before);
-        assert.ok(await isRunning(initialPid), 'Failed signature verification must leave the owned library running.');
-      });
+      await installStagedUpdate(page, feed, unchanged);
     }
     await waitFor('signed installer replaced the running release', async () => {
       return (await ps('(Get-Item -LiteralPath $env:YOMIKURA_EXE).VersionInfo.ProductVersion', { YOMIKURA_EXE: executable })).startsWith(feed.version);
     }, 180000);
-    assert.equal(feed.payloadRequests(), restoreControl ? 1 : 2);
+    assert.equal(feed.payloadRequests(), restoreControl || finishedRestore ? 1 : 2);
     await browser.close().catch(() => {});
     await attach();
     assert.equal(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:app|version')), feed.version);
@@ -517,6 +594,24 @@ async function verifyInstalledJourney() {
       report.checks.push('Control reproduced that the signed updater replaced the app, stopped the original Suwayomi process during a confirmed active restore, and reopened with the restore pending review. The safety backup and original downloaded page bytes survived.');
       await closeWindow(updatedAppPid);
       return;
+    }
+    if (finishedRestore) {
+      await page.goto(`${desktopOrigin}/settings/backup`);
+      await expect(page.getByRole('region', { name: 'Saved backups' }).getByText(/Safety copy/)).toBeVisible({ timeout: 60000 });
+      assert.ok((await finishedRestore.pending())?.completedMarker);
+      assert.deepEqual(await readFile(finishedRestore.safetyCopy), finishedRestore.savedBackup);
+      assert.deepEqual(await savedPageHashes(), originalHashes);
+      await page.goto(`${desktopOrigin}${readerPath}`);
+      await expect(page.getByText('3 of 4 pages', { exact: true })).toBeVisible({ timeout: 60000 });
+      await expect(pageThree()).toHaveCSS('opacity', '1');
+      assert.equal((await graphql(await currentServer(), 'query($id:Int!){chapter(id:$id){lastPageRead}}', { id: chapterId })).chapter.lastPageRead, 2);
+      report.checks.push('After Suwayomi finished restoring, the exact signed installer applied and relaunched. The completed restore record, safety copy, original reading position and all downloaded page hashes survived.');
+      await closeWindow(updatedAppPid);
+      return;
+    }
+    if (updateDownloadPage) {
+      await checkResumedDownload(updateDownloadPage);
+      report.checks.push('The signed update interrupted an active chapter download. The updated app reused the verified page byte-for-byte and published all four pages on relaunch.');
     }
     report.checks.push('The native updater rejected altered bytes and installed the signed candidate. The previous managed backend exited.');
   } else {
@@ -540,7 +635,8 @@ async function verifyInstalledJourney() {
   await page.getByText('My notes', { exact: false }).click();
   await expect(page.getByRole('textbox', { name: 'A note for First Reading', exact: true })).toHaveValue(note);
   await expect(page.getByRole('button', { name: /^Remove offline download of / })).toBeVisible();
-  assert.deepEqual(await savedPageHashes(), originalHashes, 'Restart must preserve the original offline page bytes');
+  const expectedHashes = updateDownloadPage ? [...originalHashes, ...originalHashes].sort() : originalHashes;
+  assert.deepEqual(await savedPageHashes(), expectedHashes, 'Restart must preserve the original offline page bytes');
   if (!feed) report.checks.push('The installed app retained its draft note and identical saved page bytes when an occupied port forced the managed library onto another address.');
   await page.goto(`${desktopOrigin}${readerPath}`);
   await expect(page.getByText('3 of 4 pages', { exact: true })).toBeVisible({ timeout: 60000 });

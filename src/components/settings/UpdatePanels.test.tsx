@@ -1,17 +1,22 @@
 // @vitest-environment happy-dom
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ check: vi.fn(), relaunch: vi.fn() }));
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(() => ({ check: vi.fn(), invoke: vi.fn(), relaunch: vi.fn() }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: mocks.check }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mocks.relaunch }));
+vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: mocks.invoke }));
 vi.mock("../../stores/useSettingsStore", () => ({ useSettingsStore: vi.fn() }));
+import { beginLibraryRestore } from "../../api/suwayomi/restoreIdentity";
+import { installDesktopUpdate } from "../../utils/desktopUpdate";
 import { TauriUpdaterRow } from "./UpdatePanels";
 let cleanup = () => {};
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+beforeEach(() => { mocks.invoke.mockResolvedValue(null); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); localStorage.clear(); });
 function mount() {
   const container = document.createElement("div"); document.body.append(container);
-  const root = createRoot(container); act(() => root.render(<TauriUpdaterRow />));
+  const root = createRoot(container); act(() => root.render(<MemoryRouter><TauriUpdaterRow /></MemoryRouter>));
   cleanup = () => { act(() => root.unmount()); container.remove(); };
   const click = async (text: string) => {
     const button = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes(text));
@@ -29,10 +34,35 @@ it("failed checks expose a recovery action and can retry without false success",
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 it("successful installation followed by relaunch failure explains how to reopen", async () => {
-  const downloadAndInstall = vi.fn().mockResolvedValue(undefined);
-  mocks.check.mockResolvedValue({ version: "9.0.0", downloadAndInstall }); mocks.relaunch.mockRejectedValue(new Error("relaunch denied"));
+  const update = { version: "9.0.0", download: vi.fn(), install: vi.fn() };
+  mocks.check.mockResolvedValue(update); mocks.relaunch.mockRejectedValue(new Error("relaunch denied"));
   const { container, click } = mount(); await click("Check for Updates"); await click("Download & Relaunch Update");
   await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("was installed"));
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("usual shortcut");
-  expect(downloadAndInstall).toHaveBeenCalledOnce(); expect(mocks.relaunch).toHaveBeenCalledOnce();
+  expect(update.download).toHaveBeenCalledOnce(); expect(update.install).toHaveBeenCalledOnce(); expect(mocks.relaunch).toHaveBeenCalledOnce();
+});
+
+it("explains how to finish the owned library restore before installing", async () => {
+  const update = { version: "9.0.0", download: vi.fn(), install: vi.fn() };
+  mocks.invoke.mockResolvedValue(4567);
+  mocks.check.mockResolvedValue(update);
+  beginLibraryRestore("http://localhost:4567");
+  const { container, click } = mount();
+  await click("Check for Updates"); await click("Download & Relaunch Update");
+  expect(container.querySelector('[role="status"]')?.textContent).toContain("Finish or review the local library restore");
+  expect(container.querySelector('a[href="/settings/backup"]')).toBeTruthy();
+  expect(update.download).not.toHaveBeenCalled(); expect(update.install).not.toHaveBeenCalled();
+});
+
+it("keeps another update and new restores out until the update finishes", async () => {
+  let finishDownload!: () => void;
+  const downloading = new Promise<void>((resolve) => { finishDownload = resolve; });
+  const update = { download: vi.fn(() => downloading), install: vi.fn() };
+  const installation = installDesktopUpdate(update, vi.fn());
+  await vi.waitFor(() => expect(update.download).toHaveBeenCalledOnce());
+  await expect(installDesktopUpdate(update, vi.fn())).resolves.toBe("update");
+  expect(() => beginLibraryRestore("http://127.0.0.1:4567")).toThrow("Let the Yomikura update finish");
+  finishDownload();
+  await expect(installation).resolves.toBeNull();
+  expect(beginLibraryRestore("http://127.0.0.1:4567")).toBeTruthy();
 });

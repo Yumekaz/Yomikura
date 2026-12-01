@@ -25,7 +25,7 @@ import { SettingsStatusPanel } from "../components/settings/SettingsStatusPanel"
 import { OfflineSettingsPanel } from "../components/settings/OfflineSettingsPanel";
 import { EarlierLibraryData } from "../components/settings/EarlierLibraryData";
 import { LibraryIdentityPanel } from "../components/settings/LibraryIdentityPanel";
-import { beginLibraryRestore, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
+import { beginLibraryRestore, checkRestoreCanStart, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
 import { BackupSettingsPanel, type BackupMessage } from "../components/settings/BackupSettingsPanel";
 import { useFeedback } from "../components/ui/FeedbackProvider";
 import { useNavigate, useParams } from "react-router-dom";
@@ -208,6 +208,7 @@ function SettingsPage() {
         }
       };
       checkSelectedLibrary();
+      checkRestoreCanStart();
       if (hasDesktopAuth(server)) throw new LibraryBackupError("Open the signed-in Suwayomi web interface to upload and restore a backup.");
       await verifyLibraryIdentity(server, { marker });
       const validation = await validateBackupUpload(endpoint, file);

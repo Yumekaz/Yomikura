@@ -1,29 +1,30 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Download, X, Server } from "lucide-react";
-import { isTauri } from "../stores/useSettingsStore";
-import { useSettingsStore } from "../stores/useSettingsStore";
+import type { Update } from "@tauri-apps/plugin-updater";
+import { isTauri, useSettingsStore } from "../stores/useSettingsStore";
 import { APP_VERSION } from "../utils/appVersion";
 import { updateFailure, type UpdatePhase } from "../utils/updateFailure";
 import { libraryFetch } from "../api/suwayomi/desktopAuth";
-
-type AppUpdate = { version: string; download: (phase: (value: UpdatePhase) => void) => Promise<void> };
+import { installDesktopUpdate, UPDATE_BLOCK_MESSAGES, type UpdateBlock } from "../utils/desktopUpdate";
 
 export function UpdateNotificationBanner() {
   const { serverBaseUrl, connectionStatus } = useSettingsStore();
-  const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
+  const [appUpdate, setAppUpdate] = useState<Update | null>(null);
   const [serverUpdate, setServerUpdate] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [installError, setInstallError] = useState<ReturnType<typeof updateFailure> | null>(null);
+  const [updateBlock, setUpdateBlock] = useState<UpdateBlock | null>(null);
 
   const installAppUpdate = async () => {
     if (!appUpdate) return;
     setInstalling(true);
     setInstallError(null);
+    setUpdateBlock(null);
     let phase: UpdatePhase = "installing";
     try {
-      await appUpdate.download((value) => { phase = value; });
+      setUpdateBlock(await installDesktopUpdate(appUpdate, (value) => { phase = value; }));
     } catch (error) {
       setInstallError(updateFailure(error, phase));
     } finally {
@@ -39,17 +40,7 @@ export function UpdateNotificationBanner() {
       try {
         const { check } = await import("@tauri-apps/plugin-updater");
         const update = await check();
-        if (!cancelled && update) {
-          setAppUpdate({
-            version: update.version,
-            download: async (phase) => {
-              await update.downloadAndInstall();
-              phase("restarting");
-              const { relaunch } = await import("@tauri-apps/plugin-process");
-              await relaunch();
-            },
-          });
-        }
+        if (!cancelled && update) setAppUpdate(update);
       } catch {
         // offline or dev build
       }
@@ -97,17 +88,7 @@ export function UpdateNotificationBanner() {
         import("@tauri-apps/plugin-updater")
           .then(({ check }) => check())
           .then((update) => {
-            if (update) {
-              setAppUpdate({
-                version: update.version,
-                download: async (phase) => {
-                  await update.downloadAndInstall();
-                  phase("restarting");
-                  const { relaunch } = await import("@tauri-apps/plugin-process");
-                  await relaunch();
-                },
-              });
-            }
+            if (update) setAppUpdate(update);
           })
           .catch(() => undefined);
       }
@@ -145,6 +126,7 @@ export function UpdateNotificationBanner() {
           </div>
         </div>
       )}
+      {updateBlock && <p>{UPDATE_BLOCK_MESSAGES[updateBlock]} {updateBlock === "restore" && <Link className="underline" to="/settings/backup">Open Backups</Link>}</p>}
       {installError && (
         <div className="text-xs text-red-300" role="alert"><p>{installError.message}</p><a className="underline" href="https://github.com/Yumekaz/Yomikura/releases/latest" target="_blank" rel="noopener noreferrer">Open official release page</a><details className="mt-2"><summary>Technical details</summary><pre className="whitespace-pre-wrap break-all">{installError.details}</pre></details></div>
       )}

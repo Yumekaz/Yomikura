@@ -344,7 +344,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Upload the candidate's Tauri signature
-        if: inputs.staging_updater
+        if: inputs.staging_updater || inputs.staging_update_work == 'control' || inputs.staging_update_work == 'verify'
         uses: actions/upload-artifact@v4
         with:
           name: yomikura-windows-updater-signature
@@ -761,7 +761,7 @@ jobs:
 
   staging-updater-windows:
     name: Windows signed update rehearsal (${{ matrix.work }})
-    if: github.event_name == 'workflow_dispatch' && inputs.staging_updater
+    if: github.event_name == 'workflow_dispatch' && (inputs.staging_updater || inputs.staging_update_work == 'control' || inputs.staging_update_work == 'verify')
     needs: desktop-installer-windows
     runs-on: windows-latest
     timeout-minutes: 30

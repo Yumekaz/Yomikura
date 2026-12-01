@@ -14,12 +14,25 @@ function records(): Record<string, Restore> {
   return value;
 }
 const address = (server: string) => new URL(server).toString().replace(/\/+$/, "");
+let applyingAppUpdate = false;
+
+export function tryBeginAppUpdate(): (() => void) | null {
+  if (applyingAppUpdate) return null;
+  applyingAppUpdate = true;
+  return () => { applyingAppUpdate = false; };
+}
+
+export function checkRestoreCanStart() {
+  if (applyingAppUpdate) throw new Error("Let the Yomikura update finish before starting a library restore.");
+}
+
 export function pendingLibraryRestore(server: string) {
   if (typeof localStorage === "undefined") return undefined;
   const saved = records()[address(server)];
   return saved?.completedMarker ? undefined : saved;
 }
 export function beginLibraryRestore(server: string) {
+  checkRestoreCanStart();
   const values = records(), key = address(server);
   if (movingManagedLibrary(key)) throw new Error("Let the local library finish moving to its new address before starting a restore.");
   if (values[key] && !values[key].completedMarker) throw new Error("A previous restore still needs confirmation. Open Backups to check its status.");

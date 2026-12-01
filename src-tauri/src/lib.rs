@@ -940,6 +940,19 @@ fn get_backend_status(state: State<'_, BackendState>) -> String {
 }
 
 #[tauri::command]
+fn owned_backend_port(state: State<'_, BackendState>) -> Result<Option<u16>, String> {
+    let mut backend = state.backend.lock().map_err(|error| error.to_string())?;
+    let Some(backend) = backend.as_mut() else {
+        return Ok(None);
+    };
+    match backend.child.try_wait() {
+        Ok(None) => Ok(Some(backend.port)),
+        Ok(Some(_)) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
 fn wipe_all_data(
     app_handle: tauri::AppHandle,
     state: State<'_, BackendState>,
@@ -1109,6 +1122,7 @@ pub fn run() {
             managed_backend_location,
             stop_backend,
             get_backend_status,
+            owned_backend_port,
             download_and_install_jre,
             download_suwayomi_jar,
             get_portable_data_path,
