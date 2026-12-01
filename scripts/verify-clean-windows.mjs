@@ -413,6 +413,10 @@ async function verifyUpdateWaitsForRestore(desktopOrigin, unchanged) {
 
   await waitFor('the real restore completed successfully', async () => (await fixture.status()).restoreStatus?.state === 'SUCCESS', 120000);
   await waitFor('Yomikura confirmed the restored library', async () => (await fixture.pending())?.completedMarker, 30000);
+  // A restored library gets a fresh identity and remounts its Settings view.
+  await page.goto(`${desktopOrigin}/settings/about`);
+  await page.getByRole('button', { name: 'Check for Updates', exact: true }).click();
+  await expect(page.getByText(`Update Available: v${feed.version}`, { exact: true })).toBeVisible();
   feed.serveSignedBytes();
   await install.click({ timeout: 5000 }).catch((error) => { if (!page.isClosed()) throw error; });
   return fixture;

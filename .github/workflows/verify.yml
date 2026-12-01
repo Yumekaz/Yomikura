@@ -60,7 +60,7 @@ on:
       staging_update_work:
         description: Exercise the staged updater while the managed library is busy
         type: choice
-        options: ['off', control, verify]
+        options: ['off', control, restore, verify]
         default: 'off'
 
 permissions:
@@ -344,7 +344,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Upload the candidate's Tauri signature
-        if: inputs.staging_updater || inputs.staging_update_work == 'control' || inputs.staging_update_work == 'verify'
+        if: inputs.staging_updater || (inputs.staging_update_work && inputs.staging_update_work != 'off')
         uses: actions/upload-artifact@v4
         with:
           name: yomikura-windows-updater-signature
@@ -505,19 +505,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SOURCE_RUN: ${{ inputs.clean_windows_run }}
-        run: |
-          if ($env:SOURCE_RUN -notmatch '^\d+$') { throw 'Expected a numeric Actions run ID.' }
-          $api = "repos/$env:GH_REPO/actions/runs/$env:SOURCE_RUN"
-          $run = gh api $api | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $run.repository.full_name -cne $env:GH_REPO -or $run.head_repository.full_name -cne $env:GH_REPO -or
-              $run.path -ne '.github/workflows/verify.yml' -or $run.event -ne 'workflow_dispatch' -or $run.head_sha -notmatch '^[a-f0-9]{40}$') {
-            throw 'The installer must come from a Verify workflow in this repository.'
-          }
-          $jobs = gh api "$api/jobs?per_page=100" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or -not ($jobs.jobs | Where-Object { $_.name -eq 'Desktop installer (Windows)' -and $_.conclusion -eq 'success' })) {
-            throw 'The source run did not pass the Windows installer job.'
-          }
-          "commit=$($run.head_sha)" >> $env:GITHUB_OUTPUT
+        run: ./scripts/verify-installer-source.ps1
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.2
@@ -760,17 +748,32 @@ jobs:
           retention-days: 7
 
   staging-updater-windows:
-    name: Windows signed update rehearsal (${{ matrix.work }})
-    if: github.event_name == 'workflow_dispatch' && (inputs.staging_updater || inputs.staging_update_work == 'control' || inputs.staging_update_work == 'verify')
+    name: ${{ matrix.work == 'normal' && 'Windows signed update rehearsal' || format('Windows signed update rehearsal ({0})', matrix.work) }}
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
+      (inputs.staging_updater || (inputs.staging_update_work && inputs.staging_update_work != 'off')) &&
+      (inputs.clean_windows_run || needs.desktop-installer-windows.result == 'success') }}
     needs: desktop-installer-windows
     runs-on: windows-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
-        work: ${{ fromJSON(inputs.staging_update_work == 'verify' && '["restore","download"]' || inputs.staging_update_work == 'control' && '["control"]' || '["normal"]') }}
+        work: ${{ fromJSON(inputs.staging_update_work == 'verify' && '["restore","download"]' || inputs.staging_update_work == 'off' && '["normal"]' || format('["{0}"]', inputs.staging_update_work)) }}
     steps:
       - uses: actions/checkout@v5
+      - name: Verify the source run for the existing signed installer
+        if: inputs.clean_windows_run
+        id: installer-source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_RUN: ${{ inputs.clean_windows_run }}
+        run: ./scripts/verify-installer-source.ps1
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.2
@@ -792,10 +795,14 @@ jobs:
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-signed-installer
+          run-id: ${{ inputs.clean_windows_run || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: yomikura-windows-updater-signature
           path: ${{ runner.temp }}/yomikura-signed-installer
+          run-id: ${{ inputs.clean_windows_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Generate a temporary HTTPS endpoint and older client configuration
         shell: pwsh
         timeout-minutes: 2
@@ -807,6 +814,7 @@ jobs:
         shell: pwsh
         env:
           YOMIKURA_STAGING_WORK: ${{ matrix.work }}
+          YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
         run: |
           $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item -Path $key -Force | Out-Null
