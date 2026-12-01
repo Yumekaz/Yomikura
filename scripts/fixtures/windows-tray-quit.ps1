@@ -15,7 +15,6 @@ if ($app.Path -ne $Executable -or $app.MainWindowHandle -eq [IntPtr]::Zero) {
     throw 'The installed test window could not be identified.'
 }
 
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -23,6 +22,10 @@ using System.Text;
 
 public static class TrayFixture {
     private delegate bool WindowCallback(IntPtr hwnd, IntPtr parameter);
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rectangle { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point { public int X, Y; }
 
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(WindowCallback callback, IntPtr parameter);
@@ -34,6 +37,20 @@ public static class TrayFixture {
     public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool PostMessage(IntPtr hwnd, uint message, UIntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, UIntPtr wparam, IntPtr lparam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")]
+    private static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetMenuString(IntPtr menu, uint item, StringBuilder text, int capacity, uint flags);
+    [DllImport("user32.dll")]
+    private static extern bool GetMenuItemRect(IntPtr hwnd, IntPtr menu, uint item, out Rectangle rect);
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
 
     public static IntPtr Find(int pid, string className, bool visible) {
         IntPtr found = IntPtr.Zero;
@@ -49,6 +66,32 @@ public static class TrayFixture {
             return false;
         }, IntPtr.Zero);
         return found;
+    }
+
+    public static Rectangle FindItem(IntPtr popup, string label) {
+        // MN_GETHMENU returns the real HMENU for this native popup.
+        IntPtr menu;
+        if (SendMessageTimeout(popup, 0x01E1, UIntPtr.Zero, IntPtr.Zero, 2, 2000, out menu) == IntPtr.Zero || menu == IntPtr.Zero)
+            throw new InvalidOperationException("The native popup did not provide its menu handle.");
+        int count = GetMenuItemCount(menu);
+        var text = new StringBuilder(128);
+        for (uint index = 0; index < count; index++) {
+            text.Clear();
+            GetMenuString(menu, index, text, text.Capacity, 0x400);
+            if (text.ToString().Replace("&", "") != label) continue;
+            Rectangle rect;
+            if (GetMenuItemRect(IntPtr.Zero, menu, index, out rect)) return rect;
+            throw new InvalidOperationException("The named tray menu item is not visible.");
+        }
+        throw new InvalidOperationException("The named tray menu item is not present.");
+    }
+
+    public static void Click(IntPtr popup, Rectangle rect) {
+        var point = new Point { X = (rect.Left + rect.Right) / 2, Y = (rect.Top + rect.Bottom) / 2 };
+        if (WindowFromPoint(point) != popup || !SetCursorPos(point.X, point.Y))
+            throw new InvalidOperationException("The test popup no longer owns the selected item position.");
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
     }
 }
 '@
@@ -78,11 +121,7 @@ do {
 } while ([DateTime]::UtcNow -lt $deadline)
 if ($popup -eq [IntPtr]::Zero) { throw 'The test process did not open a visible native menu.' }
 
-$menu = [System.Windows.Automation.AutomationElement]::FromHandle($popup)
-$condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'Quit Yomikura')
-$item = $menu.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-if (!$item -or !$item.Current.IsEnabled) { throw 'The Quit Yomikura menu item was unavailable.' }
-$pattern = $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+$quitItem = [TrayFixture]::FindItem($popup, 'Quit Yomikura')
 if ($RestoreId) {
     $body = @{
         query = 'query($id:String!){restoreStatus(id:$id){state mangaProgress totalManga}}'
@@ -92,5 +131,5 @@ if ($RestoreId) {
     if ($status.state -ne 'RESTORING_MANGA' -or $status.mangaProgress -ge $status.totalManga) { throw 'The backend restore must still be running immediately before Quit.' }
     Write-Output ($status | ConvertTo-Json -Compress)
 }
-$pattern.Invoke()
-Write-Output 'Invoked the Quit Yomikura item through the native menu.'
+[TrayFixture]::Click($popup, $quitItem)
+Write-Output 'Clicked the Quit Yomikura item in the native menu.'
