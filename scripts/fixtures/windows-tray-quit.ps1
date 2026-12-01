@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][int] $AppPid,
     [Parameter(Mandatory)][string] $Executable,
     [Parameter(Mandatory)][int] $BackendPid,
+    [switch] $AlreadyHidden,
     [ValidatePattern('^http://127\.0\.0\.1:\d+$')][string] $RestoreOrigin,
     [ValidatePattern('^\d+$')][string] $RestoreId
 )
@@ -11,7 +12,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Use the installed tray fixture only on a disposable Windows runner.'
 }
 $app = Get-Process -Id $AppPid
-if ($app.Path -ne $Executable -or $app.MainWindowHandle -eq [IntPtr]::Zero) {
+if ($app.Path -ne $Executable -or (!$AlreadyHidden -and $app.MainWindowHandle -eq [IntPtr]::Zero)) {
     throw 'The installed test window could not be identified.'
 }
 
@@ -96,13 +97,17 @@ public static class TrayFixture {
 }
 '@
 
-$main = $app.MainWindowHandle
-if (!$app.CloseMainWindow()) { throw 'Could not send Close to the test window.' }
-$deadline = [DateTime]::UtcNow.AddSeconds(8)
-while ([TrayFixture]::IsWindowVisible($main) -and [DateTime]::UtcNow -lt $deadline) {
-    Start-Sleep -Milliseconds 100
+if ($AlreadyHidden) {
+    if ([TrayFixture]::IsWindowVisible($app.MainWindowHandle) -or $app.HasExited) { throw 'The app must already be hidden.' }
+} else {
+    $main = $app.MainWindowHandle
+    if (!$app.CloseMainWindow()) { throw 'Could not send Close to the test window.' }
+    $deadline = [DateTime]::UtcNow.AddSeconds(8)
+    while ([TrayFixture]::IsWindowVisible($main) -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ([TrayFixture]::IsWindowVisible($main) -or $app.HasExited) { throw 'Close did not hide the running app.' }
 }
-if ([TrayFixture]::IsWindowVisible($main) -or $app.HasExited) { throw 'Close did not hide the running app.' }
 $null = Get-Process -Id $BackendPid
 Write-Output 'Close hid the app while its original managed server remained running.'
 

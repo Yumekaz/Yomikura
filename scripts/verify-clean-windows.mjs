@@ -12,6 +12,8 @@ import { chromium, expect } from '@playwright/test';
 import { exerciseStagedFeed, installStagedUpdate, startStagingFeed } from './fixtures/staging-updater.mjs';
 import { mihonFixture, seedMihonLocalPages, verifyMihonRestore } from './fixtures/mihon-migration.mjs';
 import { verifyWindowsSettingsRecovery } from './fixtures/windows-settings-recovery.mjs';
+import { verifyLocalImport } from './fixtures/local-import-journey.mjs';
+import { verifyDeviceSchedule, verifyServerSchedule } from './fixtures/scheduled-backup-journey.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.RUNNER_OS, 'Windows');
@@ -26,6 +28,7 @@ const bootstrap = process.env.YOMIKURA_STAGING_INSTALLER;
 const candidate = process.env.YOMIKURA_CANDIDATE_INSTALLER;
 const stagingWork = process.env.YOMIKURA_STAGING_WORK;
 const trayJourney = process.env.YOMIKURA_WINDOWS_RECOVERY === 'tray';
+const libraryJourney = process.env.YOMIKURA_LIBRARY_JOURNEY;
 if (bootstrap) assert.ok(candidate && path.isAbsolute(bootstrap) && path.isAbsolute(candidate));
 const env = { ...process.env };
 for (const name of Object.keys(env)) if (/^(?:path|java_home|jdk_home|jre_home|java_tool_options|_java_options)$/i.test(name)) delete env[name];
@@ -298,7 +301,7 @@ async function setCloseToTray(desktopOrigin, enabled) {
   await expect(toggle).toBeEnabled();
 }
 
-async function quitFromTray(restore) {
+async function quitFromTray(restore, alreadyHidden = false) {
   const managedPid = await backendPid();
   assert.ok(Number.isSafeInteger(managedPid) && managedPid > 0);
   const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -307,6 +310,7 @@ async function quitFromTray(restore) {
     '-AppPid', String(app.pid), '-Executable', executable, '-BackendPid', String(managedPid),
   ];
   if (restore) args.push('-RestoreOrigin', restore.origin, '-RestoreId', restore.id);
+  if (alreadyHidden) args.push('-AlreadyHidden');
   const result = await exec(windowsPowerShell, args, { timeout: 45000, windowsHide: true }).catch((error) => {
     throw new Error([String(error), error.stdout, error.stderr].filter(Boolean).join('\n'));
   });
@@ -458,6 +462,36 @@ async function verifyInstalledJourney() {
   for await (const chunk of createReadStream(jar)) jarDigest.update(chunk);
   assert.equal(jarDigest.digest('hex'), 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217');
   report.checks.push('The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
+
+  if (libraryJourney === 'local-import') {
+    report.localImport = await verifyLocalImport({ page, appOrigin: desktopOrigin, rootDir: serverData, source: process.cwd(), desktop: true });
+    await closeWindow();
+    return;
+  }
+  if (libraryJourney === 'scheduled-backups') {
+    await setCloseToTray(desktopOrigin, true);
+    report.serverSchedule = await verifyServerSchedule({
+      page, appOrigin: desktopOrigin, rootDir: serverData, source: process.cwd(),
+      server: { origin, query: (query, variables) => graphql(origin, query, variables) },
+      hideReader: async () => {
+        const managedPid = await backendPid();
+        await ps(String.raw`$p = Get-Process -Id $env:YOMIKURA_PID; if (!$p.CloseMainWindow()) { throw 'Could not close the test window to the tray' }`, { YOMIKURA_PID: String(app.pid) });
+        await waitFor('test window hidden with Suwayomi still running', async () =>
+          await ps(String.raw`if ((Get-Process -Id $env:YOMIKURA_PID).MainWindowHandle -eq [IntPtr]::Zero) { 'yes' }`, { YOMIKURA_PID: String(app.pid) }) === 'yes'
+          && await isRunning(managedPid), 12000);
+      },
+      stopServer: () => quitFromTray(undefined, true),
+      restartServer: async () => {
+        await launch();
+        await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 60000 });
+        return { origin: await currentServer() };
+      },
+    });
+    report.deviceSchedule = await verifyDeviceSchedule({ page, appOrigin: desktopOrigin, backend: await currentServer(), twoTabs: false });
+    await setCloseToTray(desktopOrigin, false);
+    await closeWindow();
+    return;
+  }
 
   if (mihonFixture) {
     await seedMihonLocalPages(serverData, process.cwd());

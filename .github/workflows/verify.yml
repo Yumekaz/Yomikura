@@ -52,6 +52,11 @@ on:
         description: Exercise unseeded Windows onboarding and the matching self-hosted web package
         type: boolean
         default: false
+      library_journey:
+        description: Verify scheduled backups or Local import on packages from clean_windows_run
+        type: choice
+        options: ['off', scheduled-backups, local-import]
+        default: 'off'
       mihon_migration:
         description: Export a pinned Mihon backup, with optional Windows and web restore verification
         type: choice
@@ -555,6 +560,7 @@ jobs:
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
           YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && format('{0}/mihon-backup', runner.temp) || '' }}
           YOMIKURA_WINDOWS_RECOVERY: ${{ inputs.windows_recovery }}
+          YOMIKURA_LIBRARY_JOURNEY: ${{ inputs.clean_windows_run && inputs.library_journey || 'off' }}
       - name: Verify HTTPS remote access in the installed app
         if: inputs.clean_windows_run && inputs.hosting_journey && !inputs.windows_stale_shell && !inputs.windows_rollback
         timeout-minutes: 8
@@ -608,8 +614,8 @@ jobs:
     name: Candidate self-hosted web package
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
-      (inputs.release_journey || inputs.mihon_migration == 'verify') &&
-      (needs.desktop-installer-windows.result == 'success' || (inputs.clean_windows_run && inputs.mihon_migration == 'verify')) &&
+      (inputs.release_journey || inputs.mihon_migration == 'verify' || (inputs.library_journey && inputs.library_journey != 'off')) &&
+      (needs.desktop-installer-windows.result == 'success' || (inputs.clean_windows_run && (inputs.mihon_migration == 'verify' || (inputs.library_journey && inputs.library_journey != 'off')))) &&
       (inputs.mihon_migration != 'verify' || inputs.mihon_fixture_run || needs.mihon-backup.result == 'success') }}
     needs: [desktop-installer-windows, mihon-backup]
     runs-on: ubuntu-24.04
@@ -668,6 +674,7 @@ jobs:
         env:
           YOMIKURA_CANDIDATE_WEB: '1'
           YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && format('{0}/mihon-backup', runner.temp) || '' }}
+          YOMIKURA_LIBRARY_JOURNEY: ${{ inputs.clean_windows_run && inputs.library_journey || 'off' }}
         run: node website/scripts/live-web-guide.mjs
       - name: Preserve the matching web candidate and setup evidence
         if: always()
@@ -681,6 +688,7 @@ jobs:
             .cache/web-guide-live/**/*.json
             .cache/web-guide-live/**/*.jpg
             .cache/web-guide-live/**/failure.txt
+            .cache/web-guide-live/**/failed-dom.txt
             .cache/web-guide-live/**/server.log
           include-hidden-files: true
           if-no-files-found: warn

@@ -11,6 +11,7 @@ import path from "node:path";
 import { checkoutRoot } from "./releases.mjs";
 
 const candidate = process.env.YOMIKURA_CANDIDATE_WEB === '1';
+const libraryJourney = candidate ? process.env.YOMIKURA_LIBRARY_JOURNEY : undefined;
 if (candidate) assert.equal(process.env.GITHUB_ACTIONS, 'true');
 const build = JSON.parse(await readFile(path.join(checkoutRoot, candidate ? '.cache/candidate-web/build.json' : '.cache/public-site-current-build.json'), 'utf8'));
 const require = createRequire(path.join(build.source, "package.json"));
@@ -43,7 +44,7 @@ const root = await mkdtemp(path.join(parent, `library-${version}-`));
 await cp(build.webRoot, path.join(root, "webUI"), { recursive: true });
 if (migration) {
   await migration.seedMihonLocalPages(root, build.source);
-} else {
+} else if (!libraryJourney || libraryJourney === "off") {
   const chapter = path.join(root, "local/Web Guide Story/Chapter 1"); await mkdir(chapter, { recursive: true });
   await cp(path.join(build.source, "public/demo/moonlit-courier-page.webp"), path.join(chapter, "001.webp"));
   await cp(path.join(build.source, "public/demo/paper-garden-page.webp"), path.join(chapter, "002.webp"));
@@ -79,18 +80,50 @@ async function stopServer(requireGraceful = false) {
   if (!graceful) { child.kill("SIGKILL"); await exit; }
   assert.ok(graceful || !requireGraceful, "Server did not stop gracefully; restart preservation is not proven");
 }
-try {
-  startServer(); await readyServer();
-  const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
+async function openReader(libraryExists = false) {
   browser = await chromium.launch();
   page = await browser.newPage({ viewport: { width: 1440, height: 980 }, reducedMotion: "reduce" });
   await page.goto(origin + "/setup");
   await expect(page.getByRole("heading", { name: "Your browser. Your reading room.", exact: true })).toBeVisible({ timeout: 30000 });
   await page.getByLabel("Your Suwayomi address", { exact: true }).fill(origin);
   await page.getByRole("button", { name: "Connect my library", exact: true }).click();
-  await expect(page.getByText("Your library is connected. Next, choose your sources below.", { exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(libraryExists ? "Your current library is connected." : "Your library is connected. Next, choose your sources below.", { exact: true })).toBeVisible({ timeout: 30000 });
   await page.evaluate(() => navigator.serviceWorker.ready);
   await expect(page.getByText(/An app update is ready/)).toHaveCount(0);
+}
+try {
+  startServer(); await readyServer();
+  const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
+  await openReader();
+  if (libraryJourney === "local-import" || libraryJourney === "scheduled-backups") {
+    const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
+    if (libraryJourney === "local-import") {
+      const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
+      result.localImport = await verifyLocalImport({ page, appOrigin: origin, rootDir: root, source: build.source, desktop: false });
+    } else {
+      const { verifyDeviceSchedule, verifyServerSchedule } = await import("../../scripts/fixtures/scheduled-backup-journey.mjs");
+      result.serverSchedule = await verifyServerSchedule({
+        page, appOrigin: origin, rootDir: root, source: build.source,
+        server: {
+          origin,
+          query: async (query, variables) => {
+            const response = await fetch(origin + "/api/graphql", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(10000) });
+            const body = await response.json();
+            assert.ok(response.ok && body.data && !body.errors, JSON.stringify(body.errors));
+            return body.data;
+          },
+        },
+        hideReader: async () => { await browser.close(); browser = undefined; },
+        stopServer: () => stopServer(true),
+        restartServer: async () => { startServer(); await readyServer(); return { origin }; },
+      });
+      await openReader(true);
+      result.deviceSchedule = await verifyDeviceSchedule({ page, appOrigin: origin, backend: origin, twoTabs: true });
+    }
+    await writeFile(path.join(root, "result.json"), JSON.stringify({ ...result, result: "PASS" }, null, 2));
+    console.log(JSON.stringify({ ...result, result: "PASS" }));
+    return;
+  }
   if (migration) {
     const result = { runtime: version, webZipSha256: build.sha256, ...await migration.verifyMihonRestore(page, origin, origin, { java, jar }) };
     await writeFile(path.join(root, "result.json"), JSON.stringify(result, null, 2));
