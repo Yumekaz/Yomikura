@@ -23,6 +23,11 @@ on:
         description: Check first Windows launch after upgrading a profile with a stale shell
         type: boolean
         default: false
+      windows_recovery:
+        description: Extend the installed Windows journey with settings recovery or tray shutdown checks
+        type: choice
+        options: ['off', settings, tray]
+        default: 'off'
       web_upgrade:
         description: Verify two-tab upgrade and rollback from the released web ZIP to hosted_web_run
         type: boolean
@@ -472,7 +477,7 @@ jobs:
           retention-days: 14
 
   clean-setup-windows:
-    name: ${{ inputs.windows_stale_shell && 'Windows upgrade with a stale shell' || (inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in') || 'Clean Windows setup and first chapter' }}
+    name: ${{ inputs.windows_stale_shell && 'Windows upgrade with a stale shell' || (inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in') || (inputs.windows_recovery == 'settings' && 'Installed Windows settings recovery') || (inputs.windows_recovery == 'tray' && 'Installed Windows tray shutdown') || 'Clean Windows setup and first chapter' }}
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.clean_windows_run || ((inputs.release_journey || inputs.windows_stale_shell || inputs.mihon_migration == 'verify') && needs.desktop-installer-windows.result == 'success' && (inputs.mihon_migration != 'verify' || needs.mihon-backup.result == 'success'))) }}
     needs: [desktop-installer-windows, mihon-backup]
     runs-on: windows-latest
@@ -541,6 +546,7 @@ jobs:
         env:
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
           YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && !inputs.clean_windows_run && format('{0}/mihon-backup', runner.temp) || '' }}
+          YOMIKURA_WINDOWS_RECOVERY: ${{ inputs.windows_recovery }}
       - name: Verify HTTPS remote access in the installed app
         if: inputs.clean_windows_run && inputs.hosting_journey && !inputs.windows_stale_shell
         timeout-minutes: 8

@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { chromium, expect } from '@playwright/test';
 import { installStagedUpdate, startStagingFeed } from './fixtures/staging-updater.mjs';
 import { mihonFixture, seedMihonLocalPages, verifyMihonRestore } from './fixtures/mihon-migration.mjs';
+import { verifyWindowsSettingsRecovery } from './fixtures/windows-settings-recovery.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.RUNNER_OS, 'Windows');
@@ -431,6 +432,9 @@ try {
     await page.getByRole('link', { name: 'Open library', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 60000 });
     report.checks.push('An obsolete deep link offered a working return to Library in the installed app.');
+  }
+  if (process.env.YOMIKURA_WINDOWS_RECOVERY === 'settings') {
+    await verifyWindowsSettingsRecovery({ page: () => page, origin: desktopOrigin, closeWindow, launch, waitFor, savedPageHashes, originalHashes, report });
   }
   await closeWindow(updatedAppPid);
   report.result = 'PASS';
