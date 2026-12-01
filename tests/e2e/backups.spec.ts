@@ -144,8 +144,8 @@ test("a failed safety-copy write blocks restore and cannot report automatic back
   await page.getByRole("button", { name: "Back up and restore", exact: true }).click();
   await expect(page.getByText(/Restore stopped because its safety backup could not be saved and verified/)).toBeVisible();
   expect(state.restores).toBe(0);
-  await chooseOption(page.getByLabel("Automatic backup schedule"), "12");
-  await expect(page.getByText(/Last attempt failed:/)).toBeVisible();
+  await chooseOption(page.getByLabel("Device backup schedule"), "12");
+  await expect(page.getByText(/Device backup failed\./)).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("yomikura-settings")!).state.lastScheduledBackupAt)).toBe(0);
 });
 
@@ -159,11 +159,11 @@ test("automatic backup uses a retained artifact and does not repeat after reload
     localStorage.setItem("yomikura-settings", JSON.stringify(settings));
   });
   await page.reload();
-  await expect(page.getByText(/Last automatic backup:/)).toBeVisible();
+  await expect(page.getByText(/Last device backup:/)).toBeVisible();
   await expect(page.getByRole("region", { name: "Saved backups" }).getByText(/Automatic ·/)).toBeVisible();
   expect(state.exports).toBe(1);
   await page.reload();
-  await expect(page.getByText(/Last automatic backup:/)).toBeVisible();
+  await expect(page.getByText(/Last device backup:/)).toBeVisible();
   expect(state.exports).toBe(1);
 });
 

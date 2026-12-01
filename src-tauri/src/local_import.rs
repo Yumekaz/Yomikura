@@ -158,12 +158,18 @@ fn validate_archives(
             "cbz" | "zip" | "epub" => {
                 archive.bytes.starts_with(b"PK\x03\x04") || archive.bytes.starts_with(b"PK\x05\x06")
             }
-            "cbr" | "rar" => archive.bytes.starts_with(b"Rar!\x1a\x07"),
+            "cbr" | "rar" if archive.bytes.starts_with(b"Rar!\x1a\x07\x01\x00") => {
+                return Err(format!(
+                    "{} uses RAR5. Extract the images into a chapter folder or create a CBZ from them.",
+                    archive.name
+                ));
+            }
+            "cbr" | "rar" => archive.bytes.starts_with(b"Rar!\x1a\x07\x00"),
             _ => false,
         };
         if !supported {
             return Err(format!(
-                "{} is not a supported ZIP/CBZ, RAR/CBR or EPUB archive. PDF is not supported.",
+                "{} needs to be a valid CBZ/ZIP, RAR4/CBR or EPUB archive.",
                 archive.name
             ));
         }
@@ -321,6 +327,25 @@ mod tests {
         )
         .is_err());
         assert!(!root.join("Title").exists());
+    }
+    #[test]
+    fn accepts_the_rar4_header_and_rejects_rar5_before_copying() {
+        let root = root();
+        let rar = |bytes: &[u8]| ImportArchive {
+            name: "Chapter 1.cbr".into(),
+            bytes: bytes.to_vec(),
+        };
+        let error = copy_archives(
+            &root,
+            "Title",
+            vec![archive("good.cbz"), rar(b"Rar!\x1a\x07\x01\x00")],
+        )
+        .err()
+        .expect("RAR5 must be rejected");
+        assert!(error.contains("uses RAR5"));
+        assert!(!root.join("Title").exists());
+        assert!(validate_archives(&root, "Title", &[rar(b"Rar!\x1a\x07")]).is_err());
+        assert!(validate_archives(&root, "Title", &[rar(b"Rar!\x1a\x07\x00")]).is_ok());
     }
     #[test]
     fn rejects_path_and_windows_reserved_components() {

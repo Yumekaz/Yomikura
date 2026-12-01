@@ -64,17 +64,19 @@ export function BackupSettingsPanel({
       )}
 
       <div className="rounded-xl border border-white/10 bg-ink-950/35 p-4">
-        <label htmlFor="backup-schedule" className="text-sm font-semibold text-slate-200">Automatic backup schedule</label>
-        <p className="mt-1 text-xs leading-5 text-slate-400">Checks on startup and while Yomikura remains open. An automatic backup succeeds only after its file is saved and verified on this device.</p>
+        <label htmlFor="backup-schedule" className="text-sm font-semibold text-slate-200">Device backup schedule</label>
+        <p className="mt-1 text-xs leading-5 text-slate-400">
+          Yomikura checks for due device backups on startup and while open. Suwayomi has its own schedule and saves backups on the server while it runs.
+        </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <ThemedSelect aria-label="Automatic backup schedule" id="backup-schedule" value={backupIntervalHours} onValueChange={(value) => setBackupIntervalHours(Number(value))} className="yomi-field min-w-52">
+          <ThemedSelect aria-label="Device backup schedule" id="backup-schedule" value={backupIntervalHours} onValueChange={(value) => setBackupIntervalHours(Number(value))} className="yomi-field min-w-52">
             <option value={0}>Off</option>
             <option value={12}>Every 12 hours</option>
             <option value={24}>Daily</option>
             <option value={168}>Weekly</option>
           </ThemedSelect>
           <span className="text-xs text-slate-400" role="status">
-            {scheduledBackupStatus === "running" ? "Creating backup…" : scheduledBackupStatus === "error" ? `Last attempt failed: ${scheduledBackupError}` : lastScheduledBackupAt ? `Last automatic backup: ${new Date(lastScheduledBackupAt).toLocaleString()}` : "No automatic backup yet"}
+            {scheduledBackupStatus === "running" ? "Creating device backup…" : scheduledBackupStatus === "error" ? `Device backup failed. ${scheduledBackupError}` : lastScheduledBackupAt ? `Last device backup: ${new Date(lastScheduledBackupAt).toLocaleString()}` : "No scheduled device backup yet"}
           </span>
         </div>
       </div>
