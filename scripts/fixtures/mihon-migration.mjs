@@ -122,7 +122,9 @@ async function verifySelectedSections({ page, appOrigin, backend, graphql, libra
   };
   const libraryMarker = async () => (await graphql('{ metas { nodes { key value } } }')).metas.nodes.find((item) => item.key === 'yomikura.library.identity.v1')?.value;
   const categories = async () => (await graphql('{ categories { nodes { id name order } } }')).categories.nodes;
-  const booksAndChapters = async () => (await library()).map(({ categories, ...book }) => ({ ...book, collectionIds: categories.nodes.map(({ id }) => id) }));
+  const booksAndChapters = async () => (await library()).map(({ categories, ...book }) => ({
+    ...book, collectionIds: categories.nodes.map(({ id }) => id).sort((a, b) => a - b),
+  }));
   const originalMarker = await libraryMarker();
   assert.ok(originalMarker);
   const savedNote = 'Keep this draft through a collections-only restore.';
@@ -131,7 +133,7 @@ async function verifySelectedSections({ page, appOrigin, backend, graphql, libra
   const downloaded = page.getByRole('button', { name: 'Remove offline download of Chapter 1', exact: true });
 
   await page.goto(bookUrl);
-  await page.getByText('My notes', { exact: true }).click();
+  await page.locator('summary').filter({ hasText: 'My notes' }).click();
   await note.fill(savedNote);
   await expect(page.getByText(/Saved on this device/).first()).toBeVisible();
   await page.getByRole('button', { name: 'Save Chapter 1 for offline reading', exact: true }).click();
@@ -203,7 +205,7 @@ async function verifySelectedSections({ page, appOrigin, backend, graphql, libra
   assert.equal(await libraryMarker(), originalMarker);
 
   await page.goto(bookUrl);
-  await page.getByText('My notes', { exact: true }).click();
+  await page.locator('summary').filter({ hasText: 'My notes' }).click();
   await expect(note).toHaveValue(savedNote);
   await expect(downloaded).toBeVisible();
 

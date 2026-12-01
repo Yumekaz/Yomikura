@@ -124,7 +124,7 @@ jobs:
 
   frontend:
     name: Frontend
-    if: ${{ !inputs.hosted_web_run && (!inputs.clean_windows_run || inputs.mihon_migration == 'verify') && inputs.mihon_migration != 'export' }}
+    if: ${{ !inputs.hosted_web_run && !inputs.clean_windows_run && inputs.mihon_migration != 'export' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
