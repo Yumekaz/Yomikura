@@ -106,7 +106,7 @@ export async function verifyManualBackupScopes({ page, appOrigin, graphql, runti
   await graphql('mutation($input:SetSettingsInput!){setSettings(input:$input){settings{maxSourcesInParallel}}}', {
     input: { settings: { ...serverSettings, socksProxyEnabled: false, flareSolverrEnabled: false } },
   });
-  await graphql('mutation($key:String!,$value:String!){setGlobalMeta(input:{key:$key,value:$value}){meta{key}}}', {
+  await graphql('mutation($key:String!,$value:String!){setGlobalMeta(input:{meta:{key:$key,value:$value}}){meta{key}}}', {
     key: metadataKey, value: metadataValue,
   });
   const configured = await readSettings(graphql);
