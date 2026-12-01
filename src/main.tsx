@@ -19,8 +19,9 @@ try {
 
 const runningInTauri = "__TAURI_INTERNALS__" in window;
 
-// The website can use a service worker. The desktop bundle must never do so:
-// an old worker can serve a stale UI after the native app has been upgraded.
+// Only the website uses a service worker. Windows already retires any worker
+// controlling this navigation before starting the app. Clean up leftover
+// registrations and obsolete shell caches while keeping saved chapter pages.
 if ("serviceWorker" in navigator && runningInTauri) {
   void navigator.serviceWorker.getRegistrations().then((registrations) => {
     registrations.forEach((registration) => void registration.unregister());

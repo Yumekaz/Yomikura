@@ -84,25 +84,21 @@ async function prepareStaleShell() {
   report.staleShell = probe;
   assert.equal(probe.status, 200);
   assert.ok(probe.buildId, 'The old executable must contain a built service worker');
-  if (!probe.registrationError) {
-    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated', undefined, { timeout: 12000 }).catch((error) => {
-      probe.registrationError = String(error);
-    });
-  }
+  assert.equal(probe.registrationError, null, 'The old bundled worker must register');
+  await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated', undefined, { timeout: 12000 });
   probe.cachedShell = `yomikura-shell-${probe.buildId}`;
   await page.evaluate(async ({ shell, legacy, unrelated, marker }) => {
-    const markup = `<!doctype html><html lang="en"><head><meta name="${marker}"></head><body>Previous installed shell fixture</body></html>`;
+    const markup = `<!doctype html><html lang="en"><head><meta name="${marker}"><script>sessionStorage.setItem(${JSON.stringify(marker)}, "ran");</script></head><body>Previous installed shell fixture</body></html>`;
     for (const key of [shell, legacy, unrelated]) {
       const cache = await caches.open(key);
       await cache.put('/index.html', new Response(markup, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
     }
   }, { shell: probe.cachedShell, legacy: legacyCache, unrelated: unrelatedCache, marker: staleMarker });
-  probe.controlledOldNavigation = false;
-  if (!probe.registrationError) {
-    const response = await page.goto('http://tauri.localhost/library');
-    probe.controlledOldNavigation = response?.fromServiceWorker() === true && await page.locator(`meta[name="${staleMarker}"]`).count() === 1;
-    assert.ok(probe.controlledOldNavigation, 'The worker must serve the seeded older shell during the control navigation');
-  }
+  const response = await page.goto('http://tauri.localhost/library');
+  probe.controlledOldNavigation = response?.fromServiceWorker() === true && await page.locator(`meta[name="${staleMarker}"]`).count() === 1;
+  assert.ok(probe.controlledOldNavigation, 'The worker must serve the seeded older shell during the control navigation');
+  assert.equal(await page.evaluate((marker) => sessionStorage.getItem(marker), staleMarker), 'ran');
+  await page.evaluate((marker) => sessionStorage.removeItem(marker), staleMarker);
   console.log('Old WebView shell fixture', JSON.stringify(probe));
 }
 async function checkFirstLaunch() {
@@ -112,21 +108,22 @@ async function checkFirstLaunch() {
     stale: Boolean(document.querySelector(`meta[name="${marker}"]`)),
     controller: navigator.serviceWorker?.controller?.scriptURL ?? null,
     module: document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? null,
-  }), staleMarker);
+  }), staleMarker).catch((error) => ({ transition: String(error) }));
   console.log('First candidate document', JSON.stringify(probe.initialDocument));
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 30000 });
   await expect(page.getByRole('link', { name: 'Upgrade Story', exact: true }).first()).toBeVisible();
   await expect(page.locator(`meta[name="${staleMarker}"]`)).toHaveCount(0);
-  const state = () => page.evaluate(async ({ shell, legacy, unrelated }) => {
+  const state = () => page.evaluate(async ({ shell, legacy, unrelated, marker }) => {
     const keys = await caches.keys();
     return {
       legacyShells: keys.filter((key) => key === shell || key === legacy),
       unrelated: keys.includes(unrelated) ? await (await (await caches.open(unrelated)).match('/index.html'))?.text() : null,
       registrations: (await navigator.serviceWorker.getRegistrations()).map((entry) => entry.scope),
       controller: navigator.serviceWorker.controller?.scriptURL ?? null,
+      oldScriptRan: sessionStorage.getItem(marker) === 'ran',
     };
-  }, { shell: probe.cachedShell, legacy: legacyCache, unrelated: unrelatedCache });
-  await expect.poll(state).toEqual({ legacyShells: [], unrelated: expect.stringContaining(staleMarker), registrations: [], controller: null });
+  }, { shell: probe.cachedShell, legacy: legacyCache, unrelated: unrelatedCache, marker: staleMarker });
+  await expect.poll(state).toEqual({ legacyShells: [], unrelated: expect.stringContaining(staleMarker), registrations: [], controller: null, oldScriptRan: false });
   probe.launch = await state();
   report.checks.push('First launch reached the existing library and removed the seeded shell caches while retaining the unrelated cache');
 }
