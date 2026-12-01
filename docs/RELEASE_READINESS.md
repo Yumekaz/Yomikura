@@ -78,8 +78,16 @@ Windows and macOS platform trust still depend on external signing credentials. A
 
 The configured updater endpoint follows GitHub's latest stable release. Draft and beta releases do not replace that stable channel. Beta testers should download the newer beta installer manually; an “up to date” result describes the stable channel. Forward automatic installation still requires a newer published stable version to exercise the production endpoint end to end.
 
+The Windows updater skips prerelease versions and manifests explicitly marked as previews. If a check fails, use **Retry update check** in the banner or **Check for Updates** in Settings. The reader remains available while the update feed is unreachable.
+
 For an unpublished candidate, **Verify** accepts **staging_updater** to exercise the production-signed installer with a temporary HTTPS feed. The fresh Windows runner builds an older bootstrap using the existing updater public key. The test first checks rejection of changed installer bytes and then serves the original signed payload. The temporary trust root and bootstrap stay on the runner.
 
 The [control run](https://github.com/Yumekaz/Yomikura/actions/runs/45619257996/job/139227631055) relaunched the app but left its old managed Suwayomi process running. The [corrected rehearsal](https://github.com/Yumekaz/Yomikura/actions/runs/45620000599/job/139228571549) kept the library running after a signature failure, stopped the previous backend on a verified install, and reopened the book at the saved position with its note and download present. The correction is in the app running the updater, so it applies when that app receives a future update. For the already-published v1.0.25, closing the app and installing v1.0.26 in place is the verified transition. Its production-feed update still needs its own check after publication.
 
 The [in-place upgrade](https://github.com/Yumekaz/Yomikura/actions/runs/45620000599/job/139228571450) started from the official v1.0.25 installer and preserved progress, bookmarks, an unsynced note, settings, and saved-page hashes. It then recorded 144 decoded page visits across 48 chapter visits in 10 minutes and 12 seconds, including a separate cancellation, simulated storage-quota failure, retry, and offline restart check. The candidate run also passed 565 unit, 264 browser, and 27 native tests.
+
+### Windows recovery after installing an older client
+
+An older installer can replace Yomikura even when reading progress uses a newer storage format. In the verified downgrade, v1.0.25 could open the app but its reader could not read the upgraded progress journal.
+
+Close the older app and reinstall the same newer Windows version over the existing installation. Keep Yomikura’s app data and Suwayomi library folder in place. In the test, this recovered the newer note and saved chapter offline and synchronized the pending reading position when the original server returned. The test kept Suwayomi at the same version throughout. [Windows recovery verification](https://github.com/Yumekaz/Yomikura/actions/runs/46610710434/job/142514927357)
