@@ -90,7 +90,9 @@ async function restoreIntoCleanLibrary({ java, jar }, archive, name, expected, h
     await waitForFixture('completed clean backup restore', async () =>
       (await query('query($id:String!){restoreStatus(id:$id){state}}', { id })).restoreStatus?.state === 'SUCCESS', 45000);
 
-    assert.deepEqual(await readLibrary(query), expected);
+    // The pinned server exports its built-in Default row and recreates it as a regular
+    // collection on an empty library. Check this exact extra row and every book membership.
+    await assert.deepEqual(await readLibrary(query), { ...expected, collections: ['Default', ...expected.collections].sort() });
     assert.equal(await readClientMetadata(query), host ? metadataValue : undefined);
     const restored = await readSettings(query);
     assert.equal(restored.maxSourcesInParallel, host ? serverSettings.maxSourcesInParallel : before.maxSourcesInParallel);
@@ -139,5 +141,9 @@ export async function verifyManualBackupScopes({ page, appOrigin, graphql, runti
     await restoreIntoCleanLibrary(runtime, archive, name, expected, host);
     results.push({ scope, archiveSha256: sha256(archive), cleanRestore: 'PASS', serverSettings: host, clientMetadata: host });
   }
-  return { archives: results, excludedCredential: 'Absent from both exports and fresh restores' };
+  return {
+    archives: results,
+    excludedCredential: 'Absent from both exports and fresh restores',
+    restoredDefaultCollection: 'Suwayomi created one additional empty Default collection',
+  };
 }
