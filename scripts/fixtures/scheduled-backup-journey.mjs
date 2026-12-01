@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import { sha256, waitForFixture } from './hosted-suwayomi.mjs';
@@ -91,10 +90,12 @@ export async function verifyDeviceSchedule({ page, appOrigin, backend, twoTabs }
   const context = page.context();
   const route = backend + '/api/graphql';
   let exports = 0;
+  let releaseExport;
+  const holdExport = new Promise((resolve) => { releaseExport = resolve; });
   const observe = async (request) => {
     if (request.request().postData()?.includes('mutation CreateBackup')) {
       exports += 1;
-      await delay(800);
+      if (twoTabs && exports === 1) await holdExport;
     }
     await request.continue();
   };
@@ -103,19 +104,19 @@ export async function verifyDeviceSchedule({ page, appOrigin, backend, twoTabs }
   await context.route(route, observe);
   let second;
   try {
+    const schedule = page.getByLabel('Device backup schedule', { exact: true });
+    await schedule.click();
+    await page.getByRole('option', { name: 'Every 12 hours', exact: true }).click();
+    await expect(schedule).toHaveAttribute('data-value', '12');
     if (twoTabs) {
-      // Make the same due schedule visible to both newly loaded tabs at once.
-      await page.evaluate(() => {
-        const settings = JSON.parse(localStorage.getItem('yomikura-settings'));
-        settings.state.backupIntervalHours = 12;
-        localStorage.setItem('yomikura-settings', JSON.stringify(settings));
-      });
       second = await context.newPage();
-      await Promise.all([page.reload(), second.goto(settings)]);
+      await second.goto(settings);
+      await expect(second.getByLabel('Device backup schedule', { exact: true })).toHaveAttribute('data-value', '12');
+      const lockName = `yomikura-scheduled-backup:${backend}`;
+      await expect.poll(() => second.evaluate(async (name) =>
+        (await navigator.locks.query()).pending.some((lock) => lock.name === name), lockName), { timeout: 15000 }).toBe(true);
+      releaseExport();
       await expect(second.getByText(/^Last device backup:/)).toBeVisible({ timeout: 35000 });
-    } else {
-      await page.getByLabel('Device backup schedule', { exact: true }).click();
-      await page.getByRole('option', { name: 'Every 12 hours', exact: true }).click();
     }
     await expect(page.getByText(/^Last device backup:/)).toBeVisible({ timeout: 35000 });
     await page.reload();
@@ -124,6 +125,7 @@ export async function verifyDeviceSchedule({ page, appOrigin, backend, twoTabs }
     assert.equal(exports, 1, 'Only one due export should create a verified device copy');
     return { exports, sharedBrowserTabs: twoTabs, verifiedDeviceStatus: true };
   } finally {
+    releaseExport();
     await second?.close();
     await context.unroute(route, observe);
   }
