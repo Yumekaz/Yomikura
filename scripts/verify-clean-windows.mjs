@@ -488,7 +488,11 @@ async function verifyInstalledJourney() {
       restartServer: async () => {
         await launch();
         await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 60000 });
-        return { origin: await currentServer() };
+        return waitFor('the restarted managed Suwayomi to accept requests', async () => {
+          const origin = await currentServer();
+          const { aboutServer } = await graphql(origin, '{ aboutServer { version } }');
+          return aboutServer?.version ? { origin } : undefined;
+        });
       },
     });
     report.deviceSchedule = await verifyDeviceSchedule({ page, appOrigin: desktopOrigin, backend: await currentServer(), twoTabs: false });
