@@ -73,7 +73,11 @@ export async function verifyReaderChapterActions({ page, appOrigin, backend, roo
     await expect(currentChapter(2)).toBeVisible();
     await expect(sourceChapter).toHaveAttribute('href', url(2));
     assert.ok(await page.locator('[data-reader-chapter="' + first + '"]').count() > 0, 'The transition should retain the previous chapter in the strip');
-    const position = await chapterStatus(second);
+    const position = await waitForFixture('the newly visible page is saved before bookmarking', async () => {
+      const label = await page.getByText(/^[12] of 2 pages$/, { exact: false }).textContent({ timeout: 2500 });
+      const status = await chapterStatus(second);
+      return status.lastPageRead === Number(label?.[0]) - 1 ? status : undefined;
+    });
     await bookmark.focus();
     await page.keyboard.press('Enter');
     await expect(bookmark).toHaveAttribute('aria-pressed', 'true');

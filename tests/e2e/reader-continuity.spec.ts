@@ -187,6 +187,8 @@ test("chapter actions follow the active strip chapter in a compact reader", asyn
   await expect(source).toHaveAttribute("href", "https://reader-origin.example/chapter/12");
   await page.getByRole("button", { name: "Go to page 4", exact: true }).click();
   await expect(fullPage(page, 13, 0)).toHaveCSS("opacity", "1");
+  await page.mouse.move(180, 400);
+  await page.mouse.wheel(0, 800);
   await fullPage(page, 13, 0).scrollIntoViewIfNeeded();
   await expect(page).toHaveURL(/\/reader\/13$/);
   await expect(source).toHaveAttribute("href", "https://reader-origin.example/chapter/13");
