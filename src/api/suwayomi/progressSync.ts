@@ -131,7 +131,9 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
   const patch = Object.fromEntries(requestedFields.map((field) => [field, operation.patch[field]])) as Partial<ProgressPatch>;
   if (automatic) patch.isRead = operation.patch.isRead || remote.isRead;
   let acknowledged: NonNullable<UpdateChapterProgressMutation["updateChapter"]>["chapter"] | undefined = remote;
-  if (Object.entries(patch).some(([field, value]) => remote[field as keyof ProgressPatch] !== value)) {
+  // Visiting a chapter can record activity even if its page did not change.
+  const acceptCurrent = operation.reviewedLibrary && Object.entries(patch).every(([field, value]) => remote[field as keyof ProgressPatch] === value);
+  if (!acceptCurrent) {
     const guard = (automatic || reviewed) && readAtBefore !== undefined ? await import("./progressGuard") : undefined;
     const expectedProgress = guard && await guard.supportsConditionalProgress(backend)
       ? { ...state, isBookmarked: !!remote.isBookmarked, lastReadAt: String(readAtBefore) } : undefined;
