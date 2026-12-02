@@ -65,8 +65,23 @@ export async function verifyWindowsStartup({ page, appOrigin, serverData, pidFil
   await page.getByText('Startup diagnostics', { exact: true }).click();
   await expect(page.getByText(/Latest attempt · Suwayomi exited before the library was ready/)).toBeVisible();
 
-  await retry.click();
-  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 90000 });
+  const graphql = (url) => url.hostname === '127.0.0.1' && url.pathname === '/api/graphql';
+  let releaseHealth;
+  const gate = new Promise((resolve) => { releaseHealth = resolve; });
+  let healthRequested = false;
+  const waitForHealth = async (route) => { healthRequested = true; await gate; await route.continue(); };
+  await page.route(graphql, waitForHealth);
+  try {
+    await retry.click();
+    await waitForFixture('real engine listening while GraphQL is still pending', () => healthRequested, 60000);
+    await expect.poll(() => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('get_backend_status'))).toBe('starting');
+    await expect(page.getByRole('heading', { name: 'Library', exact: true })).toHaveCount(0);
+    releaseHealth();
+    await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 90000 });
+  } finally {
+    releaseHealth();
+    await page.unroute(graphql, waitForHealth);
+  }
   const livePid = Number((await readFile(pidFile, 'utf8')).trim());
   assert.ok(livePid > 0 && livePid !== exited && livePid !== suspended);
   const records = await waitForFixture('verified GraphQL readiness and retained diagnostics', async () => {
@@ -84,7 +99,7 @@ export async function verifyWindowsStartup({ page, appOrigin, serverData, pidFil
   await page.getByText('Startup diagnostics', { exact: true }).click();
   await expect(page.getByText(/Latest attempt · Library ready/)).toBeVisible();
   await expect(page.getByText(/Previous attempt · Suwayomi exited before the library was ready/)).toBeVisible();
-  const result = { cancelledWhileJavaHeld: true, oldProcessExited: true, retriedAfterEarlyExit: true,
+  const result = { cancelledWhileJavaHeld: true, oldProcessExited: true, retriedAfterEarlyExit: true, waitedForGraphql: true,
     oneManagedEngineAfterRetry: true, diagnosticRecords: records };
   console.log('Windows startup journey ' + JSON.stringify(result));
   return result;
