@@ -12,7 +12,14 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
   const patchCategory = (patch) => query('mutation($id:Int!,$patch:UpdateMangaCategoriesPatchInput!){updateMangaCategories(input:{id:$id,patch:$patch}){manga{id}}}',
     { id: book.id, patch });
   const getChapter = async ({ id }) => (await query(
-    'query($id:Int!){chapter(id:$id){id url name mangaId chapterNumber sourceOrder isDownloaded isRead isBookmarked lastPageRead manga{title}}}', { id })).chapter;
+    'query RetentionFixtureChapter($id:Int!){chapter(id:$id){id url name mangaId chapterNumber sourceOrder isDownloaded isRead isBookmarked lastPageRead manga{title}}}', { id })).chapter;
+  const serverFlags = async (id) => {
+    const { chapter, chapters } = await query(
+      'query RetentionFixtureFlags($id:Int!,$book:Int!){chapter(id:$id){id isDownloaded}chapters(first:30,condition:{mangaId:$book}){nodes{id isDownloaded}}}',
+      { id, book: book.id });
+    assert.equal(chapter.id, id);
+    return { chapter: chapter.isDownloaded, list: chapters.nodes.find((row) => row.id === id)?.isDownloaded };
+  };
   const [bookmarked, excluded, ordinary] = await Promise.all(chapters.slice(0, 3).map(getChapter));
   const candidates = [bookmarked, excluded, ordinary];
   const onDisk = async ({ name }) => (await readdir(path.join(rootDir, 'downloads', 'mangas'), { recursive: true }))
@@ -118,17 +125,19 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
   await markRead(excluded);
   await patchCategory({ removeFromCategories: [category.id] });
   await markRead(ordinary);
-  if (!stock) {
-    await expect.poll(async () => (await getChapter(ordinary)).isDownloaded, {
-      timeout: 8000, message: 'Suwayomi must report the completed removal',
-    }).toBe(false);
-  }
   const after = await Promise.all(candidates.map(getChapter));
   assert.deepEqual(after.slice(0, 2).map(({ isDownloaded }) => isDownloaded), [true, true]);
   assert.deepEqual(await Promise.all(candidates.map(onDisk)), [true, true, false]);
   const copies = await Promise.all(candidates.map((chapter) => savedChapter(page, { backend, id: chapter.id })));
   assert.deepEqual(copies.slice(0, 2).map(({ hashes }) => hashes), before.slice(0, 2).map(({ hashes }) => hashes));
   assert.equal(copies[2], null);
+  const flags = await serverFlags(ordinary.id);
+  console.log('Removal status ' + JSON.stringify({ chapter: ordinary.id, initial: after[2].isDownloaded, ...flags }));
+  if (!stock) {
+    await expect.poll(() => serverFlags(ordinary.id), {
+      timeout: 8000, message: 'The server chapter and chapter list must report the completed removal',
+    }).toEqual({ chapter: false, list: false });
+  }
   return { serverRetention: ['bookmark', 'collection'], deviceBytesKept: 2, unprotectedDownloadsRemoved: 1, recoveredCleanupOnReload: !stock,
     serverDownloadFlagCleared: !after[2].isDownloaded,
     webDeviceCopies: desktop ? undefined : 'seeded from the exact server pages as existing device copies' };
