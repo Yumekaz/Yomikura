@@ -1,0 +1,28 @@
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
+    throw 'The patched-runtime installer is only for disposable Windows verification runners.'
+}
+$runtime = Join-Path $env:RUNNER_TEMP 'local-metadata-runtime'
+$manifest = Get-Content -LiteralPath (Join-Path $runtime 'runtime.json') -Raw | ConvertFrom-Json
+$jar = Join-Path $runtime 'Suwayomi-Server-v2.4.2373.jar'
+if ($manifest.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+    $manifest.upstream -cne '9f8cc818b5df6d0e7e10e0de415903635d2c04de' -or
+    (Get-FileHash -LiteralPath $jar).Hash -ne $manifest.sha256 -or
+    (Get-FileHash -LiteralPath 'patches/suwayomi/local-chapter-comicinfo.patch').Hash -ne $manifest.patchSha256) {
+    throw 'The patched runtime does not match the verification manifest.'
+}
+$sourcePath = 'src-tauri/src/lib.rs'
+$officialDigest = 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217'
+$source = Get-Content -LiteralPath $sourcePath -Raw
+if ([regex]::Matches($source, $officialDigest).Count -ne 1) { throw 'The production runtime pin changed.' }
+Set-Content -LiteralPath $sourcePath -Value $source.Replace($officialDigest, $manifest.sha256) -NoNewline
+# Build this installer with no release updater artifact or signing credentials.
+$configPath = Join-Path $env:RUNNER_TEMP 'staged-suwayomi-tauri.json'
+'{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -LiteralPath $configPath
+pnpm tauri build --bundles nsis --config $configPath
+$installers = @(Get-ChildItem -LiteralPath 'src-tauri/target/release/bundle/nsis' -File -Filter '*-setup.exe')
+if ($installers.Count -ne 1) { throw 'Expected a single staged Windows installer.' }
+$destination = Join-Path $env:RUNNER_TEMP 'yomikura-clean-installer'
+New-Item -Path $destination -ItemType Directory -Force | Out-Null
+Copy-Item -LiteralPath $installers[0].FullName -Destination $destination

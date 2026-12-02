@@ -15,6 +15,7 @@ import { verifyWindowsSettingsRecovery } from './fixtures/windows-settings-recov
 import { verifyLocalImport } from './fixtures/local-import-journey.mjs';
 import { verifyLocalChapterMetadata, verifyPortableCbz } from './fixtures/comic-info-journey.mjs';
 import { verifyDeviceSchedule, verifyServerSchedule } from './fixtures/scheduled-backup-journey.mjs';
+import { managedJarName, patchedSuwayomi } from './fixtures/patched-suwayomi.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.RUNNER_OS, 'Windows');
@@ -454,31 +455,43 @@ async function verifyInstalledJourney() {
   await launch();
   const desktopOrigin = new URL(page.url()).origin;
   const begin = Date.now();
-  await page.getByRole('button', { name: 'Set up my library', exact: true }).click();
+  const setup = page.getByRole('button', { name: 'Set up my library', exact: true });
+  const patched = libraryJourney === 'patched-chapter-metadata' ? await patchedSuwayomi() : undefined;
+  if (patched) {
+    await expect(setup).toBeVisible();
+    await mkdir(serverData);
+    await writeFile(path.join(serverData, '.yomikura-managed-storage'), 'YOMIKURA_MANAGED_STORAGE_V1', { flag: 'wx' });
+    await copyFile(patched.jar, path.join(serverData, managedJarName));
+    report.patchedRuntime = { upstream: patched.upstream, sha256: patched.sha256, patchSha256: patched.patchSha256 };
+  }
+  await setup.click();
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 480000 });
   report.setupMs = Date.now() - begin;
   const origin = await currentServer();
   const { aboutServer } = await graphql(origin, '{ aboutServer { version } }');
-  assert.equal(aboutServer.version.replace(/^v/, ''), '2.4.2373');
+  if (patched) assert.match(aboutServer.version, /^v?\d+\.\d+\.\d+/);
+  else assert.equal(aboutServer.version.replace(/^v/, ''), '2.4.2373');
   const liveJava = await ps(String.raw`$id = [int](Get-Content -LiteralPath $env:YOMIKURA_PID_FILE); (Get-Process -Id $id).Path`, { YOMIKURA_PID_FILE: path.join(data, 'backend.pid') });
   const javaRelative = path.relative(path.join(serverData, 'jre-21.0.13.1'), liveJava);
   assert.ok(javaRelative && !path.isAbsolute(javaRelative) && !javaRelative.split(path.sep).includes('..'));
   assert.match((await exec(liveJava, ['-version'], { env })).stderr, /(?:java|openjdk) version "21\.0\.13\.1/);
-  const jar = path.join(serverData, 'Suwayomi-Server-v2.4.2373.jar');
+  const jar = path.join(serverData, managedJarName);
   const jarDigest = createHash('sha256');
   for await (const chunk of createReadStream(jar)) jarDigest.update(chunk);
-  assert.equal(jarDigest.digest('hex'), 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217');
-  report.checks.push('The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
+  assert.equal(jarDigest.digest('hex'), patched?.sha256 ?? 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217');
+  report.checks.push(patched
+    ? 'The installed managed setup verified and started the preseeded patch build using its pinned private Java.'
+    : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
 
   if (libraryJourney === 'local-import') {
     report.localImport = await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
     await closeWindow();
     return;
   }
-  if (libraryJourney === 'local-chapter-metadata' || libraryJourney === 'portable-cbz') {
+  if (libraryJourney === 'local-chapter-metadata' || libraryJourney === 'patched-chapter-metadata' || libraryJourney === 'portable-cbz') {
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
-    if (libraryJourney === 'local-chapter-metadata') {
-      report.localMetadata = await verifyLocalChapterMetadata(fixture);
+    if (libraryJourney !== 'portable-cbz') {
+      report.localMetadata = await verifyLocalChapterMetadata({ ...fixture, patched: !!patched });
     } else {
       const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'reader-cbz-'));
       // Use the ordinary saved folder preference so the installed writer runs without a modal picker.

@@ -55,7 +55,7 @@ on:
       library_journey:
         description: Verify a library or reader workflow on packages from clean_windows_run
         type: choice
-        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz]
+        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds]
         default: 'off'
       mihon_migration:
         description: Export a pinned Mihon backup, with optional Windows and web restore verification
@@ -80,6 +80,51 @@ permissions:
   contents: read
 
 jobs:
+  patched-suwayomi:
+    name: Build and test the Suwayomi Local metadata patch
+    if: github.event_name == 'workflow_dispatch' && inputs.clean_windows_run && inputs.library_journey == 'patched-chapter-metadata'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: Suwayomi/Suwayomi-Server
+          ref: 9f8cc818b5df6d0e7e10e0de415903635d2c04de
+          path: upstream
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Apply the patch and build the tested server
+        working-directory: upstream
+        run: |
+          git apply --check ../patches/suwayomi/local-chapter-comicinfo.patch
+          git apply ../patches/suwayomi/local-chapter-comicinfo.patch
+          ./gradlew :server:test --tests '*LocalChapterComicInfoTest' :server:shadowJar --stacktrace
+      - name: Record the JAR and its provenance
+        run: |
+          mkdir -p .cache/local-metadata-runtime
+          jars=(upstream/server/build/*.jar)
+          test "${#jars[@]}" -eq 1
+          cp "${jars[0]}" .cache/local-metadata-runtime/Suwayomi-Server-v2.4.2373.jar
+          upstream="$(git -C upstream rev-parse HEAD)"
+          jar_digest="$(sha256sum .cache/local-metadata-runtime/*.jar | cut -d' ' -f1)"
+          patch_digest="$(sha256sum patches/suwayomi/local-chapter-comicinfo.patch | cut -d' ' -f1)"
+          jq -n --arg upstream "$upstream" --arg sha256 "$jar_digest" --arg patchSha256 "$patch_digest" \
+            '{upstream: $upstream, sha256: $sha256, patchSha256: $patchSha256}' > .cache/local-metadata-runtime/runtime.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-metadata-runtime
+          path: .cache/local-metadata-runtime/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   mihon-backup:
     name: Export a real Mihon backup
     if: github.event_name == 'workflow_dispatch' && (inputs.mihon_migration == 'export' || (inputs.mihon_migration == 'verify' && !inputs.mihon_fixture_run))
@@ -497,12 +542,13 @@ jobs:
   clean-setup-windows:
     name: ${{ inputs.windows_rollback && 'Windows downgrade and recovery' || inputs.windows_stale_shell && 'Windows upgrade with a stale shell' || (inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in') || (inputs.windows_recovery == 'settings' && 'Installed Windows settings recovery') || (inputs.windows_recovery == 'tray' && 'Installed Windows tray shutdown') || 'Clean Windows setup and first chapter' }}
     if: >-
-      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.clean_windows_run ||
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
+      (inputs.library_journey != 'patched-chapter-metadata' || needs.patched-suwayomi.result == 'success') && (inputs.clean_windows_run ||
       ((inputs.release_journey || inputs.windows_stale_shell || inputs.windows_rollback || inputs.windows_recovery == 'settings' ||
       inputs.windows_recovery == 'tray' || inputs.mihon_migration == 'verify') &&
       needs.desktop-installer-windows.result == 'success' &&
       (inputs.mihon_migration != 'verify' || inputs.mihon_fixture_run || needs.mihon-backup.result == 'success'))) }}
-    needs: [desktop-installer-windows, mihon-backup]
+    needs: [desktop-installer-windows, mihon-backup, patched-suwayomi]
     runs-on: windows-latest
     timeout-minutes: 24
     permissions:
@@ -511,7 +557,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Verify the source run for the existing installer
-        if: inputs.clean_windows_run
+        if: inputs.clean_windows_run && inputs.library_journey != 'patched-chapter-metadata'
         id: installer-source
         shell: pwsh
         env:
@@ -533,11 +579,28 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: actions/download-artifact@v4
+        if: inputs.library_journey != 'patched-chapter-metadata'
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-clean-installer
           run-id: ${{ inputs.clean_windows_run || github.run_id }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: inputs.library_journey == 'patched-chapter-metadata'
+        with:
+          name: local-metadata-runtime
+          path: ${{ runner.temp }}/local-metadata-runtime
+      - uses: dtolnay/rust-toolchain@stable
+        if: inputs.library_journey == 'patched-chapter-metadata'
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.library_journey == 'patched-chapter-metadata'
+        with:
+          workspaces: src-tauri -> target
+          key: installer
+      - name: Build an isolated Windows installer pinned to the patch artifact
+        if: inputs.library_journey == 'patched-chapter-metadata'
+        shell: pwsh
+        run: ./scripts/build-patched-suwayomi-installer.ps1
       - name: Enable WebView inspection on this disposable runner
         shell: pwsh
         run: |
@@ -614,10 +677,11 @@ jobs:
     name: Candidate self-hosted web package
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
+      (inputs.library_journey != 'patched-chapter-metadata' || needs.patched-suwayomi.result == 'success') &&
       (inputs.release_journey || inputs.mihon_migration == 'verify' || (inputs.library_journey && inputs.library_journey != 'off')) &&
       (needs.desktop-installer-windows.result == 'success' || (inputs.clean_windows_run && (inputs.mihon_migration == 'verify' || (inputs.library_journey && inputs.library_journey != 'off')))) &&
       (inputs.mihon_migration != 'verify' || inputs.mihon_fixture_run || needs.mihon-backup.result == 'success') }}
-    needs: [desktop-installer-windows, mihon-backup]
+    needs: [desktop-installer-windows, mihon-backup, patched-suwayomi]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -663,6 +727,11 @@ jobs:
         env:
           YOMIKURA_TESTED_COMMIT: ${{ steps.web-source.outputs.commit }}
         run: node scripts/prepare-candidate-web.mjs
+      - uses: actions/download-artifact@v4
+        if: inputs.library_journey == 'patched-chapter-metadata'
+        with:
+          name: local-metadata-runtime
+          path: ${{ runner.temp }}/local-metadata-runtime
       - uses: actions/download-artifact@v4
         if: inputs.mihon_migration == 'verify'
         with:

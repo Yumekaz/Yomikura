@@ -9,6 +9,7 @@ import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 import { checkoutRoot } from "./releases.mjs";
+import { patchedSuwayomi } from "../../scripts/fixtures/patched-suwayomi.mjs";
 
 const candidate = process.env.YOMIKURA_CANDIDATE_WEB === '1';
 const libraryJourney = candidate ? process.env.YOMIKURA_LIBRARY_JOURNEY : undefined;
@@ -16,7 +17,8 @@ if (candidate) assert.equal(process.env.GITHUB_ACTIONS, 'true');
 const build = JSON.parse(await readFile(path.join(checkoutRoot, candidate ? '.cache/candidate-web/build.json' : '.cache/public-site-current-build.json'), 'utf8'));
 const require = createRequire(path.join(build.source, "package.json"));
 const { chromium, expect } = require("@playwright/test");
-const runtimes = candidate ? [{ version: '2.4.2373', sha256: 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217' }]
+const patched = libraryJourney === 'patched-chapter-metadata' ? await patchedSuwayomi() : undefined;
+const runtimes = candidate ? [{ version: '2.4.2373', sha256: patched?.sha256 ?? 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217' }]
   : JSON.parse(await readFile(new URL("./server-runtimes.json", import.meta.url), "utf8"));
 const mihon = candidate && process.env.YOMIKURA_MIHON_FIXTURE ? await import("../../scripts/fixtures/mihon-migration.mjs") : null;
 for (const runtime of runtimes) {
@@ -28,9 +30,9 @@ async function verifyRuntime({ version, sha256 }, migration) {
 const cache = process.env.SUWAYOMI_CACHE || path.join(checkoutRoot, ".cache/site-server-deps"); await mkdir(cache, { recursive: true });
 assert.match(version, /^\d+\.\d+\.\d+$/); assert.match(sha256, /^[a-f0-9]{64}$/);
 const jarName = `Suwayomi-Server-v${version}.jar`, expected = sha256;
-const jar = path.join(cache, jarName);
+const jar = patched?.jar ?? path.join(cache, jarName);
 async function digest(file) { const hash = createHash("sha256"); for await (const bytes of createReadStream(file)) hash.update(bytes); return hash.digest("hex"); }
-if (!await stat(jar).catch(() => null) || await digest(jar) !== expected) {
+if (!patched && (!await stat(jar).catch(() => null) || await digest(jar) !== expected)) {
   if (await stat(jar).catch(() => null)) await rename(jar, jar + `.unverified-${Date.now()}`);
   const part = jar + `.part-${Date.now()}`;
   const response = await fetch(`https://github.com/Suwayomi/Suwayomi-Server/releases/download/v${version}/${jarName}`, { signal: AbortSignal.timeout(180000) });
@@ -96,7 +98,7 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "portable-cbz"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
@@ -123,8 +125,9 @@ try {
     } else {
       const { verifyLocalChapterMetadata, verifyPortableCbz } = await import("../../scripts/fixtures/comic-info-journey.mjs");
       const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };
-      if (libraryJourney === "local-chapter-metadata") {
-        result.localMetadata = await verifyLocalChapterMetadata(fixture);
+      if (libraryJourney !== "portable-cbz") {
+        result.localMetadata = await verifyLocalChapterMetadata({ ...fixture, patched: !!patched });
+        if (patched) result.patchedRuntime = { upstream: patched.upstream, sha256: patched.sha256, patchSha256: patched.patchSha256 };
       } else {
         const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, "reader-cbz-"));
         result.portableCbz = await verifyPortableCbz({ ...fixture, exportDirectory });

@@ -38,7 +38,7 @@ function milliseconds(value) {
   return number < 30000000000 ? number * 1000 : number;
 }
 
-export async function verifyLocalChapterMetadata({ page, appOrigin, backend, rootDir, source, desktop }) {
+export async function verifyLocalChapterMetadata({ page, appOrigin, backend, rootDir, source, desktop, patched = false }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   const title = 'Local Metadata Story';
   const directory = path.join(rootDir, 'local', title);
@@ -49,7 +49,6 @@ export async function verifyLocalChapterMetadata({ page, appOrigin, backend, roo
     'Chapter 10': '2025-06-02T12:00:00Z',
     Interlude: '2025-06-01T12:00:00Z',
   };
-  const names = Object.keys(dates);
   await fixtureTool(source, desktop, directory, demo);
   for (const [name, date] of Object.entries(dates)) {
     const original = new Date(date);
@@ -58,6 +57,9 @@ export async function verifyLocalChapterMetadata({ page, appOrigin, backend, roo
   const manual = JSON.parse(await fixtureTool(source, desktop, 'inspect', path.join(directory, 'Chapter 02.5.cbz')));
   assert.equal(manual.metadata.Number, '7.25');
   assert.equal(manual.metadata.Translator, 'Embedded translator');
+  const names = patched ? ['Chapter 02', 'Embedded subtitle', 'Embedded chapter ten', 'Interlude'] : Object.keys(dates);
+  const numbers = [2, patched ? 7.25 : 2.5, 10, -1];
+  const uploadDates = [dates['Chapter 02'], patched ? '2024-02-29T00:00:00Z' : dates['Chapter 02.5'], dates['Chapter 10'], dates.Interlude];
 
   await page.goto(appOrigin + '/settings/advanced');
   await expect(page.getByRole('region', { name: 'Server folder instructions' })).toContainText('Chapter 02.5.cbz');
@@ -69,20 +71,20 @@ export async function verifyLocalChapterMetadata({ page, appOrigin, backend, roo
   assert.equal(manga.chapters.nodes.length, names.length);
   const parsed = Object.fromEntries(manga.chapters.nodes.map(({ name, ...chapter }) => [name, chapter]));
   for (const [index, name] of names.entries()) {
-    assert.equal(parsed[name]?.chapterNumber, [2, 2.5, 10, -1][index], name);
-    assert.equal(milliseconds(parsed[name].uploadDate), Date.parse(dates[name]), name);
-    assert.ok(!parsed[name].scanlator?.trim(), 'Pinned Suwayomi does not read the embedded translator field');
+    assert.equal(parsed[name]?.chapterNumber, numbers[index], name);
+    assert.equal(milliseconds(parsed[name].uploadDate), Date.parse(uploadDates[index]), name);
+    assert.equal(parsed[name].scanlator?.trim() || '', patched && index === 1 ? 'Embedded translator' : '', name);
   }
   await chapterLinks(page).filter({ has: page.getByText('Chapter 02', { exact: true }) }).click();
   const next = page.getByRole('link', { name: 'Next', exact: true });
-  await expect(next).toHaveAttribute('href', `/reader/${parsed['Chapter 02.5'].id}`, { timeout: 30000 });
+  await expect(next).toHaveAttribute('href', `/reader/${parsed[names[1]].id}`, { timeout: 30000 });
   await next.click();
   assert.equal(await hashDisplayedPage(page, backend, 1), manual.pageHashes[0]);
   return {
-    order: names.map((name) => ({ name, number: parsed[name].chapterNumber, uploadDate: dates[name] })),
-    readerNext: 'Chapter 02.5',
+    order: names.map((name, index) => ({ name, number: parsed[name].chapterNumber, uploadDate: uploadDates[index] })),
+    readerNext: names[1],
     seriesMetadata: 'Title and author read from series ComicInfo',
-    perChapterMetadata: 'Pinned Suwayomi used the filename and modification time. Embedded title, number, date and translator were unapplied.',
+    perChapterMetadata: patched ? 'Read embedded title, decimal number, leap date and translator. Invalid and missing fields used the filename and modification time.' : 'Pinned Suwayomi used the filename and modification time. Embedded title, number, date and translator were unapplied.',
   };
 }
 
