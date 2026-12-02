@@ -37,7 +37,10 @@ impl Attempt {
     pub(super) fn new(runtime: &str, java: [u32; 4], port: u16) -> Self {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
-            started_at: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
+            started_at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
             elapsed_ms: 0,
             runtime: runtime.into(),
             java,
@@ -58,27 +61,41 @@ impl Attempt {
         records.retain(|record| record.id != self.id);
         let path = root.join(FILE);
         let temporary = root.join(format!(".yomikura-startup-{}.tmp", uuid::Uuid::new_v4()));
-        let data = serde_json::to_vec(&std::iter::once(self).chain(records.iter().take(1)).collect::<Vec<_>>())
-            .map_err(|error| error.to_string())?;
+        let data = serde_json::to_vec(
+            &std::iter::once(self)
+                .chain(records.iter().take(1))
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|error| error.to_string())?;
         let write = (|| -> std::io::Result<()> {
-            let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
             file.write_all(&data)?;
             file.sync_all()?;
             drop(file);
             fs::rename(&temporary, &path)
         })();
-        if write.is_err() { let _ = fs::remove_file(&temporary); }
+        if write.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
         write.map_err(|error| error.to_string())
     }
 }
 
 pub(super) fn read(root: &Path) -> Vec<Attempt> {
     let path = root.join(FILE);
-    if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file() && meta.len() <= MAX_BYTES) {
+    if !fs::symlink_metadata(&path)
+        .is_ok_and(|meta| meta.file_type().is_file() && meta.len() <= MAX_BYTES)
+    {
         return Vec::new();
     }
     let mut bytes = Vec::new();
-    if File::open(path).and_then(|file| file.take(MAX_BYTES).read_to_end(&mut bytes)).is_err() {
+    if File::open(path)
+        .and_then(|file| file.take(MAX_BYTES).read_to_end(&mut bytes))
+        .is_err()
+    {
         return Vec::new();
     }
     let mut records: Vec<Attempt> = serde_json::from_slice(&bytes).unwrap_or_default();

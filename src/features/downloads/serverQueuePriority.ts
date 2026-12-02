@@ -3,8 +3,7 @@ import type { SuwayomiSdk } from "../../api/graphql/client";
 type QueueItem = { chapter: { id: number | string }; state: string };
 
 export function canMoveQueuedDownload(queue: QueueItem[], index: number): boolean {
-  return index > 0 && queue[index]?.state === "QUEUED" && queue[index - 1]?.state === "QUEUED"
-    && !queue.slice(index + 1).some((item) => item.state === "DOWNLOADING");
+  return index > 0 && queue[index]?.state === "QUEUED" && queue[index - 1]?.state === "QUEUED";
 }
 
 export async function moveQueuedDownloadUp(

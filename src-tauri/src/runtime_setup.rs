@@ -26,9 +26,10 @@ fn java_version(output: &str) -> Option<[u32; 4]> {
 
 fn patched_java_version(output: &str) -> Option<[u32; 4]> {
     // Use the LTS lines with published patches for CVE-2026-114938.
-    java_version(output).filter(|version|
-        (version[0] == 21 && *version >= [21, 0, 13, 1]) ||
-        (version[0] == 25 && *version >= [25, 0, 5, 1]))
+    java_version(output).filter(|version| {
+        (version[0] == 21 && *version >= [21, 0, 13, 1])
+            || (version[0] == 25 && *version >= [25, 0, 5, 1])
+    })
 }
 
 pub(crate) fn compatible_java(binary: &Path) -> bool {

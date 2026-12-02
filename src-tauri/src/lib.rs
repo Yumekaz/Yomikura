@@ -56,7 +56,9 @@ impl ManagedBackend {
         if let Some(mut running) = self.running.take() {
             let _ = running.child.kill();
             let _ = running.child.wait();
-            if !running.ready { running.finish_startup(startup_diagnostics::Outcome::Cancelled, None); }
+            if !running.ready {
+                running.finish_startup(startup_diagnostics::Outcome::Cancelled, None);
+            }
         }
     }
 }
@@ -617,10 +619,14 @@ fn find_java_binary(dir: &std::path::Path) -> Option<std::path::PathBuf> {
 async fn check_java_installed(data_path: Option<String>) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         supported_backend_java(data_path.as_deref().map(std::path::Path::new)).is_some()
-    }).await.map_err(|error| format!("Java check could not finish: {error}"))
+    })
+    .await
+    .map_err(|error| format!("Java check could not finish: {error}"))
 }
 
-fn supported_backend_java(data_dir: Option<&std::path::Path>) -> Option<(std::path::PathBuf, [u32; 4])> {
+fn supported_backend_java(
+    data_dir: Option<&std::path::Path>,
+) -> Option<(std::path::PathBuf, [u32; 4])> {
     if let Some(data_dir) = data_dir {
         for name in [PATCHED_JRE_DIR, "jre"] {
             if let Some(binary) = find_java_binary(&data_dir.join(name)) {
@@ -739,19 +745,30 @@ fn begin_backend_start(
     data_path: String,
 ) -> Result<String, String> {
     let mut lock = state.backend.lock().unwrap();
-    if lock.closed { return Err("Yomikura is closing the local library.".to_string()); }
+    if lock.closed {
+        return Err("Yomikura is closing the local library.".to_string());
+    }
     if let Some(existing) = lock.running.as_mut() {
         match existing.child.try_wait() {
             Ok(None) if existing.data_path == std::path::Path::new(&data_path) => {}
             Ok(None) => {
-                return Err("Stop the current local library before switching its storage folder.".to_string());
+                return Err(
+                    "Stop the current local library before switching its storage folder."
+                        .to_string(),
+                );
             }
             Ok(Some(status)) => {
-                if !existing.ready { existing.finish_startup(startup_diagnostics::Outcome::EarlyExit, status.code()); }
+                if !existing.ready {
+                    existing.finish_startup(startup_diagnostics::Outcome::EarlyExit, status.code());
+                }
                 lock.running = None;
                 clear_backend_pid(&app_handle);
             }
-            Err(error) => return Err(format!("Could not check the current Suwayomi process: {error}")),
+            Err(error) => {
+                return Err(format!(
+                    "Could not check the current Suwayomi process: {error}"
+                ))
+            }
         }
     }
     let attempt = uuid::Uuid::new_v4().to_string();
@@ -771,7 +788,8 @@ async fn start_backend(
         None => begin_backend_start(app_handle.clone(), app_handle.state(), data_path.clone())?,
     };
     tauri::async_runtime::spawn_blocking(move || start_backend_sync(&app_handle, data_path, &owner))
-        .await.map_err(|error| format!("Suwayomi startup worker failed: {error}"))?
+        .await
+        .map_err(|error| format!("Suwayomi startup worker failed: {error}"))?
 }
 
 fn spawn_backend(
@@ -785,7 +803,9 @@ fn spawn_backend(
         let lock = state.backend.lock().unwrap();
         lock.check_owner(attempt)?;
         if let Some(running) = &lock.running {
-            if running.data_path == data_dir { return Ok(running.port); }
+            if running.data_path == data_dir {
+                return Ok(running.port);
+            }
             return Err("A different local library is already running.".to_string());
         }
     }
@@ -845,27 +865,39 @@ fn spawn_backend(
     .arg("-Dsuwayomi.tachidesk.config.server.kcefEnabled=false")
     .arg("-jar")
     .arg(jar_path)
-    .stdout(std::process::Stdio::from(log_file.try_clone().map_err(|error| error.to_string())?))
+    .stdout(std::process::Stdio::from(
+        log_file.try_clone().map_err(|error| error.to_string())?,
+    ))
     .stderr(std::process::Stdio::from(log_file));
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|error| {
-            startup.finish(started, startup_diagnostics::Outcome::LaunchFailed, None);
-            let _ = startup.save(&canonical_data_path);
-            format!("Failed to start Suwayomi process: {error}")
-        })?;
+    let mut child = cmd.spawn().map_err(|error| {
+        startup.finish(started, startup_diagnostics::Outcome::LaunchFailed, None);
+        let _ = startup.save(&canonical_data_path);
+        format!("Failed to start Suwayomi process: {error}")
+    })?;
     if let Err(err) = record_backend_pid(&app_handle, child.id()) {
         let _ = child.kill();
         let _ = child.wait();
         return Err(format!("Failed to record Suwayomi process: {}", err));
     }
     let _ = startup.save(&canonical_data_path);
-    lock.running = Some(RunningBackend { child, port, data_path: data_dir, canonical_data_path, startup, started, ready: false });
+    lock.running = Some(RunningBackend {
+        child,
+        port,
+        data_path: data_dir,
+        canonical_data_path,
+        startup,
+        started,
+        ready: false,
+    });
     Ok(port)
 }
 
-fn start_backend_sync(app_handle: &tauri::AppHandle, data_path: String, attempt: &str) -> Result<u16, String> {
+fn start_backend_sync(
+    app_handle: &tauri::AppHandle,
+    data_path: String,
+    attempt: &str,
+) -> Result<u16, String> {
     let port = spawn_backend(app_handle, data_path.into(), attempt)?;
     let state = app_handle.state::<BackendState>();
     let deadline = Instant::now() + Duration::from_secs(75);
@@ -873,11 +905,15 @@ fn start_backend_sync(app_handle: &tauri::AppHandle, data_path: String, attempt:
         let listening = std::net::TcpStream::connect_timeout(
             &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
             Duration::from_millis(250),
-        ).is_ok();
+        )
+        .is_ok();
         {
             let mut lock = state.backend.lock().unwrap();
             lock.check_owner(attempt)?;
-            let running = lock.running.as_mut().ok_or("Suwayomi startup was cancelled.")?;
+            let running = lock
+                .running
+                .as_mut()
+                .ok_or("Suwayomi startup was cancelled.")?;
             let (outcome, code, error) = match running.child.try_wait() {
                 Ok(None) if listening => return Ok(port),
                 Ok(None) if Instant::now() < deadline => {
@@ -885,9 +921,21 @@ fn start_backend_sync(app_handle: &tauri::AppHandle, data_path: String, attempt:
                     std::thread::sleep(Duration::from_millis(250));
                     continue;
                 }
-                Ok(None) => (startup_diagnostics::Outcome::PortTimeout, None, format!("Suwayomi did not open port {port} within 75 seconds.")),
-                Ok(Some(status)) => (startup_diagnostics::Outcome::EarlyExit, status.code(), format!("Suwayomi exited before it became ready ({status}).")),
-                Err(error) => (startup_diagnostics::Outcome::MonitorFailed, None, format!("Could not monitor Suwayomi startup: {error}")),
+                Ok(None) => (
+                    startup_diagnostics::Outcome::PortTimeout,
+                    None,
+                    format!("Suwayomi did not open port {port} within 75 seconds."),
+                ),
+                Ok(Some(status)) => (
+                    startup_diagnostics::Outcome::EarlyExit,
+                    status.code(),
+                    format!("Suwayomi exited before it became ready ({status})."),
+                ),
+                Err(error) => (
+                    startup_diagnostics::Outcome::MonitorFailed,
+                    None,
+                    format!("Could not monitor Suwayomi startup: {error}"),
+                ),
             };
             let _ = running.child.kill();
             let _ = running.child.wait();
@@ -895,7 +943,7 @@ fn start_backend_sync(app_handle: &tauri::AppHandle, data_path: String, attempt:
             lock.running = None;
             clear_backend_pid(app_handle);
             return Err(error);
-            }
+        }
     }
 }
 
@@ -907,7 +955,8 @@ fn managed_backend_location(
     port: u16,
 ) -> Result<(String, bool), String> {
     let mut backend = state.backend.lock().map_err(|error| error.to_string())?;
-    let running = backend.running
+    let running = backend
+        .running
         .as_mut()
         .filter(|child| child.port == port)
         .ok_or("Yomikura does not own a local engine on this port.")?;
@@ -957,16 +1006,26 @@ async fn stop_backend(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle.state::<BackendState>();
         let mut lock = state.backend.lock().unwrap();
-        if attempt.as_deref().is_some_and(|owner| lock.owner.as_deref() != Some(owner)) {
+        if attempt
+            .as_deref()
+            .is_some_and(|owner| lock.owner.as_deref() != Some(owner))
+        {
             return Ok(());
         }
         if let Some(running) = lock.running.as_mut() {
             if !matches!(running.child.try_wait(), Ok(Some(_))) {
-                running.child.kill().map_err(|error| format!("Failed to stop Suwayomi: {error}"))?;
+                running
+                    .child
+                    .kill()
+                    .map_err(|error| format!("Failed to stop Suwayomi: {error}"))?;
                 let _ = running.child.wait();
             }
             if !running.ready {
-                let outcome = if health_check_failed == Some(true) { startup_diagnostics::Outcome::HealthCheckFailed } else { startup_diagnostics::Outcome::Cancelled };
+                let outcome = if health_check_failed == Some(true) {
+                    startup_diagnostics::Outcome::HealthCheckFailed
+                } else {
+                    startup_diagnostics::Outcome::Cancelled
+                };
                 running.finish_startup(outcome, None);
             }
         }
@@ -974,7 +1033,9 @@ async fn stop_backend(
         lock.running = None;
         clear_backend_pid(&app_handle);
         Ok(())
-    }).await.map_err(|error| format!("Suwayomi stop worker failed: {error}"))?
+    })
+    .await
+    .map_err(|error| format!("Suwayomi stop worker failed: {error}"))?
 }
 
 #[tauri::command]
@@ -982,7 +1043,9 @@ fn complete_backend_start(state: State<'_, BackendState>, attempt: String) -> Re
     let mut lock = state.backend.lock().unwrap();
     lock.check_owner(&attempt)?;
     let running = lock.running.as_mut().ok_or("Suwayomi did not start.")?;
-    if !matches!(running.child.try_wait(), Ok(None)) { return Err("Suwayomi stopped before the library was ready.".to_string()); }
+    if !matches!(running.child.try_wait(), Ok(None)) {
+        return Err("Suwayomi stopped before the library was ready.".to_string());
+    }
     if !running.ready {
         running.ready = true;
         running.finish_startup(startup_diagnostics::Outcome::Ready, None);
@@ -993,7 +1056,9 @@ fn complete_backend_start(state: State<'_, BackendState>, attempt: String) -> Re
 #[tauri::command]
 fn get_backend_startup_attempts(data_path: String) -> Vec<startup_diagnostics::Attempt> {
     let root = std::path::Path::new(&data_path);
-    if !has_valid_storage_marker(root) { return Vec::new(); }
+    if !has_valid_storage_marker(root) {
+        return Vec::new();
+    }
     startup_diagnostics::read(root)
 }
 
