@@ -4198,6 +4198,12 @@ export type RemoveExtensionStoreInput = {
   indexUrl: string;
 };
 
+export type ReorderChapterDownloadInput = {
+  chapterId: number;
+  clientMutationId?: string | null | undefined;
+  to: number;
+};
+
 export type RestoreBackupInput = {
   backup: unknown;
   clientMutationId?: string | null | undefined;
@@ -4679,6 +4685,13 @@ export type DequeueChapterDownloadMutationVariables = Exact<{
 
 export type DequeueChapterDownloadMutation = { dequeueChapterDownload: { downloadStatus: { state: DownloaderState } } | null };
 
+export type MoveServerDownloadMutationVariables = Exact<{
+  input: ReorderChapterDownloadInput;
+}>;
+
+
+export type MoveServerDownloadMutation = { reorderChapterDownload: { downloadStatus: { queue: Array<{ state: DownloadState, position: number, chapter: { id: number } }> } } | null };
+
 export type GetExtensionStoresQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -4991,6 +5004,15 @@ export type GetHistoryQueryVariables = Exact<{
 
 
 export type GetHistoryQuery = { chapters: { pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, name: string, chapterNumber: number, isRead: boolean, lastPageRead: number, lastReadAt: unknown, pageCount: number, scanlator: string | null, mangaId: number, manga: { id: number, title: string, thumbnailUrl: string | null } }> } };
+
+export type FindHistoryBookIdsQueryVariables = Exact<{
+  title: string;
+  first: number;
+  after?: unknown;
+}>;
+
+
+export type FindHistoryBookIdsQuery = { mangas: { nodes: Array<{ id: number }>, pageInfo: { hasNextPage: boolean, endCursor: unknown } } };
 
 export const CatalogFilterFieldsFragmentDoc = gql`
     fragment CatalogFilterFields on Filter {
@@ -5405,6 +5427,21 @@ export const DequeueChapterDownloadDocument = gql`
   dequeueChapterDownload(input: $input) {
     downloadStatus {
       state
+    }
+  }
+}
+    `;
+export const MoveServerDownloadDocument = gql`
+    mutation MoveServerDownload($input: ReorderChapterDownloadInput!) {
+  reorderChapterDownload(input: $input) {
+    downloadStatus {
+      queue {
+        state
+        position
+        chapter {
+          id
+        }
+      }
     }
   }
 }
@@ -6137,6 +6174,24 @@ export const GetHistoryDocument = gql`
   }
 }
     `;
+export const FindHistoryBookIdsDocument = gql`
+    query FindHistoryBookIds($title: String!, $first: Int!, $after: Cursor) {
+  mangas(
+    filter: {title: {includesInsensitive: $title}}
+    order: [{by: ID, byType: ASC}]
+    first: $first
+    after: $after
+  ) {
+    nodes {
+      id
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+    `;
 
 export type SdkFunctionWrapper = <T>(action: (requestHeaders?:Record<string, string>) => Promise<T>, operationName: string, operationType?: string, variables?: any) => Promise<T>;
 
@@ -6240,6 +6295,9 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     DequeueChapterDownload(variables: DequeueChapterDownloadMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<DequeueChapterDownloadMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<DequeueChapterDownloadMutation>({ document: DequeueChapterDownloadDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'DequeueChapterDownload', 'mutation', variables);
+    },
+    MoveServerDownload(variables: MoveServerDownloadMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<MoveServerDownloadMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<MoveServerDownloadMutation>({ document: MoveServerDownloadDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'MoveServerDownload', 'mutation', variables);
     },
     GetExtensionStores(variables?: GetExtensionStoresQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetExtensionStoresQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetExtensionStoresQuery>({ document: GetExtensionStoresDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetExtensionStores', 'query', variables);
@@ -6351,6 +6409,9 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     GetHistory(variables?: GetHistoryQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetHistoryQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetHistoryQuery>({ document: GetHistoryDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetHistory', 'query', variables);
+    },
+    FindHistoryBookIds(variables: FindHistoryBookIdsQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<FindHistoryBookIdsQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<FindHistoryBookIdsQuery>({ document: FindHistoryBookIdsDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'FindHistoryBookIds', 'query', variables);
     }
   };
 }

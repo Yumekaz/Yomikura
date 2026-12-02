@@ -50,3 +50,10 @@ query GetHistory($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $fir
     }
   }
 }
+
+query FindHistoryBookIds($title: String!, $first: Int!, $after: Cursor) {
+  mangas(filter: { title: { includesInsensitive: $title } }, order: [{ by: ID, byType: ASC }], first: $first, after: $after) {
+    nodes { id }
+    pageInfo { hasNextPage endCursor }
+  }
+}

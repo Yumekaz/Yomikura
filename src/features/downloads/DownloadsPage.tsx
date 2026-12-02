@@ -2,7 +2,7 @@ import { LibraryCover } from "../../components/library/LibraryCover";
 import { useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Download, Play, Pause, Trash2, CheckCircle2, RefreshCw, BookOpen, Wrench, X } from "lucide-react";
+import { ArrowUp, Loader2, Download, Play, Pause, Trash2, CheckCircle2, RefreshCw, BookOpen, Wrench, X } from "lucide-react";
 import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { getErrorMessage } from "../../api/suwayomi/errors";
@@ -12,6 +12,9 @@ import type { CachedChapter } from "../../api/suwayomi/offlineCache";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { ReadingSpirit } from "../../components/Brand";
+import { assertLibrarySession } from "../../api/suwayomi/librarySession";
+import { isCurrentProgressBackend } from "../../api/suwayomi/progressSync";
+import { canMoveQueuedDownload, moveQueuedDownloadUp } from "./serverQueuePriority";
 
 const downloadClient = (backend: ProgressBackend) => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live");
 
@@ -45,7 +48,7 @@ export default function DownloadsPage() {
 
   // Fetch Download Queue and Downloader state
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["downloads", target.key],
+    queryKey: ["downloads", target.key, target.libraryId],
     queryFn: ({ signal }) => createGraphqlClient(`${target.serverBaseUrl}/api/graphql`, { signal, libraryId: target.libraryId ?? null }, target.isDemo ? "demo" : "live").GetDownloadStatus(),
     enabled: !!serverBaseUrl && !isUnconnected,
     refetchInterval: isUnconnected ? undefined : 3000, // Poll every 3 seconds while active
@@ -86,7 +89,18 @@ export default function DownloadsPage() {
     },
   });
 
-  const isActionPending = starting || stopping || clearing || dequeuing;
+  const priority = useMutation({
+    mutationFn: async ({ backend, chapterId, aheadOf }: { backend: ProgressBackend; chapterId: number; aheadOf: number }) => {
+      await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
+      await moveQueuedDownloadUp(downloadClient(backend), chapterId, aheadOf, () => isCurrentProgressBackend(backend));
+    },
+    onSuccess: (_, { backend }) => { if (isCurrentProgressBackend(backend)) notify("Download moved up.", "success"); },
+    onError: (problem, { backend }) => {
+      if (isCurrentProgressBackend(backend)) notify(problem instanceof Error ? problem.message : getErrorMessage(problem), "error");
+    },
+    onSettled: (_, __, { backend }) => queryClient.invalidateQueries({ queryKey: ["downloads", backend.key, backend.libraryId] }),
+  });
+  const isActionPending = starting || stopping || clearing || dequeuing || priority.isPending;
   const saved = <><SavedDownloads chapters={cachedChapters} activeDownloads={activeDownloads}
     repairAvailable={mockMode || connectionStatus === "connected" && !!target.libraryId}
     onRepair={(chapter) => repairChapter(chapter.id, chapter.mangaTitle, target).catch((error) => { notify(error instanceof Error ? error.message : "Repair could not start.", "error"); })}
@@ -183,7 +197,7 @@ export default function DownloadsPage() {
         <div className="yomi-surface p-5"><div className="flex items-center gap-4"><div className="yomi-catalog-icon"><CheckCircle2 /></div><div><h3 className="text-sm font-semibold text-slate-100">No queued chapters</h3><p className="mt-1 text-sm text-slate-400">Server-managed chapter downloads will appear here. Locally saved chapters stay above.</p></div></div></div>
       ) : (
         <div className="yomi-surface">
-          {queue.map((item) => {
+          {queue.map((item, index) => {
             const coverUrl = item.manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, item.manga.thumbnailUrl) : "placeholder-cover.svg";
 
             return (
@@ -230,7 +244,13 @@ export default function DownloadsPage() {
                   </div>
                 </div>
 
-                {/* Dequeue Button */}
+                <button type="button" className="yomi-icon-button shrink-0 aria-disabled:opacity-40" aria-label={"Move up " + item.chapter.name}
+                  aria-disabled={isActionPending || target.isDemo || !target.libraryId || !canMoveQueuedDownload(queue, index)}
+                  title="Move queued download up"
+                  onClick={() => {
+                    if (isActionPending || target.isDemo || !target.libraryId || !canMoveQueuedDownload(queue, index)) return;
+                    priority.mutate({ backend: target, chapterId: Number(item.chapter.id), aheadOf: Number(queue[index - 1].chapter.id) });
+                  }}><ArrowUp aria-hidden="true" /></button>
                 <button
                   onClick={async () => {
                     if (await confirm({ title: "Remove this download?", detail: `Remove “${item.chapter.name}” from the server queue?`, confirmLabel: "Remove", danger: true })) dequeueChapter({ chapterId: item.chapter.id, backend: target });
