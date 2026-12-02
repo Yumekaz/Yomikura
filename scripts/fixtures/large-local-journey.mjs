@@ -15,10 +15,11 @@ export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, s
   // Keep the hard link target inside the disposable library, on the same volume.
   const shared = path.join(local, '.benchmark');
   await mkdir(shared, { recursive: true });
-  const image = path.join(shared, 'page.webp');
-  await copyFile(artwork, image);
   const titles = [];
   for (const [prefix, titleCount, chapterCount] of [['Album', albumCount, 1], ['Series', seriesCount, chaptersPerSeries]]) {
+    // Keep each image below NTFS's limit on links to one file.
+    const image = path.join(shared, `${prefix}.webp`);
+    await copyFile(artwork, image);
     for (let index = 1; index <= titleCount; index++) {
       const title = `Benchmark ${prefix} ${String(index).padStart(3, '0')}`;
       titles.push(title);
