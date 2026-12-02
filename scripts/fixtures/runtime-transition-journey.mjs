@@ -238,9 +238,12 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
     assert.equal(await marker(), libraryMarker);
     assert.equal((await pending(transition.nextPage)).sequence, queued.sequence);
     // Verify the network address still names this chapter, not its neighbor.
+    // The reader loads the page list first to populate Suwayomi's archive streams after restart.
+    const { fetchChapterPages } = await query('mutation($id:Int!){ fetchChapterPages(input:{chapterId:$id}) { pages } }', { id });
+    assert.equal(fetchChapterPages.pages.length, expected.length);
     for (const [index, hash] of expected.entries()) {
-      const response = await fetch(`${backend}/api/v1/manga/${mangaId}/chapter/${refreshed.sourceOrder}/page/${index}`);
-      assert.ok(response.ok);
+      const response = await fetch(`${backend}/api/v1/manga/${mangaId}/chapter/${refreshed.sourceOrder}/page/${index}`, { signal: AbortSignal.timeout(10000) });
+      assert.ok(response.ok, `${transition.runtime} chapter page ${index + 1} returned HTTP ${response.status}`);
       assert.equal(sha256(Buffer.from(await response.arrayBuffer())), hash);
     }
     const cachedOnly = (route) => route.abort('failed');
