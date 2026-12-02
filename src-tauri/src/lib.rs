@@ -809,7 +809,7 @@ fn spawn_backend(
             return Err("A different local library is already running.".to_string());
         }
     }
-    prepare_managed_storage(&app_handle, &data_dir)?;
+    prepare_managed_storage(app_handle, &data_dir)?;
     let canonical_data_path = std::fs::canonicalize(&data_dir)
         .map_err(|error| format!("Failed to verify the managed library folder: {error}"))?;
     let local_jar = data_dir.join(SUWAYOMI_JAR_NAME);
@@ -821,7 +821,7 @@ fn spawn_backend(
         .filter(|verified| verified_jar_is_unchanged(verified, &local_jar))
         .map(|verified| verified.path.clone())
         .map(Ok)
-        .unwrap_or_else(|| resolve_jar_path(&app_handle, &data_dir))?;
+        .unwrap_or_else(|| resolve_jar_path(app_handle, &data_dir))?;
 
     let port = get_available_port(4567);
 
@@ -875,7 +875,7 @@ fn spawn_backend(
         let _ = startup.save(&canonical_data_path);
         format!("Failed to start Suwayomi process: {error}")
     })?;
-    if let Err(err) = record_backend_pid(&app_handle, child.id()) {
+    if let Err(err) = record_backend_pid(app_handle, child.id()) {
         let _ = child.kill();
         let _ = child.wait();
         return Err(format!("Failed to record Suwayomi process: {}", err));

@@ -50,7 +50,7 @@ export default function HistoryPage() {
   const { serverBaseUrl, mockMode, chapterPolicies, connectionStatus } = useSettingsStore();
   const queryClient = useQueryClient();
   const backend = useProgressBackend();
-  const canSearchServer = !!backend && (mockMode || connectionStatus === "connected");
+  const canSearchServer = !!backend && (mockMode || connectionStatus === "connected" || connectionStatus === "testing" && !!backend.libraryId);
   const query = searchQuery.trim().toLowerCase();
   const [serverQuery, setServerQuery] = useState(query);
   useEffect(() => {
@@ -89,6 +89,7 @@ export default function HistoryPage() {
       return info?.hasNextPage && typeof info.endCursor === "string" ? info.endCursor : undefined;
     },
     enabled: canSearchServer && (mockMode || currentSearch && (!serverQuery || titleMatches.isSuccess)),
+    staleTime: 15_000,
     retry: 1,
   });
 
