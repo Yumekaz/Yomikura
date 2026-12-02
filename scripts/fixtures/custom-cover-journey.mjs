@@ -50,13 +50,27 @@ export async function verifyCustomCovers({ page, appOrigin, backend, rootDir, so
   };
   await page.route(api, apiRoute);
   const cover = () => page.locator('.yomi-manga-cover img');
-  const loadedCustomHash = (img) => img.evaluate(async (element) => {
-    if (!element.complete || !element.naturalWidth || !element.currentSrc.startsWith('blob:')) return '';
-    const data = await fetch(element.currentSrc).then((response) => response.arrayBuffer());
-    const hash = await crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  });
-  const matches = (img) => expect.poll(() => loadedCustomHash(img)).toBe(selectedHash);
+  const pixels = async (element) => {
+    const bitmap = typeof element === 'string'
+      ? await createImageBitmap(new Blob([Uint8Array.from(atob(element), (char) => char.charCodeAt(0))], { type: 'image/webp' }))
+      : undefined;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 32;
+    const context = canvas.getContext('2d');
+    try {
+      context.drawImage(bitmap ?? element, 0, 0, 32, 32);
+      const hash = await crypto.subtle.digest('SHA-256', context.getImageData(0, 0, 32, 32).data);
+      return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    } finally { bitmap?.close(); }
+  };
+  // The Windows WebView allows decoded blob images but disallows fetching
+  // their URLs. Compare their actual pixels and check original bytes on export.
+  const expectedPixels = await page.evaluate(pixels, image.toString('base64'));
+  const matches = async (img) => {
+    await expect(img).toHaveAttribute('src', /^blob:/);
+    await expect.poll(() => img.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
+    assert.equal(await img.evaluate(pixels), expectedPixels);
+  };
   const reset = () => page.getByRole('button', { name: 'Reset cover', exact: true });
   const exportCover = () => page.getByRole('button', { name: 'Export cover', exact: true });
   const result = {};
