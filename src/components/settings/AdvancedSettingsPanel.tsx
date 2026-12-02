@@ -9,7 +9,7 @@ import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import { OpdsPanel } from "./OpdsPanel";
 import { TrackerSettingsPanel } from "./TrackerSettingsPanel";
 import { ImageMaintenancePanel } from "./ImageMaintenancePanel";
-import { PortableStoragePanel } from "./PortableStoragePanel";
+const PortableStoragePanel = lazy(() => import("./PortableStoragePanel"));
 const StartupAttempts = lazy(() => import("./StartupAttempts"));
 
 function Switch({ checked, label, onChange }: { checked: boolean; label: string; onChange: () => void }) {
@@ -86,7 +86,7 @@ export function AdvancedSettingsPanel() {
         <div className="mt-6 space-y-6">
           {isTauri() && <div className="flex items-start justify-between gap-5"><div><h3 className="text-sm font-semibold text-slate-200">Application storage</h3><p className="mt-1 max-w-lg text-xs leading-5 text-slate-400">Open the folder containing databases, extensions, configuration, and logs.</p></div><button type="button" onClick={() => void openStorage()} className="yomi-button yomi-button-secondary shrink-0">Open folder</button></div>}
           {isTauri() && serverDataPath && <Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} /></Suspense>}
-          {isTauri() && <PortableStoragePanel />}
+          {isTauri() && <Suspense fallback={null}><PortableStoragePanel /></Suspense>}
           <div className="border-t border-white/10 pt-6"><DuplicateScanner /></div>
         </div>
       </section>

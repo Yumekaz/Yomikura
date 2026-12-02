@@ -7,7 +7,6 @@ import { acknowledgeProgress, acquireProgressLease, enqueueProgress, getProgress
 import { queueDownloadCleanup, runDownloadCleanup } from "./downloadCleanup";
 import { duplicateOriginValid, queueDuplicateReads } from "./duplicateRead";
 import { assertLibrarySession, rememberedLibrary } from "./librarySession";
-import { rejectedConditionalInput, supportsConditionalProgress } from "./progressGuard";
 
 const PROGRESS_CONFLICT = "Reading progress changed on the server. Compare the two positions before syncing.";
 
@@ -133,7 +132,8 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
   if (automatic) patch.isRead = operation.patch.isRead || remote.isRead;
   let acknowledged: NonNullable<UpdateChapterProgressMutation["updateChapter"]>["chapter"] | undefined = remote;
   if (Object.entries(patch).some(([field, value]) => remote[field as keyof ProgressPatch] !== value)) {
-    const expectedProgress = (automatic || reviewed) && readAtBefore !== undefined && await supportsConditionalProgress(backend)
+    const guard = (automatic || reviewed) && readAtBefore !== undefined ? await import("./progressGuard") : undefined;
+    const expectedProgress = guard && await guard.supportsConditionalProgress(backend)
       ? { ...state, isBookmarked: !!remote.isBookmarked, lastReadAt: String(readAtBefore) } : undefined;
     if (!isCurrentProgressBackend(backend)) {
       await markProgressOperation(operation, owner, "pending");
@@ -143,7 +143,7 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
     try {
       acknowledged = (await sdk.UpdateChapterProgress({ input })).updateChapter?.chapter;
     } catch (error) {
-      if (!expectedProgress || !rejectedConditionalInput(backend, error)) throw error;
+      if (!expectedProgress || !guard?.rejectedConditionalInput(backend, error)) throw error;
       // A runtime downgrade rejected the input before writing. Read fresh state before retrying.
       await markProgressOperation(operation, owner, "pending");
       return;

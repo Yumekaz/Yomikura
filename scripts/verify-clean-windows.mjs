@@ -516,6 +516,14 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (process.env.YOMIKURA_WINDOWS_RECOVERY === 'portable') {
+    const { verifyPortableStorage } = await import('./fixtures/windows-portable-storage.mjs');
+    report.portable = await verifyPortableStorage({ page, appOrigin: desktopOrigin, executable, serverData, source: process.cwd(), hashes: savedPageHashes,
+      restart: async () => { await closeWindow(); await launch(); return page; },
+    });
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'history-and-queue') {
     const { verifyHistorySearch } = await import('./fixtures/history-search-journey.mjs');
     const { verifyServerQueue } = await import('./fixtures/server-queue-journey.mjs');

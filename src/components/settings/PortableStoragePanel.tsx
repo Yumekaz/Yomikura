@@ -5,7 +5,7 @@ import { useSettingsStore } from "../../stores/useSettingsStore";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useFeedback } from "../ui/FeedbackProvider";
 
-export function PortableStoragePanel() {
+export default function PortableStoragePanel() {
   const { t } = useTranslation();
   const { confirm, notify } = useFeedback();
   const [busy, setBusy] = useState(false);

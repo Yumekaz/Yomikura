@@ -19,6 +19,8 @@ const limits = {
   settingsPageBytes: 140 * 1024,
   historyAndDownloadsBytes: 29 * 1024,
   startupAttemptsBytes: 3 * 1024,
+  portableStorageBytes: 4 * 1024,
+  conditionalProgressBytes: 2 * 1024,
   deviceRecoveryBytes: 32 * 1024,
   restoreToolsBytes: 6 * 1024,
   pageArchiveBytes: 5 * 1024,
@@ -60,7 +62,9 @@ try {
   const settingsPageBytes = javascript.filter(({ file }) => /^SettingsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const historyAndDownloadsBytes = javascript.filter(({ file }) => /^(HistoryPage|DownloadsPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const startupAttemptsBytes = javascript.filter(({ file }) => /^StartupAttempts-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + readerChapterActionsBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes;
+  const portableStorageBytes = javascript.filter(({ file }) => /^PortableStoragePanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const conditionalProgressBytes = javascript.filter(({ file }) => /^progressGuard-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + readerChapterActionsBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -78,6 +82,8 @@ try {
   if (settingsPageBytes > limits.settingsPageBytes) failures.push(`Settings route is ${settingsPageBytes} bytes`);
   if (historyAndDownloadsBytes > limits.historyAndDownloadsBytes) failures.push(`History and Downloads routes are ${historyAndDownloadsBytes} bytes`);
   if (startupAttemptsBytes > limits.startupAttemptsBytes) failures.push(`Startup diagnostics are ${startupAttemptsBytes} bytes`);
+  if (portableStorageBytes > limits.portableStorageBytes) failures.push(`Portable storage tools are ${portableStorageBytes} bytes`);
+  if (conditionalProgressBytes > limits.conditionalProgressBytes) failures.push(`Conditional progress checks are ${conditionalProgressBytes} bytes`);
   if (largestJavaScript?.bytes > limits.largestJavaScriptBytes) {
     failures.push(`largest JavaScript chunk is ${largestJavaScript.bytes} bytes (${path.basename(largestJavaScript.file)})`);
   }
@@ -95,6 +101,8 @@ try {
   console.log(`Settings route: ${settingsPageBytes} bytes (separate allowance for the lazy route)`);
   console.log(`History and Downloads routes: ${historyAndDownloadsBytes} bytes`);
   console.log(`Startup diagnostics: ${startupAttemptsBytes} bytes`);
+  console.log(`Portable storage tools: ${portableStorageBytes} bytes`);
+  console.log(`Conditional progress checks: ${conditionalProgressBytes} bytes`);
   if (largestJavaScript) console.log(`Largest JavaScript chunk: ${path.basename(largestJavaScript.file)} (${largestJavaScript.bytes} bytes)`);
 
   if (failures.length) {
