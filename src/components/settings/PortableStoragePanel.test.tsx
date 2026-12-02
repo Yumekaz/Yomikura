@@ -12,10 +12,11 @@ vi.mock("../ui/FeedbackProvider", () => ({ useFeedback: () => ({ confirm, notify
 
 it("offers a library folder to readers whose old portable toggle left them in the portable folder", async () => {
   const portable = "C:/Fixture/YomikuraPortable";
+  const storedPath = "C:\\Fixture\\YomikuraPortable";
   const local = { id: "managed", name: "On this device", url: "http://127.0.0.1:4567" };
   useSettingsStore.setState({
     activeProfileId: local.id, managedLibraryProfileId: local.id, profiles: [local], mockMode: false,
-    serverDataPath: portable.replaceAll("/", "\\"), portableMode: false, portableReturnPath: null,
+    serverDataPath: storedPath, portableMode: false, portableReturnPath: null,
   });
   invoke.mockImplementation(async (command: string) => {
     if (command === "get_portable_data_path") return portable;
@@ -31,7 +32,7 @@ it("offers a library folder to readers whose old portable toggle left them in th
     expect(invoke).toHaveBeenCalledWith("select_directory");
     expect(confirm).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalledWith("stop_backend");
-    expect(useSettingsStore.getState().serverDataPath).toBe(portable.replaceAll("/", "\\"));
+    expect(useSettingsStore.getState().serverDataPath).toBe(storedPath);
   } finally {
     await view.unmount();
     client.clear();
