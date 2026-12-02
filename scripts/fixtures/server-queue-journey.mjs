@@ -231,7 +231,8 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
         const { verifyDownloadRetention } = await import('./download-retention-journey.mjs');
         const damaged = new Set(result.stockQueue.damagedPages.map(({ chapter }) => chapter));
         await check('retention', () => verifyDownloadRetention({
-          page, appOrigin: stockOrigin, backend, book, chapters: activeQueue.map(({ chapter }) => chapter).filter(({ id }) => !damaged.has(id)), desktop,
+          page, appOrigin: stockOrigin, backend, rootDir: root, book,
+          chapters: activeQueue.map(({ chapter }) => chapter).filter(({ id }) => !damaged.has(id)), desktop,
         }));
         const { verifyCrossDeviceProgress } = await import('./cross-device-progress-journey.mjs');
         await check('stockProgress', () => verifyCrossDeviceProgress({ ...progressFixture(backend, root), conditional: false }));

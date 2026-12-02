@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
+import path from 'node:path';
 import { expect } from '@playwright/test';
 import { savedChapter, seedBrowserDownloads } from './download-repair-journey.mjs';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 
-export async function verifyDownloadRetention({ page, appOrigin, backend, book, chapters, desktop }) {
+export async function verifyDownloadRetention({ page, appOrigin, backend, rootDir, book, chapters, desktop }) {
   const query = (document, variables) => fixtureGraphql(backend, document, variables);
   const categoryName = 'Keep these fixture downloads';
   const { createCategory: { category } } = await query('mutation($name:String!){createCategory(input:{name:$name}){category{id}}}', { name: categoryName });
@@ -13,6 +15,9 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, book, 
     'query($id:Int!){chapter(id:$id){id url name mangaId chapterNumber sourceOrder isDownloaded isRead isBookmarked lastPageRead manga{title}}}', { id })).chapter;
   const [bookmarked, excluded, ordinary] = await Promise.all(chapters.slice(0, 3).map(getChapter));
   const candidates = [bookmarked, excluded, ordinary];
+  const onDisk = async ({ name }) => (await readdir(path.join(rootDir, 'downloads', 'mangas'), { recursive: true }))
+    .some((entry) => [name, name + '.cbz'].includes(path.basename(entry)));
+  assert.ok((await Promise.all(candidates.map(onDisk))).every(Boolean), 'Each retention control needs a server copy');
   const bookUrl = appOrigin + '/manga/' + book.id;
   await page.goto(bookUrl);
   if (desktop) {
@@ -41,13 +46,20 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, book, 
   }));
   const markRead = async ({ name, id }) => {
     await page.goto(bookUrl);
-    const requests = [];
+    const requests = [], replies = [];
     const observe = (response) => {
       if (response.url() !== backend + '/api/graphql' || response.request().method() !== 'POST') return;
       const { operationName, variables, query } = response.request().postDataJSON();
       const chapterId = variables?.id ?? variables?.input?.id;
-      if (Number(chapterId) !== id) return;
-      requests.push({ name: operationName ?? /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1], status: response.status() });
+      if (Number(chapterId) !== Number(id)) return;
+      const name = operationName ?? /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1];
+      requests.push({ name, status: response.status() });
+      if (name === 'GetCleanupChapterContext' || name === 'DeleteDownloadedChapter') {
+        replies.push(response.json().then(({ data, errors }) => ({
+          name, downloaded: data?.chapter?.isDownloaded, acknowledgedRemoval: !!data?.deleteDownloadedChapter,
+          errors: errors?.map(({ message }) => message),
+        })).catch(() => ({ name, responseUnavailable: true })));
+      }
     };
     page.on('response', observe);
     try {
@@ -60,10 +72,13 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, book, 
         timeout: 38000, message: 'Cleanup must check ' + name + ' on the real server',
       }).toBe(true);
       await expect.poll(async () => (await pending()).length, { timeout: 30000 }).toBe(0);
-      console.log('Cleanup check ' + JSON.stringify({ chapter: id, requests, stillDownloaded: (await getChapter({ id })).isDownloaded }));
+      console.log('Cleanup check ' + JSON.stringify({
+        chapter: id, requests, replies: await Promise.all(replies), onDisk: await onDisk({ name }),
+        stillDownloaded: (await getChapter({ id })).isDownloaded,
+      }));
     } catch (error) {
       console.error('Cleanup diagnostics ' + JSON.stringify({
-        chapter: id, requests,
+        chapter: id, requests, replies: await Promise.all(replies),
         jobs: await pending().then((jobs) => jobs.map(({ kind, chapter }) => ({ kind, id: chapter.chapterId }))).catch(() => null),
         serverRead: await getChapter({ id }).then(({ isRead }) => isRead).catch(() => null),
       }));
@@ -85,6 +100,7 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, book, 
   }).toBe(false);
   const after = await Promise.all(candidates.map(getChapter));
   assert.deepEqual(after.map(({ isDownloaded }) => isDownloaded), [true, true, false]);
+  assert.deepEqual(await Promise.all(candidates.map(onDisk)), [true, true, false]);
   const copies = await Promise.all(candidates.map((chapter) => savedChapter(page, { backend, id: chapter.id })));
   assert.deepEqual(copies.slice(0, 2).map(({ hashes }) => hashes), before.slice(0, 2).map(({ hashes }) => hashes));
   assert.equal(copies[2], null);
