@@ -1,26 +1,8 @@
 import { LibraryBackupError } from "./backupStorage";
-import type { PartialBackupFlagsInput } from "../graphql/generated/graphql";
+import { RestoreBackupDocument, ValidateBackupDocument, type PartialBackupFlagsInput } from "../graphql/generated/graphql";
 
 export type RestoreFlags = { [Key in keyof PartialBackupFlagsInput]-?: boolean };
 export type RestoreSelection = { flags: RestoreFlags; sections: string[] };
-
-const RESTORE_BACKUP_UPLOAD_QUERY = `
-  mutation RestoreBackup($backup: Upload!, $flags: PartialBackupFlagsInput) {
-    restoreBackup(input: { backup: $backup, flags: $flags }) {
-      id
-      status { state mangaProgress totalManga }
-    }
-  }
-`;
-
-const VALIDATE_BACKUP_UPLOAD_QUERY = `
-  query ValidateBackup($backup: Upload!) {
-    validateBackup(input: { backup: $backup }) {
-      missingSources { name }
-      missingTrackers { name }
-    }
-  }
-`;
 
 function backupUploadForm(query: string, file: File, flags?: RestoreFlags) {
   const formData = new FormData();
@@ -33,7 +15,7 @@ function backupUploadForm(query: string, file: File, flags?: RestoreFlags) {
 }
 
 export async function validateBackupUpload(endpoint: string, file: File, request: typeof fetch = fetch) {
-  const response = await request(endpoint, { method: "POST", body: backupUploadForm(VALIDATE_BACKUP_UPLOAD_QUERY, file), redirect: "error", signal: AbortSignal.timeout(120_000) }).catch(() => {
+  const response = await request(endpoint, { method: "POST", body: backupUploadForm(ValidateBackupDocument, file), redirect: "error", signal: AbortSignal.timeout(120_000) }).catch(() => {
     throw new LibraryBackupError("Could not reach Suwayomi to validate this backup. Check the connection and try again.");
   });
   const result = await response.json().catch(() => null);
@@ -48,7 +30,7 @@ export async function validateBackupUpload(endpoint: string, file: File, request
 }
 
 export async function restoreBackupUpload(endpoint: string, file: File, request: typeof fetch = fetch, flags?: RestoreFlags) {
-  const response = await request(endpoint, { method: "POST", body: backupUploadForm(RESTORE_BACKUP_UPLOAD_QUERY, file, flags), redirect: "error" });
+  const response = await request(endpoint, { method: "POST", body: backupUploadForm(RestoreBackupDocument, file, flags), redirect: "error" });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.errors?.length) {
     throw new Error(result?.errors?.map((item: { message?: string }) => item.message).filter(Boolean).join("; ") || `Restore upload failed (HTTP ${response.status}).`);

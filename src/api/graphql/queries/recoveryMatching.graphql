@@ -1,0 +1,43 @@
+fragment RecoveryBookFields on MangaType {
+  id
+  title
+  url
+  sourceId
+}
+
+fragment RecoveryChapterFields on ChapterType {
+  id
+  name
+  chapterNumber
+  sourceOrder
+  pageCount
+  mangaId
+  url
+  isRead
+  isBookmarked
+  lastPageRead
+  lastReadAt
+  manga { ...RecoveryBookFields }
+}
+
+query RecoverySourceBook($id: Int!) {
+  manga(id: $id) { ...RecoveryBookFields }
+}
+
+query RecoverySourceChapter($id: Int!) {
+  chapter(id: $id) { ...RecoveryChapterFields }
+}
+
+query RecoveryMatchBook($source: LongString!, $url: String!) {
+  mangas(first: 2, condition: { sourceId: $source, url: $url, inLibrary: true }) {
+    nodes { ...RecoveryBookFields }
+    pageInfo { hasNextPage }
+  }
+}
+
+query RecoveryMatchChapter($manga: Int!, $url: String!) {
+  chapters(first: 2, condition: { mangaId: $manga, url: $url }) {
+    nodes { ...RecoveryChapterFields }
+    pageInfo { hasNextPage }
+  }
+}

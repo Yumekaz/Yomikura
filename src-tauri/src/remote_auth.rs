@@ -7,7 +7,7 @@ use tauri::State;
 
 const JSON: &str = "application/json";
 const GRAPHQL_ACCEPT: &str = "application/graphql-response+json, application/json";
-const LIBRARY_PROBE: &str = r#"{"query":"query YomikuraProtectedLibrary { categories(first: 1) { nodes { id } } }","operationName":"YomikuraProtectedLibrary"}"#;
+const LIBRARY_PROBE: &str = include_str!("../../src/api/graphql/queries/protectedLibrary.graphql");
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
@@ -251,7 +251,11 @@ pub(crate) async fn sign_in_suwayomi(
     ) {
         return Err("Suwayomi rejected the username or password.".into());
     }
-    let response = graphql_request(&client, url, LIBRARY_PROBE.into())
+    let body = serde_json::json!({
+        "query": LIBRARY_PROBE,
+        "operationName": "YomikuraProtectedLibrary",
+    });
+    let response = graphql_request(&client, url, body.to_string())
         .header(AUTHORIZATION, authorization.clone())
         .send()
         .await

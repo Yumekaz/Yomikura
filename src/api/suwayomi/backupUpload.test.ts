@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { stripIgnoredCharacters } from "graphql";
 import { restoreBackupUpload, validateBackupUpload } from "./backupUpload";
 
 describe("Suwayomi backup upload contract", () => {
@@ -9,8 +10,9 @@ describe("Suwayomi backup upload contract", () => {
     const body = request.mock.calls[0][1]!.body as FormData;
     const operations = JSON.parse(body.get("operations") as string);
     expect(operations.variables).toEqual({ backup: null });
-    expect(operations.query).toContain("$backup: Upload!");
-    expect(operations.query).toContain("input: { backup: $backup, flags: $flags }");
+    const query = stripIgnoredCharacters(operations.query);
+    expect(query).toContain("$backup:Upload!");
+    expect(query).toContain("input:{backup:$backup flags:$flags}");
     expect(JSON.parse(body.get("map") as string)).toEqual({ "0": ["variables.backup"] });
     const uploaded = body.get("0") as File;
     expect(uploaded.name).toBe(file.name);

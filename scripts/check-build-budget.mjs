@@ -7,17 +7,19 @@ const settingsPageAllowance = 134 * 1024;
 const repairStorageAllowance = 4 * 1024;
 const historyAndDownloadsAllowance = 23 * 1024;
 const startupLifecycleAllowance = 3 * 1024;
+const libraryRoutesAllowance = 88 * 1024;
 const limits = {
   // Original palette-aware branding and self-hosted display type ship offline.
   // Preserve beta.5's measured application allowance, plus bounded legal text.
-  totalBytes: 3 * 1024 * 1024 + 80 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance,
+  totalBytes: 3 * 1024 * 1024 + 80 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance,
   licenseNoticeBytes: 128 * 1024,
   identityBytes: 768 * 1024,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
-  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance,
+  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance,
   readerPageBytes: 82 * 1024,
   settingsPageBytes: 140 * 1024,
   historyAndDownloadsBytes: 29 * 1024,
+  libraryRoutesBytes: 94 * 1024,
   startupAttemptsBytes: 3 * 1024,
   portableStorageBytes: 4 * 1024,
   conditionalProgressBytes: 2 * 1024,
@@ -61,10 +63,11 @@ try {
   const readerPageBytes = javascript.filter(({ file }) => /^ReaderPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const settingsPageBytes = javascript.filter(({ file }) => /^SettingsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const historyAndDownloadsBytes = javascript.filter(({ file }) => /^(HistoryPage|DownloadsPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const libraryRoutesBytes = javascript.filter(({ file }) => /^(LibraryPage|MangaDetailPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const startupAttemptsBytes = javascript.filter(({ file }) => /^StartupAttempts-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const portableStorageBytes = javascript.filter(({ file }) => /^PortableStoragePanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const conditionalProgressBytes = javascript.filter(({ file }) => /^progressGuard-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + readerChapterActionsBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes;
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + readerChapterActionsBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -81,6 +84,7 @@ try {
   if (readerPageBytes > limits.readerPageBytes) failures.push(`Reader route is ${readerPageBytes} bytes`);
   if (settingsPageBytes > limits.settingsPageBytes) failures.push(`Settings route is ${settingsPageBytes} bytes`);
   if (historyAndDownloadsBytes > limits.historyAndDownloadsBytes) failures.push(`History and Downloads routes are ${historyAndDownloadsBytes} bytes`);
+  if (libraryRoutesBytes > limits.libraryRoutesBytes) failures.push(`Library and book details routes are ${libraryRoutesBytes} bytes`);
   if (startupAttemptsBytes > limits.startupAttemptsBytes) failures.push(`Startup diagnostics are ${startupAttemptsBytes} bytes`);
   if (portableStorageBytes > limits.portableStorageBytes) failures.push(`Portable storage tools are ${portableStorageBytes} bytes`);
   if (conditionalProgressBytes > limits.conditionalProgressBytes) failures.push(`Conditional progress checks are ${conditionalProgressBytes} bytes`);
@@ -100,6 +104,7 @@ try {
   console.log(`Reader route: ${readerPageBytes} bytes (separate allowance for the lazy route)`);
   console.log(`Settings route: ${settingsPageBytes} bytes (separate allowance for the lazy route)`);
   console.log(`History and Downloads routes: ${historyAndDownloadsBytes} bytes`);
+  console.log(`Library and book details routes: ${libraryRoutesBytes} bytes`);
   console.log(`Startup diagnostics: ${startupAttemptsBytes} bytes`);
   console.log(`Portable storage tools: ${portableStorageBytes} bytes`);
   console.log(`Conditional progress checks: ${conditionalProgressBytes} bytes`);

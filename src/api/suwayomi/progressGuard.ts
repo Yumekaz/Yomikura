@@ -1,8 +1,8 @@
 import { GraphqlError, LibraryGraphqlTransport } from "../graphql/transport";
+import { ProgressUpdateCapabilityDocument, type ProgressUpdateCapabilityQuery } from "../graphql/generated/graphql";
 import type { ProgressBackend } from "./backendIdentity";
 
 const capabilities = new Map<string, boolean>();
-const EXPECTED_INPUT = '{ __type(name: "UpdateChapterInput") { inputFields { name } } }';
 
 export async function supportsConditionalProgress(backend: ProgressBackend) {
   const key = JSON.stringify([backend.key, backend.libraryId]);
@@ -13,8 +13,8 @@ export async function supportsConditionalProgress(backend: ProgressBackend) {
     signal: AbortSignal.timeout(5000),
   });
   try {
-    const schema = await transport.request<{ __type: { inputFields: { name: string }[] } | null }>(EXPECTED_INPUT);
-    const supported = schema.__type?.inputFields.some(({ name }) => name === "expectedProgress") ?? false;
+    const schema = await transport.request<ProgressUpdateCapabilityQuery>(ProgressUpdateCapabilityDocument);
+    const supported = schema.__type?.inputFields?.some(({ name }) => name === "expectedProgress") ?? false;
     capabilities.set(key, supported);
     return supported;
   } catch (error) {

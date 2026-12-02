@@ -2,12 +2,12 @@ import { expect, it, vi } from "vitest";
 import ts from "typescript";
 import { stripIgnoredCharacters } from "graphql";
 import { compactGraphqlSdk } from "./compactSdkBuild";
+import { gql } from "./document";
 import source from "./generated/graphql.ts?raw";
 function sdkFrom(code: string) {
   const module = { exports: {} as { getSdk: (client: object, wrapper?: Function) => Record<string, Function> } };
   const compiled = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const gql = (parts: string[], ...values: string[]) => parts.reduce((text, part, index) => text + part + (values[index] ?? ""), "");
-  Function("require", "module", "exports", compiled)((name: string) => { if (name.endsWith("transport")) return { gql }; throw new Error(`Unexpected runtime dependency: ${name}`); }, module, module.exports);
+  Function("require", "module", "exports", compiled)((name: string) => { if (name === "../document") return { gql }; throw new Error(`Unexpected runtime dependency: ${name}`); }, module, module.exports);
   return module.exports.getSdk;
 }
 it("every compacted operation retains its document, variables, headers, cancellation and middleware", async () => {

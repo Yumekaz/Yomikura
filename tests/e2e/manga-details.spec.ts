@@ -5,6 +5,8 @@ async function sourceFixture(page: Page, fail = false) {
   let initialized = false;
   let failing = fail;
   let fetches = 0;
+  let discoverCount = 0;
+  const chapter = { id: 20002, name: "A chapter ready to read", chapterNumber: 1, sourceOrder: 1, isRead: false, isBookmarked: false, isDownloaded: false, scanlator: "Source", uploadDate: "2026-10-25" };
   await page.addInitScript(() => localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { mockMode: false, serverBaseUrl: "http://127.0.0.1:45679", connectionStatus: "connected" } })));
   await page.route("**/api/graphql", async (route) => {
     const { query, variables = {}, operationName } = route.request().postDataJSON();
@@ -12,20 +14,23 @@ async function sourceFixture(page: Page, fail = false) {
     let data: unknown;
     if (name === "GetMangaDetails") {
       const base = await mockSdk.GetMangaDetails({ id: 10002 });
-      data = { manga: { ...base.manga, initialized, title: "Newly discovered story", status: initialized ? "ONGOING" : "UNKNOWN", author: initialized ? "A story author" : null, description: initialized ? "A complete description fetched from the source." : null, genre: initialized ? ["Adventure"] : [] } };
+      data = { manga: { ...base.manga, initialized, title: "Newly discovered story", status: initialized ? "ONGOING" : "UNKNOWN", author: initialized ? "A story author" : null, description: initialized ? "A complete description fetched from the source." : null, genre: initialized ? ["Adventure"] : [], chapters: { nodes: discoverCount ? [chapter] : [] } } };
     } else if (name === "FetchMangaDetails") {
       fetches++;
       if (failing) return route.fulfill({ status: 503, json: { errors: [{ message: "Source temporarily unavailable" }] } });
       initialized = true;
       data = { fetchManga: { manga: { id: 10002, initialized } } };
-    } else if (name === "FetchChapters") data = { fetchChapters: { chapters: [{ id: 20002, name: "A chapter ready to read", chapterNumber: 1, sourceOrder: 1, isRead: false, isBookmarked: false, isDownloaded: false, scanlator: "Source", uploadDate: "2026-10-25" }] } };
+    } else if (name === "FetchChapters") {
+      discoverCount++;
+      data = { fetchChapters: { chapters: [{ id: chapter.id }] } };
+    }
     else {
       const method = (mockSdk as unknown as Record<string, (args: unknown) => Promise<unknown>>)[name];
       data = method ? await method(variables) : { __typename: "Query" };
     }
     await route.fulfill({ json: { data } });
   });
-  return { fetches: () => fetches, recover: () => { failing = false; } };
+  return { fetches: () => fetches, discoveries: () => discoverCount, recover: () => { failing = false; } };
 }
 
 test("a new source title loads its author, description and status without blocking chapters", async ({ page }) => {
@@ -39,7 +44,9 @@ test("a new source title loads its author, description and status without blocki
   expect(source.fetches()).toBe(1);
   await page.reload();
   await expect(page.getByText("A story author", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^A chapter ready to read/ })).toBeVisible();
   expect(source.fetches()).toBe(1);
+  expect(source.discoveries()).toBe(1);
 });
 
 test("detail-fetch failure leaves chapters available and offers a working retry", async ({ page }) => {

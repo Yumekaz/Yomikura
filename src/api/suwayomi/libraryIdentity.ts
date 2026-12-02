@@ -1,10 +1,9 @@
 import { validateServerBaseUrl } from "../../config/server";
 import { libraryFetch } from "./desktopAuth";
+import { YomikuraCreateLibraryIdentityDocument, YomikuraLibraryIdentityDocument } from "../graphql/generated/graphql";
 
 export const LIBRARY_MARKER = "yomikura.library.identity.v1";
 export type LibraryIdentity = { marker: string };
-const QUERY = 'query YomikuraLibraryIdentity { metas(condition: { key: "yomikura.library.identity.v1" }, first: 2) { nodes { key value } } }';
-const WRITE = 'mutation YomikuraCreateLibraryIdentity($value: String!) { setGlobalMeta(input: { meta: { key: "yomikura.library.identity.v1", value: $value } }) { meta { key value } } }';
 export const validLibraryMarker = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
 
 async function request(server: string, query: string, variables?: unknown) {
@@ -19,7 +18,7 @@ async function request(server: string, query: string, variables?: unknown) {
   return result.data;
 }
 export async function readLibraryIdentity(server: string): Promise<LibraryIdentity | undefined> {
-  const result = await request(server, QUERY);
+  const result = await request(server, YomikuraLibraryIdentityDocument);
   const nodes = result.metas?.nodes as { key: string; value: string }[] | undefined;
   if (!Array.isArray(nodes) || nodes.length > 1 || nodes.some((node) => node.key !== LIBRARY_MARKER || !validLibraryMarker(node.value))) throw new Error("The library returned invalid identity information. Your saved copies are retained.");
   return nodes[0] ? { marker: nodes[0].value } : undefined;
@@ -28,7 +27,7 @@ export async function readLibraryIdentity(server: string): Promise<LibraryIdenti
 export async function establishLibraryIdentity(server: string): Promise<LibraryIdentity> {
   const existing = await readLibraryIdentity(server);
   if (existing) return existing;
-  await request(server, WRITE, { value: crypto.randomUUID() });
+  await request(server, YomikuraCreateLibraryIdentityDocument, { value: crypto.randomUUID() });
   const saved = await readLibraryIdentity(server);
   if (!saved) throw new Error("The library did not retain its identity. Your saved copies are unchanged.");
   return saved;
@@ -40,7 +39,7 @@ export async function verifyLibraryIdentity(server: string, expected: LibraryIde
 export async function replaceLibraryIdentity(server: string, expected: LibraryIdentity) {
   await verifyLibraryIdentity(server, expected);
   const replacement = { marker: crypto.randomUUID() };
-  await request(server, WRITE, { value: replacement.marker });
+  await request(server, YomikuraCreateLibraryIdentityDocument, { value: replacement.marker });
   await verifyLibraryIdentity(server, replacement);
   return replacement;
 }

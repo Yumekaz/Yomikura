@@ -1,0 +1,5 @@
+query YomikuraProtectedLibrary {
+  categories(first: 1) {
+    nodes { id }
+  }
+}

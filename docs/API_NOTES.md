@@ -2,7 +2,7 @@
 
 This document contains notes on the Suwayomi Server GraphQL schema and API surface, discovered during Phase 3 of the Yomikura project. 
 
-Because we strictly avoid hallucinating API queries, these notes are based on direct introspection of the bundled Suwayomi server API. Yomikura 1.0.10 upgrades the desktop server to `v2.3.2243` and hardens desktop storage lifecycle handling.
+The checked-in contracts come from direct introspection of the tested Suwayomi servers.
 
 ## Discovered Schema Information
 
@@ -14,7 +14,9 @@ Because we strictly avoid hallucinating API queries, these notes are based on di
 
 The checked-in schemas come from checksum-verified Suwayomi v2.3.2243 and v2.4.2373 servers running disposable loopback libraries. `pnpm codegen` uses the v2.4.2373 snapshot, so generation works with a stopped server.
 
-Run `node scripts/verify-suwayomi-contract.mjs --pinned` to validate the checked-in operation documents against both snapshots. The installer check also validates those documents against the running managed server. Validation covers operation arguments, nested fields, fragments and input types. Settings shows the server version even when the older server lacks its optional platform details.
+The minimum supported GraphQL baseline for existing servers is Suwayomi v2.3.2243. The managed Windows installer uses the pinned v2.4.2373 runtime. Use the managed version or a current compatible Suwayomi release for new setups. The older baseline omits platform details in Settings. Conditional progress writes require a runtime that exposes the corresponding input field.
+
+Run `node scripts/verify-suwayomi-contract.mjs --pinned` to validate both snapshots. The Windows build also checks the running managed server. The same documents cover backup uploads, library identity, recovery matching, progress capability detection, chapter discovery, and the protected library connection probe. Validation checks argument types, nested fields and fragments. Generate the SDK after changing a request document.
 
 Before updating the managed pin, verify the candidate against a populated Local library in both directions. An installed candidate that preserves a chapter file path and source order can keep using the matching saved pages and progress after its display metadata changes. Older records without a confirmed Local path still need the original chapter metadata to match before pending writes can replay.
 

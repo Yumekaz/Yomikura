@@ -80,9 +80,6 @@ importers:
       '@graphql-codegen/cli':
         specifier: ^7.0.0
         version: 7.0.0(@types/node@25.8.0)(graphql@16.14.0)(typescript@5.9.3)
-      '@graphql-codegen/typescript':
-        specifier: ^6.0.1
-        version: 6.0.1(graphql@16.14.0)
       '@graphql-codegen/typescript-graphql-request':
         specifier: ^7.0.1
         version: 7.0.1(graphql-request@7.4.0(graphql@16.14.0))(graphql-tag@2.12.6(graphql@16.14.0))(graphql@16.14.0)

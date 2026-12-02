@@ -20,6 +20,9 @@ interface LibraryFiltersProps {
   onManageCategories: () => void;
   isSelectMode?: boolean;
   selectedCount?: number;
+  hiddenSelectionCount?: number;
+  allVisibleSelected?: boolean;
+  hasVisibleBooks?: boolean;
   onSelectAll?: () => void;
   onCancelSelect?: () => void;
   onStartSelect?: () => void;
@@ -30,12 +33,12 @@ interface LibraryFiltersProps {
   onSortModeChange: (mode: LibrarySortMode) => void;
   onSortDirectionChange: (descending: boolean) => void;
 }
-export function LibraryFilters({ filterChoices, onFilterChoicesChange, perCategorySort, onPerCategorySortChange, downloadCounts = {}, serverAvailable = true, categories, activeCategoryId, onCategorySelect, onManageCategories, isSelectMode, selectedCount, onSelectAll, onCancelSelect, onStartSelect, viewMode, sortMode, sortDescending, onViewModeChange, onSortModeChange, onSortDirectionChange }: LibraryFiltersProps) {
+export function LibraryFilters({ filterChoices, onFilterChoicesChange, perCategorySort, onPerCategorySortChange, downloadCounts = {}, serverAvailable = true, categories, activeCategoryId, onCategorySelect, onManageCategories, isSelectMode, selectedCount, hiddenSelectionCount, allVisibleSelected, hasVisibleBooks, onSelectAll, onCancelSelect, onStartSelect, viewMode, sortMode, sortDescending, onViewModeChange, onSortModeChange, onSortDirectionChange }: LibraryFiltersProps) {
   const { t } = useTranslation();
-  if (isSelectMode) return <div className="yomi-selection-bar">
+  if (isSelectMode) return <div className="yomi-selection-bar flex-wrap">
     <button className="yomi-icon-button" onClick={onCancelSelect} aria-label="Cancel selection"><X /></button>
-    <strong>{selectedCount} selected</strong>
-    <div className="ml-auto flex gap-2"><button className="yomi-button yomi-button-secondary" onClick={onSelectAll}>Select All</button><button className="yomi-button yomi-button-primary" onClick={onCancelSelect}>Done</button></div>
+    <div><strong role="status">{selectedCount} selected{hiddenSelectionCount ? ` · ${hiddenSelectionCount} hidden and excluded from actions` : ""}</strong><p className="mt-1 text-xs text-slate-400">Shift-click or press Shift+Space to select a range.</p></div>
+    <div className="ml-auto flex gap-2"><button className="yomi-button yomi-button-secondary" onClick={onSelectAll} disabled={!hasVisibleBooks}>{allVisibleSelected ? "Deselect visible" : "Select visible"}</button><button className="yomi-button yomi-button-primary" onClick={onCancelSelect}>Done</button></div>
   </div>;
 
   const smartCategories = [

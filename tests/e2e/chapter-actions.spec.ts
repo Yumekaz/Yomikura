@@ -3,9 +3,10 @@ import { expect, test } from "@playwright/test";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 import { chapterConnection } from "./fixtures/chapterConnection";
 
-test("bookmark and mark-unread refresh the source chapter list and saved copy", async ({ page }) => {
+test("bookmark and mark-unread update the stored chapter list and saved copy", async ({ page }) => {
   const backend = "http://127.0.0.1:45679";
   const chapter = { id: 20002, name: "Chapter action fixture", chapterNumber: 1, isRead: true, isBookmarked: false, isDownloaded: false, lastPageRead: 2, uploadDate: String(Date.now()), scanlator: null };
+  let sourceRefreshes = 0;
   await page.addInitScript(({ backend }) => localStorage.setItem("yomikura-settings", JSON.stringify({ state: { serverBaseUrl: backend, mockMode: false, connectionStatus: "connected" }, version: 0 })), { backend });
   await page.route("https://images.unsplash.com/**", (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="48"/>' }));
   await page.route("**/api/graphql", async (route) => {
@@ -17,7 +18,10 @@ test("bookmark and mark-unread refresh the source chapter list and saved copy", 
     else if (name === "GetMangaDetails") {
       const result = await mockSdk.GetMangaDetails({ id: 10002 });
       data = { manga: { ...result.manga, chapters: { nodes: [{ ...chapter, pageCount: 3 }] } } };
-    } else if (name === "FetchChapters") data = { fetchChapters: { chapters: [{ ...chapter }] } };
+    } else if (name === "FetchChapters") {
+      sourceRefreshes++;
+      data = { fetchChapters: { chapters: [{ id: chapter.id }] } };
+    }
     else if (name === "UpdateChapterProgress") {
       Object.assign(chapter, variables.input.patch);
       data = { updateChapter: { chapter: { ...chapter } } };
@@ -84,4 +88,5 @@ test("bookmark and mark-unread refresh the source chapter list and saved copy", 
     } finally { db.close(); }
   }, { backend });
   expect(demoCopy).toMatchObject({ isRead: true, lastPageRead: 2 });
+  expect(sourceRefreshes).toBe(0);
 });

@@ -1,0 +1,5 @@
+query ProgressUpdateCapability {
+  __type(name: "UpdateChapterInput") {
+    inputFields { name }
+  }
+}

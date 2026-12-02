@@ -8,8 +8,7 @@ export class GraphqlError extends Error {
     this.name = "GraphqlError";
   }
 }
-/** Generated documents are strings. Avoid shipping an AST parser for each library request. */
-export const gql = (parts: TemplateStringsArray, ...values: string[]) => parts.reduce((text, part, index) => text + part + (values[index] ?? ""), "");
+export { gql } from "./document";
 export class LibraryGraphqlTransport {
   private libraryMarker?: string;
   private options: Omit<GraphqlOptions, "libraryId">;

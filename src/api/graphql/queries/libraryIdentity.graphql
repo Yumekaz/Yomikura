@@ -1,0 +1,11 @@
+query YomikuraLibraryIdentity {
+  metas(condition: { key: "yomikura.library.identity.v1" }, first: 2) {
+    nodes { key value }
+  }
+}
+
+mutation YomikuraCreateLibraryIdentity($value: String!) {
+  setGlobalMeta(input: { meta: { key: "yomikura.library.identity.v1", value: $value } }) {
+    meta { key value }
+  }
+}

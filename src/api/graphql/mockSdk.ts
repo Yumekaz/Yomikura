@@ -159,6 +159,13 @@ const mockImpl: any = {
     const { chapters } = await mockImpl.GetMigrationChapters({ mangaId });
     return { chapters };
   },
+  async FetchChapters({ input }: any) {
+    const { chapters } = await mockImpl.GetMigrationChapters({ mangaId: input.mangaId });
+    return { fetchChapters: { chapters: chapters.nodes } };
+  },
+  async ProgressUpdateCapability() {
+    return { __type: { inputFields: [] } };
+  },
   async RefreshMigrationTarget({ input }: any) {
     const { chapters } = await mockImpl.GetMigrationChapters({ mangaId: input.id });
     return { fetchMangaAndChapters: { manga: { id: input.id }, chapters: chapters.nodes.map(({ id }: any) => ({ id })) } };

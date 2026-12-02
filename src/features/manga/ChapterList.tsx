@@ -12,6 +12,7 @@ import { progressBackend } from "../../api/suwayomi/backendIdentity";
 import { writeChapterProgress } from "../../api/suwayomi/progressSync";
 import { getProgressHeads } from "../../api/suwayomi/progressStorage";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
+import { rangeKey, useRangeSelection } from "../../hooks/useRangeSelection";
 import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
 import { normalizeChapterPolicy, selectChapters, type ChapterFilter } from "./chapterPolicy";
 import { ChapterRowFrame } from "./ChapterRowFrame";
@@ -45,7 +46,6 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
   const keepsLocalCopy = isTauri() || mockMode;
   const { activeDownloads, cachedChapterIds, downloadChapter, retryDownload, cancelDownload, deleteChapter } = useDownloadStore();
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [selecting, setSelecting] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
 
@@ -53,7 +53,7 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
   const policy = normalizeChapterPolicy(backend && mangaId !== undefined ? chapterPolicies[mangaReaderSettingsKey(backend, mangaId)] : undefined);
   if (experience.downloadedOnly) policy.filter = "downloaded";
   const { filter, scanlator } = policy;
-  const changePolicy = (patch: Partial<typeof policy>) => { if (patch.filter !== undefined && experience.downloadedOnly) updateExperience({ downloadedOnly: false }); if (backend && mangaId !== undefined) setChapterPolicy(mangaId, { ...policy, ...patch }, backend); setSelected(new Set()); setSelecting(false); };
+  const changePolicy = (patch: Partial<typeof policy>) => { if (patch.filter !== undefined && experience.downloadedOnly) updateExperience({ downloadedOnly: false }); if (backend && mangaId !== undefined) setChapterPolicy(mangaId, { ...policy, ...patch }, backend); };
   const localProgress = useQuery({ queryKey: ["progress-local", backend?.key], queryFn: () => getProgressHeads(backend!), enabled: !!backend, retry: false });
   const sortedChapters = useMemo(() => chapters.map((chapter) => {
     const saved = localProgress.data?.find((head) => head.chapter.chapterId === Number(chapter.id) && head.chapter.mangaId === mangaId
@@ -77,22 +77,14 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
       return true;
     });
   }, [cachedChapterIds, policy.sort, policy.descending, filter, query, scanlator, sortedChapters]);
-  const visibleIds = new Set(visibleChapters.map((chapter) => Number(chapter.id)));
-  const visibleSelection = [...visibleIds].filter((id) => selected.has(id));
+  const visibleIds = useMemo(() => [...new Set(visibleChapters.map((chapter) => Number(chapter.id)))], [visibleChapters]);
+  const { selected, visible: visibleSelection, allVisible, toggle, toggleVisible, remove, clear } = useRangeSelection(visibleIds,
+    JSON.stringify([query, filter, scanlator, policy.sort, policy.descending]));
   const hiddenSelectionCount = selected.size - visibleSelection.length;
-  const allVisibleSelected = visibleIds.size > 0 && visibleIds.size === visibleSelection.length;
-
-  const toggleSelected = (chapterId: number) => setSelected((current) => {
-    const next = new Set(current);
-    if (next.has(chapterId)) next.delete(chapterId); else next.add(chapterId);
-    return next;
-  });
 
   const clearApplied = (ids: number[]) => {
-    const remaining = new Set(selected);
-    for (const id of ids) remaining.delete(id);
-    setSelected(remaining);
-    if (!remaining.size) setSelecting(false);
+    remove(ids);
+    if (selected.size === ids.filter((id) => selected.has(id)).length) setSelecting(false);
   };
 
   const updateSelected = async (patch: { isRead?: boolean; isBookmarked?: boolean; lastPageRead?: number }, ids = visibleSelection) => {
@@ -150,16 +142,11 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h3 className="text-lg font-semibold text-slate-100">{chapters.length} {chapters.length === 1 ? "Chapter" : "Chapters"}</h3>{missingCount > 0 && <p className="mt-1 text-xs text-amber-300">{missingCount} possible missing chapter{missingCount === 1 ? "" : "s"} detected</p>}</div>
           {selecting ? <div className="flex items-center gap-2" role="group" aria-label="Chapter selection">
-            <button type="button" disabled={bulkBusy || !visibleIds.size} className="yomi-button yomi-button-secondary" onClick={() => setSelected((current) => {
-              const next = new Set(current);
-              for (const id of visibleIds) {
-                if (allVisibleSelected) next.delete(id); else next.add(id);
-              }
-              return next;
-            })}>{allVisibleSelected ? "Deselect visible" : "Select visible"}</button>
-            <button type="button" disabled={bulkBusy} className="yomi-button yomi-button-primary" onClick={() => { setSelecting(false); setSelected(new Set()); }}>Done</button>
+            <button type="button" disabled={bulkBusy || !visibleIds.length} className="yomi-button yomi-button-secondary" onClick={toggleVisible}>{allVisible ? "Deselect visible" : "Select visible"}</button>
+            <button type="button" disabled={bulkBusy} className="yomi-button yomi-button-primary" onClick={() => { setSelecting(false); clear(); }}>Done</button>
           </div> : visibleChapters.length > 0 && <button type="button" disabled={bulkBusy} className="yomi-button yomi-button-secondary" onClick={() => setSelecting(true)}>Select chapters</button>}
         </div>
+        {selecting && <p className="text-xs text-slate-400">Shift-click or press Shift+Space to select a range.</p>}
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_170px]">
           <label className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><span className="sr-only">Search chapters</span><input className="yomi-field w-full !pl-10" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search chapters…" /></label>
           <ThemedSelect disabled={bulkBusy} className="yomi-field" aria-label="Filter chapter status" value={filter} onValueChange={(value) => changePolicy({ filter: value as ChapterFilter })}><option value="all">All chapters</option><option value="unread">Unread</option><option value="bookmarked">Bookmarked</option><option value="downloaded">Downloaded</option></ThemedSelect>
@@ -183,9 +170,9 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
           const content = <><span className={`block truncate font-medium ${chapter.isRead ? "text-slate-400" : "text-slate-200"}`}>{chapter.name}</span><span className="yomi-chapter-meta">{chapter.isRead && <span className="yomi-chapter-read"><Check aria-hidden="true" />Read</span>}{!chapter.isRead && chapterProgressLabel(chapter) && <span>{chapterProgressLabel(chapter)}</span>}<span>{formatChapterDate(chapter.uploadDate)}</span>{chapter.scanlator && <><span aria-hidden="true">·</span><span className="truncate">{chapter.scanlator}</span></>}</span></>;
           return (
             <ChapterRowFrame key={chapter.id} name={chapter.name} selected={selected.has(chapterId)} selecting={selecting} read={chapter.isRead} bookmarked={chapter.isBookmarked} busy={bulkBusy}
-              onRead={() => void updateSelected(chapter.isRead ? { isRead: false, lastPageRead: 0 } : { isRead: true }, [chapterId])} onBookmark={() => void updateSelected({ isBookmarked: !chapter.isBookmarked }, [chapterId])} onSelect={() => { if (!bulkBusy) { setSelecting(true); setSelected(new Set([chapterId])); } }}>
-              {selecting && <label className="yomi-chapter-check"><input type="checkbox" disabled={bulkBusy} checked={selected.has(chapterId)} onChange={() => toggleSelected(chapterId)} aria-label={`Select ${chapter.name}`} /><span aria-hidden="true"><Check /></span></label>}
-              {selecting ? <button type="button" disabled={bulkBusy} aria-pressed={selected.has(chapterId)} onClick={() => toggleSelected(chapterId)} className="yomi-chapter-content" aria-label={`Toggle selection for ${chapter.name}`}>{content}</button> : <Link to={`/reader/${chapter.id}`} className="yomi-chapter-content">{content}</Link>}
+              onRead={() => void updateSelected(chapter.isRead ? { isRead: false, lastPageRead: 0 } : { isRead: true }, [chapterId])} onBookmark={() => void updateSelected({ isBookmarked: !chapter.isBookmarked }, [chapterId])} onSelect={() => { if (!bulkBusy) { setSelecting(true); toggle(chapterId); } }}>
+              {selecting && <label className="yomi-chapter-check"><input type="checkbox" disabled={bulkBusy} checked={selected.has(chapterId)} onChange={(event) => toggle(chapterId, (event.nativeEvent as MouseEvent).shiftKey)} onKeyDown={(event) => { if (rangeKey(event)) toggle(chapterId, true); }} aria-label={`Select ${chapter.name}`} /><span aria-hidden="true"><Check /></span></label>}
+              {selecting ? <button type="button" disabled={bulkBusy} aria-pressed={selected.has(chapterId)} onClick={(event) => toggle(chapterId, event.shiftKey)} onKeyDown={(event) => { if (rangeKey(event)) toggle(chapterId, true); }} className="yomi-chapter-content" aria-label={`Toggle selection for ${chapter.name}`}>{content}</button> : <Link to={`/reader/${chapter.id}`} className="yomi-chapter-content">{content}</Link>}
               {!selecting && <div className="flex shrink-0 items-center gap-2">
                 {chapter.isBookmarked && <Bookmark className="h-4 w-4 fill-current text-amber-300" aria-label="Bookmarked" />}
                 {chapter.isDownloaded && <span className="grid h-8 w-8 place-items-center rounded-full bg-white/5 text-slate-400" title="Downloaded on server"><Download className="h-4 w-4" /></span>}

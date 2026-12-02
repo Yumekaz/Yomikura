@@ -1,6 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { buildClientSchema, concatAST, getIntrospectionQuery, lexicographicSortSchema, parse, printSchema, separateOperations, Source, validate } from "graphql";
+import { buildClientSchema, concatAST, getIntrospectionQuery, Kind, lexicographicSortSchema, parse, printSchema, separateOperations, Source, validate } from "graphql";
 
 export async function readSuwayomiSchema(server) {
   const response = await fetch(`${server.replace(/\/+$/, "")}/api/graphql`, {
@@ -25,6 +25,13 @@ export async function readOperations(directory) {
 }
 
 export function checkOperations(schema, document) {
+  const names = new Set();
+  for (const definition of document.definitions) {
+    if (definition.kind !== Kind.OPERATION_DEFINITION) continue;
+    const name = definition.name?.value;
+    if (!name || names.has(name)) throw new Error(`GraphQL operation names must be unique and explicit: ${name ?? "(unnamed)"}`);
+    names.add(name);
+  }
   return Object.fromEntries(Object.entries(separateOperations(document)).map(([name, operation]) => [
     name, validate(schema, operation).map(({ message }) => message),
   ]));

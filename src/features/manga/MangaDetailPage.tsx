@@ -1,7 +1,6 @@
 import { lazy, Suspense, useMemo, useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LibraryGraphqlTransport, gql } from "../../api/graphql/transport";
 import { ArrowLeft, Copy, ExternalLink, Loader2, Play, RefreshCw } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { applyCoverAccentFromImage, useCoverAccentEnabled } from "../../hooks/useCoverAccent";
@@ -28,46 +27,6 @@ import { BookBackLink } from "../../app/BookNavigation";
 import { useCustomCover } from "../../hooks/useCustomCover";
 
 const CoverActions = lazy(() => import("./CoverActions"));
-
-const FETCH_CHAPTERS_DOCUMENT = gql`
-  mutation FetchChapters($input: FetchChaptersInput!) {
-    fetchChapters(input: $input) {
-      chapters {
-        id
-        name
-        chapterNumber
-        sourceOrder
-        isRead
-        isBookmarked
-        isDownloaded
-        uploadDate
-        scanlator
-        lastPageRead
-        pageCount
-      }
-    }
-  }
-`;
-
-type ChapterNode = {
-  id: number;
-  name: string;
-  chapterNumber: number;
-  sourceOrder?: number;
-  isRead: boolean;
-  isBookmarked: boolean;
-  isDownloaded: boolean;
-  uploadDate: string | number;
-  scanlator?: string | null;
-  lastPageRead?: number;
-  pageCount?: number;
-};
-
-type FetchChaptersResponse = {
-  fetchChapters?: {
-    chapters: ChapterNode[];
-  } | null;
-};
 
 export default function MangaDetailPage() {
   const { mangaId } = useParams<{ mangaId: string }>();
@@ -155,19 +114,21 @@ export default function MangaDetailPage() {
     return data?.manga;
   }, [data?.manga, isOfflineMode, offlineChapters, parsedMangaId]);
 
-  const { data: fetchedChaptersData, isLoading: chaptersLoading } = useQuery({
-    queryKey: ["manga-chapters", mangaId, serverBaseUrl, mockMode],
-    queryFn: async ({ signal }) => {
-      if (mockMode) {
-        return { fetchChapters: null };
-      }
-      const client = new LibraryGraphqlTransport(graphqlEndpoint, { signal });
-      return client.request<FetchChaptersResponse>(FETCH_CHAPTERS_DOCUMENT, {
-        input: { mangaId: parseInt(mangaId!) },
-      });
-    },
-    enabled: !!graphqlEndpoint && !!mangaId && !!manga && !isOfflineMode && !mockMode,
+  const { isLoading: chaptersLoading } = useQuery({
+    queryKey: ["manga-chapter-discovery", mangaId, serverBaseUrl],
+    // Initial discovery can fetch from the source. Later state changes read
+    // the stored chapter list, including changes triggered by download cleanup.
+    enabled: !!data?.manga && !data.manga.chapters?.nodes?.length && !isOfflineMode && !mockMode,
+    refetchOnWindowFocus: false,
+    retry: false,
     staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      const result = await sdk.FetchChapters({ input: { mangaId: parsedMangaId } }, undefined, signal);
+      if (result.fetchChapters?.chapters.length) {
+        await queryClient.invalidateQueries({ queryKey: ["manga", mangaId, serverBaseUrl, false], exact: true });
+      }
+      return result;
+    },
   });
 
   const currentCategoryIds = useMemo(() => {
@@ -194,13 +155,7 @@ export default function MangaDetailPage() {
       }));
     }
 
-    const fetchedChapters = fetchedChaptersData?.fetchChapters?.chapters ?? [];
-    const cachedChaptersFromManga = manga?.chapters?.nodes
-      ?.filter((node): node is NonNullable<typeof node> => node != null) ?? [];
-
-    const sourceChapters = fetchedChapters.length > 0 ? fetchedChapters : cachedChaptersFromManga;
-
-    return sourceChapters
+    return (manga?.chapters?.nodes ?? []).filter((node): node is NonNullable<typeof node> => node != null)
       .map((c) => ({
         id: c.id,
         name: c.name,
@@ -213,7 +168,7 @@ export default function MangaDetailPage() {
         scanlator: c.scanlator,
         lastPageRead: c.lastPageRead, pageCount: c.pageCount,
       }));
-  }, [fetchedChaptersData, manga, isOfflineMode, offlineChapters, data]);
+  }, [manga, offlineChapters, data]);
 
   const isChaptersLoading = isOfflineMode ? false : chaptersLoading;
 
@@ -254,7 +209,7 @@ export default function MangaDetailPage() {
   const sourceUrl = safeSourceUrl(data?.manga?.realUrl);
   const refreshBook = async () => {
     setRefreshing(true);
-    try { await refreshBookFromSource(sdk, parsedMangaId); await Promise.all([queryClient.invalidateQueries({ queryKey: ["manga", mangaId, serverBaseUrl, mockMode] }), queryClient.invalidateQueries({ queryKey: ["manga-chapters", mangaId, serverBaseUrl, mockMode] }), queryClient.invalidateQueries({ queryKey: ["library"] })]); notify("Book details and chapters refreshed.", "success"); }
+    try { await refreshBookFromSource(sdk, parsedMangaId); await Promise.all([queryClient.invalidateQueries({ queryKey: ["manga", mangaId, serverBaseUrl, mockMode] }), queryClient.invalidateQueries({ queryKey: ["library"] })]); notify("Book details and chapters refreshed.", "success"); }
     catch { notify("The source couldn’t refresh this book. Your saved progress is kept.", "error"); }
     finally { setRefreshing(false); }
   };
@@ -432,7 +387,7 @@ export default function MangaDetailPage() {
               />
             </div>
           ) : (
-            <ChapterList chapters={chapters} mangaTitle={manga.title} mangaId={parsedMangaId} offline={isOfflineMode} />
+            <ChapterList key={parsedMangaId} chapters={chapters} mangaTitle={manga.title} mangaId={parsedMangaId} offline={isOfflineMode} />
           )}
         </div>
 

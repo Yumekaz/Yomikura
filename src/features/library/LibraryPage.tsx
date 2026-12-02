@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, RotateCcw, Search, ServerCrash, Settings } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -24,6 +24,7 @@ import { parseHistoryTimestamp } from "../history/historyModel";
 import { isMetadataSnapshot, markMetadataSnapshot } from "../../api/suwayomi/libraryMetadata";
 import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
 import { useBookListView } from "../../app/BookNavigation";
+import { useRangeSelection } from "../../hooks/useRangeSelection";
 
 interface BulkCategorySelection {
   backend: ProgressBackend;
@@ -54,7 +55,6 @@ export default function LibraryPage() {
 
   // Bulk Select States
   const [isSelectMode, setIsSelectMode] = useState(false);
-  const [selectedMangaIds, setSelectedMangaIds] = useState<Set<string | number>>(new Set());
   const [bulkCategories, setBulkCategories] = useState<BulkCategorySelection | null>(null);
 
   useEffect(() => {
@@ -121,7 +121,7 @@ export default function LibraryPage() {
       notify("Reconnect to load your current collections before editing them.", "info");
       return;
     }
-    const ids = new Set(Array.from(selectedMangaIds, Number));
+    const ids = new Set(visibleSelection.map(Number));
     const books = libData.mangas.nodes.filter((book) => ids.has(book.id)).map((book) => ({
       id: book.id,
       title: book.title,
@@ -229,44 +229,38 @@ export default function LibraryPage() {
     return [...mangas].sort((a, b) => compareLibraryBooks(a, b, sortMode, sortDescending));
   }, [sortDescending, sortMode, mangas]);
 
-  // Bulk select handlers
-  const handleToggleSelectManga = useCallback((mangaId: string | number) => {
+  const visibleIds = useMemo(() => displayMangas.map(({ id }) => id), [displayMangas]);
+  const { selected: selectedMangaIds, visible: visibleSelection, allVisible, toggle, toggleVisible, remove, clear } = useRangeSelection(visibleIds,
+    JSON.stringify([searchQuery, activeCategoryId, filterChoices, sortMode, sortDescending]));
+
+  const handleToggleSelectManga = (mangaId: string | number, extend = false) => {
     setIsSelectMode(true);
-    setSelectedMangaIds((prev) => {
-      const copy = new Set(prev);
-      if (copy.has(mangaId)) {
-        copy.delete(mangaId);
-        if (copy.size === 0) {
-          setIsSelectMode(false);
-        }
-      } else {
-        copy.add(mangaId);
-      }
-      return copy;
-    });
-  }, []);
+    toggle(mangaId, extend);
+  };
 
-  const handleClearSelection = useCallback(() => {
+  const handleClearSelection = () => {
     setIsSelectMode(false);
-    setSelectedMangaIds(new Set());
-  }, []);
+    clear();
+  };
 
-  const handleSelectAll = useCallback(() => {
-    setSelectedMangaIds(new Set(displayMangas.map((m) => m.id)));
-  }, [displayMangas]);
+  const finishVisibleSelection = () => {
+    remove(visibleSelection);
+    if (selectedMangaIds.size === visibleSelection.length) setIsSelectMode(false);
+  };
 
   const bulkDownloadSelected = async () => {
-    const idArray = Array.from(selectedMangaIds);
-    handleClearSelection();
+    const backend = progressBackend(serverBaseUrl, mockMode);
+    finishVisibleSelection();
     
-    for (const mangaId of idArray) {
+    for (const mangaId of visibleSelection) {
+      if (!isSelectedLibrary(backend)) return;
       try {
         const details = await sdk.GetMangaDetails({ id: parseInt(String(mangaId)) });
         const nodes = details.manga?.chapters?.nodes ?? [];
         const targetChapters = nodes.filter(n => !n.isRead && !n.isDownloaded);
         
         for (const ch of targetChapters) {
-          await downloadChapter(parseInt(String(ch.id)), details.manga?.title, progressBackend(serverBaseUrl, mockMode));
+          await downloadChapter(parseInt(String(ch.id)), details.manga?.title, backend);
         }
       } catch (err) {
         console.error("Bulk download failed for manga:", mangaId, err);
@@ -277,10 +271,10 @@ export default function LibraryPage() {
   const bulkMarkReadStatus = async (isRead: boolean) => {
     const backend = progressBackend(serverBaseUrl, mockMode);
     let failed = 0;
-    const idArray = Array.from(selectedMangaIds);
-    handleClearSelection();
+    finishVisibleSelection();
     
-    for (const mangaId of idArray) {
+    for (const mangaId of visibleSelection) {
+      if (!isSelectedLibrary(backend)) return;
       try {
         const details = await sdk.GetMangaDetails({ id: parseInt(String(mangaId)) });
         const nodes = details.manga?.chapters?.nodes ?? [];
@@ -372,8 +366,11 @@ export default function LibraryPage() {
         onCategorySelect={(activeCategoryId) => setView({ activeCategoryId })}
         onManageCategories={() => isOfflineMode ? notify("Reconnect to change your collections. Your saved collections remain available.", "info") : setIsCategoryDialogOpen(true)}
         isSelectMode={isSelectMode}
-        selectedCount={selectedMangaIds.size}
-        onSelectAll={handleSelectAll}
+        selectedCount={visibleSelection.length}
+        hiddenSelectionCount={selectedMangaIds.size - visibleSelection.length}
+        allVisibleSelected={allVisible}
+        hasVisibleBooks={visibleIds.length > 0}
+        onSelectAll={toggleVisible}
         onCancelSelect={handleClearSelection}
         onStartSelect={() => setIsSelectMode(true)}
         viewMode={libraryViewMode}
@@ -411,32 +408,31 @@ export default function LibraryPage() {
       {/* Floating Batch Actions Bar */}
       {isSelectMode && (
         <div className="fixed bottom-20 inset-x-4 lg:left-72 lg:right-8 z-40 bg-ink-950/95 border border-yomi-jade/30 rounded-xl px-5 py-3.5 shadow-glow flex items-center justify-between gap-4 animate-fade-in-up backdrop-blur-md">
-          <span className="text-xs font-bold text-slate-300 hidden sm:inline">
-            Selected: {selectedMangaIds.size} titles
-          </span>
-          
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-around sm:justify-end">
+          <div className="ml-auto flex items-center gap-2 w-full sm:w-auto justify-around sm:justify-end [&_button:disabled]:opacity-50">
             <button
               onClick={bulkDownloadSelected}
+              disabled={!visibleSelection.length}
               className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
             >
               Download
             </button>
             <button
               onClick={openBulkCategories}
-              disabled={selectedMangaIds.size === 0}
+              disabled={!visibleSelection.length}
               className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
             >
               Categories
             </button>
             <button
               onClick={() => bulkMarkReadStatus(true)}
+              disabled={!visibleSelection.length}
               className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
             >
               Mark Read
             </button>
             <button
               onClick={() => bulkMarkReadStatus(false)}
+              disabled={!visibleSelection.length}
               className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
             >
               Mark Unread

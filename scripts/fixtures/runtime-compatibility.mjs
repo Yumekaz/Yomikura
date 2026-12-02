@@ -74,7 +74,12 @@ export async function verifyRuntimeCompatibility({ page, appOrigin, backend, roo
   await page.getByRole('link', { name: 'Resume', exact: true }).first().click();
   const pageSha256 = await hashDisplayedPage(page, backend, 1);
   assert.equal(pageSha256, await digestFile(original));
-  return { runtime: runtime.label, version: aboutServer.version, jarSha256: runtime.sha256, contract, pageSha256, connectedAfterOptionalFailure: true };
+  const result = { runtime: runtime.label, version: aboutServer.version, jarSha256: runtime.sha256, contract, pageSha256, connectedAfterOptionalFailure: true };
+  if (runtime.label === stockRuntime.label) {
+    const { verifyRangeSelection } = await import('./range-selection-journey.mjs');
+    result.rangeSelection = await verifyRangeSelection({ page, appOrigin, backend, rootDir, source });
+  }
+  return result;
 }
 
 export async function verifyWindowsCompatibility({ page, appOrigin, backend, rootDir, source, stockJar, patched, java }) {

@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { LibraryEmptyState } from "./LibraryEmptyState";
 import { LibraryCover } from "../../components/library/LibraryCover";
+import { rangeKey } from "../../hooks/useRangeSelection";
 
 function findScrollParent(element: HTMLElement): HTMLElement | Window {
   let current = element.parentElement;
@@ -42,7 +43,7 @@ interface LibraryGridProps {
   serverBaseUrl: string;
   isSelectMode?: boolean;
   selectedMangaIds?: Set<string | number>;
-  onToggleSelectManga?: (id: string | number) => void;
+  onToggleSelectManga?: (id: string | number, extend?: boolean) => void;
   filtered?: boolean;
   onClearFilters?: () => void;
 }
@@ -97,7 +98,7 @@ export function LibraryGrid({ mangas, serverBaseUrl, isSelectMode = false, selec
               <p>{manga.unreadCount > 0 ? `${manga.unreadCount} unread chapter${manga.unreadCount === 1 ? "" : "s"}` : manga.hasStartedReading ? "All caught up" : "Ready to read"}</p>
             </div>
           </>;
-          return isSelectMode ? <button key={manga.id} type="button" aria-label={manga.title} aria-pressed={selected} onClick={() => onToggleSelectManga?.(manga.id)} className="yomi-book">{body}</button> : <BookLink key={manga.id} aria-label={manga.title} bookId={manga.id} onContextMenu={(event) => { event.preventDefault(); onToggleSelectManga?.(manga.id); }} className="yomi-book">{body}</BookLink>;
+          return isSelectMode ? <button key={manga.id} type="button" aria-label={manga.title} aria-pressed={selected} onClick={(event) => onToggleSelectManga?.(manga.id, event.shiftKey)} onKeyDown={(event) => { if (rangeKey(event)) onToggleSelectManga?.(manga.id, true); }} className="yomi-book">{body}</button> : <BookLink key={manga.id} aria-label={manga.title} bookId={manga.id} onContextMenu={(event) => { event.preventDefault(); onToggleSelectManga?.(manga.id); }} className="yomi-book">{body}</BookLink>;
         })}
       </div>
       <div style={{ height: Math.max(0, (totalRows - endRow) * rowHeight) }} aria-hidden="true" />

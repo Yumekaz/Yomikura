@@ -9,10 +9,9 @@ const config: CodegenConfig = {
       plugins: [
         {
           add: {
-            content: "// @ts-nocheck\n/* eslint-disable */"
+            content: "/* eslint-disable */"
           }
         },
-        "typescript",
         "typescript-operations",
         "typescript-graphql-request"
       ],
@@ -20,8 +19,9 @@ const config: CodegenConfig = {
         skipTypename: false,
         withHooks: false,
         withHOC: false,
+        enumType: "native",
         withComponent: false,
-        gqlImport: '../transport#gql',
+        gqlImport: '../document#gql',
       }
     }
   }
