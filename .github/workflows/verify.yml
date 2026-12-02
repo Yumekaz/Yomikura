@@ -118,6 +118,8 @@ jobs:
           git apply ../patches/suwayomi/local-covers-on-demand.patch
           git apply --check ../patches/suwayomi/download-queue-order.patch
           git apply ../patches/suwayomi/download-queue-order.patch
+          mkdir -p server/src/test/kotlin/suwayomi/tachidesk/queuefixture
+          cp ../scripts/fixtures/QueueFixtureMain.kt server/src/test/kotlin/suwayomi/tachidesk/queuefixture/
           ./gradlew :server:test --tests '*LocalChapterComicInfoTest' --tests '*EpubArchivePathTest' :server:shadowJar --stacktrace
       - name: Record the JAR and its provenance
         run: |
@@ -138,6 +140,19 @@ jobs:
         with:
           name: local-metadata-runtime
           path: .cache/local-metadata-runtime/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+      - name: Package the loopback download source separately for verification
+        run: |
+          mkdir -p .cache/queue-fixture
+          jar --create --file .cache/queue-fixture/queue-fixture.jar \
+            -C upstream/server/build/classes/kotlin/test suwayomi/tachidesk/queuefixture
+          sha256sum .cache/queue-fixture/queue-fixture.jar | cut -d' ' -f1 > .cache/queue-fixture/queue-fixture.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-queue-fixture
+          path: .cache/queue-fixture/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
