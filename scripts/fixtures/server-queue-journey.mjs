@@ -48,7 +48,7 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
   imageServer.listen(0, '127.0.0.1');
   await listening;
   const imageOrigin = 'http://127.0.0.1:' + imageServer.address().port;
-  async function run(jar, expectOrder, useUi) {
+  async function run() {
     const root = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'server-queue-'));
     const reserved = reservePort().listen(0, '127.0.0.1');
     await once(reserved, 'listening');
@@ -60,9 +60,9 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
       await mkdir(path.join(root, 'settings'));
       await writeFile(path.join(root, 'settings', 'migrations.xml'), '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd"><properties><entry key="version">3</entry></properties>');
     } else if (webRoot) await cp(webRoot, path.join(root, 'webUI'), { recursive: true });
-    const log = createWriteStream(path.join(evidenceDir, expectOrder ? 'queue-patched.log' : 'queue-stock.log'));
+    const log = createWriteStream(path.join(evidenceDir, 'queue-patched.log'));
     let worker, spawnError;
-    const start = async () => {
+    const start = async (jar = runtime.jar) => {
       spawnError = undefined;
       const config = { rootDir: root, port, ip: '127.0.0.1', initialOpenInBrowserEnabled: false,
         webUIEnabled: !desktop, webUIFlavor: 'CUSTOM', kcefEnabled: false, systemTrayEnabled: false };
@@ -100,21 +100,15 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
       const before = activeQueue.map(({ chapter }) => chapter.id);
       const reordered = before.slice();
       reordered.splice(-2, 2, promoted.id, earlier);
-      let hadFocus;
-      if (useUi) {
-        await connectToQueue(page, appOrigin, backend, desktop);
-        await page.goto(url);
-        const move = page.getByRole('button', { name: 'Move up ' + promoted.name, exact: true });
-        await expect(move).toBeEnabled({ timeout: 30000 });
-        await expect(page.getByRole('button', { name: 'Move up ' + activeQueue[1].chapter.name, exact: true })).toHaveAttribute('aria-disabled', 'true');
-        await move.focus();
-        await page.keyboard.press('Enter');
-        await expect(page.getByText('Download moved up.', { exact: true })).toBeVisible();
-        await expect(move).toBeFocused();
-        hadFocus = true;
-      } else {
-        await query('mutation($id:Int!){reorderChapterDownload(input:{chapterId:$id,to:22}){downloadStatus{state}}}', { id: promoted.id });
-      }
+      await connectToQueue(page, appOrigin, backend, desktop);
+      await page.goto(url);
+      const move = page.getByRole('button', { name: 'Move up ' + promoted.name, exact: true });
+      await expect(move).toBeEnabled({ timeout: 30000 });
+      await expect(page.getByRole('button', { name: 'Move up ' + activeQueue[1].chapter.name, exact: true })).toHaveAttribute('aria-disabled', 'true');
+      await move.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByText('Download moved up.', { exact: true })).toBeVisible();
+      await expect(move).toBeFocused();
       const moved = await readQueue();
       assert.deepEqual(moved.map(({ chapter }) => chapter.id), reordered);
       assert.deepEqual([moved[0].state, moved[0].chapter.id], ['DOWNLOADING', active]);
@@ -124,29 +118,33 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
       // The queue save is asynchronous. Check the persisted membership/order
       // before ending the exact server process holding the fixture transfer.
       const prefs = path.join(root, 'settings', 'suwayomi.tachidesk.manga.impl.download.DownloadManager.xml');
-      if (expectOrder) await waitForFixture('persisted download ordering', async () => (await readFile(prefs, 'utf8')).includes(reordered.join(',')));
-      await stopSuwayomi(worker);
-      await start();
-      const restored = await waitForFixture('restored download queue', async () => {
+      await waitForFixture('persisted download ordering', async () => (await readFile(prefs, 'utf8')).includes(reordered.join(',')));
+      const restoredIds = async () => (await waitForFixture('restored download queue', async () => {
         const rows = await readQueue();
         return rows.length === 24 && rows;
-      }, 45000);
-      assert.deepEqual(restored.map(({ chapter }) => chapter.id), expectOrder ? reordered : before);
-      if (useUi) {
-        await page.reload();
-        const names = page.getByRole('region', { name: 'Server queue' }).getByRole('button', { name: /^Move up Queue Chapter/ });
-        await expect(names.nth(22)).toHaveAttribute('aria-label', 'Move up ' + promoted.name, { timeout: 30000 });
-      }
-      return { length: before.length, before, reordered, restored: restored.map(({ chapter }) => chapter.id),
-        activeDownloadPreserved: true, keyboardFocusRetained: hadFocus };
+      }, 45000)).map(({ chapter }) => chapter.id);
+      await stopSuwayomi(worker);
+      await start();
+      const restored = await restoredIds();
+      assert.deepEqual(restored, reordered);
+      await page.reload();
+      const names = page.getByRole('region', { name: 'Server queue' }).getByRole('button', { name: /^Move up Queue Chapter/ });
+      await expect(names.nth(reordered.indexOf(promoted.id))).toHaveAttribute('aria-label', 'Move up ' + promoted.name, { timeout: 30000 });
+
+      // Reopen the same saved membership with the official runtime. The
+      // separate ordering record should not affect stock Suwayomi's restore.
+      await stopSuwayomi(worker);
+      await start(stockJar);
+      const stockRestored = await restoredIds();
+      assert.deepEqual(stockRestored, before);
+      return { length: before.length, before, reordered, restored, stockRestored,
+        activeDownloadPreserved: true, keyboardFocusRetained: true };
     } finally {
       try { await stopSuwayomi(worker); } finally { log.end(); }
     }
   }
   try {
-    const patched = await run(runtime.jar, true, true);
-    const stock = await run(stockJar, false, false);
-    const result = { patched, stock, runtimeSha256: runtime.sha256, fixtureSha256: await digestFile(sourceJar) };
+    const result = { ...await run(), runtimeSha256: runtime.sha256, fixtureSha256: await digestFile(sourceJar) };
     console.log('Server queue journey ' + JSON.stringify(result));
     return result;
   } finally { await stopFixtureServer(imageServer); }
