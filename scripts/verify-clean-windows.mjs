@@ -37,9 +37,9 @@ for (const name of Object.keys(env)) if (/^(?:path|java_home|jdk_home|jre_home|j
 env.PATH = [path.join(process.env.SystemRoot, 'System32'), process.env.SystemRoot].join(';');
 let app, browser, page, executable, feed, occupiedPort;
 
-async function ps(script, variables = {}) {
+async function ps(script, variables = {}, timeout = 120000) {
   return (await exec('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    env: { ...process.env, ...variables }, windowsHide: true, timeout: 120000,
+    env: { ...process.env, ...variables }, windowsHide: true, timeout,
   })).stdout.trim();
 }
 
@@ -474,7 +474,11 @@ async function verifyInstalledJourney() {
   }
   if (patched) report.patchedRuntime = { upstream: patched.upstream, sha256: patched.sha256, patchSha256: patched.patchSha256,
     opdsPatchSha256: patched.opdsPatchSha256, coversPatchSha256: patched.coversPatchSha256 };
-  if (interruptedSetup) {
+  const startupJourney = process.env.YOMIKURA_WINDOWS_RECOVERY === 'startup';
+  if (startupJourney) {
+    const { verifyWindowsStartup } = await import('./fixtures/windows-startup-journey.mjs');
+    report.startup = await verifyWindowsStartup({ page, appOrigin: desktopOrigin, serverData, pidFile, ps });
+  } else if (interruptedSetup) {
     const { verifyInterruptedRuntimeSetup } = await import('./fixtures/interrupted-runtime-setup.mjs');
     report.runtimeInterruption = await verifyInterruptedRuntimeSetup({ page, setup, rootDir: serverData, pidFile, runtime: patched });
   } else {
@@ -504,6 +508,20 @@ async function verifyInstalledJourney() {
 
   if (interruptedSetup) {
     await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
+    await closeWindow();
+    return;
+  }
+  if (startupJourney) {
+    await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
+    await closeWindow();
+    return;
+  }
+  if (libraryJourney === 'history-and-queue') {
+    const { verifyHistorySearch } = await import('./fixtures/history-search-journey.mjs');
+    const { verifyServerQueue } = await import('./fixtures/server-queue-journey.mjs');
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
+    report.historySearch = await verifyHistorySearch(fixture);
+    report.serverQueue = await verifyServerQueue({ ...fixture, java: liveJava, evidenceDir: root, stockJar: jar });
     await closeWindow();
     return;
   }

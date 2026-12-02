@@ -28,9 +28,9 @@ on:
         type: boolean
         default: false
       windows_recovery:
-        description: Extend the installed Windows journey with settings recovery or tray shutdown checks
+        description: Extend the installed Windows journey with settings recovery, tray shutdown, or startup checks
         type: choice
-        options: ['off', settings, tray]
+        options: ['off', settings, tray, startup]
         default: 'off'
       web_upgrade:
         description: Verify two-tab upgrade and rollback from the released web ZIP to hosted_web_run
@@ -55,7 +55,7 @@ on:
       library_journey:
         description: Verify a library or reader workflow on packages from clean_windows_run
         type: choice
-        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care]
+        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue]
         default: 'off'
       patched_runtime_run:
         description: Verify using a previously tested Suwayomi patch artifact from this workflow
@@ -88,7 +88,7 @@ jobs:
     name: Build and test the Suwayomi patches
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && inputs.clean_windows_run && !inputs.patched_runtime_run &&
-      contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey) }}
+      contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue"]'), inputs.library_journey) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -578,13 +578,13 @@ jobs:
           retention-days: 14
 
   clean-setup-windows:
-    name: ${{ inputs.windows_rollback && 'Windows downgrade and recovery' || inputs.windows_stale_shell && 'Windows upgrade with a stale shell' || (inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in') || (inputs.windows_recovery == 'settings' && 'Installed Windows settings recovery') || (inputs.windows_recovery == 'tray' && 'Installed Windows tray shutdown') || 'Clean Windows setup and first chapter' }}
+    name: ${{ inputs.windows_rollback && 'Windows downgrade and recovery' || inputs.windows_stale_shell && 'Windows upgrade with a stale shell' || (inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in') || (inputs.windows_recovery == 'settings' && 'Installed Windows settings recovery') || (inputs.windows_recovery == 'tray' && 'Installed Windows tray shutdown') || (inputs.windows_recovery == 'startup' && 'Installed Windows startup and recovery') || 'Clean Windows setup and first chapter' }}
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
-      (!contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey) ||
+      (!contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue"]'), inputs.library_journey) ||
       needs.patched-suwayomi.result == 'success' || inputs.patched_runtime_run) && (inputs.clean_windows_run ||
       ((inputs.release_journey || inputs.windows_stale_shell || inputs.windows_rollback || inputs.windows_recovery == 'settings' ||
-      inputs.windows_recovery == 'tray' || inputs.mihon_migration == 'verify') &&
+      inputs.windows_recovery == 'tray' || inputs.windows_recovery == 'startup' || inputs.mihon_migration == 'verify') &&
       needs.desktop-installer-windows.result == 'success' &&
       (inputs.mihon_migration != 'verify' || inputs.mihon_fixture_run || needs.mihon-backup.result == 'success'))) }}
     needs: [desktop-installer-windows, mihon-backup, patched-suwayomi]
@@ -625,7 +625,7 @@ jobs:
           run-id: ${{ inputs.clean_windows_run || github.run_id }}
           github-token: ${{ github.token }}
       - name: Verify the source run for the patched runtime
-        if: inputs.patched_runtime_run && contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey)
+        if: inputs.patched_runtime_run && contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue"]'), inputs.library_journey)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -633,10 +633,17 @@ jobs:
           SOURCE_RUN: ${{ inputs.patched_runtime_run }}
         run: ./scripts/verify-installer-source.ps1 -PatchedRuntime
       - uses: actions/download-artifact@v4
-        if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey)
+        if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue"]'), inputs.library_journey)
         with:
           name: local-metadata-runtime
           path: ${{ runner.temp }}/local-metadata-runtime
+          run-id: ${{ inputs.patched_runtime_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: inputs.library_journey == 'history-and-queue'
+        with:
+          name: local-queue-fixture
+          path: ${{ runner.temp }}/local-queue-fixture
           run-id: ${{ inputs.patched_runtime_run || github.run_id }}
           github-token: ${{ github.token }}
       - uses: dtolnay/rust-toolchain@stable
@@ -743,7 +750,7 @@ jobs:
     name: Candidate self-hosted web package
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
-      (!contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey) ||
+      (!contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue"]'), inputs.library_journey) ||
       needs.patched-suwayomi.result == 'success' || inputs.patched_runtime_run) &&
       inputs.library_journey != 'runtime-interruption' &&
       (inputs.release_journey || inputs.mihon_migration == 'verify' || (inputs.library_journey && inputs.library_journey != 'off')) &&
@@ -796,7 +803,7 @@ jobs:
           YOMIKURA_TESTED_COMMIT: ${{ steps.web-source.outputs.commit }}
         run: node scripts/prepare-candidate-web.mjs
       - name: Verify the source run for the patched runtime
-        if: inputs.patched_runtime_run && contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey)
+        if: inputs.patched_runtime_run && contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue"]'), inputs.library_journey)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -804,10 +811,17 @@ jobs:
           SOURCE_RUN: ${{ inputs.patched_runtime_run }}
         run: ./scripts/verify-installer-source.ps1 -PatchedRuntime
       - uses: actions/download-artifact@v4
-        if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey)
+        if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue"]'), inputs.library_journey)
         with:
           name: local-metadata-runtime
           path: ${{ runner.temp }}/local-metadata-runtime
+          run-id: ${{ inputs.patched_runtime_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: inputs.library_journey == 'history-and-queue'
+        with:
+          name: local-queue-fixture
+          path: ${{ runner.temp }}/local-queue-fixture
           run-id: ${{ inputs.patched_runtime_run || github.run_id }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
@@ -844,6 +858,7 @@ jobs:
             .cache/web-guide-live/**/failure.txt
             .cache/web-guide-live/**/failed-dom.txt
             .cache/web-guide-live/**/server.log
+            .cache/web-guide-live/**/queue-*.log
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
