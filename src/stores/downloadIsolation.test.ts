@@ -96,6 +96,40 @@ describe("download backend ownership", () => {
     expect((await saved(neighbor))?.cachedUrls[0]).toBe(neighborPage);
   });
 
+  it("does not recreate a completed download removed from another tab during repair", async () => {
+    const owner = identifyLibrary();
+    await store.getState().downloadChapter(12, undefined, owner);
+    await vi.waitFor(async () => expect((await saved())?.downloadCheckpoint).toBeDefined());
+    const original = (await saved())!;
+    objects.delete(original.cachedUrls[0]);
+    const held = holdNative();
+    await store.getState().repairChapter(12, undefined, owner);
+    await held.entered;
+    await cache.deleteCachedChapter(owner.serverBaseUrl, 12);
+    held.release();
+    await vi.waitFor(async () => expect((await cache.getDownloadJobs(owner.serverBaseUrl))[0]).toMatchObject({
+      status: "failed", error: expect.stringContaining("saved chapter changed during repair"),
+    }));
+    expect(await saved()).toBeNull();
+  });
+
+  it("keeps saved pages from an earlier library when the same address now has a different marker", async () => {
+    const earlier = identifyLibrary();
+    await store.getState().downloadChapter(12, undefined, earlier);
+    await vi.waitFor(async () => expect((await saved())?.downloadCheckpoint).toBeDefined());
+    const original = (await saved())!;
+    const current = identifyLibrary(earlier.serverBaseUrl, "22222222-2222-4222-8222-222222222222");
+    mocks.invoke.mockClear();
+    await store.getState().repairChapter(12, undefined, current);
+    await vi.waitFor(async () => expect((await cache.getDownloadJobs(current.serverBaseUrl))[0]).toMatchObject({
+      status: "failed", error: expect.stringContaining("no longer saved"),
+    }));
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(await saved()).toBeNull();
+    expect(await cache.getCachedChapter(earlier.serverBaseUrl, 12, false, marker)).toEqual(original);
+    expect(original.cachedUrls.every((url) => objects.has(url))).toBe(true);
+  });
+
   it("retains verified book and chapter names for failed jobs across restart", async () => {
     mocks.invoke.mockRejectedValue(new Error("HTTP 503 fixture"));
     await store.getState().downloadChapter(12, undefined, first);
