@@ -827,6 +827,16 @@ fn spawn_backend(
     prepare_managed_storage(app_handle, &data_dir)?;
     let canonical_data_path = std::fs::canonicalize(&data_dir)
         .map_err(|error| format!("Failed to verify the managed library folder: {error}"))?;
+    // Suwayomi keeps incomplete pages under java.io.tmpdir. Give each
+    // managed library its own cache, even when they use the same sources.
+    let runtime_temp = data_dir.join("runtime-temp");
+    std::fs::create_dir_all(&runtime_temp)
+        .map_err(|error| format!("Could not prepare the library's temporary folder: {error}"))?;
+    let canonical_temp = std::fs::canonicalize(&runtime_temp)
+        .map_err(|error| format!("Could not verify the library's temporary folder: {error}"))?;
+    if canonical_temp != canonical_data_path.join("runtime-temp") || !canonical_temp.is_dir() {
+        return Err("The temporary folder must be inside the managed library.".to_string());
+    }
     let local_jar = data_dir.join(SUWAYOMI_JAR_NAME);
     let jar_path = state
         .verified_jar
@@ -864,6 +874,7 @@ fn spawn_backend(
         cmd.arg("-Djavax.net.ssl.trustStoreType=Windows-ROOT");
     }
 
+    cmd.arg(format!("-Djava.io.tmpdir={}", runtime_temp.to_string_lossy()));
     cmd.arg(format!(
         "-Dsuwayomi.tachidesk.config.server.rootDir={}",
         data_dir.to_string_lossy()

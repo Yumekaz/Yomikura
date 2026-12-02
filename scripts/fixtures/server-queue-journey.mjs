@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as reservePort } from 'node:net';
 import path from 'node:path';
@@ -11,7 +11,7 @@ import { sha256, stopFixtureServer, stopSuwayomi, waitForFixture } from './hoste
 import { digestFile, patchedSuwayomi } from './patched-suwayomi.mjs';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 
-async function connectToQueue(page, appOrigin, backend, desktop) {
+async function connectToQueue(page, appOrigin, backend, desktop, name = 'Disposable queue fixture') {
   if (!desktop) {
     await page.goto(backend + '/setup');
     await page.getByLabel('Your Suwayomi address', { exact: true }).fill(backend);
@@ -21,10 +21,18 @@ async function connectToQueue(page, appOrigin, backend, desktop) {
   }
   await page.goto(appOrigin + '/settings/connection');
   await page.getByRole('button', { name: 'Add Server Profile', exact: true }).click();
-  await page.getByLabel('Profile Name', { exact: true }).fill('Disposable queue fixture');
+  await page.getByLabel('Profile Name', { exact: true }).fill(name);
   await page.getByLabel('Server URL', { exact: true }).fill(backend);
   await page.getByRole('button', { name: 'Save Profile', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Delete Disposable queue fixture profile', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete ' + name + ' profile', exact: true })).toBeVisible();
+}
+
+async function loopbackPort() {
+  const reserved = reservePort().listen(0, '127.0.0.1');
+  await once(reserved, 'listening');
+  const port = reserved.address().port;
+  await new Promise((resolve, reject) => reserved.close((error) => error ? reject(error) : resolve()));
+  return port;
 }
 
 export async function verifyServerQueue({ page, appOrigin, source, java, desktop, webRoot, evidenceDir, stockJar }) {
@@ -57,10 +65,7 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
   const imageOrigin = 'http://127.0.0.1:' + imageServer.address().port;
   async function run() {
     const root = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'server-queue-'));
-    const reserved = reservePort().listen(0, '127.0.0.1');
-    await once(reserved, 'listening');
-    const port = reserved.address().port;
-    await new Promise((resolve, reject) => reserved.close((error) => error ? reject(error) : resolve()));
+    const port = await loopbackPort();
     const backend = 'http://127.0.0.1:' + port;
     const url = (desktop ? appOrigin : backend) + '/downloads';
     if (desktop) {
@@ -70,11 +75,13 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
     if (webRoot) await cp(webRoot, path.join(root, 'webUI'), { recursive: true });
     const log = createWriteStream(path.join(evidenceDir, 'queue-patched.log'));
     let worker, spawnError;
-    const start = async (jar = runtime.jar) => {
+    const start = async (jar = runtime.jar, dataRoot = root, selectedPort = port) => {
       spawnError = undefined;
-      const config = { rootDir: root, port, ip: '127.0.0.1', initialOpenInBrowserEnabled: false,
+      const javaTmp = path.join(dataRoot, 'java-temp');
+      await mkdir(javaTmp, { recursive: true });
+      const config = { rootDir: dataRoot, port: selectedPort, ip: '127.0.0.1', initialOpenInBrowserEnabled: false,
         webUIEnabled: !!webRoot, webUIFlavor: 'CUSTOM', kcefEnabled: false, systemTrayEnabled: false };
-      worker = spawn(java, ['-Xmx512m', '-XX:ActiveProcessorCount=2',
+      worker = spawn(java, ['-Xmx512m', '-XX:ActiveProcessorCount=2', '-Djava.io.tmpdir=' + javaTmp,
         ...Object.entries(config).map(([key, value]) => '-Dsuwayomi.tachidesk.config.server.' + key + '=' + value),
         '-Dyomikura.queue.fixture.origin=' + imageOrigin, '-cp', [jar, sourceJar].join(path.delimiter),
         'suwayomi.tachidesk.queuefixture.QueueFixtureMainKt'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -83,11 +90,44 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
       worker.once('error', (error) => { spawnError = error; });
       await waitForFixture('the disposable queue server', async () => {
         if (spawnError || worker.exitCode !== null) throw spawnError ?? new Error('The queue server exited');
-        return (await fixtureGraphql(backend, '{ aboutServer { version } }')).aboutServer.version;
+        return (await fixtureGraphql('http://127.0.0.1:' + selectedPort, '{ aboutServer { version } }')).aboutServer.version;
       }, 90000);
     };
     const query = (document, variables) => fixtureGraphql(backend, document, variables);
     const readQueue = async () => (await query('{downloadStatus{queue{position state chapter{id name chapterNumber}}}}')).downloadStatus.queue;
+
+    async function verifyCompletedFiles(address, book, originalIds) {
+      const request = (document, variables) => fixtureGraphql(address, document, variables);
+      const rows = await waitForFixture('the restored jobs to finish and clear the queue', async () => {
+        const { chapters, downloadStatus } = await request(
+          'query($id:Int!){chapters(first:30,condition:{mangaId:$id}){nodes{id isDownloaded}}downloadStatus{queue{position}}}', { id: book.id });
+        return downloadStatus.queue.length === 0 && chapters.nodes.length === originalIds.length
+          && chapters.nodes.every(({ isDownloaded }) => isDownloaded) && chapters.nodes;
+      }, 90000);
+      assert.deepEqual(rows.map(({ id }) => id).sort((a, b) => a - b), originalIds.slice().sort((a, b) => a - b));
+      // A real source failure prevents bytes from being silently fetched
+      // from the origin while checking what was actually saved to disk.
+      sourceUnavailable = true;
+      const damagedPages = [], originalPageHash = sha256(artwork);
+      let verifiedPages = 0;
+      try {
+        for (const { id } of rows) {
+          const { fetchChapterPages: { pages } } = await request(
+            'mutation($id:Int!){fetchChapterPages(input:{chapterId:$id}){pages}}', { id });
+          assert.equal(pages.length, 2, 'Both saved page locations must be present for chapter ' + id);
+          for (const pagePath of pages) {
+            const url = new URL(pagePath, address);
+            assert.equal(url.origin, address);
+            const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+            const bytes = Buffer.from(await response.arrayBuffer());
+            const hash = sha256(bytes);
+            if (response.ok && hash === originalPageHash) verifiedPages++;
+            else damagedPages.push({ chapter: id, status: response.status, bytes: bytes.length, hash });
+          }
+        }
+      } finally { sourceUnavailable = false; }
+      return { restoredAndCompleted: rows.length, verifiedPages, damagedPages, originTransfers: completed.size };
+    }
     try {
       await start();
       const { fetchSourceManga } = await query('mutation{fetchSourceManga(input:{source:"4000987",page:1,type:POPULAR}){mangas{id title}}}');
@@ -142,56 +182,63 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
       const result = { length: before.length, before, reordered, restored,
         activeDownloadPreserved: true, keyboardFocusRetained: true };
       if (stockJar) {
+        await waitForFixture('the resumed first chapter has an unfinished file on disk', async () => {
+          const cache = path.join(root, 'java-temp', 'Tachidesk', 'manga-cache');
+          const entries = await readdir(cache, { recursive: true });
+          for (const file of entries.filter((name) => name.endsWith('.tmp'))) {
+            if ((await stat(path.join(cache, file))).size === 2048) return true;
+          }
+          return false;
+        });
         await stopSuwayomi(worker);
-        // Let the official runtime drain the persisted jobs. A snapshot taken
-        // after downloads start can legitimately have fewer than 24 rows.
+        // Both runtimes start from the same stopped queue and partial file.
+        // The copy gets its own local endpoint and Java temporary directory.
+        const patchedRoot = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'patched-page-resume-'));
+        await cp(root, patchedRoot, { recursive: true });
+        const patchedPort = await loopbackPort(), patchedBackend = 'http://127.0.0.1:' + patchedPort;
         holdImages = false;
         await start(stockJar);
-        const downloaded = async () => (await query(
-          'query($id:Int!){chapters(first:30,condition:{mangaId:$id}){nodes{id isDownloaded}}}', { id: book.id })).chapters.nodes;
-        const stock = await waitForFixture('all prior jobs to finish under stock Suwayomi', async () => {
-          const rows = await downloaded();
-          return rows.length === before.length && rows.every(({ isDownloaded }) => isDownloaded) && rows;
-        }, 90000);
-        assert.deepEqual(stock.map(({ id }) => id).sort((a, b) => a - b), before.slice().sort((a, b) => a - b));
-        await waitForFixture('the stock download queue to clear', async () => (await readQueue()).length === 0);
-        console.log('Stock queue marked ' + stock.length + ' downloads complete. Origin served new pages for ' + completed.size + ' jobs.');
-        // Suwayomi can reuse a page already present when it resumes. Verify
-        // every downloaded page against the original bytes with the source down.
-        sourceUnavailable = true;
-        let verifiedPages = 0;
-        const originalPageHash = sha256(artwork);
-        try {
-          for (const { id } of stock) {
-            const { fetchChapterPages: { pages } } = await query(
-              'mutation($id:Int!){fetchChapterPages(input:{chapterId:$id}){pages}}', { id });
-            assert.equal(pages.length, 2, 'Both pages must be present after restoring chapter ' + id);
-            for (const pagePath of pages) {
-              const url = new URL(pagePath, backend);
-              assert.equal(url.origin, backend);
-              const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-              assert.ok(response.ok, 'Saved page could not be served from disk: ' + url.pathname);
-              assert.equal(sha256(Buffer.from(await response.arrayBuffer())), originalPageHash, 'Saved page bytes changed: ' + url.pathname);
-              verifiedPages++;
-            }
-          }
-        } finally { sourceUnavailable = false; }
-        result.stockQueue = { restoredAndCompleted: stock.length, verifiedPages, originTransfers: completed.size,
-          customOrderVerifiedOnPatchedRuntime: true };
-        console.log('Stock queue journey ' + JSON.stringify(result.stockQueue));
+        result.stockQueue = await verifyCompletedFiles(backend, book, before);
+        console.log('Stock queue control ' + JSON.stringify(result.stockQueue));
+        const interruptedHash = sha256(artwork.subarray(0, 2048));
+        assert.ok(result.stockQueue.damagedPages.some(({ hash }) => hash === interruptedHash), 'Stock must reproduce the known truncated-page control');
 
-        const origin = desktop ? appOrigin : backend;
+        const failures = [];
+        const check = async (name, task) => {
+          try {
+            result[name] = await task();
+            console.log(name + ' ' + JSON.stringify(result[name]));
+          } catch (error) {
+            failures.push(error);
+            console.error(name + ' failed:', error);
+          }
+        };
+        const stockOrigin = desktop ? appOrigin : backend;
+        const progressFixture = (address, dataRoot) => ({
+          page, appOrigin: desktop ? appOrigin : address, backend: address, rootDir: dataRoot, source,
+          connectWeb: (tab) => connectToQueue(tab, address, address, false),
+        });
         const { verifyDownloadRetention } = await import('./download-retention-journey.mjs');
-        result.retention = await verifyDownloadRetention({ page, appOrigin: origin, backend, book, chapters: activeQueue.map(({ chapter }) => chapter), desktop });
-        console.log('Retention journey ' + JSON.stringify(result.retention));
+        const damaged = new Set(result.stockQueue.damagedPages.map(({ chapter }) => chapter));
+        await check('retention', () => verifyDownloadRetention({
+          page, appOrigin: stockOrigin, backend, book, chapters: activeQueue.map(({ chapter }) => chapter).filter(({ id }) => !damaged.has(id)), desktop,
+        }));
         const { verifyCrossDeviceProgress } = await import('./cross-device-progress-journey.mjs');
-        const progress = { page, appOrigin: origin, backend, rootDir: root, source, connectWeb: (tab) => connectToQueue(tab, backend, backend, false) };
-        result.stockProgress = await verifyCrossDeviceProgress({ ...progress, conditional: false });
-        console.log('Stock progress journey ' + JSON.stringify(result.stockProgress));
+        await check('stockProgress', () => verifyCrossDeviceProgress({ ...progressFixture(backend, root), conditional: false }));
         await stopSuwayomi(worker);
-        await start();
-        result.patchedProgress = await verifyCrossDeviceProgress({ ...progress, conditional: true });
-        console.log('Patched progress journey ' + JSON.stringify(result.patchedProgress));
+        completed.clear();
+        await start(runtime.jar, patchedRoot, patchedPort);
+        await check('patchedPageRecovery', async () => {
+          const recovered = await verifyCompletedFiles(patchedBackend, book, before);
+          assert.deepEqual(recovered.damagedPages, []);
+          assert.equal(recovered.verifiedPages, 48);
+          return recovered;
+        });
+        await check('patchedProgress', async () => {
+          await connectToQueue(page, appOrigin, patchedBackend, desktop, 'Patched queue fixture');
+          return verifyCrossDeviceProgress({ ...progressFixture(patchedBackend, patchedRoot), conditional: true });
+        });
+        if (failures.length) throw new AggregateError(failures, 'One or more isolated library checks failed');
       }
       return result;
     } finally {

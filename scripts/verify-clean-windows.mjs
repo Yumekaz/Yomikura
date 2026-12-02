@@ -520,6 +520,8 @@ async function verifyInstalledJourney() {
     const { verifyPortableStorage } = await import('./fixtures/windows-portable-storage.mjs');
     report.portable = await verifyPortableStorage({ page, appOrigin: desktopOrigin, executable, serverData, source: process.cwd(), hashes: savedPageHashes,
       restart: async () => { await closeWindow(); await launch(); return page; },
+      backendArguments: async () => ps('(Get-CimInstance Win32_Process -Filter ("ProcessId = " + $env:FIXTURE_BACKEND_PID)).CommandLine',
+        { FIXTURE_BACKEND_PID: String(await backendPid()) }),
     });
     await closeWindow();
     return;

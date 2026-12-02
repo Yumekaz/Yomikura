@@ -25,6 +25,7 @@ export async function patchedSuwayomi() {
   assert.equal(manifest.coversPatchSha256, await digestFile(new URL('../../patches/suwayomi/local-covers-on-demand.patch', import.meta.url)));
   assert.equal(manifest.queuePatchSha256, await digestFile(new URL('../../patches/suwayomi/download-queue-order.patch', import.meta.url)));
   assert.equal(manifest.progressPatchSha256, await digestFile(new URL('../../patches/suwayomi/conditional-chapter-progress.patch', import.meta.url)));
+  assert.equal(manifest.downloadRecoveryPatchSha256, await digestFile(new URL('../../patches/suwayomi/interrupted-download-pages.patch', import.meta.url)));
   const jar = path.join(directory, managedJarName);
   assert.equal(await digestFile(jar), manifest.sha256);
   return { ...manifest, jar };

@@ -6,11 +6,17 @@ import { waitForFixture } from './hosted-suwayomi.mjs';
 import { openLocalTitle } from './local-import-journey.mjs';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 
-export async function verifyPortableStorage({ page, appOrigin, executable, serverData, source, hashes, restart }) {
+export async function verifyPortableStorage({ page, appOrigin, executable, serverData, source, hashes, restart, backendArguments }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.equal(process.env.RUNNER_OS, 'Windows');
   const portable = path.join(path.dirname(executable), 'YomikuraPortable');
   const normalized = (value) => path.win32.normalize(value).toLowerCase();
+  const verifyRuntimeCache = async (folder) => {
+    const temp = path.join(folder, 'runtime-temp');
+    assert.ok((await stat(temp)).isDirectory());
+    const argument = '-Djava.io.tmpdir=' + temp.replaceAll('\\', '/');
+    assert.ok((await backendArguments()).replaceAll('\\', '/').toLowerCase().includes(argument.toLowerCase()));
+  };
   const settings = () => page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings')).state);
   const advanced = () => page.goto(appOrigin + '/settings/advanced');
   const activeFolder = (target, previous = null) => waitForFixture('connected library in ' + target, async () => {
@@ -20,6 +26,7 @@ export async function verifyPortableStorage({ page, appOrigin, executable, serve
       && value.connectionStatus === 'connected' && value;
   }, 360000);
   const original = await activeFolder(serverData);
+  await verifyRuntimeCache(serverData);
   const title = 'Storage Round Trip Fixture';
   async function seed(folder) {
     const chapter = path.join(folder, 'local', title, 'Chapter 1');
@@ -61,6 +68,7 @@ export async function verifyPortableStorage({ page, appOrigin, executable, serve
   await usePortable.click();
   await dialog().getByRole('button', { name: 'Use portable folder', exact: true }).click();
   const alternate = await activeFolder(portable, original.serverBaseUrl);
+  await verifyRuntimeCache(portable);
   assert.equal(normalized(alternate.portableReturnPath), normalized(serverData));
   assert.equal(alternate.managedLibraryProfileId, original.managedLibraryProfileId);
   await page.goto(appOrigin + '/library');
@@ -109,6 +117,6 @@ export async function verifyPortableStorage({ page, appOrigin, executable, serve
   await page.goto(appOrigin + reader);
   await expect(page.getByText('2 of 4 pages', { exact: true })).toBeVisible();
   await expect(page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 2', exact: true })).toHaveCSS('opacity', '1');
-  return { cancelledWithoutCreatingFolder: true, distinctAddressWithOverlappingIds: true, persistedAcrossRestart: true,
+  return { cancelledWithoutCreatingFolder: true, distinctAddressWithOverlappingIds: true, separateJavaCaches: true, persistedAcrossRestart: true,
     remoteProfilePreserved: true, originalDraftAndReadPosition: true, originalPageHashes: pages };
 }

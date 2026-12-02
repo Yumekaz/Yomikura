@@ -120,9 +120,12 @@ jobs:
           git apply ../patches/suwayomi/download-queue-order.patch
           git apply --check ../patches/suwayomi/conditional-chapter-progress.patch
           git apply ../patches/suwayomi/conditional-chapter-progress.patch
+          git apply --check ../patches/suwayomi/interrupted-download-pages.patch
+          git apply ../patches/suwayomi/interrupted-download-pages.patch
           mkdir -p server/src/test/kotlin/suwayomi/tachidesk/queuefixture
           cp ../scripts/fixtures/QueueFixtureMain.kt server/src/test/kotlin/suwayomi/tachidesk/queuefixture/
-          ./gradlew :server:test --tests '*LocalChapterComicInfoTest' --tests '*EpubArchivePathTest' :server:shadowJar --stacktrace
+          cp ../scripts/fixtures/InterruptedImageCacheTest.kt server/src/test/kotlin/suwayomi/tachidesk/
+          ./gradlew :server:test --tests '*LocalChapterComicInfoTest' --tests '*EpubArchivePathTest' --tests '*InterruptedImageCacheTest' :server:shadowJar --stacktrace
       - name: Record the JAR and its provenance
         run: |
           mkdir -p .cache/local-metadata-runtime
@@ -137,8 +140,9 @@ jobs:
           covers_digest="$(sha256sum patches/suwayomi/local-covers-on-demand.patch | cut -d' ' -f1)"
           queue_digest="$(sha256sum patches/suwayomi/download-queue-order.patch | cut -d' ' -f1)"
           progress_digest="$(sha256sum patches/suwayomi/conditional-chapter-progress.patch | cut -d' ' -f1)"
-          jq -n --arg upstream "$upstream" --arg sha256 "$jar_digest" --arg patchSha256 "$patch_digest" --arg opdsPatchSha256 "$opds_digest" --arg coversPatchSha256 "$covers_digest" --arg queuePatchSha256 "$queue_digest" --arg progressPatchSha256 "$progress_digest" \
-            '{upstream: $upstream, sha256: $sha256, patchSha256: $patchSha256, opdsPatchSha256: $opdsPatchSha256, coversPatchSha256: $coversPatchSha256, queuePatchSha256: $queuePatchSha256, progressPatchSha256: $progressPatchSha256}' > .cache/local-metadata-runtime/runtime.json
+          recovery_digest="$(sha256sum patches/suwayomi/interrupted-download-pages.patch | cut -d' ' -f1)"
+          jq -n --arg upstream "$upstream" --arg sha256 "$jar_digest" --arg patchSha256 "$patch_digest" --arg opdsPatchSha256 "$opds_digest" --arg coversPatchSha256 "$covers_digest" --arg queuePatchSha256 "$queue_digest" --arg progressPatchSha256 "$progress_digest" --arg downloadRecoveryPatchSha256 "$recovery_digest" \
+            '{upstream: $upstream, sha256: $sha256, patchSha256: $patchSha256, opdsPatchSha256: $opdsPatchSha256, coversPatchSha256: $coversPatchSha256, queuePatchSha256: $queuePatchSha256, progressPatchSha256: $progressPatchSha256, downloadRecoveryPatchSha256: $downloadRecoveryPatchSha256}' > .cache/local-metadata-runtime/runtime.json
       - uses: actions/upload-artifact@v4
         with:
           name: local-metadata-runtime

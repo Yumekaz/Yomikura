@@ -1,0 +1,117 @@
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/storage/ImageResponse.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/storage/ImageResponse.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/storage/ImageResponse.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/storage/ImageResponse.kt
+@@ -23,9 +23,9 @@
+         directoryPath: String,
+         fileName: String,
+     ): String? {
+-        val target = "$fileName."
+-        File(directoryPath).listFiles().orEmpty().forEach { file ->
+-            if (file.name.startsWith(target)) {
++        val target = "$fileName."
++        File(directoryPath).listFiles().orEmpty().forEach { file ->
++            if (file.isFile && file.name.startsWith(target) && !file.name.endsWith(".tmp")) {
+                 return "$directoryPath/${file.name}"
+             }
+         }
+@@ -61,8 +61,7 @@
+         val cachedFile = findFileNameStartingWith(saveDir, fileName)
+         val filePath = "$saveDir/$fileName"
+
+-        // in case the cached file is a ".tmp" file something went wrong with the previous download, and it has to be downloaded again
+-        if (cachedFile != null && !cachedFile.endsWith(".tmp")) {
++        if (cachedFile != null) {
+             return getCachedImageResponse(cachedFile, filePath)
+         }
+
+@@ -81,7 +80,7 @@
+             }
+         } catch (e: IOException) {
+             // make sure no partial download remains
+-            clearCachedImage(saveDir, fileName)
++            File("$filePath.tmp").delete()
+             throw e
+         } finally {
+             response.closeQuietly()
+@@ -113,16 +112,19 @@
+
+         val actualSavePath = "$filePath.$extension"
+
+-        tmpSaveFile.renameTo(File(actualSavePath))
+-        return Pair(actualSavePath, imageType?.mime ?: mimeType ?: "image/jpeg")
++        if (!tmpSaveFile.renameTo(File(actualSavePath))) {
++            throw IOException("Could not finish saving the downloaded image")
++        }
++        return Pair(actualSavePath, imageType?.mime ?: mimeType ?: "image/jpeg")
+     }
+
+     fun clearCachedImage(
+         saveDir: String,
+         fileName: String,
+-    ) {
+-        val cachedFile = findFileNameStartingWith(saveDir, fileName)
+-        cachedFile?.also {
++    ) {
++        File(saveDir, "$fileName.tmp").delete()
++        val cachedFile = findFileNameStartingWith(saveDir, fileName)
++        cachedFile?.also {
+             File(it).delete()
+         }
+     }
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/ChaptersFilesProvider.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/ChaptersFilesProvider.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/ChaptersFilesProvider.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/ChaptersFilesProvider.kt
+@@ -74,8 +74,14 @@
+
+     protected abstract suspend fun getImageInputStream(image: Type): InputStream
+
+-    suspend fun getImageImpl(index: Int): Pair<InputStream, String> {
+-        val images = getImageFiles().filter { it.getName() != COMIC_INFO_FILE }.sortedBy { it.getName() }
++    private suspend fun publishedImages(): List<Type> =
++        getImageFiles().filter { it.getName() != COMIC_INFO_FILE && !it.getName().endsWith(".tmp") }
++
++    protected fun publishedCacheFiles(folder: File): List<File> =
++        folder.listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(".tmp") }
++
++    suspend fun getImageImpl(index: Int): Pair<InputStream, String> {
++        val images = publishedImages().sortedBy { it.getName() }
+
+         if (images.isEmpty()) {
+             throw NoSuchElementException("no downloaded images found")
+@@ -87,7 +93,7 @@
+         return Pair(getImageInputStream(image).buffered(), MimeUtils.guessMimeTypeFromExtension(imageFileType) ?: "image/$imageFileType")
+     }
+
+-    suspend fun getImageCount(): Int = getImageFiles().filter { it.getName() != COMIC_INFO_FILE }.size
++    suspend fun getImageCount(): Int = publishedImages().size
+
+     override suspend fun getImage(): RetrieveFile1Args<Int> = RetrieveFile1Args(::getImageImpl)
+
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt
+@@ -54,8 +54,10 @@
+         val chapterDir = getChapterDownloadPath(mangaId, chapterId)
+         val folder = File(chapterDir)
+
+-        val cacheChapterDir = getChapterCachePath(mangaId, chapterId)
+-        File(cacheChapterDir).copyRecursively(folder, true)
++        val cacheChapterDir = getChapterCachePath(mangaId, chapterId)
++        publishedCacheFiles(File(cacheChapterDir)).forEach { file ->
++            file.copyTo(File(folder, file.name), overwrite = true)
++        }
+     }
+
+     override suspend fun delete(): Boolean {
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt
+@@ -66,7 +66,7 @@
+             zipOut.setMethod(ZipArchiveOutputStream.DEFLATED)
+             zipOut.setLevel(Deflater.DEFAULT_COMPRESSION)
+             if (chapterCacheFolder.isDirectory) {
+-                chapterCacheFolder.listFiles()?.sortedBy { it.name }?.forEach {
++                publishedCacheFiles(chapterCacheFolder).sortedBy { it.name }.forEach {
+                     val entry = ZipArchiveEntry(it.name)
+                     entry.time = 0L
+                     try {
