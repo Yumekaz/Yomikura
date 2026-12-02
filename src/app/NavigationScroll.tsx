@@ -32,7 +32,7 @@ export function NavigationScroll() {
   }, []);
   useLayoutEffect(() => {
     current.current = { key: location.key, reader: location.pathname.startsWith("/reader/") };
-    if (current.current.reader) return;
+    if (current.current.reader || /^\/settings(?:\/|$)/.test(location.pathname) && !!location.hash && location.hash !== "#main-content") return;
     const wanted = navigation === "POP" ? positions.current.get(location.key) : undefined;
     if (!wanted) { window.scrollTo({ top: 0, left: 0, behavior: "instant" }); return; }
     // A lazy route may initially be shorter than the remembered position.
@@ -51,6 +51,6 @@ export function NavigationScroll() {
     const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
     events.forEach((event) => window.addEventListener(event, stop, { passive: true }));
     return () => { stop(); events.forEach((event) => window.removeEventListener(event, stop)); };
-  }, [location.key, location.pathname, navigation]);
+  }, [location.key, location.pathname, location.hash, navigation]);
   return null;
 }

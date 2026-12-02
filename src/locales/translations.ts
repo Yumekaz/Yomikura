@@ -38,6 +38,8 @@ const partialTranslations: Record<string, Partial<Record<TranslationKey, string>
     reduce_motion: "Reduce motion",
   },
   es: {
+    high_contrast: "Modo de alto contraste",
+    reduce_motion: "Reducir movimiento",
     library: "Biblioteca",
     updates: "Novedades",
     history: "Historial",
@@ -50,6 +52,8 @@ const partialTranslations: Record<string, Partial<Record<TranslationKey, string>
     auto_delete_read: "Auto-eliminar capítulos leídos",
   },
   fr: {
+    high_contrast: "Mode à contraste élevé",
+    reduce_motion: "Réduire les animations",
     library: "Bibliothèque",
     updates: "Mises à jour",
     history: "Historique",
@@ -62,6 +66,8 @@ const partialTranslations: Record<string, Partial<Record<TranslationKey, string>
     auto_delete_read: "Suppression auto des chapitres lus",
   },
   de: {
+    high_contrast: "Modus mit hohem Kontrast",
+    reduce_motion: "Bewegung reduzieren",
     library: "Bibliothek",
     updates: "Updates",
     history: "Verlauf",
@@ -74,6 +80,8 @@ const partialTranslations: Record<string, Partial<Record<TranslationKey, string>
     auto_delete_read: "Gelesene Kapitel auto-löschen",
   },
   ja: {
+    high_contrast: "ハイコントラストモード",
+    reduce_motion: "動きを減らす",
     library: "ライブラリ",
     updates: "更新履歴",
     history: "閲覧履歴",
@@ -86,6 +94,8 @@ const partialTranslations: Record<string, Partial<Record<TranslationKey, string>
     auto_delete_read: "読了後にキャッシュ削除",
   },
   pt: {
+    high_contrast: "Modo de alto contraste",
+    reduce_motion: "Reduzir movimento",
     library: "Biblioteca",
     updates: "Atualizações",
     history: "Histórico",
@@ -98,6 +108,8 @@ const partialTranslations: Record<string, Partial<Record<TranslationKey, string>
     auto_delete_read: "Auto-excluir capítulos lidos",
   },
   zh: {
+    high_contrast: "高对比度模式",
+    reduce_motion: "减少动态效果",
     library: "书架",
     updates: "更新",
     history: "历史",
@@ -110,6 +122,8 @@ const partialTranslations: Record<string, Partial<Record<TranslationKey, string>
     auto_delete_read: "自动删除已读章节",
   },
   ru: {
+    high_contrast: "Режим высокой контрастности",
+    reduce_motion: "Уменьшить движение",
     library: "Библиотека",
     updates: "Обновления",
     history: "История",
@@ -122,6 +136,8 @@ const partialTranslations: Record<string, Partial<Record<TranslationKey, string>
     auto_delete_read: "Автоудаление прочитанных глав",
   },
   it: {
+    high_contrast: "Modalità ad alto contrasto",
+    reduce_motion: "Riduci movimento",
     library: "Libreria",
     updates: "Aggiornamenti",
     history: "Cronologia",
@@ -134,6 +150,8 @@ const partialTranslations: Record<string, Partial<Record<TranslationKey, string>
     auto_delete_read: "Auto-elimina capitoli letti",
   },
   ko: {
+    high_contrast: "고대비 모드",
+    reduce_motion: "동작 줄이기",
     library: "라이브러리",
     updates: "최신 업데이트",
     history: "기록",

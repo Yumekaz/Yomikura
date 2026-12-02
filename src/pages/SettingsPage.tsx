@@ -19,7 +19,6 @@ import { isTauri, useSettingsStore, ServerProfile } from "../stores/useSettingsS
 import { createGraphqlClient } from "../api/graphql/client";
 import { getErrorMessage } from "../api/suwayomi/errors";
 import { useDownloadStore } from "../stores/useDownloadStore";
-import { useTranslation } from "../hooks/useTranslation";
 import { AboutSettingsPanel } from "../components/settings/AboutSettingsPanel";
 import { SettingsStatusPanel } from "../components/settings/SettingsStatusPanel";
 import { OfflineSettingsPanel } from "../components/settings/OfflineSettingsPanel";
@@ -27,8 +26,9 @@ import { EarlierLibraryData } from "../components/settings/EarlierLibraryData";
 import { beginLibraryRestore, checkRestoreCanStart, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
 import { BackupSettingsPanel, type BackupMessage } from "../components/settings/BackupSettingsPanel";
 import { useFeedback } from "../components/ui/FeedbackProvider";
-import { useNavigate, useParams } from "react-router-dom";
-import { SettingsSearch, type SettingsSection } from "../components/settings/SettingsSearch";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { SettingsSearch } from "../components/settings/SettingsSearch";
+import { SETTINGS_TABS, SETTINGS_TAB_LABELS, settingsControls, type SettingResult, type SettingsSection } from "../components/settings/settingsSearchIndex";
 import { AdvancedSettingsPanel } from "../components/settings/AdvancedSettingsPanel";
 import { AppearanceSettingsPanel } from "../components/settings/AppearanceSettingsPanel";
 import { BrowseSettingsPanel } from "../components/settings/BrowseSettingsPanel";
@@ -59,14 +59,10 @@ function describeMissing(kind: string, entries: { name: string }[]) {
   return `Missing ${kind} include ${names}${entries.length > 5 ? ` and ${entries.length - 5} more` : ""}.`;
 }
 
-type SettingsTab = SettingsSection;
-const SETTINGS_TABS: SettingsTab[] = ["appearance", "reader", "library", "privacy", "browse", "offline", "backup", "connection", "advanced", "about"];
-const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = { appearance: "Appearance", reader: "Reader", library: "Library", privacy: "Privacy", browse: "Browsing", offline: "Storage", backup: "Backups", connection: "Connection", advanced: "Advanced", about: "About" };
-
 function SettingsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { section } = useParams<{ section?: string }>();
-  const { t } = useTranslation();
   const { confirm, notify } = useFeedback();
   const {
     serverBaseUrl,
@@ -90,17 +86,23 @@ function SettingsPage() {
 
 
   const [localUrl, setLocalUrl] = useState(serverBaseUrl);
-  const routeTab = SETTINGS_TABS.includes(section as SettingsTab) ? section as SettingsTab : "appearance";
-  const [activeTab, setActiveTab] = useState<SettingsTab>(routeTab);
+  const activeTab = SETTINGS_TABS.includes(section as SettingsSection) ? section as SettingsSection : "appearance";
   const [backupMessage, setBackupMessage] = useState<BackupMessage | null>(null);
   const [restoreDraft, setRestoreDraft] = useState<RestoreDraft | null>(null);
   useEffect(() => setBackupMessage(null), [serverBaseUrl]);
 
-  useEffect(() => setActiveTab(routeTab), [routeTab]);
+  useEffect(() => {
+    const id = location.hash.slice(1);
+    const tabId = "settings-tab-" + activeTab;
+    if (id !== tabId && !settingsControls.some((entry) => entry.id === id && entry.section === activeTab)) return;
+    const target = document.getElementById(id);
+    const focus = target && !target.matches(":disabled,[aria-disabled='true']") ? target : document.getElementById(tabId);
+    focus?.focus({ preventScroll: true });
+    (target ?? focus)?.scrollIntoView({ block: "center", behavior: "instant" });
+  }, [activeTab, location.hash, location.key]);
 
-  const selectSettingsTab = (tab: SettingsTab) => {
-    setActiveTab(tab);
-    navigate(`/settings/${tab}`);
+  const openSetting = (result: SettingResult) => {
+    navigate({ pathname: "/settings/" + result.section, hash: "#" + (result.id ?? "settings-tab-" + result.section) });
   };
   
   const { 
@@ -418,14 +420,15 @@ function SettingsPage() {
           <h1>Settings</h1>
           <p>Make yourself at home.</p>
         </div>
-        <SettingsSearch onSelect={selectSettingsTab} />
+        <SettingsSearch onSelect={openSetting} />
       </header>
 
         <div className="yomi-settings-tabs">
           {SETTINGS_TABS.map((tab) => (
             <button
               key={tab}
-              onClick={() => selectSettingsTab(tab)}
+              id={"settings-tab-" + tab}
+              onClick={() => navigate("/settings/" + tab)}
               className={` ${
                 activeTab === tab
                   ? "is-active"
@@ -600,6 +603,7 @@ function SettingsPage() {
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center justify-between">
                     <span className="text-xs font-medium text-slate-300 break-all">{activeProfile?.url}</span>
                     <button
+                      id="connection-test"
                       onClick={async (e) => {
                         e.preventDefault();
                         await testConnection();
