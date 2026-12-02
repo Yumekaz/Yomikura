@@ -19,6 +19,7 @@ export interface CachedChapter {
   cachedUrls: string[];
   pageTiles?: CachedPageTiles[];
   networkUrls?: string[];
+  downloadCheckpoint?: DownloadCheckpoint;
   totalSizeBytes: number;
   cachedAt: number;
   lastPageRead?: number;
@@ -70,6 +71,7 @@ export interface DownloadJob {
   error?: string;
   updatedAt: number;
   isDemo?: boolean;
+  repair?: boolean;
   attempt?: string;
   checkpoint?: DownloadCheckpoint;
   abandonedAttempts?: string[];
@@ -383,7 +385,7 @@ export async function getCachedChaptersForManga(serverBaseUrl: string, mangaId: 
   return (await getCachedChapters(serverBaseUrl, isDemo, libraryId ?? "")).filter((chapter) => chapter.mangaId === mangaId);
 }
 
-export async function saveCachedChapter(chapter: CachedChapter, signal?: AbortSignal, downloadToken?: string): Promise<void> {
+export async function saveCachedChapter(chapter: CachedChapter, signal?: AbortSignal, downloadToken?: string, repairFrom?: CachedChapter): Promise<void> {
   const serverBaseUrl = normalizeCacheServerUrl(chapter.serverBaseUrl); const isDemo = isDemoCacheRecord(chapter);
   const libraryId = recordLibrary(chapter, serverBaseUrl, isDemo);
   const record = { ...chapter, serverBaseUrl, isDemo, libraryId, cacheKey: storedKey(serverBaseUrl, chapter.id, isDemo, libraryId) };
@@ -394,6 +396,20 @@ export async function saveCachedChapter(chapter: CachedChapter, signal?: AbortSi
     if (jobs && downloadToken) await requireDownloadAttempt(jobs, record.cacheKey, downloadToken);
     const store = tx.objectStore(STORE_NAME);
     const previous = await offlineRead<CachedChapter | undefined>(store.get(record.cacheKey));
+    if (repairFrom) {
+      const original = previous ?? await offlineRead<CachedChapter | undefined>(store.get(repairFrom.cacheKey));
+      if (!original || original.cacheKey !== repairFrom.cacheKey || original.cachedAt !== repairFrom.cachedAt ||
+          storedKey(original.serverBaseUrl, original.id, isDemoCacheRecord(original), original.libraryId) !== record.cacheKey ||
+          JSON.stringify(original.cachedUrls) !== JSON.stringify(repairFrom.cachedUrls)) {
+        throw new Error("This saved chapter changed during repair. Open Downloads to review it before retrying.");
+      }
+      // Progress may be updated while we repair the bytes. Read it from the
+      // current row inside the same transaction that publishes the pages.
+      record.lastPageRead = original.lastPageRead ?? record.lastPageRead;
+      record.isRead = original.isRead ?? record.isRead;
+      record.isBookmarked = original.isBookmarked ?? record.isBookmarked;
+      if (original.cacheKey !== record.cacheKey) store.delete(original.cacheKey);
+    }
     if (previous && isDemoCacheRecord(previous) !== isDemo) {
       const preserved = getChapterCacheKey(previous.serverBaseUrl, previous.id, isDemoCacheRecord(previous));
       if (!await offlineRead(store.get(preserved))) store.put({ ...previous, cacheKey: preserved, isDemo: isDemoCacheRecord(previous) });
@@ -465,9 +481,24 @@ export async function moveManagedOfflineRecords(from: string, to: string, marker
   invalidatePageIndexes();
 }
 
-export async function updateCachedChapterProgress(serverBaseUrl: string, chapterId: number, lastPageRead: number, isRead: boolean, isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker): Promise<void> {
-  const chapter = await getCachedChapter(serverBaseUrl, chapterId, isDemo, libraryId ?? ""); if (!chapter) return;
-  await saveCachedChapter({ ...chapter, lastPageRead, isRead });
+export async function patchCachedChapterProgress(
+  serverBaseUrl: string, chapterId: number, patch: Pick<CachedChapter, "lastPageRead" | "isRead" | "isBookmarked">,
+  isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker,
+  matches: (chapter: CachedChapter) => boolean = () => true,
+): Promise<void> {
+  const saved = await getCachedChapter(serverBaseUrl, chapterId, isDemo, libraryId ?? "");
+  if (!saved) return;
+  await offlineTransaction([STORE_NAME], "readwrite", async (tx) => {
+    if (!isDemo) assertManagedDeviceDataAddress(normalizeCacheServerUrl(serverBaseUrl), libraryId);
+    const store = tx.objectStore(STORE_NAME);
+    const key = storedKey(serverBaseUrl, chapterId, isDemo, libraryId);
+    const chapter = await offlineRead<CachedChapter | undefined>(store.get(key))
+      ?? await offlineRead<CachedChapter | undefined>(store.get(saved.cacheKey));
+    if (chapter && chapter.id === chapterId && isDemoCacheRecord(chapter) === isDemo && (chapter.libraryId ?? "") === (libraryId ?? "")
+      && normalizeCacheServerUrl(chapter.serverBaseUrl) === normalizeCacheServerUrl(serverBaseUrl) && matches(chapter)) {
+      store.put({ ...chapter, ...patch });
+    }
+  });
 }
 
 export async function deleteCachedChapter(serverBaseUrl: string, chapterId: number, isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker): Promise<void> {

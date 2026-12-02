@@ -1,5 +1,6 @@
 import { validateServerBaseUrl } from "../../config/server";
 import { rememberedLibrary } from "./librarySession";
+import type { CachedChapter } from "./offlineCache";
 
 export interface ProgressBackend {
   key: string;
@@ -25,6 +26,11 @@ export interface ChapterProgressIdentity {
   sourceOrder?: number;
   pageCount: number;
   localPath?: string;
+}
+
+export function cachedIdentity(chapter: CachedChapter): ChapterProgressIdentity {
+  return { chapterId: chapter.id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId: chapter.mangaId,
+    mangaTitle: chapter.mangaTitle, sourceOrder: chapter.sourceOrder, pageCount: chapter.pageCount, localPath: chapter.localPath };
 }
 
 export function progressChapterIdentity(chapter: { id: number; name: string; chapterNumber: number; mangaId: number;

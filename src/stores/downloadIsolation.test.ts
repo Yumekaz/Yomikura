@@ -66,6 +66,36 @@ beforeEach(() => {
 afterEach(async () => { releases.forEach((release) => release()); await store.dispose(); vi.unstubAllGlobals(); });
 
 describe("download backend ownership", () => {
+  it("repairs only an absent page and preserves the completed copy when a repair runs out of room", async () => {
+    const owner = identifyLibrary();
+    const neighbor = identifyLibrary(second.serverBaseUrl, "22222222-2222-4222-8222-222222222222");
+    await cache.saveCachedChapter(fixtureChapter(neighbor));
+    const neighborPage = fixtureChapter(neighbor).cachedUrls[0];
+    objects.set(neighborPage, new Response("Other library page"));
+    await store.getState().downloadChapter(12, undefined, owner);
+    await vi.waitFor(async () => expect((await saved())?.downloadCheckpoint?.pages[1]).toBeDefined());
+    const original = (await saved())!;
+    await cache.patchCachedChapterProgress(owner.serverBaseUrl, 12, { lastPageRead: 1, isRead: true, isBookmarked: true });
+    objects.delete(original.cachedUrls[0]);
+    mocks.invoke.mockClear();
+
+    beforeCacheWrite = () => { throw new DOMException("Fixture quota", "QuotaExceededError"); };
+    await store.getState().repairChapter(12, undefined, owner);
+    await vi.waitFor(async () => expect((await cache.getDownloadJobs(owner.serverBaseUrl))[0]).toMatchObject({ status: "failed", repair: true }));
+    expect(await saved()).toMatchObject({ cachedUrls: original.cachedUrls, lastPageRead: 1, isRead: true, isBookmarked: true });
+    expect(mocks.invoke.mock.calls.map(([, args]) => args.url)).toEqual([liveUrl(owner)]);
+
+    beforeCacheWrite = () => {};
+    await store.getState().retryDownload(12, undefined, owner);
+    await vi.waitFor(async () => expect((await saved())?.cachedUrls[0]).not.toBe(original.cachedUrls[0]));
+    const repaired = (await saved())!;
+    expect(repaired.cachedUrls[1]).toBe(original.cachedUrls[1]);
+    expect(repaired).toMatchObject({ lastPageRead: 1, isRead: true, isBookmarked: true });
+    expect(mocks.invoke.mock.calls.map(([, args]) => args.url)).toEqual([liveUrl(owner), liveUrl(owner)]);
+    expect(await objects.get(neighborPage)!.text()).toBe("Other library page");
+    expect((await saved(neighbor))?.cachedUrls[0]).toBe(neighborPage);
+  });
+
   it("retains verified book and chapter names for failed jobs across restart", async () => {
     mocks.invoke.mockRejectedValue(new Error("HTTP 503 fixture"));
     await store.getState().downloadChapter(12, undefined, first);

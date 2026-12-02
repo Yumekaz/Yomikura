@@ -2,7 +2,7 @@ import { LibraryCover } from "../../components/library/LibraryCover";
 import { useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Download, Play, Pause, Trash2, CheckCircle2, RefreshCw, BookOpen, X } from "lucide-react";
+import { Loader2, Download, Play, Pause, Trash2, CheckCircle2, RefreshCw, BookOpen, Wrench, X } from "lucide-react";
 import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { getErrorMessage } from "../../api/suwayomi/errors";
@@ -34,7 +34,7 @@ interface DownloadItem {
 
 export default function DownloadsPage() {
   const { confirm, notify } = useFeedback();
-  const { cachedChapters, activeDownloads, loadCachedChapters, deleteChapter, cancelDownload, retryDownload, restoreDownloadJobs, recoveryError } = useDownloadStore();
+  const { cachedChapters, activeDownloads, loadCachedChapters, deleteChapter, cancelDownload, retryDownload, repairChapter, restoreDownloadJobs, recoveryError } = useDownloadStore();
   const savedBytes = cachedChapters.reduce((sum, chapter) => sum + chapter.totalSizeBytes, 0);
   const { serverBaseUrl, connectionStatus, mockMode } = useSettingsStore();
   const queryClient = useQueryClient();
@@ -87,7 +87,10 @@ export default function DownloadsPage() {
   });
 
   const isActionPending = starting || stopping || clearing || dequeuing;
-  const saved = <><SavedDownloads chapters={cachedChapters} activeDownloads={activeDownloads} onCancel={(id) => cancelDownload(id, target)} onRetry={(id) => retryDownload(id, undefined, target).catch((error) => { notify(error instanceof Error ? error.message : "Download retry could not start.", "error"); })} onDelete={async (chapter) => {
+  const saved = <><SavedDownloads chapters={cachedChapters} activeDownloads={activeDownloads}
+    repairAvailable={mockMode || connectionStatus === "connected" && !!target.libraryId}
+    onRepair={(chapter) => repairChapter(chapter.id, chapter.mangaTitle, target).catch((error) => { notify(error instanceof Error ? error.message : "Repair could not start.", "error"); })}
+    onCancel={(id) => cancelDownload(id, target)} onRetry={(id) => retryDownload(id, undefined, target).catch((error) => { notify(error instanceof Error ? error.message : "Download retry could not start.", "error"); })} onDelete={async (chapter) => {
     if (await confirm({ title: "Remove saved chapter?", detail: `Delete the offline pages for “${chapter.name}”?`, confirmLabel: "Remove download", danger: true })) {
       try { await deleteChapter(chapter.id, target); } catch (error) { notify(error instanceof Error ? error.message : "Saved chapter could not be removed.", "error"); }
     }
@@ -251,15 +254,23 @@ function DownloadsHeader({ savedCount, savedBytes }: { savedCount: number; saved
   return <div className="yomi-workspace-head"><div><span className="yomi-eyebrow">Offline reading</span><h1 className="yomi-workspace-title"><Download />Downloads</h1><p className="yomi-workspace-subtitle">Your saved chapters are ready whenever you are.</p></div><span className="yomi-status-chip">{savedCount} saved · {formatBytes(savedBytes)}</span></div>;
 }
 
-function SavedDownloads({ chapters, activeDownloads, onCancel, onRetry, onDelete }: { chapters: CachedChapter[]; activeDownloads: ReturnType<typeof useDownloadStore.getState>["activeDownloads"]; onCancel: (id: number) => void; onRetry: (id: number) => Promise<void>; onDelete: (chapter: CachedChapter) => Promise<void> }) {
+function SavedDownloads({ chapters, activeDownloads, repairAvailable, onRepair, onCancel, onRetry, onDelete }: {
+  chapters: CachedChapter[];
+  activeDownloads: ReturnType<typeof useDownloadStore.getState>["activeDownloads"];
+  repairAvailable: boolean;
+  onRepair: (chapter: CachedChapter) => Promise<void>;
+  onCancel: (id: number) => void;
+  onRetry: (id: number) => Promise<void>;
+  onDelete: (chapter: CachedChapter) => Promise<void>;
+}) {
   const active = Object.entries(activeDownloads);
   return <section className="space-y-3" aria-labelledby="saved-downloads-title">
     <div className="flex items-end justify-between gap-4"><div><span className="yomi-eyebrow">On this device</span><h2 id="saved-downloads-title" className="text-lg font-semibold text-slate-100">Saved chapters</h2></div><span className="text-sm text-slate-400">{chapters.length} available offline</span></div>
     {active.map(([id, progress]) => {
       const label = [progress.mangaTitle, progress.chapterName].filter(Boolean).join(" · ") || "Chapter download";
-      return <div key={id} className="yomi-commandbar"><div className="yomi-commandbar-copy"><span className={`status ${progress.status === "error" ? "is-error" : progress.status === "queued" ? "is-idle" : ""}`} /><div><strong>{progress.waitingForNetwork ? "Waiting for an unmetered connection" : progress.status === "queued" ? "Queued" : progress.status === "error" ? "Download needs attention" : "Saving"} · {label}</strong><span>{progress.total ? `${progress.progress} of ${progress.total} pages` : "Preparing pages"}{progress.attempts ? ` · attempt ${progress.attempts}` : ""}{progress.error ? ` · ${progress.error}` : ""}</span></div></div><div className="flex items-center gap-2">{progress.status === "error" && <button className="yomi-button yomi-button-secondary" onClick={() => void onRetry(Number(id))}>Retry</button>}<button className="yomi-icon-button danger" aria-label={`Cancel download · ${label}`} onClick={() => onCancel(Number(id))}><X /></button></div></div>;
+      return <div key={id} className="yomi-commandbar"><div className="yomi-commandbar-copy"><span className={`status ${progress.status === "error" ? "is-error" : progress.status === "queued" ? "is-idle" : ""}`} /><div><strong>{progress.waitingForNetwork ? "Waiting for an unmetered connection" : progress.status === "queued" ? "Queued" : progress.status === "error" ? progress.repair ? "Repair needs attention" : "Download needs attention" : progress.repair ? "Repairing" : "Saving"} · {label}</strong><span>{progress.total ? `${progress.progress} of ${progress.total} pages` : "Preparing pages"}{progress.attempts ? ` · attempt ${progress.attempts}` : ""}{progress.error ? ` · ${progress.error}` : ""}</span></div></div><div className="flex items-center gap-2">{progress.status === "error" && <button className="yomi-button yomi-button-secondary" onClick={() => void onRetry(Number(id))}>Retry</button>}<button className="yomi-icon-button danger" aria-label={`Cancel download · ${label}`} onClick={() => onCancel(Number(id))}><X /></button></div></div>;
     })}
-    {chapters.length === 0 && active.length === 0 ? <div className="yomi-route-empty"><div><ReadingSpirit mood="resting" className="yomi-empty-spirit" /><h2>No saved chapters yet</h2><p>{isTauri() ? "Save chapters from a book’s chapter list to read here, even without a connection." : "Downloads from the website are saved on your connected server. To keep books on this device for offline reading, use Yomikura Desktop."}</p><Link to="/library" className="yomi-button yomi-button-primary mt-5">Choose a book</Link></div></div> : chapters.length > 0 && <div className="yomi-surface">{chapters.map((chapter) => <div className="yomi-surface-row" key={chapter.cacheKey}><div className="yomi-catalog-icon"><BookOpen /></div><div className="yomi-row-copy"><Link className="yomi-row-title" to={`/manga/${chapter.mangaId}`}>{chapter.mangaTitle}</Link><p>{chapter.name} · {chapter.pageCount} pages · {chapter.totalSizeBytes ? formatBytes(chapter.totalSizeBytes) : "size managed by browser"}</p></div><Link className="yomi-button yomi-button-secondary" to={`/reader/${chapter.id}`}>Read</Link><button className="yomi-icon-button danger" aria-label={`Remove offline download ${chapter.name}`} onClick={() => void onDelete(chapter)}><Trash2 /></button></div>)}</div>}
+    {chapters.length === 0 && active.length === 0 ? <div className="yomi-route-empty"><div><ReadingSpirit mood="resting" className="yomi-empty-spirit" /><h2>No saved chapters yet</h2><p>{isTauri() ? "Save chapters from a book’s chapter list to read here, even without a connection." : "Downloads from the website are saved on your connected server. To keep books on this device for offline reading, use Yomikura Desktop."}</p><Link to="/library" className="yomi-button yomi-button-primary mt-5">Choose a book</Link></div></div> : chapters.length > 0 && <div className="yomi-surface">{chapters.map((chapter) => <div className="yomi-surface-row" key={chapter.cacheKey}><div className="yomi-catalog-icon"><BookOpen /></div><div className="yomi-row-copy"><Link className="yomi-row-title" to={`/manga/${chapter.mangaId}`}>{chapter.mangaTitle}</Link><p>{chapter.name} · {chapter.pageCount} pages · {chapter.totalSizeBytes ? formatBytes(chapter.totalSizeBytes) : "size managed by browser"}</p></div><Link className="yomi-button yomi-button-secondary" to={`/reader/${chapter.id}`}>Read</Link><button type="button" className="yomi-icon-button shrink-0" disabled={!repairAvailable || !!activeDownloads[chapter.id]} aria-label={`Repair download of ${chapter.name}`} title={repairAvailable ? "Repair download" : "Reconnect to repair the download"} onClick={() => void onRepair(chapter)}><Wrench aria-hidden="true" /></button><button className="yomi-icon-button danger" aria-label={`Remove offline download ${chapter.name}`} onClick={() => void onDelete(chapter)}><Trash2 /></button></div>)}</div>}
   </section>;
 }
 

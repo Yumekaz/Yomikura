@@ -3,11 +3,11 @@ import {
   cachedPageUrls, cleanupUnreferencedCachedPages, clearBackendCache, deleteCachedChapter, deleteDownloadJob,
   DownloadJobChangedError, getCachedChapter, getCachedChapters, getChapterCacheKey, getDownloadJobs, getStorageEstimate,
   normalizeCacheServerUrl, prepareDownloadCheckpoint, recordDownloadPage, releaseCachedPageClaims, reserveCachedPage,
-  saveCachedChapter, saveDownloadJob, type CachedChapter, type CachedPageTiles, type DownloadJob,
+  saveCachedChapter, saveDownloadJob, type CachedChapter, type CachedPageTiles, type DownloadJob, type VerifiedDownloadPage,
 } from "../api/suwayomi/offlineCache";
 import { isTauri, useSettingsStore } from "./useSettingsStore";
 import { createGraphqlClient } from "../api/graphql/client";
-import { chapterIdentityMatches, progressBackend, progressChapterIdentity, type ProgressBackend } from "../api/suwayomi/backendIdentity";
+import { cachedIdentity, chapterIdentityMatches, progressBackend, progressChapterIdentity, type ProgressBackend } from "../api/suwayomi/backendIdentity";
 import { buildSuwayomiPageUrl, resolveBackendUrl } from "../api/suwayomi/pageUrls";
 import { getProgressHead } from "../api/suwayomi/progressStorage";
 import { DEFAULT_DOWNLOAD_EXPERIENCE } from "./downloadExperience";
@@ -18,12 +18,13 @@ import { assertLibrarySession, rememberedLibrary, LIBRARY_SESSION_EVENT } from "
 import { downloadChecksum, readVerifiedDownloadPage } from "../api/suwayomi/downloadCheckpoint";
 import { protectedResponse } from "../api/suwayomi/desktopAuth";
 
-export interface DownloadProgress { progress: number; total: number; status: "queued" | "downloading" | "error" | "success"; mangaTitle?: string; chapterName?: string; attempts?: number; error?: string; waitingForNetwork?: boolean }
+export interface DownloadProgress { progress: number; total: number; status: "queued" | "downloading" | "error" | "success"; mangaTitle?: string; chapterName?: string; attempts?: number; error?: string; waitingForNetwork?: boolean; repair?: boolean }
 interface DownloadState {
   cachedChapters: CachedChapter[]; cachedChapterIds: Set<number>; activeDownloads: Record<number, DownloadProgress>; downloadControllers: Record<number, AbortController>;
   storageUsage: number; storageQuota: number; recoveryError: string;
   loadCachedChapters: () => Promise<void>; restoreDownloadJobs: () => Promise<void>;
   downloadChapter: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
+  repairChapter: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
   retryDownload: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
   cancelDownload: (chapterId: number, backend?: ProgressBackend) => void;
   cancelAllDownloads: (backend?: ProgressBackend) => void;
@@ -91,7 +92,7 @@ export function createDownloadStore() {
     };
     const update = (entry: Entry, patch: Partial<DownloadProgress>) => { if (entries.get(entry.key) === entry) { entry.progress = { ...entry.progress, ...patch }; publish(); } };
     const persist = (entry: Entry, status: "queued" | "downloading" | "failed", claim?: { resumeFrom?: string }) => {
-      const job = { serverBaseUrl: entry.backend.serverBaseUrl, isDemo: entry.backend.isDemo, libraryId: entry.backend.libraryId, chapterId: entry.chapterId, mangaTitle: entry.mangaTitle, chapterName: entry.progress.chapterName, status, progress: entry.progress.progress, total: entry.progress.total, attempts: entry.progress.attempts ?? 0, error: entry.progress.error, updatedAt: Date.now() };
+      const job = { serverBaseUrl: entry.backend.serverBaseUrl, isDemo: entry.backend.isDemo, libraryId: entry.backend.libraryId, chapterId: entry.chapterId, mangaTitle: entry.mangaTitle, chapterName: entry.progress.chapterName, repair: entry.progress.repair, status, progress: entry.progress.progress, total: entry.progress.total, attempts: entry.progress.attempts ?? 0, error: entry.progress.error, updatedAt: Date.now() };
       const saved = entry.persist.catch(() => undefined).then(() => saveDownloadJob(job, { token: entry.token, claim: !!claim, resumeFrom: claim?.resumeFrom }));
       entry.persist = saved;
       return saved;
@@ -106,6 +107,8 @@ export function createDownloadStore() {
       try {
         check(entry); await networkGate(entry); check(entry); update(entry, { status: "downloading", attempts: (entry.progress.attempts ?? 0) + 1, error: undefined }); await persist(entry, "downloading"); check(entry);
         if (!backend.isDemo) await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
+        const original = entry.progress.repair ? await getCachedChapter(backend.serverBaseUrl, chapterId, backend.isDemo, backend.libraryId ?? "") : undefined;
+        if (entry.progress.repair && !original) throw new Error("This chapter is no longer saved on this device.");
         const sdk = createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { signal, libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live");
         const details = (await sdk.GetChapter({ id: chapterId })).chapter; check(entry);
         if (!details || details.id !== chapterId) throw new Error("The requested chapter metadata could not be confirmed.");
@@ -116,30 +119,40 @@ export function createDownloadStore() {
         if (!pages.length) throw new Error("No pages were returned for this chapter.");
         const mangaTitle = entry.mangaTitle || "Unknown Manga";
         const identity = { ...progressChapterIdentity(details), mangaTitle, pageCount: pages.length };
+        if (original && (original.pageCount !== identity.pageCount || original.sourceOrder !== identity.sourceOrder || !chapterIdentityMatches(cachedIdentity(original), identity))) {
+          throw new Error("The chapter has changed at its source. The saved copy was kept.");
+        }
         const networkUrls = pages.map((page, index) => backend.isDemo ? resolveBackendUrl(backend.serverBaseUrl, page) : buildSuwayomiPageUrl({ serverBaseUrl: backend.serverBaseUrl, mangaId: details.mangaId, chapterSourceOrder: details.sourceOrder, pageIndex: index }));
         update(entry, { total: pages.length });
         await persist(entry, "downloading"); check(entry);
         // A legacy live queue can still save full chapters when no library marker has been established.
         const resumable = !!globalThis.crypto?.subtle && (backend.isDemo || !!backend.libraryId);
+        if (original && !resumable) throw new Error("Reconnect the verified library in a secure window before repairing its saved chapters.");
         let savedPages: Awaited<ReturnType<typeof prepareDownloadCheckpoint>> | undefined;
+        let manifest: string | undefined;
+        const verified: Record<number, VerifiedDownloadPage> = {};
         if (resumable) {
           // Demo timestamps are generated for display each time its metadata is read.
           const uploadDate = backend.isDemo ? "" : String(details.uploadDate ?? "");
-          const manifest = await downloadChecksum(new TextEncoder().encode(JSON.stringify([identity, uploadDate, details.scanlator, pages])));
+          manifest = await downloadChecksum(new TextEncoder().encode(JSON.stringify([identity, uploadDate, details.scanlator, pages])));
           if (!backend.isDemo) await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
           check(entry);
           savedPages = await prepareDownloadCheckpoint(storageKey, token, manifest);
         }
         const cache = await caches.open("yomikura-page-cache");
+        const originalPages = original?.downloadCheckpoint?.manifest === manifest && manifest ? original?.downloadCheckpoint?.pages : undefined;
         let totalSizeBytes = 0;
         const writePage = async (index: number) => {
           check(entry);
           const url = networkUrls[index], storageUrl = attemptPageUrl(url, index, entry);
-          const prior = savedPages?.[index];
+          const completed = originalPages?.[index];
+          const prior = savedPages?.[index] ?? (completed?.url === original?.cachedUrls[index] ? completed : undefined);
           let blob = prior ? await readVerifiedDownloadPage(cache, prior) : undefined;
           check(entry);
           if (prior && blob) {
             cachedUrls[index] = prior.url;
+            verified[index] = prior;
+            if (!savedPages?.[index]) await recordDownloadPage(storageKey, token, index, prior);
           } else {
             if (prior) await recordDownloadPage(storageKey, token, index);
             await networkGate(entry);
@@ -159,7 +172,10 @@ export function createDownloadStore() {
             created.push(cachedUrl);
             await cache.put(cachedUrl, new Response(blob, { headers }));
             check(entry);
-            if (checksum) await recordDownloadPage(storageKey, token, index, { url: cachedUrl, size: blob.size, checksum });
+            if (checksum) {
+              verified[index] = { url: cachedUrl, size: blob.size, checksum };
+              await recordDownloadPage(storageKey, token, index, verified[index]);
+            }
             cachedUrls[index] = cachedUrl;
           }
           totalSizeBytes += blob.size;
@@ -215,7 +231,8 @@ export function createDownloadStore() {
           id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId, mangaTitle, sourceOrder: details.sourceOrder, localPath: identity.localPath,
           isBookmarked: progress.isBookmarked ?? details.isBookmarked, scanlator: details.scanlator, uploadDate: String(details.uploadDate ?? ""),
           pageCount: pages.length, pages, networkUrls, cachedUrls, pageTiles: pageTiles.sort((a, b) => a.index - b.index), totalSizeBytes, cachedAt: Date.now(), isRead: progress.isRead, lastPageRead: Math.max(0, Math.min(progress.lastPageRead, pages.length - 1)),
-        }, signal, token);
+          downloadCheckpoint: manifest ? { manifest, pages: verified } : undefined,
+        }, signal, token, original ?? undefined);
         if (previous) await cleanupUnreferencedCachedPages(cachedPageUrls(previous)).catch(() => undefined);
         if (!entry.reason) remove(entry);
         await get().loadCachedChapters();
@@ -260,13 +277,15 @@ export function createDownloadStore() {
       void stopping.catch(() => { entry.stopping = undefined; entry.reason = undefined; update(entry, { status: "error", error: "Download stopped, but its saved queue state could not be updated. Check storage and retry." }); });
       return stopping;
     };
-    const enqueue = async (id: number, title?: string, provided?: ProgressBackend, restoredJob?: DownloadJob, expectedLifecycle?: number) => {
+    const enqueue = async (id: number, title?: string, provided?: ProgressBackend, restoredJob?: DownloadJob, expectedLifecycle?: number, repair = false) => {
       if (!Number.isSafeInteger(id) || id < 0) throw new Error("Choose a valid chapter to download.");
       const backend = targetFor(provided); const native = isTauri();
-      if (!native && !backend.isDemo) {
+      const key = jobKey(backend, id); const existing = entries.get(key);
+      repair ||= !!(existing?.progress.repair || restoredJob?.repair);
+      if (repair && !backend.isDemo && !backend.libraryId) throw new Error("Reconnect to your library before repairing this download.");
+      if (!repair && !native && !backend.isDemo) {
         await createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, "live").EnqueueChapterDownload({ input: { id } }); return;
       }
-      const key = jobKey(backend, id); const existing = entries.get(key);
       let attempts = restoredJob?.attempts ?? 0, chapterName = restoredJob?.chapterName;
       if (existing) {
         if (existing.stopping) await existing.stopping;
@@ -283,7 +302,7 @@ export function createDownloadStore() {
       let settle!: () => void; const done = new Promise<void>((resolve) => { settle = resolve; });
       const storageKey = getChapterCacheKey(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "");
       const entry: Entry = { key, storageKey, token: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, backend, chapterId: id, mangaTitle: title, native,
-        controller: new AbortController(), progress: { progress: 0, total: 0, status: "queued", attempts, mangaTitle: title, chapterName }, running: false, persist: Promise.resolve(), done, settle };
+        controller: new AbortController(), progress: { progress: 0, total: 0, status: "queued", attempts, mangaTitle: title, chapterName, repair }, running: false, persist: Promise.resolve(), done, settle };
       entries.set(key, entry); entry.persist = persist(entry, "queued", { resumeFrom: restoredJob?.jobKey }); publish();
       try { await entry.persist; }
       catch (error) {
@@ -310,7 +329,6 @@ export function createDownloadStore() {
       },
       restoreDownloadJobs: async () => {
         let backend: ProgressBackend; try { backend = targetFor(); } catch { return; }
-        if (!isTauri() && !backend.isDemo) return;
         const scope = backendScope(backend);
         paused = false; publish(); const lifecycle = lifecycleRevision;
         if (restoring.has(scope)) return restoring.get(scope)!;
@@ -318,6 +336,7 @@ export function createDownloadStore() {
         const restore = (async () => {
           try {
             for (const job of await getDownloadJobs(backend.serverBaseUrl, backend.isDemo, backend.libraryId ?? "")) {
+              if (!isTauri() && !backend.isDemo && !job.repair) continue;
               if (currentKey() !== scope || lifecycle !== lifecycleRevision) return;
               if (entries.has(jobKey(backend, job.chapterId))) {
                 const existing = entries.get(jobKey(backend, job.chapterId))!;
@@ -327,7 +346,7 @@ export function createDownloadStore() {
               if (job.status === "failed") {
                 let settle!: () => void; const done = new Promise<void>((resolve) => { settle = resolve; }); settle();
                 entries.set(jobKey(backend, job.chapterId), { key: jobKey(backend, job.chapterId), storageKey: job.jobKey, token: job.attempt ?? "restored-error", backend, chapterId: job.chapterId, mangaTitle: job.mangaTitle, native: isTauri(), controller: new AbortController(),
-                  progress: { progress: job.progress, total: job.total, attempts: job.attempts, mangaTitle: job.mangaTitle, chapterName: job.chapterName, status: "error", error: job.error || "Download was interrupted." }, running: false, persist: Promise.resolve(), done, settle }); publish();
+                  progress: { progress: job.progress, total: job.total, attempts: job.attempts, mangaTitle: job.mangaTitle, chapterName: job.chapterName, repair: job.repair, status: "error", error: job.error || "Download was interrupted." }, running: false, persist: Promise.resolve(), done, settle }); publish();
               } else await enqueue(job.chapterId, job.mangaTitle, backend, job, lifecycle);
             }
             if (currentKey() === scope && lifecycle === lifecycleRevision && !paused) { restored.add(scope); set({ recoveryError: "" }); }
@@ -336,6 +355,7 @@ export function createDownloadStore() {
         restoring.set(scope, restore); try { await restore; } finally { if (restoring.get(scope) === restore) restoring.delete(scope); }
       },
       downloadChapter: (id, title, backend) => enqueue(id, title, backend),
+      repairChapter: (id, title, backend) => enqueue(id, title, backend, undefined, undefined, true),
       retryDownload: (id, title, backend) => enqueue(id, title, backend),
       cancelDownload: (id, provided) => { const backend = targetFor(provided); const entry = entries.get(jobKey(backend, id)); if (entry) void stop(entry, "cancel").catch(() => undefined); else void deleteDownloadJob(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "").catch(() => undefined); },
       cancelAllDownloads: (provided) => { void stopBackend(targetFor(provided)).catch(() => undefined); },

@@ -1,7 +1,7 @@
 import { createGraphqlClient } from "../graphql/client";
 import { useSettingsStore } from "../../stores/useSettingsStore";
-import { chapterIdentityMatches, progressBackend, progressChapterIdentity, type ChapterProgressIdentity, type ProgressBackend } from "./backendIdentity";
-import { getCachedChapter, getReadingHistory, hideReadingHistoryItem, recordReadingActivity, saveCachedChapter, type CachedChapter } from "./offlineCache";
+import { cachedIdentity, chapterIdentityMatches, progressBackend, progressChapterIdentity, type ChapterProgressIdentity, type ProgressBackend } from "./backendIdentity";
+import { getCachedChapter, getReadingHistory, hideReadingHistoryItem, patchCachedChapterProgress, recordReadingActivity } from "./offlineCache";
 import { acknowledgeProgress, acquireProgressLease, enqueueProgress, getProgressHead, getProgressHeads, getProgressOperations, markProgressOperation, observeChapterProgress, progressChanged, releaseProgressLease, type ProgressHead, type ProgressIntent, type ProgressOperation, type ProgressPatch } from "./progressStorage";
 import { queueDownloadCleanup, runDownloadCleanup } from "./downloadCleanup";
 import { duplicateOriginValid, queueDuplicateReads } from "./duplicateRead";
@@ -26,11 +26,7 @@ export function isCurrentProgressBackend(backend: ProgressBackend) {
   } catch { return false; }
 }
 
-export { progressChapterIdentity } from "./backendIdentity";
-
-export function cachedIdentity(chapter: CachedChapter): ChapterProgressIdentity {
-  return { chapterId: chapter.id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId: chapter.mangaId, mangaTitle: chapter.mangaTitle, sourceOrder: chapter.sourceOrder, pageCount: chapter.pageCount, localPath: chapter.localPath };
-}
+export { cachedIdentity, progressChapterIdentity } from "./backendIdentity";
 
 function client(backend: ProgressBackend) {
   return createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { signal: AbortSignal.timeout(15_000), libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live");
@@ -38,11 +34,11 @@ function client(backend: ProgressBackend) {
 
 async function mirrorProgress(head: ProgressHead) {
   const { backend, chapter, patch } = head;
-  const cached = await getCachedChapter(backend.serverBaseUrl, chapter.chapterId, backend.isDemo, head.libraryId ?? "");
   const fields = head.dirtyFields ?? ["isRead", "lastPageRead"];
-  if (cached && chapterIdentityMatches(chapter, cachedIdentity(cached))) await saveCachedChapter({ ...cached, isDemo: backend.isDemo,
+  await patchCachedChapterProgress(backend.serverBaseUrl, chapter.chapterId, {
     ...(fields.includes("lastPageRead") ? { lastPageRead: patch.lastPageRead } : {}), ...(fields.includes("isRead") ? { isRead: patch.isRead } : {}),
-    ...(fields.includes("isBookmarked") ? { isBookmarked: patch.isBookmarked } : {}) });
+    ...(fields.includes("isBookmarked") ? { isBookmarked: patch.isBookmarked } : {}),
+  }, backend.isDemo, head.libraryId ?? "", (cached) => chapterIdentityMatches(chapter, cachedIdentity(cached)));
   // Cached chapters have mode-specific keys; legacy history still shares URL/ID keys.
   if (backend.isDemo || !fields.includes("isRead") && !fields.includes("lastPageRead")) return;
   const existing = (await getReadingHistory(backend.serverBaseUrl, head.libraryId ?? "")).find((item) => item.chapterId === chapter.chapterId && !!item.isDemo === backend.isDemo);
