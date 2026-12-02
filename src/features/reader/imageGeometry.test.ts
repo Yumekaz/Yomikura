@@ -19,3 +19,11 @@ it("fits a cropped rotated image and preserves both halves of a landscape spread
   expect(frame.width).toBeCloseTo(800 * 2 / 3); expect(frame.height).toBe(800); expect(frame.scale).toBeCloseTo(2 / 3);
   expect(clampPan(900, 600, 600, 2)).toBe(300); expect(clampPan(-900, 600, 600, 2)).toBe(-300);
 });
+
+it("keeps a native-pixel frame and picks the Smart Fit axis after rotation", () => {
+  const portrait = fullImageBounds(1200, 2400);
+  expect(imageFrame(portrait, 600, 800, "ORIGINAL_SIZE", 0)).toMatchObject({ width: 1200, height: 2400, scale: 1 });
+  expect(imageFrame(portrait, 600, 800, "SMART_FIT", 0)).toMatchObject({ width: 600, height: 1200, scale: 0.5 });
+  expect(imageFrame(portrait, 600, 900, "SMART_FIT", 90)).toMatchObject({ width: 1800, height: 900, scale: 0.75 });
+  expect(imageFrame(fullImageBounds(120, 160), 600, 900, "ORIGINAL_SIZE", 90)).toMatchObject({ width: 160, height: 120, scale: 1 });
+});

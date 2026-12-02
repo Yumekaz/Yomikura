@@ -202,6 +202,27 @@ test("chapter actions follow the active strip chapter in a compact reader", asyn
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
+test("Original Size and Smart Fit keep the selected page through resize and spreads", async ({ page }) => {
+  const data = await fixture(page, { saved: 1, paged: true });
+  const artwork = pagedImage(page, 2);
+  await expect(artwork).toHaveCSS("opacity", "1");
+  await layout(page).click();
+  const fit = page.getByRole("group", { name: "Page Scaling", exact: true });
+  await fit.getByRole("button", { name: "Original Size", exact: true }).click();
+  await expect(artwork).toHaveCSS("width", "600px");
+  await expect(artwork).toHaveCSS("height", "900px");
+  await fit.getByRole("button", { name: "Smart Fit", exact: true }).click();
+  await expect(artwork).toHaveCSS("width", "896px");
+  await page.setViewportSize({ width: 640, height: 760 });
+  await expect.poll(() => artwork.evaluate((image) => parseFloat(image.style.width))).toBeLessThan(660);
+  await page.getByRole("group", { name: "Page Spread" }).getByRole("button", { name: "Double", exact: true }).click();
+  await expect(artwork).toHaveCSS("opacity", "1");
+  await page.getByRole("group", { name: "Page Spread" }).getByRole("button", { name: "Single", exact: true }).click();
+  await expect(page.getByText("2 of 4 pages", { exact: true })).toBeVisible();
+  await expect(artwork).toHaveCSS("opacity", "1");
+  expect(data.records.get(12)).toMatchObject({ page: 1, read: false });
+});
+
 test("changing spread and switching to the strip keeps the selected page and leaves the chapter unread", async ({ page }) => {
   const data = await fixture(page, { saved: 2, paged: true });
   await expect(pagedImage(page, 3)).toHaveCSS("opacity", "1");

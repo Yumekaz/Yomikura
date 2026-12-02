@@ -1,12 +1,12 @@
 import { PALETTES } from "../theme/palettes";
 import { normalizeDownloadExperience } from "./downloadExperience";
-import { normalizeReaderExperience, READER_MODES } from "./readerExperience";
+import { FIT_MODES, normalizeReaderExperience, READER_MODES } from "./readerExperience";
 import type { useSettingsStore } from "./useSettingsStore";
 import { readerKeyActions } from "../features/reader/readerKeyboard";
 
 const options = {
   readerMode: READER_MODES,
-  fitMode: ["FIT_SCREEN", "FIT_WIDTH", "FIT_HEIGHT"],
+  fitMode: FIT_MODES,
   pageSpread: ["SINGLE", "DOUBLE", "DOUBLE_COVER"],
   colorPalette: PALETTES.map(({ id }) => id),
   coverDensity: ["compact", "normal", "spacious"],

@@ -6,6 +6,16 @@ export const READER_MODE_LABELS = {
 } as const;
 export type ReaderMode = keyof typeof READER_MODE_LABELS;
 export const READER_MODES = Object.keys(READER_MODE_LABELS) as ReaderMode[];
+export const FIT_MODE_LABELS = {
+  FIT_SCREEN: "Screen",
+  FIT_WIDTH: "Width",
+  FIT_HEIGHT: "Height",
+  ORIGINAL_SIZE: "Original Size",
+  SMART_FIT: "Smart Fit",
+} as const;
+export type FitMode = keyof typeof FIT_MODE_LABELS;
+export const FIT_MODES = Object.keys(FIT_MODE_LABELS) as FitMode[];
+export const scrollsPagedImage = (mode: FitMode) => mode === "FIT_WIDTH" || mode === "ORIGINAL_SIZE" || mode === "SMART_FIT";
 export const MAX_STRIP_PAGE_GAP = 48;
 
 export interface ReaderExperience {

@@ -35,7 +35,7 @@ import { ReaderEndStatus } from "./ReaderEndStatus";
 import { hasDesktopAuth, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
 import { deriveReaderEndState } from "./readerEndState";
 import { atPageEdge, useVerticalPager } from "./useVerticalPager";
-import { MAX_STRIP_PAGE_GAP } from "../../stores/readerExperience";
+import { FIT_MODES, MAX_STRIP_PAGE_GAP, scrollsPagedImage } from "../../stores/readerExperience";
 
 const canTapReadingSurface = (target: EventTarget) => target instanceof Element &&
   !target.closest("button,a,input,textarea,select,summary,.yomi-reader-top,.yomi-reader-bottom,[role=dialog],[role=alert],[role=listbox]");
@@ -540,7 +540,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     clearTimeout(transitionTimer.current);
     const applyPage = () => {
       pagedPosition.current = options.exactPage ? "jump" : "turn";
-      alignToPageEnd.current = !!options.fromEnd && fitMode === "FIT_WIDTH";
+      alignToPageEnd.current = !!options.fromEnd && scrollsPagedImage(fitMode);
       if (readingSurface.current) readingSurface.current.scrollTop = 0;
       setCurrentPage(nextIndex);
       if (activeChapter) publishCursor({ chapterId: activeChapter.id, pageIndex: nextIndex }, false);
@@ -805,8 +805,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         if (showOverlay) navigate(activeChapter?.mangaId ? `/manga/${activeChapter.mangaId}` : "/library");
         else setShowOverlay(true);
       } else if (action === "cycleFit") {
-        const modes: FitMode[] = ["FIT_SCREEN", "FIT_WIDTH", "FIT_HEIGHT"];
-        handleFitModeChange(modes[(modes.indexOf(fitMode) + 1) % modes.length]);
+        handleFitModeChange(FIT_MODES[(FIT_MODES.indexOf(fitMode) + 1) % FIT_MODES.length]);
       } else {
         const spreads: PageSpread[] = ["SINGLE", "DOUBLE", "DOUBLE_COVER"];
         handlePageSpreadChange(spreads[(spreads.indexOf(pageSpread) + 1) % spreads.length]);
@@ -1027,7 +1026,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         className={`w-full cursor-pointer ${
           readerMode === "WEBTOON" 
             ? "mx-auto flex max-w-4xl flex-col"
-            : fitMode === "FIT_WIDTH"
+            : scrollsPagedImage(fitMode)
               ? "h-dvh overflow-y-auto"
               : "flex h-dvh items-center justify-center overflow-hidden"
         } ${transitionClass}`}
@@ -1082,8 +1081,8 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         ) : (
           // Single/Double page mode
           <div
-            className={`mx-auto flex w-full max-w-4xl justify-center gap-1 md:gap-2 ${fitMode === "FIT_WIDTH" ? "items-start" : "h-full items-center"}`}
-            style={fitMode === "FIT_WIDTH" ? { paddingBlock: `${webtoon.headerInset}px ${visibleFooterInset}px` } : undefined}
+            className={`mx-auto flex w-full max-w-4xl justify-center gap-1 md:gap-2 ${scrollsPagedImage(fitMode) ? "items-start" : "h-full items-center"}`}
+            style={scrollsPagedImage(fitMode) ? { paddingBlock: `${webtoon.headerInset}px ${visibleFooterInset}px` } : undefined}
           >
             {pageIndices.map((idx) => {
               const isDouble = pageIndices.length > 1;

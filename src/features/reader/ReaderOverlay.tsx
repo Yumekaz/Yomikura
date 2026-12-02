@@ -6,7 +6,7 @@ import { FitMode, PageSpread, ReaderMode, type ImageFilters, useSettingsStore } 
 import { useReaderImageSource } from "./useReaderImageSource";
 import { ProgressSyncStatus } from "../../components/ProgressSyncStatus";
 import { StripPageGap } from "../../components/settings/StripPageGap";
-import { READER_MODES, READER_MODE_LABELS } from "../../stores/readerExperience";
+import { FIT_MODES, FIT_MODE_LABELS, READER_MODES, READER_MODE_LABELS } from "../../stores/readerExperience";
 
 function ReaderThumbnail({ url, number }: { url: string; number: number }) {
   const { url: resolvedUrl, failed, ref } = useReaderImageSource(url, true);
@@ -22,9 +22,9 @@ function LayoutChoices<T extends string>({ label, value, onChange, options }: {
   options: readonly [T, string][];
 }) {
   return (
-    <div className="flex items-center justify-between" role="group" aria-label={label}>
+    <div className="flex flex-wrap items-center justify-between gap-2" role="group" aria-label={label}>
       <span className="text-xs font-semibold text-slate-300">{label}</span>
-      <div className="flex items-center gap-1 rounded-lg bg-ink-950 p-1">
+      <div className="flex flex-wrap items-center gap-1 rounded-lg bg-ink-950 p-1">
         {options.map(([option, name]) => (
           <button key={option} type="button" aria-pressed={option === value} onClick={() => onChange(option)}
             className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
@@ -181,7 +181,7 @@ export function ReaderOverlay({
 
                 {readerMode !== "WEBTOON" && <>
                   <LayoutChoices label="Page Scaling" value={fitMode} onChange={onFitModeChange}
-                    options={[["FIT_SCREEN", "Screen"], ["FIT_WIDTH", "Width"], ["FIT_HEIGHT", "Height"]]} />
+                    options={FIT_MODES.map((mode) => [mode, FIT_MODE_LABELS[mode]])} />
                   <LayoutChoices label="Page Spread" value={pageSpread} onChange={onPageSpreadChange}
                     options={[["SINGLE", "Single"], ["DOUBLE", "Double"], ["DOUBLE_COVER", "Spread"]]} />
                 </>}

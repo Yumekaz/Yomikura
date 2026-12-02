@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { FitMode } from "../../stores/useSettingsStore";
-import type { ReaderExperience } from "../../stores/readerExperience";
+import { scrollsPagedImage, type ReaderExperience } from "../../stores/readerExperience";
 import { blankBorderBounds, clampPan, fullImageBounds, imageFrame, splitImageBounds, type CropBounds } from "./imageGeometry";
 import { ReaderZoomContext } from "./useReaderZoom";
 const cropCache = new Map<string, CropBounds>();
@@ -63,7 +63,8 @@ export function useImageLayout({ url, container, image, mode, fit, crop, prefere
     if (wide && treatment === "split" && half !== undefined) visible = splitImageBounds(visible, half);
     const rotation = preferences.rotation || (wide && treatment === "rotate" ? 90 : 0);
     const frame = imageFrame(visible, Math.min(area.width, mode === "webtoon" ? 896 : area.width), area.height, mode === "webtoon" ? "FIT_WIDTH" : fit, rotation);
-    const viewportWidth = Math.min(area.width, frame.width), viewportHeight = mode === "webtoon" || fit === "FIT_WIDTH" ? frame.height : Math.min(area.height, frame.height);
+    const viewportWidth = Math.min(area.width, frame.width);
+    const viewportHeight = mode === "webtoon" || scrollsPagedImage(fit) ? frame.height : Math.min(area.height, frame.height);
     return { ...frame, visible, rotation, viewportWidth, viewportHeight, wide };
   }, [natural, bounds, area, mode, fit, preferences.rotation, preferences.widePages, preferences.wideWebtoon, half]);
   const clamp = useCallback((x: number, y: number, nextZoom: number) => layout ? { x: clampPan(x, layout.viewportWidth, layout.width, nextZoom), y: clampPan(y, layout.viewportHeight, layout.height, nextZoom) } : { x: 0, y: 0 }, [layout]);
