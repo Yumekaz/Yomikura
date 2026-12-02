@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 import { checkoutRoot } from "./releases.mjs";
 import { patchedSuwayomi } from "../../scripts/fixtures/patched-suwayomi.mjs";
+import { olderRuntime, stockRuntime } from "../../scripts/fixtures/runtime-compatibility.mjs";
 
 const candidate = process.env.YOMIKURA_CANDIDATE_WEB === '1';
 const libraryJourney = candidate ? process.env.YOMIKURA_LIBRARY_JOURNEY : undefined;
@@ -17,22 +18,26 @@ if (candidate) assert.equal(process.env.GITHUB_ACTIONS, 'true');
 const build = JSON.parse(await readFile(path.join(checkoutRoot, candidate ? '.cache/candidate-web/build.json' : '.cache/public-site-current-build.json'), 'utf8'));
 const require = createRequire(path.join(build.source, "package.json"));
 const { chromium, expect } = require("@playwright/test");
-const patched = libraryJourney === 'patched-chapter-metadata' ? await patchedSuwayomi() : undefined;
-const runtimes = candidate ? [{ version: '2.4.2373', sha256: patched?.sha256 ?? 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217' }]
-  : JSON.parse(await readFile(new URL("./server-runtimes.json", import.meta.url), "utf8"));
+const patched = ['patched-chapter-metadata', 'runtime-transition', 'runtime-compatibility'].includes(libraryJourney)
+  ? await patchedSuwayomi() : undefined;
+const patchedRuntime = patched ? { ...stockRuntime, label: 'patched-current', sha256: patched.sha256, jar: patched.jar } : null;
+const runtimes = !candidate ? JSON.parse(await readFile(new URL("./server-runtimes.json", import.meta.url), "utf8"))
+  : libraryJourney === 'runtime-compatibility' ? [stockRuntime, patchedRuntime, olderRuntime]
+  : [libraryJourney === 'patched-chapter-metadata' ? patchedRuntime : stockRuntime];
 const mihon = candidate && process.env.YOMIKURA_MIHON_FIXTURE ? await import("../../scripts/fixtures/mihon-migration.mjs") : null;
 for (const runtime of runtimes) {
   await verifyRuntime(runtime);
   if (mihon) await verifyRuntime(runtime, mihon);
 }
 
-async function verifyRuntime({ version, sha256 }, migration) {
+async function verifyRuntime(runtime, migration) {
+const { version, sha256 } = runtime;
 const cache = process.env.SUWAYOMI_CACHE || path.join(checkoutRoot, ".cache/site-server-deps"); await mkdir(cache, { recursive: true });
 assert.match(version, /^\d+\.\d+\.\d+$/); assert.match(sha256, /^[a-f0-9]{64}$/);
 const jarName = `Suwayomi-Server-v${version}.jar`, expected = sha256;
-const jar = patched?.jar ?? path.join(cache, jarName);
+const jar = runtime.jar ?? path.join(cache, jarName);
 async function digest(file) { const hash = createHash("sha256"); for await (const bytes of createReadStream(file)) hash.update(bytes); return hash.digest("hex"); }
-if (!patched && (!await stat(jar).catch(() => null) || await digest(jar) !== expected)) {
+if (!runtime.jar && (!await stat(jar).catch(() => null) || await digest(jar) !== expected)) {
   if (await stat(jar).catch(() => null)) await rename(jar, jar + `.unverified-${Date.now()}`);
   const part = jar + `.part-${Date.now()}`;
   const response = await fetch(`https://github.com/Suwayomi/Suwayomi-Server/releases/download/v${version}/${jarName}`, { signal: AbortSignal.timeout(180000) });
@@ -58,9 +63,9 @@ const log = createWriteStream(path.join(root, "server.log"));
 const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, "bin", process.platform === "win32" ? "java.exe" : "java") : "java";
 const origin = "http://127.0.0.1:4599";
 let child, exit, exited = false, spawnError, browser, page;
-function startServer() {
+function startServer(selectedJar = jar) {
 exited = false; spawnError = undefined;
-child = spawn(java, ["-Xmx512m", "-XX:ActiveProcessorCount=2", `-Dsuwayomi.tachidesk.config.server.rootDir=${root}`, "-Dsuwayomi.tachidesk.config.server.port=4599", "-Dsuwayomi.tachidesk.config.server.ip=127.0.0.1", "-Dsuwayomi.tachidesk.config.server.webUIFlavor=CUSTOM", "-Dsuwayomi.tachidesk.config.server.webUIEnabled=true", "-Dsuwayomi.tachidesk.config.server.initialOpenInBrowserEnabled=false", "-Dsuwayomi.tachidesk.config.server.kcefEnabled=false", "-jar", jar], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+child = spawn(java, ["-Xmx512m", "-XX:ActiveProcessorCount=2", `-Dsuwayomi.tachidesk.config.server.rootDir=${root}`, "-Dsuwayomi.tachidesk.config.server.port=4599", "-Dsuwayomi.tachidesk.config.server.ip=127.0.0.1", "-Dsuwayomi.tachidesk.config.server.webUIFlavor=CUSTOM", "-Dsuwayomi.tachidesk.config.server.webUIEnabled=true", "-Dsuwayomi.tachidesk.config.server.initialOpenInBrowserEnabled=false", "-Dsuwayomi.tachidesk.config.server.kcefEnabled=false", "-jar", selectedJar], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
 child.stdout.pipe(log, { end: false }); child.stderr.pipe(log, { end: false });
 exit = new Promise((resolve) => child.once("exit", () => { exited = true; resolve(); }));
 child.once("error", (error) => { spawnError = error; });
@@ -98,7 +103,7 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-compatibility"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
@@ -110,6 +115,21 @@ try {
       const { verifyCustomCovers } = await import("../../scripts/fixtures/custom-cover-journey.mjs");
       const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, "book-covers-"));
       result.customCovers = await verifyCustomCovers({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false, exportDirectory });
+    } else if (libraryJourney === "runtime-compatibility") {
+      const { verifyRuntimeCompatibility } = await import("../../scripts/fixtures/runtime-compatibility.mjs");
+      result.compatibility = await verifyRuntimeCompatibility({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, runtime });
+    } else if (libraryJourney === "runtime-transition") {
+      const { verifyRuntimeTransition } = await import("../../scripts/fixtures/runtime-transition-journey.mjs");
+      result.runtimeTransition = { patchedJarSha256: patched.sha256, stockJarSha256: expected };
+      result.runtimeTransition.library = await verifyRuntimeTransition({
+        page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false,
+        switchRuntime: async (target) => {
+          await stopServer(true);
+          startServer(target === 'patched' ? patched.jar : jar);
+          await readyServer();
+          return { page, backend: origin };
+        },
+      });
     } else if (libraryJourney === "scheduled-backups") {
       const { verifyDeviceSchedule, verifyServerSchedule } = await import("../../scripts/fixtures/scheduled-backup-journey.mjs");
       result.serverSchedule = await verifyServerSchedule({

@@ -435,6 +435,10 @@ async function verifyUpdateWaitsForRestore(desktopOrigin, unchanged) {
   return fixture;
 }
 
+function installCandidate(installer) {
+  return ps(String.raw`$ErrorActionPreference='Stop'; $p=Start-Process -FilePath $env:YOMIKURA_TEST_INSTALLER -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden; if ($p.ExitCode) { throw "Installer exited $($p.ExitCode)" }; $entry=Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'Yomikura' | Select-Object -First 1; if (!$entry) { throw 'Missing installation record' }; ($entry.DisplayIcon -replace ',\d+$', '').Trim([char]34)`, { YOMIKURA_TEST_INSTALLER: installer });
+}
+
 async function verifyInstalledJourney() {
   assert.ok(!await stat(serverData).catch(() => null), 'A clean runner has no managed library');
   assert.ok(!await stat(path.join(process.env.APPDATA, 'app.yomikura', 'yomikura-settings.json')).catch(() => null), 'A clean runner has no Yomikura settings');
@@ -450,7 +454,7 @@ async function verifyInstalledJourney() {
     installer = path.join(directory, installers[0]);
   }
   report.installerSha256 = createHash('sha256').update(await readFile(installer)).digest('hex');
-  executable = await ps(String.raw`$ErrorActionPreference='Stop'; $p=Start-Process -FilePath $env:YOMIKURA_TEST_INSTALLER -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden; if ($p.ExitCode) { throw "Installer exited $($p.ExitCode)" }; $entry=Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'Yomikura' | Select-Object -First 1; if (!$entry) { throw 'Missing installation record' }; ($entry.DisplayIcon -replace ',\d+$', '').Trim([char]34)`, { YOMIKURA_TEST_INSTALLER: installer });
+  executable = await installCandidate(installer);
   assert.ok(path.isAbsolute(executable));
   await launch();
   const desktopOrigin = new URL(page.url()).origin;
@@ -478,11 +482,50 @@ async function verifyInstalledJourney() {
   const jar = path.join(serverData, managedJarName);
   const jarDigest = createHash('sha256');
   for await (const chunk of createReadStream(jar)) jarDigest.update(chunk);
-  assert.equal(jarDigest.digest('hex'), patched?.sha256 ?? 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217');
+  const installedJarSha256 = jarDigest.digest('hex');
+  assert.equal(installedJarSha256, patched?.sha256 ?? 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217');
   report.checks.push(patched
     ? 'The installed managed setup verified and started the preseeded patch build using its pinned private Java.'
     : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
 
+  if (libraryJourney === 'runtime-compatibility' || libraryJourney === 'runtime-transition') {
+    const runtime = await patchedSuwayomi();
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
+    if (libraryJourney === 'runtime-compatibility') {
+      const { verifyWindowsCompatibility } = await import('./fixtures/runtime-compatibility.mjs');
+      report.compatibility = await verifyWindowsCompatibility({ ...fixture, stockJar: jar, patched: runtime, java: liveJava });
+    } else {
+      const { verifyRuntimeTransition } = await import('./fixtures/runtime-transition-journey.mjs');
+      const { digestFile } = await import('./fixtures/patched-suwayomi.mjs');
+      const fixtureFolder = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'stock-transition-'));
+      const stockJar = path.join(fixtureFolder, managedJarName);
+      await copyFile(jar, stockJar);
+      const stagedFolder = path.join(process.env.RUNNER_TEMP, 'yomikura-patched-installer');
+      const setupNames = (await readdir(stagedFolder)).filter((name) => name.endsWith('-setup.exe'));
+      assert.equal(setupNames.length, 1);
+      const staged = path.join(stagedFolder, setupNames[0]);
+      report.runtimeTransition = { patchedInstallerSha256: await digestFile(staged), patchedJarSha256: runtime.sha256, stockJarSha256: installedJarSha256 };
+      report.runtimeTransition.library = await verifyRuntimeTransition({ ...fixture, switchRuntime: async (target, hold) => {
+        await closeWindow();
+        const usePatch = target === 'patched';
+        await copyFile(usePatch ? runtime.jar : stockJar, jar);
+        assert.equal(await digestFile(jar), usePatch ? runtime.sha256 : installedJarSha256);
+        executable = await installCandidate(usePatch ? staged : installer);
+        await launch();
+        await page.route(origin + '/api/graphql', hold);
+        await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 60000 });
+        const backend = await waitFor('restarted managed runtime', async () => {
+          const selected = await currentServer();
+          const { aboutServer } = await graphql(selected, '{ aboutServer { version } }');
+          return aboutServer ? selected : undefined;
+        });
+        assert.equal(await digestFile(jar), usePatch ? runtime.sha256 : installedJarSha256);
+        return { page, backend };
+      } });
+    }
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'local-import') {
     report.localImport = await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
     await closeWindow();

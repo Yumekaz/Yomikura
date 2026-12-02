@@ -1,3 +1,5 @@
+param([string] $Destination = (Join-Path $env:RUNNER_TEMP 'yomikura-clean-installer'))
+
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
@@ -28,6 +30,5 @@ $configPath = Join-Path $env:RUNNER_TEMP 'staged-suwayomi-tauri.json'
 pnpm tauri build --bundles nsis --config $configPath
 $installers = @(Get-ChildItem -LiteralPath 'src-tauri/target/release/bundle/nsis' -File -Filter '*-setup.exe')
 if ($installers.Count -ne 1) { throw 'Expected a single staged Windows installer.' }
-$destination = Join-Path $env:RUNNER_TEMP 'yomikura-clean-installer'
-New-Item -Path $destination -ItemType Directory -Force | Out-Null
-Copy-Item -LiteralPath $installers[0].FullName -Destination $destination
+New-Item -Path $Destination -ItemType Directory -Force | Out-Null
+Copy-Item -LiteralPath $installers[0].FullName -Destination $Destination

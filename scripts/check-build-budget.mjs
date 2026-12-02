@@ -8,8 +8,8 @@ const limits = {
   totalBytes: 3 * 1024 * 1024 + 80 * 1024,
   licenseNoticeBytes: 128 * 1024,
   identityBytes: 768 * 1024,
-  // The shared cover lookup is used by both Library and book details.
-  javascriptBytes: 1024 * 1024 + 81 * 1024,
+  // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
+  javascriptBytes: 1024 * 1024 + 82 * 1024,
   deviceRecoveryBytes: 32 * 1024,
   restoreToolsBytes: 6 * 1024,
   pageArchiveBytes: 5 * 1024,

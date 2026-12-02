@@ -13,17 +13,16 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
-const version = '2.4.2373';
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-export async function downloadSuwayomi(output) {
+export async function downloadSuwayomi(output, { version = '2.4.2373', sha256: expected = 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217' } = {}) {
   const name = `Suwayomi-Server-v${version}.jar`;
   const jar = path.join(output, name);
   await mkdir(output, { recursive: true });
   const response = await fetch(`https://github.com/Suwayomi/Suwayomi-Server/releases/download/v${version}/${name}`, { signal: AbortSignal.timeout(180000) });
   assert.ok(response.ok && response.body, 'The pinned Suwayomi release is unavailable');
   await pipeline(Readable.fromWeb(response.body), createWriteStream(jar));
-  assert.equal(sha256(await readFile(jar)), 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217', 'Suwayomi release checksum differs');
+  assert.equal(sha256(await readFile(jar)), expected, 'Suwayomi release checksum differs');
   return jar;
 }
 

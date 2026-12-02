@@ -1,5 +1,5 @@
 diff --git a/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/LocalSource.kt b/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/LocalSource.kt
-index fc2a4fc..50850e7 100644
+index fc2a4fc..a0e21f3 100644
 --- a/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/LocalSource.kt
 +++ b/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/LocalSource.kt
 @@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.source.local.loader.ZipPageLoader
@@ -49,7 +49,7 @@ index fc2a4fc..50850e7 100644
                      url = "${manga.url}/${chapterFile.name}"
                      name =
                          if (chapterFile.isDirectory) {
-@@ -325,17 +330,20 @@ class LocalSource(
+@@ -325,16 +330,19 @@ class LocalSource(
                              .parseChapterNumber(manga.title, this.name, this.chapter_number.toDouble())
                              .toFloat()
 
@@ -66,16 +66,14 @@ index fc2a4fc..50850e7 100644
 +            }.sortedWith { (c1, _), (c2, _) ->
                  val c = c2.chapter_number.compareTo(c1.chapter_number)
                  if (c == 0) c2.name.compareToCaseInsensitiveNaturalOrder(c1.name) else c
--            }.toList()
 +            }.map { (chapter, format) ->
 +                // REST page URLs use sourceOrder. Keep the stock file order even
 +                // when ComicInfo changes the chapter's display name or number.
 +                if (readChapterMetadata) chapter.applyLocalChapterComicInfo(format, xml)
 +                chapter
-+            }
+             }.toList()
 
      // Filters
-     override fun getFilterList() = FilterList(OrderBy.Popular())
 diff --git a/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfo.kt b/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfo.kt
 new file mode 100644
 index 0000000..c8280c3

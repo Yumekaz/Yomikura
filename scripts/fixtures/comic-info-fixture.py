@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 from zipfile import ZIP_STORED, ZipFile
 
 
-def write_local_fixtures(folder, demo):
+def write_local_fixtures(folder, demo, transition=False):
     folder.mkdir(parents=True)
     # Keep the series XML independent from the deliberately conflicting chapter XML.
     (folder / "ComicInfo.xml").write_text(
@@ -18,6 +18,9 @@ def write_local_fixtures(folder, demo):
         (demo / "paper-garden-page.webp").read_bytes(),
         (demo / "moonlit-courier-page.webp").read_bytes(),
     ]
+    if transition:
+        # Cross an adjacent chapter's number and give it different page bytes.
+        pages.append(pages[0])
     metadata = {
         "Chapter 02.cbz": None,
         "Chapter 02.5.cbz": """<ComicInfo><Title>Embedded subtitle</Title><Series>Local Metadata Story</Series>
@@ -28,8 +31,11 @@ def write_local_fixtures(folder, demo):
         "Interlude.cbz": None,
     }
     for name, xml in metadata.items():
+        chapter_pages = pages if name == "Chapter 02.5.cbz" or not transition else pages[1:]
+        if transition and xml and name == "Chapter 02.5.cbz":
+            xml = xml.replace("<Number>7.25</Number>", "<Number>12.25</Number>")
         with ZipFile(folder / name, "w", ZIP_STORED) as archive:
-            for number, data in enumerate(pages, 1):
+            for number, data in enumerate(chapter_pages, 1):
                 archive.writestr(f"{number:04}.webp", data)
             if xml:
                 archive.writestr("ComicInfo.xml", xml)
@@ -57,4 +63,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "inspect":
         print(json.dumps(inspect_archive(Path(sys.argv[2]))))
     else:
-        write_local_fixtures(Path(sys.argv[1]), Path(sys.argv[2]))
+        write_local_fixtures(Path(sys.argv[1]), Path(sys.argv[2]), "--transition" in sys.argv[3:])
