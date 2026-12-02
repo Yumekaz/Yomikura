@@ -41,7 +41,7 @@ export function ReaderPageTools({ open, onToggle, onClose, url, title, page, onR
         const number = includeDetails ? portableChapterNumber(chapter.chapterNumber) : undefined;
         blob = await createPageArchive(pages, abort.signal,
           includeDetails ? { title: chapter.name, series: title, number, uploadDate: chapter.uploadDate } : undefined);
-        const prefix = number ? `Chapter ${number} - ` : "";
+        const prefix = number ? `Ch. ${number} - ` : "";
         name = `${safeExportName(`${prefix}${title} - ${chapter.name}`, 150)}.cbz`;
       }
       setProgress("Saving export…");

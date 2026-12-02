@@ -123,7 +123,7 @@ export async function verifyPortableCbz({ page, appOrigin, backend, rootDir, sou
     return file;
   };
   const ordinaryName = `${title} - ${chapter}.cbz`;
-  const portableName = `Chapter 2.5 - ${ordinaryName}`;
+  const portableName = `Ch. 2.5 - ${ordinaryName}`;
   const ordinary = await action('Export chapter as CBZ', ordinaryName);
   const portable = await action('Export CBZ with chapter details', portableName);
   const ordinaryContents = JSON.parse(await fixtureTool(source, desktop, 'inspect', ordinary));
@@ -154,7 +154,7 @@ export async function verifyPortableCbz({ page, appOrigin, backend, rootDir, sou
   const restored = await openLocalTitle(page, appOrigin, copiedTitle);
   assert.notEqual(restored, book, 'Open the separate Local copy');
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible({ timeout: 30000 });
-  const restoredChapter = chapterLinks(page).filter({ hasText: /^Chapter 2\.5/ });
+  const restoredChapter = chapterLinks(page).filter({ hasText: /^Ch\. 2\.5/ });
   await expect(restoredChapter).toHaveCount(1);
   const restoredBook = await getLocalBook(backend, restored);
   assert.equal(restoredBook.title, title);
