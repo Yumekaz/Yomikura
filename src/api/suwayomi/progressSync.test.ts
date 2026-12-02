@@ -6,7 +6,9 @@ import { projectChapterProgress, readProgressHistory, resolveProgressConflict, s
 import * as storage from "./progressStorage";
 import { getCachedChapter, getReadingHistory, saveCachedChapter } from "./offlineCache";
 import { rememberedLibrary, assertLibrarySession } from "./librarySession";
+import { supportsConditionalProgress } from "./progressGuard";
 vi.mock("./librarySession", () => ({ rememberedLibrary: vi.fn(() => ({ marker: "11111111-1111-4111-8111-111111111111" })), assertLibrarySession: vi.fn() }));
+vi.mock("./progressGuard", () => ({ supportsConditionalProgress: vi.fn(), rejectedConditionalInput: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({
   active: { serverBaseUrl: "http://localhost:4567", mockMode: false, connectionStatus: "connected", errorMessage: "", experience: { incognito: false, duplicateReadLibraries: {} as Record<string, boolean> } },
@@ -25,7 +27,8 @@ const first = progressBackend("http://localhost:4567");
 const second = progressBackend("http://localhost:4568");
 const chapter = { chapterId: 12, chapterName: "Chapter 1", chapterNumber: 1, mangaId: 42, mangaTitle: "Fixture", sourceOrder: 1, pageCount: 4 };
 const reading = (page: number, epoch = 0): ProgressIntent => ({ kind: "reading", chapter, epoch, baseline: { isRead: false, lastPageRead: 0 }, patch: { isRead: page === 3, lastPageRead: page } });
-const remoteChapter = () => ({ id: 12, name: "Chapter 1", chapterNumber: 1, mangaId: 42, sourceOrder: 1, pageCount: 4, isRead: false, lastPageRead: 0, manga: { title: "Fixture" } });
+const remoteChapter = () => ({ id: 12, name: "Chapter 1", chapterNumber: 1, mangaId: 42, sourceOrder: 1, pageCount: 4, isRead: false, lastPageRead: 0,
+  lastReadAt: undefined as number | undefined, isBookmarked: false, manga: { title: "Fixture" } });
 let servers: Map<string, ReturnType<typeof remoteChapter>>;
 
 beforeEach(() => {
@@ -320,6 +323,46 @@ describe("progress replay and acknowledgement", () => {
     await resolveProgressConflict(first, 12, useSaved);
     expect(await getProgressOperations(first)).toHaveLength(0);
     expect(servers.get(first.serverBaseUrl)!.lastPageRead).toBe(useSaved ? 1 : 2);
+    expect(mocks.update).toHaveBeenCalledTimes(useSaved ? 1 : 0);
+  });
+
+  it("retains automatic progress for review when an offline bookmark shares its outbox record", async () => {
+    await saveProgressIntent(first, reading(1));
+    await saveProgressIntent(first, { ...reading(0), kind: "explicit", patch: { isBookmarked: true } });
+    servers.get(first.serverBaseUrl)!.lastPageRead = 2;
+    await synchronizeProgress(first);
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect((await getProgressOperations(first))[0]).toMatchObject({ status: "blocked", patch: { lastPageRead: 1, isBookmarked: true } });
+    await resolveProgressConflict(first, 12, false);
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(await getProgressOperations(first)).toHaveLength(0);
+  });
+
+  it("uses the exact observed state for a conditional write and retains a concurrent conflict", async () => {
+    const server = servers.get(first.serverBaseUrl)!;
+    server.lastReadAt = 1;
+    vi.mocked(supportsConditionalProgress).mockResolvedValueOnce(true);
+    mocks.update.mockImplementationOnce(async (_server, input) => {
+      expect(input.expectedProgress).toEqual({ isRead: false, isBookmarked: false, lastPageRead: 0, lastReadAt: "1" });
+      server.lastPageRead = 2;
+      return { updateChapter: null };
+    });
+    await saveProgressIntent(first, reading(1));
+    await synchronizeProgress(first);
+    expect(server.lastPageRead).toBe(2);
+    expect((await getProgressOperations(first))[0]).toMatchObject({ status: "blocked", patch: { lastPageRead: 1 } });
+    expect(mocks.update).toHaveBeenCalledOnce();
+  });
+
+  it("retains an offline position when a second reader has returned to the same baseline page", async () => {
+    const server = servers.get(first.serverBaseUrl)!;
+    server.lastReadAt = 10;
+    const { progressBaseline } = await projectChapterProgress(first, server);
+    await saveProgressIntent(first, { ...reading(1), baseline: progressBaseline });
+    server.lastReadAt = 12;
+    await synchronizeProgress(first);
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect((await getProgressOperations(first))[0]).toMatchObject({ status: "blocked" });
   });
 
   it("does not let a delayed conflict choice overwrite a newer reset", async () => {

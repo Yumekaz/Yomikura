@@ -31,7 +31,7 @@ import { RestoreRecoveryPanel } from "../settings/RestoreRecoveryPanel";
 import { hasLibraryMetadata } from "../../api/suwayomi/libraryMetadata";
 import { rememberedLibrary } from "../../api/suwayomi/librarySession";
 import { readLibraryIdentity } from "../../api/suwayomi/libraryIdentity";
-import { allowManagedEngineSession } from "../../api/suwayomi/managedLibraryLocations";
+import { allowManagedEngineSession, managedLibraryPortHints } from "../../api/suwayomi/managedLibraryLocations";
 import { ExtensionUpdateNotice, ExtensionUpdatesBadge } from "../../features/extensions/ExtensionUpdateNotice";
 
 const StartupAttempts = lazy(() => import("../settings/StartupAttempts"));
@@ -347,7 +347,7 @@ export function WelcomeOnboarding({
   onConnected: () => void;
   background?: boolean;
 }) {
-  const { serverDataPath, setServerDataPath, setPortableMode, managedLibraryProfileId, activeProfileId } = useSettingsStore();
+  const { serverDataPath, setServerDataPath, managedLibraryProfileId, activeProfileId } = useSettingsStore();
   const [currentStep, setCurrentStep] = useState<"storage" | "backend" | "ready">(isTauri() ? "storage" : "ready");
   const [javaStatus, setJavaStatus] = useState<"checking" | "downloading" | "installed" | "missing">("checking");
   const [serverStatus, setServerStatus] = useState<"idle" | "preparing" | "starting" | "running" | "cancelled" | "error">("idle");
@@ -463,7 +463,8 @@ export function WelcomeOnboarding({
         setServerStatus("starting");
         const attempt = await reservation;
         if (!isSelectedAttempt()) { await stopOwnedAttempt(); return; }
-        const port = await invoke<number>("start_backend", { dataPath: serverDataPath, attempt });
+        const ports = managedLibraryPortHints(serverDataPath, launch.profiles.filter(({ id }) => id !== launch.activeProfileId).map(({ url }) => url));
+        const port = await invoke<number>("start_backend", { dataPath: serverDataPath, attempt, ...ports });
         if (!isSelectedAttempt()) { await stopOwnedAttempt(); return; }
         const [root, soleRegisteredRoot] = await invoke<[string, boolean]>("managed_backend_location", { port });
         if (!isSelectedAttempt()) return;
@@ -579,13 +580,12 @@ export function WelcomeOnboarding({
   const handleSelectCustomFolder = async () => {
     try {
       setLocalError("");
-      setPortableMode(false);
       const { invoke } = await import("@tauri-apps/api/core");
       const path = await invoke<string | null>("select_directory");
       if (path) {
         onBeginSetup();
         chooseLocalProfile();
-        setServerDataPath(path);
+        setServerDataPath(path, { portableMode: false, portableReturnPath: null });
         setCurrentStep("backend");
       }
     } catch (err) {
@@ -596,13 +596,12 @@ export function WelcomeOnboarding({
   const handleSelectDefaultFolder = async () => {
     try {
       setLocalError("");
-      setPortableMode(false);
       onBeginSetup();
       const { appLocalDataDir } = await import("@tauri-apps/api/path");
       const localData = await appLocalDataDir();
       const defaultPath = `${localData.replace(/[\\/]+$/, "")}/server-data`.replace(/\\/g, "/");
       chooseLocalProfile();
-      setServerDataPath(defaultPath);
+      setServerDataPath(defaultPath, { portableMode: false, portableReturnPath: null });
       setCurrentStep("backend");
     } catch (err) {
       console.error("Failed to get local data dir:", err);
@@ -617,8 +616,7 @@ export function WelcomeOnboarding({
       const path = await invoke<string>("get_portable_data_path");
       onBeginSetup();
       chooseLocalProfile();
-      setPortableMode(true);
-      setServerDataPath(path);
+      setServerDataPath(path, { portableMode: true, portableReturnPath: null });
       setCurrentStep("backend");
     } catch (err) {
       console.error("Failed to get portable data path:", err);

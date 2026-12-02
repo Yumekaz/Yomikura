@@ -236,7 +236,7 @@ export function applyRecoveredProgress(id: string, chapterId: number, backend: P
     const { entry, snapshot, identity, archiveId } = await previewRecoveredProgress(id, chapterId, backend);
     if (!chapterIdentityMatches(reviewed.identity, identity) || JSON.stringify(snapshot) !== JSON.stringify(reviewed.snapshot)) throw new Error("Server progress changed during review. Open the current update again.");
     const recoveryKey = JSON.stringify([archiveId, backend.libraryId, identity.chapterId]);
-    const saved = await saveProgressIntent(backend, { kind: "explicit", chapter: identity, baseline: snapshot,
+    const saved = await saveProgressIntent(backend, { kind: "explicit", chapter: identity, baseline: { isRead: snapshot.isRead, lastPageRead: snapshot.lastPageRead },
       patch: entry.patch, expectedSequence: reviewed.sequence, recoveryKey, recoveryBaseline: snapshot }).catch((error: unknown) => {
       if (error instanceof AlreadyRecoveredProgress) return undefined;
       throw error;

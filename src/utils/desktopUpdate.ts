@@ -1,5 +1,5 @@
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
-import { pendingLibraryRestore, tryBeginAppUpdate } from "../api/suwayomi/restoreIdentity";
+import { pendingLibraryRestore, tryBeginDesktopMaintenance } from "../api/suwayomi/restoreIdentity";
 import type { UpdatePhase } from "./updateFailure";
 
 export const UPDATE_BLOCK_MESSAGES = {
@@ -25,7 +25,7 @@ export async function installDesktopUpdate(
   onPhase: (phase: UpdatePhase) => void,
   onProgress?: (event: DownloadEvent) => void,
 ): Promise<UpdateBlock | null> {
-  const release = tryBeginAppUpdate();
+  const release = tryBeginDesktopMaintenance("update");
   if (!release) return "update";
   try {
     const { invoke } = await import("@tauri-apps/api/core");

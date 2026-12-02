@@ -9,6 +9,7 @@ import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import { OpdsPanel } from "./OpdsPanel";
 import { TrackerSettingsPanel } from "./TrackerSettingsPanel";
 import { ImageMaintenancePanel } from "./ImageMaintenancePanel";
+import { PortableStoragePanel } from "./PortableStoragePanel";
 const StartupAttempts = lazy(() => import("./StartupAttempts"));
 
 function Switch({ checked, label, onChange }: { checked: boolean; label: string; onChange: () => void }) {
@@ -29,7 +30,7 @@ function Switch({ checked, label, onChange }: { checked: boolean; label: string;
 export function AdvancedSettingsPanel() {
   const { t } = useTranslation();
   const { confirm, notify } = useFeedback();
-  const { mockMode, setMockMode, portableMode, setPortableMode, serverDataPath, resetAllSettings } = useSettingsStore();
+  const { mockMode, setMockMode, serverDataPath, resetAllSettings } = useSettingsStore();
 
   const openStorage = async () => {
     try {
@@ -40,22 +41,9 @@ export function AdvancedSettingsPanel() {
     }
   };
 
-  const togglePortable = async () => {
-    const next = !portableMode;
-    setPortableMode(next);
-    if (!next || !isTauri()) return;
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      useSettingsStore.getState().setServerDataPath(await invoke<string>("get_portable_data_path"));
-    } catch (error: any) {
-      setPortableMode(false);
-      notify(`Portable mode could not be enabled: ${error?.message || String(error)}`, "error");
-    }
-  };
-
   const resetOnboarding = async () => {
     if (!(await confirm({ title: "Run setup again?", detail: "Yomikura will disconnect the active profile and show onboarding after reload. Your library and downloads are not deleted.", confirmLabel: "Reset setup", danger: true }))) return;
-    useSettingsStore.setState({ connectionStatus: "disconnected", serverBaseUrl: "", activeProfileId: "", serverDataPath: "" });
+    useSettingsStore.setState({ connectionStatus: "disconnected", serverBaseUrl: "", activeProfileId: "", serverDataPath: "", managedLibraryProfileId: null, portableMode: false, portableReturnPath: null });
     notify("Setup was reset. Reloading Yomikura…", "success");
     window.location.reload();
   };
@@ -98,7 +86,7 @@ export function AdvancedSettingsPanel() {
         <div className="mt-6 space-y-6">
           {isTauri() && <div className="flex items-start justify-between gap-5"><div><h3 className="text-sm font-semibold text-slate-200">Application storage</h3><p className="mt-1 max-w-lg text-xs leading-5 text-slate-400">Open the folder containing databases, extensions, configuration, and logs.</p></div><button type="button" onClick={() => void openStorage()} className="yomi-button yomi-button-secondary shrink-0">Open folder</button></div>}
           {isTauri() && serverDataPath && <Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} /></Suspense>}
-          {isTauri() && <div className="flex items-start justify-between gap-5 border-t border-white/10 pt-6"><div><h3 className="text-sm font-semibold text-slate-200">{t("portable_mode")}</h3><p className="mt-1 max-w-lg text-xs leading-5 text-slate-400">Keep Suwayomi data beside the application for a portable installation.</p></div><Switch checked={portableMode} label="Portable mode" onChange={() => void togglePortable()} /></div>}
+          {isTauri() && <PortableStoragePanel />}
           <div className="border-t border-white/10 pt-6"><DuplicateScanner /></div>
         </div>
       </section>

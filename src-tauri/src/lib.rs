@@ -476,15 +476,17 @@ fn resolve_jar_path(
     )
 }
 
-fn get_available_port(start_port: u16) -> u16 {
-    let mut port = start_port;
-    while port < 65535 {
-        if std::net::TcpListener::bind(format!("127.0.0.1:{}", port)).is_ok() {
-            return port;
-        }
-        port += 1;
-    }
-    start_port
+fn get_available_port(preferred: Option<u16>, reserved: &[u16]) -> Result<u16, String> {
+    let reserved: std::collections::HashSet<_> = reserved.iter().copied().collect();
+    preferred
+        .into_iter()
+        .filter(|port| *port >= 4567)
+        .chain(4567..=u16::MAX)
+        .find(|port| {
+            !reserved.contains(port)
+                && std::net::TcpListener::bind(([127, 0, 0, 1], *port)).is_ok()
+        })
+        .ok_or_else(|| "No port is available for this local library.".to_string())
 }
 
 #[tauri::command]
@@ -781,21 +783,33 @@ async fn start_backend(
     app_handle: tauri::AppHandle,
     data_path: String,
     attempt: Option<String>,
+    preferred_port: Option<u16>,
+    reserved_ports: Option<Vec<u16>>,
 ) -> Result<u16, String> {
     let owner = match attempt {
         Some(owner) => owner,
         // An older cached frontend may call this command during an upgrade.
         None => begin_backend_start(app_handle.clone(), app_handle.state(), data_path.clone())?,
     };
-    tauri::async_runtime::spawn_blocking(move || start_backend_sync(&app_handle, data_path, &owner))
-        .await
-        .map_err(|error| format!("Suwayomi startup worker failed: {error}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        start_backend_sync(
+            &app_handle,
+            data_path,
+            &owner,
+            preferred_port,
+            &reserved_ports.unwrap_or_default(),
+        )
+    })
+    .await
+    .map_err(|error| format!("Suwayomi startup worker failed: {error}"))?
 }
 
 fn spawn_backend(
     app_handle: &tauri::AppHandle,
     data_dir: std::path::PathBuf,
     attempt: &str,
+    preferred_port: Option<u16>,
+    reserved_ports: &[u16],
 ) -> Result<u16, String> {
     let state = app_handle.state::<BackendState>();
     let _gate = state.startup_gate.lock().unwrap();
@@ -823,7 +837,7 @@ fn spawn_backend(
         .map(Ok)
         .unwrap_or_else(|| resolve_jar_path(app_handle, &data_dir))?;
 
-    let port = get_available_port(4567);
+    let port = get_available_port(preferred_port, reserved_ports)?;
 
     #[cfg(windows)]
     use std::os::windows::process::CommandExt;
@@ -897,8 +911,10 @@ fn start_backend_sync(
     app_handle: &tauri::AppHandle,
     data_path: String,
     attempt: &str,
+    preferred_port: Option<u16>,
+    reserved_ports: &[u16],
 ) -> Result<u16, String> {
-    let port = spawn_backend(app_handle, data_path.into(), attempt)?;
+    let port = spawn_backend(app_handle, data_path.into(), attempt, preferred_port, reserved_ports)?;
     let state = app_handle.state::<BackendState>();
     let deadline = Instant::now() + Duration::from_secs(75);
     loop {
@@ -1162,7 +1178,7 @@ fn start_ci_smoke_backend(app_handle: tauri::AppHandle, data_path: String) -> Re
     let state: State<'_, BackendState> = app_handle.state();
     *state.verified_jar.lock().unwrap() = Some(fingerprint);
     let attempt = begin_backend_start(app_handle.clone(), state, data_path.clone())?;
-    start_backend_sync(&app_handle, data_path, &attempt)
+    start_backend_sync(&app_handle, data_path, &attempt, None, &[])
 }
 
 #[tauri::command]
@@ -1173,8 +1189,6 @@ fn get_portable_data_path() -> Result<String, String> {
         .parent()
         .ok_or_else(|| "Executable has no parent directory.".to_string())?;
     let portable = parent.join("YomikuraPortable");
-    std::fs::create_dir_all(&portable)
-        .map_err(|e| format!("Failed to create portable folder: {}", e))?;
     Ok(portable.to_string_lossy().replace('\\', "/"))
 }
 

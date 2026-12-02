@@ -131,6 +131,7 @@ interface SettingsState {
   infiniteChapterReading: boolean;
   coverDynamicTheme: boolean;
   portableMode: boolean;
+  portableReturnPath: string | null;
   
   // Actions
   setHasHydrated: (hydrated: boolean) => void;
@@ -150,7 +151,7 @@ interface SettingsState {
   setCoverDensity: (density: "compact" | "normal" | "spacious") => void;
   setThemeMode: (mode: "dark" | "light" | "system") => void;
   setMockMode: (mock: boolean) => void;
-  setServerDataPath: (path: string) => void;
+  setServerDataPath: (path: string, storage?: { portableMode: boolean; portableReturnPath: string | null }) => void;
   resetAllSettings: () => void;
   
   // Phase 2 actions
@@ -183,7 +184,6 @@ interface SettingsState {
   setReducedMotion: (enabled: boolean) => void;
   setInfiniteChapterReading: (enabled: boolean) => void;
   setCoverDynamicTheme: (enabled: boolean) => void;
-  setPortableMode: (enabled: boolean) => void;
   addSettingsProfile: (name: string, profile: Omit<SettingsProfile, "id" | "name">) => void;
   deleteSettingsProfile: (id: string) => void;
   applySettingsProfile: (id: string) => void;
@@ -263,6 +263,7 @@ export const useSettingsStore = create<SettingsState>()(
       infiniteChapterReading: true,
       coverDynamicTheme: false,
       portableMode: false,
+      portableReturnPath: null,
 
       setHasHydrated: (hydrated: boolean) => set({ hasHydrated: hydrated }),
 
@@ -385,7 +386,10 @@ export const useSettingsStore = create<SettingsState>()(
       setCoverDensity: (density) => set({ coverDensity: density }),
       setThemeMode: (mode) => set({ themeMode: mode }),
       setMockMode: (mock: boolean) => set({ mockMode: mock, ...(mock ? { connectionStatus: "disconnected", errorMessage: "" } : {}) }),
-      setServerDataPath: (path: string) => set((state) => ({ serverDataPath: path.trim(), managedLibraryProfileId: path.trim() ? state.activeProfileId : null })),
+      setServerDataPath: (path, storage) => set((state) => ({
+        serverDataPath: path.trim(), managedLibraryProfileId: path.trim() ? state.activeProfileId : null,
+        ...(storage && { ...storage, connectionStatus: "disconnected", errorMessage: "" }),
+      })),
       
       // Phase 2 actions implementation
       setChapterPolicy: (mangaId, policy, backend) => set((state) => ({ chapterPolicies: { ...state.chapterPolicies, [mangaReaderSettingsKey(backend, mangaId)]: normalizeChapterPolicy(policy) } })),
@@ -465,7 +469,6 @@ export const useSettingsStore = create<SettingsState>()(
       setReducedMotion: (enabled) => set({ reducedMotion: enabled }),
       setInfiniteChapterReading: (enabled) => set({ infiniteChapterReading: enabled }),
       setCoverDynamicTheme: (enabled) => set({ coverDynamicTheme: enabled }),
-      setPortableMode: (enabled) => set({ portableMode: enabled }),
       addSettingsProfile: (name, profile) => {
         const newProfile: SettingsProfile = {
           id: Math.random().toString(36).substring(2, 9),
@@ -544,6 +547,7 @@ export const useSettingsStore = create<SettingsState>()(
           infiniteChapterReading: true,
           coverDynamicTheme: false,
           portableMode: false,
+          portableReturnPath: null,
         });
 
       },
@@ -606,6 +610,7 @@ export const useSettingsStore = create<SettingsState>()(
         infiniteChapterReading: state.infiniteChapterReading,
         coverDynamicTheme: state.coverDynamicTheme,
         portableMode: state.portableMode,
+        portableReturnPath: state.portableReturnPath,
       }),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<SettingsState> | undefined;
@@ -671,6 +676,7 @@ export const useSettingsStore = create<SettingsState>()(
           infiniteChapterReading: persisted?.infiniteChapterReading ?? currentState.infiniteChapterReading,
           coverDynamicTheme: persisted?.coverDynamicTheme ?? currentState.coverDynamicTheme,
           portableMode: persisted?.portableMode ?? currentState.portableMode,
+          portableReturnPath: typeof persisted?.portableReturnPath === "string" ? persisted.portableReturnPath.trim() || null : null,
         };
       },
       onRehydrateStorage: () => (state) => {

@@ -86,6 +86,25 @@ describe("durable download cleanup", () => {
     await confirmed(); await reset(); await runDownloadCleanup(backend);
     expect(mocks.context).not.toHaveBeenCalled(); expect(await saved()).not.toBeNull();
   });
+  it.each(["bookmark", "collection"])("retains files when another client adds a %s during the recency check", async (change) => {
+    await confirmed();
+    policy({ keepRecentChapters: 1, excludedCategories: { [backend.key]: [3] } });
+    const latest = context();
+    if (change === "bookmark") latest.chapter.isBookmarked = true;
+    else latest.chapter.manga.categories.nodes.push({ id: 3 });
+    mocks.context.mockResolvedValueOnce(context()).mockResolvedValueOnce(latest);
+    mocks.chapters.mockResolvedValue({ chapters: { totalCount: 1, nodes: [{ id: 13, mangaId: 42, chapterNumber: 2, sourceOrder: 2, isRead: true }], pageInfo: { hasNextPage: false } } });
+    await runDownloadCleanup(backend);
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(await saved()).not.toBeNull();
+  });
+  it("keeps the device copy if the server does not confirm its own removal", async () => {
+    await confirmed();
+    mocks.remove.mockResolvedValueOnce({ deleteDownloadedChapter: null });
+    await runDownloadCleanup(backend);
+    expect(await saved()).not.toBeNull();
+    expect(await getCleanupJobs(backend)).toHaveLength(1);
+  });
   it.each(["reset", "bookmark", "profile", "disable"])("keeps an independent device copy after %s during server removal", async (change) => {
     await confirmed(); mocks.remove.mockImplementationOnce(async () => {
       if (change === "reset") await reset();

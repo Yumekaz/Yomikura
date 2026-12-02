@@ -16,16 +16,17 @@ function records(): Record<string, Restore> {
   return value;
 }
 const address = (server: string) => new URL(server).toString().replace(/\/+$/, "");
-let applyingAppUpdate = false;
+let desktopMaintenance: "update" | "storage" | undefined;
 
-export function tryBeginAppUpdate(): (() => void) | null {
-  if (applyingAppUpdate) return null;
-  applyingAppUpdate = true;
-  return () => { applyingAppUpdate = false; };
+export function tryBeginDesktopMaintenance(action: "update" | "storage"): (() => void) | null {
+  if (desktopMaintenance) return null;
+  desktopMaintenance = action;
+  return () => { desktopMaintenance = undefined; };
 }
 
 export function checkRestoreCanStart() {
-  if (applyingAppUpdate) throw new Error("Let the Yomikura update finish before starting a library restore.");
+  if (desktopMaintenance === "update") throw new Error("Let the Yomikura update finish before starting a library restore.");
+  if (desktopMaintenance === "storage") throw new Error("Let the storage switch finish before starting a library restore.");
 }
 
 export function pendingLibraryRestore(server: string) {

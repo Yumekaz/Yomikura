@@ -14,7 +14,7 @@ export type ProgressIntent = {
   kind: "reading" | "explicit";
   chapter: ChapterProgressIdentity;
   patch: Partial<ProgressPatch>;
-  baseline: { isRead: boolean; lastPageRead: number };
+  baseline: { isRead: boolean; lastPageRead: number; lastReadAt?: number };
   epoch?: number;
   hideHistory?: boolean;
   deleteAfterAck?: boolean;
@@ -23,6 +23,7 @@ export type ProgressIntent = {
   recoveryBaseline?: { lastPageRead: number; isRead: boolean; isBookmarked: boolean; lastReadAt: string };
   trackCompletion?: boolean;
   duplicateOf?: { chapterId: number; epoch: number; sequence: number };
+  coalescedReading?: boolean;
 };
 export interface ProgressHead {
   libraryId?: string | null;
@@ -33,7 +34,7 @@ export interface ProgressHead {
   sequence: number;
   acknowledgedSequence: number;
   patch: ProgressPatch;
-  baseline: { isRead: boolean; lastPageRead: number };
+  baseline: ProgressIntent["baseline"];
   lastAcknowledged?: { isRead: boolean; lastPageRead: number; lastReadAt?: number };
   hasActivity: boolean;
   hideHistory: boolean;
@@ -141,7 +142,8 @@ export async function observeChapterProgress(backend: ProgressBackend, chapter: 
     }
     const changed = identityChanged || head.patch.isRead !== state.isRead || head.patch.lastPageRead !== state.lastPageRead;
     if (!changed) return { head, stale: false };
-    const next: ProgressHead = { ...head, chapter, patch: { ...head.patch, ...state }, baseline: state, lastAcknowledged: state,
+    const baseline = { ...state, lastReadAt: serverReadAt };
+    const next: ProgressHead = { ...head, chapter, patch: { ...head.patch, ...state }, baseline, lastAcknowledged: baseline,
       epoch: head.epoch + (identityChanged || head.patch.isRead && !state.isRead ? 1 : 0),
       serverRevision: (head.serverRevision ?? 0) + 1,
       ...(identityChanged ? { hasActivity: false, activityAt: undefined, hideHistory: true, dirtyFields: [] } : {}),
@@ -244,15 +246,18 @@ export async function enqueueProgress(backend: ProgressBackend, intent: Progress
       if (operation.status !== "sending" && !(intent.kind === "reading" && operation.kind === "explicit")) operations.delete(operation.sequence);
     }
     const createdAt = Date.now();
-    const deleteAfterAck = intent.kind === "reading" && patch.isRead && (intent.deleteAfterAck && !(sameChapter ? previous.patch.isRead : baseline.isRead)
-      || older.some((item) => item.epoch === epoch && item.deleteAfterAck));
     const fields = [...new Set([...(Object.keys(intent.patch) as (keyof ProgressPatch)[]), ...(pending ? previous.dirtyFields ?? ["isRead", "lastPageRead"] as (keyof ProgressPatch)[] : [])])];
     // Bookmark-only edits may coalesce an unsent completion, but must retain
     // its tracker work without becoming a new read/reset fence themselves.
     const bookmarkOnly = intent.kind === "explicit" && !resetsReader && intent.patch.isBookmarked !== undefined;
     const trackCompletion = intent.trackCompletion || bookmarkOnly && patch.isRead && older.some((item) => item.epoch === epoch && (item.kind === "reading" && !item.duplicateOf || item.trackCompletion) && item.patch.isRead);
     const duplicateOf = intent.duplicateOf ?? (bookmarkOnly ? older.find((item) => item.epoch === epoch && item.duplicateOf)?.duplicateOf : undefined);
-    const operation = { ...intent, libraryId, duplicateOf, trackCompletion, backend, entityKey: key, patch, epoch, createdAt, status: "pending", deleteAfterAck, fields };
+    const coalescedReading = bookmarkOnly && older.some((item) => item.epoch === epoch && (item.kind === "reading" || item.coalescedReading));
+    const deleteAfterAck = (intent.kind === "reading" || coalescedReading) && patch.isRead && (
+      intent.deleteAfterAck && !(sameChapter ? previous.patch.isRead : baseline.isRead)
+      || older.some((item) => item.epoch === epoch && item.deleteAfterAck)
+    );
+    const operation = { ...intent, libraryId, duplicateOf, coalescedReading, trackCompletion, backend, entityKey: key, patch, epoch, createdAt, status: "pending", deleteAfterAck, fields };
     const sequence = Number(await read(operations.add(operation)));
     const head: ProgressHead = {
       entityKey: key, backend, libraryId, chapter: intent.chapter, epoch, sequence,

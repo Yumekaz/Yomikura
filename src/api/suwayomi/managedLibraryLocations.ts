@@ -41,6 +41,30 @@ export function retiredManagedLibrary(server: string, marker?: string) {
 
 export const isManagedLoopbackAddress = (server: string) => localAddress.test(server);
 
+function storagePathKey(path: string) {
+  const key = path.replace(/\\/g, "/").replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\//, "").replace(/\/+$/, "");
+  return /^[a-z]:|^\/\//i.test(key) ? key.toLowerCase() : key;
+}
+
+export function sameLibraryFolder(left: string, right: string) {
+  return storagePathKey(left) === storagePathKey(right);
+}
+
+export function managedLibraryPortHints(dataPath: string, otherProfiles: string[]) {
+  const available = managedLibraryLocations();
+  const current = available.find((location) => sameLibraryFolder(location.root, dataPath));
+  const portOf = (address: string) => {
+    const normalized = address.replace(/\/+$/, "");
+    return localAddress.test(normalized) ? Number(new URL(normalized).port) : undefined;
+  };
+  const elsewhere = available.filter((location) => location !== current);
+  const reserved = [...elsewhere.flatMap(({ server, movingTo, retired }) => [server, ...(movingTo ? [movingTo] : []), ...(retired ?? [])]), ...otherProfiles];
+  return {
+    preferredPort: current ? portOf(current.movingTo ?? current.server) : undefined,
+    reservedPorts: [...new Set(reserved.map(portOf).filter((port): port is number => port !== undefined))],
+  };
+}
+
 interface VerifiedEngine {
   profileId: string;
   dataPath: string;
