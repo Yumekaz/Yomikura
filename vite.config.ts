@@ -71,7 +71,7 @@ export default defineConfig({
       output: {
         // Lazy imports and offline precaching repeat these names in the packaged JS.
         entryFileNames: "assets/[hash].js",
-        chunkFileNames: ({ name }) => ["ReaderPage", "DeviceRecoveryPanel", "RestoreBackupDialog", "backupUpload"].includes(name)
+        chunkFileNames: ({ name }) => ["ReaderPage", "DeviceRecoveryPanel", "RestoreBackupDialog", "backupUpload", "pageArchive"].includes(name)
           ? "assets/[name]-[hash].js"
           : "assets/[hash].js",
       },

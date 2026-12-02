@@ -11,6 +11,7 @@ const limits = {
   javascriptBytes: 1024 * 1024 + 80 * 1024,
   deviceRecoveryBytes: 32 * 1024,
   restoreToolsBytes: 6 * 1024,
+  pageArchiveBytes: 5 * 1024,
   largestJavaScriptBytes: 350 * 1024,
 };
 
@@ -38,16 +39,18 @@ try {
   const javascriptBytes = javascript.reduce((sum, item) => sum + item.bytes, 0);
   const deviceRecoveryBytes = javascript.filter(({ file }) => /^DeviceRecoveryPanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const restoreToolsBytes = javascript.filter(({ file }) => /^(RestoreBackupDialog|backupUpload)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyBackupBytes = deviceRecoveryBytes + restoreToolsBytes;
+  const pageArchiveBytes = javascript.filter(({ file }) => /^pageArchive-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
-  if (totalBytes - licenseNoticeBytes - lazyBackupBytes > limits.totalBytes) failures.push(`application output excluding lazy backup tools is ${totalBytes - licenseNoticeBytes - lazyBackupBytes} bytes`);
+  if (totalBytes - licenseNoticeBytes - lazyToolsBytes > limits.totalBytes) failures.push(`application output excluding lazy tools is ${totalBytes - licenseNoticeBytes - lazyToolsBytes} bytes`);
   if (licenseNoticeBytes > limits.licenseNoticeBytes) failures.push(`runtime license notices are ${licenseNoticeBytes} bytes`);
   if (identityBytes > limits.identityBytes) failures.push(`identity artwork is ${identityBytes} bytes`);
-  if (javascriptBytes - lazyBackupBytes > limits.javascriptBytes) failures.push(`JavaScript output excluding lazy backup tools is ${javascriptBytes - lazyBackupBytes} bytes`);
+  if (javascriptBytes - lazyToolsBytes > limits.javascriptBytes) failures.push(`JavaScript output excluding lazy tools is ${javascriptBytes - lazyToolsBytes} bytes`);
   if (deviceRecoveryBytes > limits.deviceRecoveryBytes) failures.push(`device recovery is ${deviceRecoveryBytes} bytes`);
   if (restoreToolsBytes > limits.restoreToolsBytes) failures.push(`restore tools are ${restoreToolsBytes} bytes`);
+  if (pageArchiveBytes > limits.pageArchiveBytes) failures.push(`CBZ export is ${pageArchiveBytes} bytes`);
   if (largestJavaScript?.bytes > limits.largestJavaScriptBytes) {
     failures.push(`largest JavaScript chunk is ${largestJavaScript.bytes} bytes (${path.basename(largestJavaScript.file)})`);
   }
@@ -57,6 +60,7 @@ try {
   console.log(`Runtime license notices: ${licenseNoticeBytes} bytes (separate bounded text allowance)`);
   console.log(`Device recovery: ${deviceRecoveryBytes} bytes (separately loaded from Backups)`);
   console.log(`Restore tools: ${restoreToolsBytes} bytes (loaded when reviewing a backup)`);
+  console.log(`CBZ export: ${pageArchiveBytes} bytes (loaded when exporting a chapter)`);
   if (largestJavaScript) console.log(`Largest JavaScript chunk: ${path.basename(largestJavaScript.file)} (${largestJavaScript.bytes} bytes)`);
 
   if (failures.length) {

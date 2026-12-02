@@ -4,6 +4,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
+const COMIC_INFO: &str = "ComicInfo.xml";
+const MAX_COMIC_INFO_BYTES: usize = 64 * 1024;
+
 #[derive(serde::Deserialize)]
 pub(crate) struct ExportPage {
     name: String,
@@ -126,22 +129,36 @@ fn validate(
     {
         return Err("Choose valid export names without reserved names or path separators.".into());
     }
-    if pages.is_empty() || pages.len() > 2000 {
+    let image_count = pages.iter().filter(|page| page.name != COMIC_INFO).count();
+    if !(1..=2000).contains(&image_count) {
         return Err("Choose between 1 and 2,000 pages to export.".into());
     }
     let mut names = HashSet::new();
     let mut total = 0usize;
     for page in pages {
-        let extension = image_extension(&page.bytes)
-            .ok_or("Only verified PNG, JPEG, WebP, GIF or AVIF pages can be exported.")?;
-        if !valid_component(&page.name)
-            || !names.insert(page.name.to_lowercase())
-            || Path::new(&page.name)
+        if !valid_component(&page.name) || !names.insert(page.name.to_lowercase()) {
+            return Err("Export names must be valid and unique.".into());
+        }
+        if page.name == COMIC_INFO && archive.is_some() {
+            if page.bytes.len() > MAX_COMIC_INFO_BYTES
+                || !std::str::from_utf8(&page.bytes).is_ok_and(|xml| {
+                    xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ComicInfo>\n")
+                        && xml.trim_end().ends_with("</ComicInfo>")
+                        && !xml.contains("<!")
+                })
+            {
+                return Err("The chapter details could not be verified.".into());
+            }
+        } else {
+            let extension = image_extension(&page.bytes)
+                .ok_or("Only verified PNG, JPEG, WebP, GIF or AVIF pages can be exported.")?;
+            if Path::new(&page.name)
                 .extension()
                 .and_then(|value| value.to_str())
                 != Some(extension)
-        {
-            return Err("Page filenames must be unique and match their image format.".into());
+            {
+                return Err("Page filenames must match their image format.".into());
+            }
         }
         total += page.bytes.len();
         if page.bytes.len() > 80 * 1024 * 1024 || total > 256 * 1024 * 1024 {
@@ -234,7 +251,7 @@ fn write_export(
                 .map_err(|error| error.to_string())?;
             if entry.name().map_err(|error| error.to_string())? != page.name || bytes != page.bytes
             {
-                return Err("The exported archive did not match its pages.".into());
+                return Err("The exported archive did not match its contents.".into());
             }
         }
         saved.push(path.to_string_lossy().into_owned());
@@ -262,17 +279,13 @@ fn archive_pages(bytes: Vec<u8>) -> Result<Vec<ExportPage>, String> {
     use std::io::Read;
     let mut archive =
         zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|error| error.to_string())?;
-    if archive.is_empty() || archive.len() > 2000 {
+    if archive.is_empty() || archive.len() > 2001 {
         return Err("Choose between 1 and 2,000 pages to export.".into());
     }
     let mut pages = Vec::new();
     let mut total = 0u64;
     for index in 0..archive.len() {
         let entry = archive.by_index(index).map_err(|error| error.to_string())?;
-        total += entry.size();
-        if entry.size() > 80 * 1024 * 1024 || total > 256 * 1024 * 1024 {
-            return Err("The archive exceeds the export size limit.".into());
-        }
         let name = entry
             .name()
             .map_err(|error| error.to_string())?
@@ -280,9 +293,18 @@ fn archive_pages(bytes: Vec<u8>) -> Result<Vec<ExportPage>, String> {
         if !valid_component(&name) {
             return Err("The archive contains an invalid page name.".into());
         }
+        let maximum = if name == COMIC_INFO {
+            MAX_COMIC_INFO_BYTES as u64
+        } else {
+            80 * 1024 * 1024
+        };
+        total += entry.size();
+        if entry.size() > maximum || total > 256 * 1024 * 1024 {
+            return Err("The archive exceeds the export size limit.".into());
+        }
         let mut bytes = Vec::new();
         entry
-            .take(80 * 1024 * 1024 + 1)
+            .take(maximum + 1)
             .read_to_end(&mut bytes)
             .map_err(|error| error.to_string())?;
         pages.push(ExportPage { name, bytes });
@@ -414,5 +436,28 @@ mod tests {
             paths,
             write_export(&root, Some("Comic"), Some("Chapter 1.cbz"), &[page()]).unwrap()
         );
+    }
+    #[test]
+    fn retains_comic_info_only_inside_a_cbz_with_images() {
+        use std::io::Read;
+
+        let root = root();
+        let info = || ExportPage {
+            name: COMIC_INFO.into(),
+            bytes: b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ComicInfo>\n  <PageCount>1</PageCount>\n</ComicInfo>\n"
+                .to_vec(),
+        };
+        assert!(validate(None, None, &[page(), info()]).is_err());
+        assert!(validate(None, Some("Comic.cbz"), &[info()]).is_err());
+        assert!(validate(None, Some("Comic.cbz"), &[page(), info(), info()]).is_err());
+        let paths = write_export(&root, None, Some("Comic.cbz"), &[page(), info()]).unwrap();
+        let mut archive = zip::ZipArchive::new(File::open(&paths[0]).unwrap()).unwrap();
+        let mut metadata = Vec::new();
+        archive
+            .by_name(COMIC_INFO)
+            .unwrap()
+            .read_to_end(&mut metadata)
+            .unwrap();
+        assert_eq!(metadata, info().bytes);
     }
 }

@@ -10,6 +10,7 @@ export type ReaderChapterDetails = Awaited<ReturnType<typeof loadReaderChapterDe
 export type ReaderChapter = {
   progressLibraryId?: string | null;
   id: number; name: string; chapterNumber: number; mangaId: number; mangaTitle: string;
+  uploadDate?: string | number | null;
   sourceOrder: number; pages: string[]; isRead: boolean; lastPageRead: number;
   progressEpoch: number; progressBaseline: { isRead: boolean; lastPageRead: number };
 };
@@ -48,8 +49,9 @@ export async function loadReaderChapterPages(backend: ProgressBackend, id: numbe
 }
 
 export function readerChapter(details: ReaderChapterDetails, pages: string[]): ReaderChapter {
+  const uploadDate = typeof details.uploadDate === "string" || typeof details.uploadDate === "number" ? details.uploadDate : undefined;
   return { id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId,
-    mangaTitle: details.manga?.title ?? "Unknown Manga", sourceOrder: details.sourceOrder, pages,
+    mangaTitle: details.manga?.title ?? "Unknown Manga", sourceOrder: details.sourceOrder, pages, uploadDate,
     isRead: details.isRead, lastPageRead: Math.max(0, Math.min(details.lastPageRead, pages.length - 1)),
     progressEpoch: details.progressEpoch, progressBaseline: details.progressBaseline, progressLibraryId: details.progressLibraryId,
   };

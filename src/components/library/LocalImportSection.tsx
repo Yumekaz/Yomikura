@@ -62,7 +62,7 @@ export function LocalImportSection() {
       <h3 className="font-semibold">Copy chapter files on the server</h3>
       <ol className="list-decimal space-y-2 pl-5">
         <li>Open the Local source directory on the computer running Suwayomi.</li>
-        <li>Put chapter archives in the manga title folder, such as <code>Manga Title/Chapter 01.cbz</code>. Put numbered images in their own chapter folder, such as <code>Manga Title/Chapter 02/001.jpg</code>.</li>
+        <li>Use numbered chapter names for sorting. Put archives in the manga title folder, such as <code>Manga Title/Chapter 02.5.cbz</code>. Put numbered images in their own chapter folder, such as <code>Manga Title/Chapter 02/001.jpg</code>.</li>
         <li>Open Browse → Sources → Local source in Yomikura. Refresh the title to see added chapters.</li>
       </ol>
     </section>
