@@ -6,27 +6,30 @@ import { openDeviceDatabase } from "./deviceDatabase";
 // Metadata is independent of downloaded page bytes. A listing never grants
 // permission to open an unsaved chapter, replay a mutation or trust another DB.
 const DB = "yomikura-library-metadata-v1";
+export const CUSTOM_COVER_CHANGED = "yomikura-custom-cover-changed";
+export const CUSTOM_COVER_PREFIX = "custom-cover:";
+export const customCoverStorageKey = (book: number) => CUSTOM_COVER_PREFIX + book;
 const offlineValues = new WeakSet<object>();
 export function markMetadataSnapshot<T extends object>(value: T): T { offlineValues.add(value); return value; }
 export function isMetadataSnapshot(value: unknown) { return !!value && typeof value === "object" && offlineValues.has(value); }
 export function metadataScope(server: string, marker = rememberedLibrary(server)?.marker) {
   return marker && !pendingLibraryRestore(server) ? JSON.stringify([normalizeCacheServerUrl(server), marker]) : undefined;
 }
-function database() {
+export function openLibraryMetadata() {
   return openDeviceDatabase(DB, 1, (db) => {
     db.createObjectStore("snapshots", { keyPath: "key" });
     db.createObjectStore("covers", { keyPath: "key" });
   });
 }
 async function read<T>(store: string, key: string): Promise<T | undefined> {
-  const db = await database();
+  const db = await openLibraryMetadata();
   try { return await new Promise<T | undefined>((resolve, reject) => {
     const request = db.transaction(store).objectStore(store).get(key);
     request.onsuccess = () => resolve(request.result?.value); request.onerror = () => reject(request.error);
   }); } finally { db.close(); }
 }
 async function write(store: string, key: string, value: unknown) {
-  const db = await database();
+  const db = await openLibraryMetadata();
   try { await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(store, "readwrite");
     tx.objectStore(store).put({ key, value, savedAt: Date.now() });
@@ -53,7 +56,7 @@ export async function saveCover(scope: string | undefined, url: string, blob: Bl
 }
 
 export async function moveManagedLibraryMetadata(from: string, to: string, marker: string) {
-  const db = await database();
+  const db = await openLibraryMetadata();
   const fromScope = JSON.stringify([from, marker]);
   const toScope = JSON.stringify([to, marker]);
   try {

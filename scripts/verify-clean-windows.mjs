@@ -494,6 +494,16 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'custom-covers') {
+    const { verifyCustomCovers } = await import('./fixtures/custom-cover-journey.mjs');
+    const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'book-covers-'));
+    const config = path.join(process.env.APPDATA, 'app.yomikura');
+    await mkdir(config, { recursive: true });
+    await writeFile(path.join(config, 'reader-export-directory.json'), JSON.stringify(exportDirectory));
+    report.customCovers = await verifyCustomCovers({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true, exportDirectory });
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'local-chapter-metadata' || libraryJourney === 'patched-chapter-metadata' || libraryJourney === 'portable-cbz') {
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
     if (libraryJourney !== 'portable-cbz') {

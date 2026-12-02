@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef } from "react";
+import { lazy, Suspense, useMemo, useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LibraryGraphqlTransport, gql } from "../../api/graphql/transport";
@@ -23,9 +23,11 @@ import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { AddToLibraryDialog } from "../../components/library/AddToLibraryDialog";
 import { LibraryCover } from "../../components/library/LibraryCover";
 import { isProtectedLibraryImage, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
-import { isMetadataSnapshot } from "../../api/suwayomi/libraryMetadata";
+import { isMetadataSnapshot, metadataScope } from "../../api/suwayomi/libraryMetadata";
 import { BookBackLink } from "../../app/BookNavigation";
+import { useCustomCover } from "../../hooks/useCustomCover";
 
+const CoverActions = lazy(() => import("./CoverActions"));
 
 const FETCH_CHAPTERS_DOCUMENT = gql`
   mutation FetchChapters($input: FetchChaptersInput!) {
@@ -233,10 +235,13 @@ export default function MangaDetailPage() {
   }, [manga?.thumbnailUrl, serverBaseUrl]);
 
   const authRevision = useDesktopAuthRevision();
+  let coverScope: string | undefined;
+  try { coverScope = !mockMode && manga ? metadataScope(serverBaseUrl) : undefined; } catch { /* Invalid profiles remain editable. */ }
+  const customCover = useCustomCover(coverScope, manga?.id);
   const [decodedCover, setDecodedCover] = useState<{ key: string; url: string }>();
   const coverKey = JSON.stringify([imageUrl, serverBaseUrl, authRevision]);
   const needsAuth = !mockMode && isProtectedLibraryImage(imageUrl, serverBaseUrl);
-  const coverArt = needsAuth ? decodedCover?.key === coverKey ? decodedCover.url : "" : imageUrl;
+  const coverArt = customCover?.url ?? (needsAuth ? decodedCover?.key === coverKey ? decodedCover.url : "" : imageUrl);
   useEffect(() => {
     return applyCoverAccentFromImage(coverArt, coverAccentEnabled);
   }, [coverArt, coverAccentEnabled]);
@@ -305,8 +310,13 @@ export default function MangaDetailPage() {
         <div className="yomi-detail-summary relative z-10 mx-auto max-w-6xl px-6 pb-8 pt-2 lg:px-10 lg:pt-4">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:gap-8">
             {/* Cover Image */}
-            <div className="yomi-manga-cover relative mx-auto w-44 aspect-[2/3] shrink-0 overflow-hidden sm:mx-0 sm:w-48 md:w-52">
-              <LibraryCover src={imageUrl} alt={manga.title} className="absolute inset-0 h-full w-full object-cover" onLoad={needsAuth ? (event) => setDecodedCover({ key: coverKey, url: event.currentTarget.currentSrc }) : undefined} />
+            <div className="mx-auto w-44 shrink-0 sm:mx-0 sm:w-48 md:w-52">
+              <div className="yomi-manga-cover relative aspect-[2/3] overflow-hidden">
+                <LibraryCover src={customCover?.url ?? imageUrl} alt={manga.title} className="absolute inset-0 h-full w-full object-cover" onLoad={needsAuth && !customCover ? (event) => setDecodedCover({ key: coverKey, url: event.currentTarget.currentSrc }) : undefined} />
+              </div>
+              {coverScope && <Suspense fallback={null}>
+                <CoverActions key={`${coverScope}:${manga.id}`} scope={coverScope} book={manga.id} title={manga.title} source={manga.thumbnailUrl ? imageUrl : undefined} custom={customCover?.blob} />
+              </Suspense>}
             </div>
 
             {/* Manga Info */}

@@ -89,7 +89,7 @@ export function LibraryGrid({ mangas, serverBaseUrl, isSelectMode = false, selec
           const selected = selectedMangaIds.has(manga.id);
           const body = <>
             <div className={`yomi-book-cover ${selected ? "is-selected" : ""}`}>
-              <LibraryCover src={imageUrl} alt="" loading="lazy" decoding="async" />
+              <LibraryCover bookId={Number(manga.id)} src={imageUrl} alt="" loading="lazy" decoding="async" />
               {isSelectMode ? <span className={`yomi-book-selection ${selected ? "is-selected" : ""}`}><Check aria-hidden="true" /></span> : manga.unreadCount > 0 && <span className="yomi-unread-badge" aria-label={`${manga.unreadCount} unread chapters`}>{manga.unreadCount}</span>}
             </div>
             <div className="yomi-book-caption">

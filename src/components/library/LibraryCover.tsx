@@ -4,15 +4,18 @@ import { metadataScope, readCover, saveCover } from "../../api/suwayomi/libraryM
 import { assertLibrarySession } from "../../api/suwayomi/librarySession";
 import { isProtectedLibraryImage, protectedImage, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
 import { useVisibleImage } from "../../hooks/useVisibleImage";
+import { useCustomCover } from "../../hooks/useCustomCover";
 
 /** Cache only covers actually viewed; page availability is managed separately. */
-export function LibraryCover({ src, onError, loading, cache = true, ...props }: ImgHTMLAttributes<HTMLImageElement> & { cache?: boolean }) {
+export function LibraryCover({ src, onError, loading, cache = true, bookId, ...props }: ImgHTMLAttributes<HTMLImageElement> & { cache?: boolean; bookId?: number }) {
   const { serverBaseUrl, mockMode, connectionStatus } = useSettingsStore();
   const revision = useDesktopAuthRevision();
   const protectedSource = !!src && !mockMode && isProtectedLibraryImage(src, serverBaseUrl);
-  const { ref, ready } = useVisibleImage(protectedSource && loading === "lazy");
+  const { ref, ready } = useVisibleImage((protectedSource || !!bookId && !mockMode) && loading === "lazy");
   let scope: string | undefined;
   try { scope = !cache || mockMode ? undefined : metadataScope(serverBaseUrl); } catch { /* Invalid profiles remain editable. */ }
+  const custom = useCustomCover(scope, bookId, ready);
+  const [failedCustom, setFailedCustom] = useState<string>();
   const [saved, setSaved] = useState<{ identity: string; url: string }>();
   const [live, setLive] = useState<{ identity: string; url: string }>();
   const [failed, setFailed] = useState<string>();
@@ -53,5 +56,9 @@ export function LibraryCover({ src, onError, loading, cache = true, ...props }: 
   const displayed = failed === identity ? stored ?? "placeholder-cover.svg" : protectedSource
     ? (live?.identity === identity ? live.url : stored)
     : connectionStatus !== "connected" ? stored ?? src : src;
-  return <img ref={ref} draggable={false} {...props} loading={loading} src={displayed} onError={(event) => { if (cache) setFailed(identity); onError?.(event); }} />;
+  const customUrl = custom && custom.url !== failedCustom ? custom.url : undefined;
+  return <img ref={ref} draggable={false} {...props} loading={loading} src={customUrl ?? displayed} onError={(event) => {
+    if (customUrl) setFailedCustom(customUrl); else if (cache) setFailed(identity);
+    onError?.(event);
+  }} />;
 }

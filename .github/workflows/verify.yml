@@ -630,7 +630,7 @@ jobs:
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
           YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && format('{0}/mihon-backup', runner.temp) || '' }}
           YOMIKURA_WINDOWS_RECOVERY: ${{ inputs.windows_recovery }}
-          YOMIKURA_LIBRARY_JOURNEY: ${{ inputs.clean_windows_run && inputs.library_journey || 'off' }}
+          YOMIKURA_LIBRARY_JOURNEY: ${{ inputs.library_journey || 'off' }}
       - name: Verify HTTPS remote access in the installed app
         if: inputs.clean_windows_run && inputs.hosting_journey && !inputs.windows_stale_shell && !inputs.windows_rollback
         timeout-minutes: 8
@@ -757,7 +757,7 @@ jobs:
         env:
           YOMIKURA_CANDIDATE_WEB: '1'
           YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && format('{0}/mihon-backup', runner.temp) || '' }}
-          YOMIKURA_LIBRARY_JOURNEY: ${{ inputs.clean_windows_run && inputs.library_journey || 'off' }}
+          YOMIKURA_LIBRARY_JOURNEY: ${{ inputs.library_journey || 'off' }}
         run: node website/scripts/live-web-guide.mjs
       - name: Preserve the matching web candidate and setup evidence
         if: always()

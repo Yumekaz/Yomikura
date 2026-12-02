@@ -12,6 +12,7 @@ const limits = {
   deviceRecoveryBytes: 32 * 1024,
   restoreToolsBytes: 6 * 1024,
   pageArchiveBytes: 5 * 1024,
+  coverActionsBytes: 9 * 1024,
   largestJavaScriptBytes: 350 * 1024,
 };
 
@@ -40,7 +41,8 @@ try {
   const deviceRecoveryBytes = javascript.filter(({ file }) => /^DeviceRecoveryPanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const restoreToolsBytes = javascript.filter(({ file }) => /^(RestoreBackupDialog|backupUpload)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const pageArchiveBytes = javascript.filter(({ file }) => /^pageArchive-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes;
+  const coverActionsBytes = javascript.filter(({ file }) => /^CoverActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -51,6 +53,7 @@ try {
   if (deviceRecoveryBytes > limits.deviceRecoveryBytes) failures.push(`device recovery is ${deviceRecoveryBytes} bytes`);
   if (restoreToolsBytes > limits.restoreToolsBytes) failures.push(`restore tools are ${restoreToolsBytes} bytes`);
   if (pageArchiveBytes > limits.pageArchiveBytes) failures.push(`CBZ export is ${pageArchiveBytes} bytes`);
+  if (coverActionsBytes > limits.coverActionsBytes) failures.push(`Cover actions are ${coverActionsBytes} bytes`);
   if (largestJavaScript?.bytes > limits.largestJavaScriptBytes) {
     failures.push(`largest JavaScript chunk is ${largestJavaScript.bytes} bytes (${path.basename(largestJavaScript.file)})`);
   }
@@ -61,6 +64,7 @@ try {
   console.log(`Device recovery: ${deviceRecoveryBytes} bytes (separately loaded from Backups)`);
   console.log(`Restore tools: ${restoreToolsBytes} bytes (loaded when reviewing a backup)`);
   console.log(`CBZ export: ${pageArchiveBytes} bytes (loaded when exporting a chapter)`);
+  console.log(`Cover actions: ${coverActionsBytes} bytes (loaded on book details)`);
   if (largestJavaScript) console.log(`Largest JavaScript chunk: ${path.basename(largestJavaScript.file)} (${largestJavaScript.bytes} bytes)`);
 
   if (failures.length) {

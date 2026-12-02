@@ -98,7 +98,7 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
@@ -106,6 +106,10 @@ try {
     } else if (libraryJourney === "opds") {
       const { verifyOpdsJourney } = await import("../../scripts/fixtures/opds-journey.mjs");
       result.opds = await verifyOpdsJourney({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false, java, jar });
+    } else if (libraryJourney === "custom-covers") {
+      const { verifyCustomCovers } = await import("../../scripts/fixtures/custom-cover-journey.mjs");
+      const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, "book-covers-"));
+      result.customCovers = await verifyCustomCovers({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false, exportDirectory });
     } else if (libraryJourney === "scheduled-backups") {
       const { verifyDeviceSchedule, verifyServerSchedule } = await import("../../scripts/fixtures/scheduled-backup-journey.mjs");
       result.serverSchedule = await verifyServerSchedule({
