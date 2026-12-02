@@ -398,7 +398,7 @@ export async function saveCachedChapter(chapter: CachedChapter, signal?: AbortSi
     const previous = await offlineRead<CachedChapter | undefined>(store.get(record.cacheKey));
     if (repairFrom) {
       const original = previous ?? await offlineRead<CachedChapter | undefined>(store.get(repairFrom.cacheKey));
-      if (!original || original.cacheKey !== repairFrom.cacheKey || original.cachedAt !== repairFrom.cachedAt ||
+      if (!original || original.cachedAt !== repairFrom.cachedAt ||
           storedKey(original.serverBaseUrl, original.id, isDemoCacheRecord(original), original.libraryId) !== record.cacheKey ||
           JSON.stringify(original.cachedUrls) !== JSON.stringify(repairFrom.cachedUrls)) {
         throw new Error("This saved chapter changed during repair. Open Downloads to review it before retrying.");
@@ -496,7 +496,8 @@ export async function patchCachedChapterProgress(
       ?? await offlineRead<CachedChapter | undefined>(store.get(saved.cacheKey));
     if (chapter && chapter.id === chapterId && isDemoCacheRecord(chapter) === isDemo && (chapter.libraryId ?? "") === (libraryId ?? "")
       && normalizeCacheServerUrl(chapter.serverBaseUrl) === normalizeCacheServerUrl(serverBaseUrl) && matches(chapter)) {
-      store.put({ ...chapter, ...patch });
+      store.put({ ...chapter, ...patch, cacheKey: key });
+      if (chapter.cacheKey !== key) store.delete(chapter.cacheKey);
     }
   });
 }

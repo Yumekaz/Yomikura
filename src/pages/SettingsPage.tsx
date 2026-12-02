@@ -92,17 +92,18 @@ function SettingsPage() {
   useEffect(() => setBackupMessage(null), [serverBaseUrl]);
 
   useEffect(() => {
-    const id = location.hash.slice(1);
     const tabId = "settings-tab-" + activeTab;
+    const id = location.hash.slice(1) || (location.state?.settingsSectionFocus === activeTab ? tabId : "");
     if (id !== tabId && !settingsControls.some((entry) => entry.id === id && entry.section === activeTab)) return;
     const target = document.getElementById(id);
     const focus = target && !target.matches(":disabled,[aria-disabled='true']") ? target : document.getElementById(tabId);
     focus?.focus({ preventScroll: true });
     (target ?? focus)?.scrollIntoView({ block: "center", behavior: "instant" });
-  }, [activeTab, location.hash, location.key]);
+  }, [activeTab, location.hash, location.key, location.state]);
 
   const openSetting = (result: SettingResult) => {
-    navigate({ pathname: "/settings/" + result.section, hash: "#" + (result.id ?? "settings-tab-" + result.section) });
+    navigate({ pathname: "/settings/" + result.section, hash: result.id ? "#" + result.id : "" },
+      { state: result.id ? undefined : { settingsSectionFocus: result.section } });
   };
   
   const { 

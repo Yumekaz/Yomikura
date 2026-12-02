@@ -45,6 +45,10 @@ const descriptions: Record<SettingsSection, string> = {
   advanced: "local comic import CBZ CBR OPDS tracker maintenance portable diagnostics",
   about: "version license help GitHub support",
 };
+const sectionResults: Partial<Record<SettingsSection, string>> = {
+  privacy: "Reading and privacy", offline: "Offline storage", backup: "Backup and restore",
+  connection: "Server profiles", advanced: "Advanced tools", about: "About Yomikura",
+};
 
 export const settingsSearchCopy: Record<string, readonly [label: string, results: string, empty: string]> = {
   en: ["Search settings", "Settings search results", "No matching setting."],
@@ -73,6 +77,9 @@ export function findSettings(query: string, translate: (key: TranslationKey) => 
     const label = entry.translation ? translate(entry.translation) : entry.label;
     return matches(label + " " + entry.label + " " + (entry.keywords ?? "")) ? [{ id: entry.id, label, section: entry.section }] : [];
   });
-  return controls.length ? controls : SETTINGS_TABS.filter((section) => matches(SETTINGS_TAB_LABELS[section] + " " + descriptions[section]))
-    .map((section) => ({ section, label: SETTINGS_TAB_LABELS[section] }));
+  const sections = SETTINGS_TABS.flatMap((section) => {
+    const label = sectionResults[section] ?? SETTINGS_TAB_LABELS[section];
+    return matches(label + " " + SETTINGS_TAB_LABELS[section]) || !controls.length && matches(descriptions[section]) ? [{ section, label }] : [];
+  });
+  return [...sections, ...controls];
 }

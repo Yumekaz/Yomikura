@@ -17,4 +17,8 @@ it("matches English aliases without presenting a desktop-only control on web", (
   expect(findSettings("smart fit", t, false)[0]?.id).toBe("reader-page-scaling");
   expect(findSettings("optimize tall images", t, false)).toEqual([]);
   expect(findSettings("optimize tall images", t, true)[0]?.id).toBe("storage-tall-images");
+  expect(findSettings("backup", t, false)).toEqual([
+    { section: "backup", label: "Backup and restore" },
+    { section: "backup", id: "backup-schedule", label: "Device backup schedule" },
+  ]);
 });
