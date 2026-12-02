@@ -94,6 +94,7 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
           [...pending.values()].includes(rows[0].chapter.chapterNumber) && rows;
       }, 25000);
       const active = activeQueue[0].chapter.id;
+      const activeTransfers = [...pending.keys()];
       const earlier = activeQueue.at(-2).chapter.id;
       const promoted = activeQueue.at(-1).chapter;
       const before = activeQueue.map(({ chapter }) => chapter.id);
@@ -117,7 +118,8 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
       const moved = await readQueue();
       assert.deepEqual(moved.map(({ chapter }) => chapter.id), reordered);
       assert.deepEqual([moved[0].state, moved[0].chapter.id], ['DOWNLOADING', active]);
-      assert.ok(pending.size > 0 && [...pending.values()].every((number) => number === moved[0].chapter.chapterNumber));
+      assert.ok(activeTransfers.length > 0 && activeTransfers.every((request) => pending.get(request) === moved[0].chapter.chapterNumber),
+        'The original HTTP transfer must remain open while pending items move');
 
       // The queue save is asynchronous. Check the persisted membership/order
       // before ending the exact server process holding the fixture transfer.

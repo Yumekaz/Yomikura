@@ -27,6 +27,10 @@ export async function verifyHistorySearch({ page, appOrigin, backend, rootDir, s
   const [older] = await catalog(title);
   assert.equal(older.title, title);
   const distant = await fetchChapters(older.id);
+  for (const { id } of distant) {
+    const { fetchChapterPages } = await query('mutation($id:Int!){fetchChapterPages(input:{chapterId:$id}){pages}}', { id });
+    assert.equal(fetchChapterPages.pages.length, 3);
+  }
   await read(distant.map(({ id }) => id));
   for (let index = 1; index <= 22; index++) {
     await seedBook('Fixture Recent Book ' + String(index).padStart(2, '0'), ['Chapter 1', 'Chapter 2', 'Chapter 3', 'Chapter 4']);
@@ -54,6 +58,7 @@ export async function verifyHistorySearch({ page, appOrigin, backend, rootDir, s
   const ocean = distant.find((item) => item.name.includes('Ocean Steps'));
   const position = async () => (await query('query($id:Int!){chapter(id:$id){lastPageRead isRead isBookmarked lastReadAt}}', { id: ocean.id })).chapter;
   const before = await position();
+  assert.equal(before.lastPageRead, 1, 'Seed real page-two progress before checking removal');
   await page.getByRole('button', { name: 'Remove ' + title + ' from history', exact: true }).click();
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(result).toHaveCount(0);
@@ -72,8 +77,8 @@ export async function verifyHistorySearch({ page, appOrigin, backend, rootDir, s
   await page.route(backend + '/api/graphql', breakConnection);
   try {
     await page.getByRole('button', { name: 'Test Connection', exact: true }).click();
-    await expect(page.getByText('Connected Successfully', { exact: true })).toHaveCount(0);
-    const history = page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'History', exact: true });
+    await expect(page.getByText('Connection Failed', { exact: true })).toBeVisible({ timeout: 30000 });
+    const history = page.getByRole('link', { name: 'History', exact: true }).first();
     await history.click();
     await expect(page.getByText('Searching history saved on this device.', { exact: true })).toBeVisible({ timeout: 30000 });
     await search.fill('distant title');
