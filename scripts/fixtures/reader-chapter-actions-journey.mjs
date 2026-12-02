@@ -17,10 +17,12 @@ export async function verifyReaderChapterActions({ page, appOrigin, backend, roo
     await mkdir(chapter, { recursive: true });
     for (const index of [1, 2]) await copyFile(artwork, path.join(chapter, '00' + index + '.webp'));
   }
-  const book = await openLocalTitle(page, appOrigin, title);
-  const id = Number(new URL(book).pathname.split('/').at(-1));
-  const { manga } = await fixtureGraphql(backend, 'query($id:Int!) { manga(id:$id) { chapters { nodes { id chapterNumber } } } }', { id });
-  const [first, second] = [1, 2].map((number) => manga.chapters.nodes.find((chapter) => chapter.chapterNumber === number).id);
+  await openLocalTitle(page, appOrigin, title);
+  const [first, second] = await Promise.all([1, 2].map(async (number) => {
+    const link = page.locator('a.yomi-chapter-content').filter({ has: page.getByText('Chapter ' + number, { exact: true }) });
+    await expect(link).toHaveAttribute('href', /\/reader\/\d+$/, { timeout: 30000 });
+    return Number((await link.getAttribute('href')).split('/').at(-1));
+  }));
   const chapterStatus = async (id) => (await fixtureGraphql(backend, 'query($id:Int!) { chapter(id:$id) { isBookmarked lastPageRead } }', { id })).chapter;
   const visited = [];
   const web = createServer((request, response) => {
