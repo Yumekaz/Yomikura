@@ -2,6 +2,7 @@ query GetChapter($id: Int!) {
   chapter(id: $id) {
     id
     url
+    realUrl
     name
     chapterNumber
     isRead

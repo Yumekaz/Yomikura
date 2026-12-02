@@ -50,6 +50,7 @@ interface ReaderOverlayProps {
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
   onOpenShortcuts: () => void;
+  chapterActions?: ReactNode;
   pageTools?: ReactNode;
   zoomControls?: ReactNode;
   show: boolean;
@@ -90,6 +91,7 @@ export function ReaderOverlay({
   fullscreen,
   onToggleFullscreen,
   onOpenShortcuts,
+  chapterActions,
   pageTools,
   zoomControls,
   show,
@@ -137,21 +139,24 @@ export function ReaderOverlay({
   return (
     <div className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-between select-none">
       {/* Top Nav */}
-      <div ref={onHeaderRef} className="yomi-reader-top pointer-events-auto flex items-center justify-between px-4 py-3">
-        <div className="flex items-center gap-4">
+      <div ref={onHeaderRef} className="yomi-reader-top pointer-events-auto px-4 py-3">
+        <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <Link
             to={mangaId ? `/manga/${mangaId}` : "/library"}
             aria-label="Back to manga details"
-            className="rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white"
+            className="shrink-0 rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white"
           >
             <ArrowLeft className="h-5 w-5" />
           </Link>
-          <div className="flex flex-col">
+          <div className="flex min-w-0 flex-col">
             <span className="text-xs sm:text-xs text-slate-400 line-clamp-1">{mangaTitle}</span>
             <span className="text-xs sm:text-sm font-semibold text-slate-200 line-clamp-1">{chapterName}</span>
           </div>
         </div>
-        <div className="flex items-center gap-2"><ProgressSyncStatus />{pageTools}<button type="button" className="yomi-icon-button" aria-label="Reader shortcuts" title="Reader shortcuts" onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={fullscreen ? "Leave fullscreen" : "Enter fullscreen"} onClick={onToggleFullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</button>}</div>
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label="Reader shortcuts" title="Reader shortcuts" onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={fullscreen ? "Leave fullscreen" : "Enter fullscreen"} onClick={onToggleFullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</button>}</div>
+        </div>
+        <ProgressSyncStatus />
       </div>
 
       {/* Bottom Nav */}

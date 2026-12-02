@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, type CSSProperties } from "react";
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, type CSSProperties } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
@@ -39,6 +39,7 @@ import { MAX_STRIP_PAGE_GAP } from "../../stores/readerExperience";
 
 const canTapReadingSurface = (target: EventTarget) => target instanceof Element &&
   !target.closest("button,a,input,textarea,select,summary,.yomi-reader-top,.yomi-reader-bottom,[role=dialog],[role=alert],[role=listbox]");
+const ReaderChapterActions = lazy(() => import("./ReaderChapterActions"));
 
 export default function ReaderPage() {
   const { chapterId } = useParams<{ chapterId: string }>();
@@ -96,6 +97,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   const { downloadChapter, cachedChapters } = useDownloadStore();
 
   const [showOverlay, setShowOverlay] = useState(true);
+  const [chapterBookmarks, setChapterBookmarks] = useState<Record<number, boolean>>({});
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [footerHeight, setFooterHeight] = useState(204);
   const footerObserver = useRef<ResizeObserver>();
@@ -1011,6 +1013,10 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         fullscreen={display.fullscreen}
         onToggleFullscreen={() => void display.toggleFullscreen().catch(() => undefined)}
         onOpenShortcuts={openShortcuts}
+        chapterActions={<Suspense fallback={null}><ReaderChapterActions key={activeChapter.id} chapter={activeChapter}
+          backend={progressTarget} bookmarked={chapterBookmarks[activeChapter.id] ?? activeChapter.isBookmarked}
+          isActive={() => cursorRef.current.chapterId === activeChapter.id}
+          onBookmark={(id, bookmarked) => setChapterBookmarks((current) => ({ ...current, [id]: bookmarked }))} /></Suspense>}
         zoomControls={<div className="yomi-reader-zoom" role="group" aria-label="Reader zoom"><button type="button" aria-label="Zoom out" title="Zoom out" disabled={zoom.scale <= (readerPreferences.disableZoomOut ? 1 : .5)} onClick={() => zoom.change(zoom.scale / 1.2)}>−</button><button type="button" aria-label="Reset reader zoom" title="Reset zoom (double-click or double-tap a page)" onClick={zoom.reset}>{Math.round(zoom.scale * 100)}%</button><button type="button" aria-label="Zoom in" title="Zoom in" disabled={zoom.scale >= 4} onClick={() => zoom.change(zoom.scale * 1.2)}>+</button></div>}
         pageTools={readerPreferences.pageActions && <ReaderPageTools {...(pageToolsTarget ?? pageToolsFor(activeChapter, currentPage))} open={pageToolsOpen} onToggle={() => { if (!pageToolsOpen) setPageToolsTarget(pageToolsFor(activeChapter, currentPage)); setPageToolsOpen(!pageToolsOpen); }} onClose={closePageTools} onRotate={() => updateExperience((current) => ({ reader: { ...current.reader, rotation: ((current.reader.rotation + 90) % 360) as 0 | 90 | 180 | 270 } }))} />}
       />

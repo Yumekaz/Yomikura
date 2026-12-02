@@ -6,16 +6,17 @@ import { cachedIdentity, progressChapterIdentity, projectChapterProgress } from 
 import { getProgressHead, progressHeadVersion } from "../../api/suwayomi/progressStorage";
 
 type LiveChapterDetails = Awaited<ReturnType<SuwayomiSdk["GetChapter"]>>["chapter"];
-type ChapterDetails = Omit<LiveChapterDetails, "url" | "manga"> & {
-  url?: string; localPath?: string; manga: { title: string; sourceId?: unknown };
+type ChapterDetails = Omit<LiveChapterDetails, "url" | "realUrl" | "manga"> & {
+  url?: string; realUrl?: string | null; localPath?: string; manga: { title: string; sourceId?: unknown };
 };
 export type ReaderChapterDetails = Awaited<ReturnType<typeof loadReaderChapterDetails>>;
 export type ReaderChapter = {
   progressLibraryId?: string | null;
   id: number; name: string; chapterNumber: number; mangaId: number; mangaTitle: string;
   localPath?: string;
+  sourceUrl?: string | null;
   uploadDate?: string | number | null;
-  sourceOrder: number; pages: string[]; isRead: boolean; lastPageRead: number;
+  sourceOrder: number; pages: string[]; isRead: boolean; isBookmarked: boolean; lastPageRead: number;
   progressEpoch: number; progressBaseline: { isRead: boolean; lastPageRead: number };
 };
 
@@ -56,7 +57,8 @@ export function readerChapter(details: ReaderChapterDetails, pages: string[]): R
   const uploadDate = typeof details.uploadDate === "string" || typeof details.uploadDate === "number" ? details.uploadDate : undefined;
   return { id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId,
     mangaTitle: details.manga?.title ?? "Unknown Manga", sourceOrder: details.sourceOrder, pages, uploadDate, localPath: progressChapterIdentity(details).localPath,
-    isRead: details.isRead, lastPageRead: Math.max(0, Math.min(details.lastPageRead, pages.length - 1)),
+    isRead: details.isRead, isBookmarked: details.isBookmarked, sourceUrl: details.realUrl,
+    lastPageRead: Math.max(0, Math.min(details.lastPageRead, pages.length - 1)),
     progressEpoch: details.progressEpoch, progressBaseline: details.progressBaseline, progressLibraryId: details.progressLibraryId,
   };
 }
