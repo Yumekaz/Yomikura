@@ -526,6 +526,12 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'large-local') {
+    const { benchmarkLargeLocal } = await import('./fixtures/large-local-journey.mjs');
+    report.largeLocal = await benchmarkLargeLocal({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd() });
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'local-import') {
     report.localImport = await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
     await closeWindow();
