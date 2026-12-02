@@ -114,6 +114,8 @@ jobs:
           git apply ../patches/suwayomi/local-chapter-comicinfo.patch
           git apply --check ../patches/suwayomi/opds-subpath.patch
           git apply ../patches/suwayomi/opds-subpath.patch
+          git apply --check ../patches/suwayomi/local-covers-on-demand.patch
+          git apply ../patches/suwayomi/local-covers-on-demand.patch
           ./gradlew :server:test --tests '*LocalChapterComicInfoTest' :server:shadowJar --stacktrace
       - name: Record the JAR and its provenance
         run: |
@@ -126,8 +128,9 @@ jobs:
           jar_digest="$(sha256sum .cache/local-metadata-runtime/*.jar | cut -d' ' -f1)"
           patch_digest="$(sha256sum patches/suwayomi/local-chapter-comicinfo.patch | cut -d' ' -f1)"
           opds_digest="$(sha256sum patches/suwayomi/opds-subpath.patch | cut -d' ' -f1)"
-          jq -n --arg upstream "$upstream" --arg sha256 "$jar_digest" --arg patchSha256 "$patch_digest" --arg opdsPatchSha256 "$opds_digest" \
-            '{upstream: $upstream, sha256: $sha256, patchSha256: $patchSha256, opdsPatchSha256: $opdsPatchSha256}' > .cache/local-metadata-runtime/runtime.json
+          covers_digest="$(sha256sum patches/suwayomi/local-covers-on-demand.patch | cut -d' ' -f1)"
+          jq -n --arg upstream "$upstream" --arg sha256 "$jar_digest" --arg patchSha256 "$patch_digest" --arg opdsPatchSha256 "$opds_digest" --arg coversPatchSha256 "$covers_digest" \
+            '{upstream: $upstream, sha256: $sha256, patchSha256: $patchSha256, opdsPatchSha256: $opdsPatchSha256, coversPatchSha256: $coversPatchSha256}' > .cache/local-metadata-runtime/runtime.json
       - uses: actions/upload-artifact@v4
         with:
           name: local-metadata-runtime

@@ -22,6 +22,7 @@ export async function patchedSuwayomi() {
   assert.match(manifest.sha256, /^[a-f0-9]{64}$/);
   assert.equal(manifest.patchSha256, await digestFile(new URL('../../patches/suwayomi/local-chapter-comicinfo.patch', import.meta.url)));
   assert.equal(manifest.opdsPatchSha256, await digestFile(new URL('../../patches/suwayomi/opds-subpath.patch', import.meta.url)));
+  assert.equal(manifest.coversPatchSha256, await digestFile(new URL('../../patches/suwayomi/local-covers-on-demand.patch', import.meta.url)));
   const jar = path.join(directory, managedJarName);
   assert.equal(await digestFile(jar), manifest.sha256);
   return { ...manifest, jar };

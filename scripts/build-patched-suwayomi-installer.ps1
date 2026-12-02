@@ -19,7 +19,8 @@ if ((Get-FileHash -LiteralPath $jar).Hash -ne $manifest.sha256) {
     throw 'The staged JAR does not match the verified build.'
 }
 if ((Get-FileHash -LiteralPath 'patches/suwayomi/local-chapter-comicinfo.patch').Hash -ne $manifest.patchSha256 -or
-    (Get-FileHash -LiteralPath 'patches/suwayomi/opds-subpath.patch').Hash -ne $manifest.opdsPatchSha256) {
+    (Get-FileHash -LiteralPath 'patches/suwayomi/opds-subpath.patch').Hash -ne $manifest.opdsPatchSha256 -or
+    (Get-FileHash -LiteralPath 'patches/suwayomi/local-covers-on-demand.patch').Hash -ne $manifest.coversPatchSha256) {
     throw 'The staged build was created from different patch bytes.'
 }
 $sourcePath = 'src-tauri/src/lib.rs'
