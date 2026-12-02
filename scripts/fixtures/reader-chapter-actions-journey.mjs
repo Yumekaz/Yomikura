@@ -66,11 +66,22 @@ export async function verifyReaderChapterActions({ page, appOrigin, backend, roo
     await expect(sourceChapter).toHaveAttribute('href', url(1));
     await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
     await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
-    const next = page.locator('[data-reader-chapter="' + second + '"][data-reader-page="0"]').getByRole('img', { name: 'Page 1', exact: true });
-    await expect(next).toHaveCSS('opacity', '1', { timeout: 30000 });
-    await page.mouse.move(390, 300);
-    await page.mouse.wheel(0, 1450);
-    await next.scrollIntoViewIfNeeded();
+    const reader = page.getByRole('region', { name: 'Reading surface', exact: true });
+    await expect(reader).toHaveAttribute('aria-busy', 'false', { timeout: 30000 });
+    await expect(page.getByText('2 of 2 pages', { exact: true })).toBeVisible();
+    const firstEnd = page.locator('[data-reader-chapter="' + first + '"][data-reader-page="1"]');
+    const nextStart = page.locator('[data-reader-chapter="' + second + '"][data-reader-page="0"]');
+    // Scroll far enough for the tail observer even when the WebView is short
+    // and the final image is taller than the observer's preload margin.
+    await firstEnd.evaluate((element) => {
+      window.scrollBy({ top: element.getBoundingClientRect().bottom - window.innerHeight / 2, behavior: 'instant' });
+    });
+    await nextStart.waitFor({ state: 'attached', timeout: 30000 });
+    await nextStart.evaluate((element) => {
+      const header = document.querySelector('.yomi-reader-top');
+      window.scrollBy({ top: element.getBoundingClientRect().top - (header.getBoundingClientRect().bottom + 12), behavior: 'instant' });
+    });
+    await expect(nextStart.getByRole('img', { name: 'Page 1', exact: true })).toHaveCSS('opacity', '1', { timeout: 30000 });
     await expect(page).toHaveURL(new RegExp('/reader/' + second + '$'));
     await expect(currentChapter(2)).toBeVisible();
     await expect(sourceChapter).toHaveAttribute('href', url(2));
