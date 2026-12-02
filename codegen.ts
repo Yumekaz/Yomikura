@@ -2,7 +2,7 @@ import type { CodegenConfig } from '@graphql-codegen/cli';
 
 const config: CodegenConfig = {
   overwrite: true,
-  schema: "http://localhost:4567/api/graphql",
+  schema: "schemas/suwayomi/2.4.2373.graphql",
   documents: "src/api/graphql/**/*.graphql",
   generates: {
     "src/api/graphql/generated/graphql.ts": {

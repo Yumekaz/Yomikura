@@ -1,0 +1,13 @@
+query RuntimeInfo {
+  aboutServer {
+    version
+    platformInfo {
+      os { name }
+      jvm { javaVersion }
+    }
+  }
+}
+
+query RuntimeVersion {
+  aboutServer { version }
+}

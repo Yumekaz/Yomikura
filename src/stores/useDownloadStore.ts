@@ -7,7 +7,7 @@ import {
 } from "../api/suwayomi/offlineCache";
 import { isTauri, useSettingsStore } from "./useSettingsStore";
 import { createGraphqlClient } from "../api/graphql/client";
-import { chapterIdentityMatches, progressBackend, type ProgressBackend } from "../api/suwayomi/backendIdentity";
+import { chapterIdentityMatches, progressBackend, progressChapterIdentity, type ProgressBackend } from "../api/suwayomi/backendIdentity";
 import { buildSuwayomiPageUrl, resolveBackendUrl } from "../api/suwayomi/pageUrls";
 import { getProgressHead } from "../api/suwayomi/progressStorage";
 import { DEFAULT_DOWNLOAD_EXPERIENCE } from "./downloadExperience";
@@ -115,7 +115,7 @@ export function createDownloadStore() {
         const pages = (await sdk.FetchChapterPages({ input: { chapterId } })).fetchChapterPages?.pages ?? []; check(entry);
         if (!pages.length) throw new Error("No pages were returned for this chapter.");
         const mangaTitle = entry.mangaTitle || "Unknown Manga";
-        const identity = { chapterId: details.id, chapterName: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId, mangaTitle, sourceOrder: details.sourceOrder, pageCount: pages.length };
+        const identity = { ...progressChapterIdentity(details), mangaTitle, pageCount: pages.length };
         const networkUrls = pages.map((page, index) => backend.isDemo ? resolveBackendUrl(backend.serverBaseUrl, page) : buildSuwayomiPageUrl({ serverBaseUrl: backend.serverBaseUrl, mangaId: details.mangaId, chapterSourceOrder: details.sourceOrder, pageIndex: index }));
         update(entry, { total: pages.length });
         await persist(entry, "downloading"); check(entry);
@@ -212,7 +212,7 @@ export function createDownloadStore() {
         const progress = head && (head.libraryId ?? undefined) === backend.libraryId && chapterIdentityMatches(head.chapter, identity) ? head.patch : details;
         const previous = await getCachedChapter(backend.serverBaseUrl, chapterId, backend.isDemo, backend.libraryId ?? ""); check(entry);
         await saveCachedChapter({ cacheKey: storageKey, serverBaseUrl: backend.serverBaseUrl, isDemo: backend.isDemo, libraryId: backend.libraryId,
-          id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId, mangaTitle, sourceOrder: details.sourceOrder,
+          id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId, mangaTitle, sourceOrder: details.sourceOrder, localPath: identity.localPath,
           isBookmarked: progress.isBookmarked ?? details.isBookmarked, scanlator: details.scanlator, uploadDate: String(details.uploadDate ?? ""),
           pageCount: pages.length, pages, networkUrls, cachedUrls, pageTiles: pageTiles.sort((a, b) => a.index - b.index), totalSizeBytes, cachedAt: Date.now(), isRead: progress.isRead, lastPageRead: Math.max(0, Math.min(progress.lastPageRead, pages.length - 1)),
         }, signal, token);

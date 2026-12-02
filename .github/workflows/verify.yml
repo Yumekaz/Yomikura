@@ -206,6 +206,12 @@ jobs:
         run: pnpm run test:release-artifacts
       - name: Typecheck application
         run: pnpm run typecheck
+      - name: Validate operations against pinned Suwayomi schemas
+        run: |
+          node --test scripts/suwayomi-contract.test.mjs
+          node scripts/verify-suwayomi-contract.mjs --pinned
+          pnpm run codegen
+          git diff --exit-code -- src/api/graphql/generated/graphql.ts
       - name: Unit tests
         run: pnpm test
       - name: Production dependency audit

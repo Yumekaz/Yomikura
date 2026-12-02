@@ -13,6 +13,7 @@ export interface CachedChapter {
   mangaId: number;
   mangaTitle: string;
   sourceOrder: number;
+  localPath?: string;
   pageCount: number;
   pages: string[];
   cachedUrls: string[];

@@ -1,13 +1,14 @@
 import { createGraphqlClient } from "../graphql/client";
 import { useSettingsStore } from "../../stores/useSettingsStore";
-import { chapterIdentityMatches, progressBackend, type ChapterProgressIdentity, type ProgressBackend } from "./backendIdentity";
+import { chapterIdentityMatches, progressBackend, progressChapterIdentity, type ChapterProgressIdentity, type ProgressBackend } from "./backendIdentity";
 import { getCachedChapter, getReadingHistory, hideReadingHistoryItem, recordReadingActivity, saveCachedChapter, type CachedChapter } from "./offlineCache";
 import { acknowledgeProgress, acquireProgressLease, enqueueProgress, getProgressHead, getProgressHeads, getProgressOperations, markProgressOperation, observeChapterProgress, progressChanged, releaseProgressLease, type ProgressHead, type ProgressIntent, type ProgressOperation, type ProgressPatch } from "./progressStorage";
 import { queueDownloadCleanup, runDownloadCleanup } from "./downloadCleanup";
 import { duplicateOriginValid, queueDuplicateReads } from "./duplicateRead";
 import { assertLibrarySession, rememberedLibrary } from "./librarySession";
 
-type RemoteChapter = { id: number; name: string; chapterNumber: number; mangaId: number; sourceOrder: number; pageCount: number; isRead: boolean; lastPageRead: number; lastReadAt?: unknown; manga?: { title: string } | null };
+type RemoteChapter = { id: number; name: string; chapterNumber: number; mangaId: number; sourceOrder: number; pageCount: number; isRead: boolean; lastPageRead: number; lastReadAt?: unknown;
+  url?: string; localPath?: string; manga?: { title: string; sourceId?: unknown } | null };
 
 function serverReadTimestamp(value: unknown): number | undefined {
   if (typeof value !== "number" && (typeof value !== "string" || !/^\d+$/.test(value))) return undefined;
@@ -25,12 +26,10 @@ export function isCurrentProgressBackend(backend: ProgressBackend) {
   } catch { return false; }
 }
 
-export function progressChapterIdentity(chapter: RemoteChapter): ChapterProgressIdentity {
-  return { chapterId: chapter.id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId: chapter.mangaId, mangaTitle: chapter.manga?.title ?? "Unknown Manga", sourceOrder: chapter.sourceOrder, pageCount: chapter.pageCount };
-}
+export { progressChapterIdentity } from "./backendIdentity";
 
 export function cachedIdentity(chapter: CachedChapter): ChapterProgressIdentity {
-  return { chapterId: chapter.id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId: chapter.mangaId, mangaTitle: chapter.mangaTitle, sourceOrder: chapter.sourceOrder, pageCount: chapter.pageCount };
+  return { chapterId: chapter.id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId: chapter.mangaId, mangaTitle: chapter.mangaTitle, sourceOrder: chapter.sourceOrder, pageCount: chapter.pageCount, localPath: chapter.localPath };
 }
 
 function client(backend: ProgressBackend) {

@@ -5,11 +5,15 @@ import { getCachedChapter } from "../../api/suwayomi/offlineCache";
 import { cachedIdentity, progressChapterIdentity, projectChapterProgress } from "../../api/suwayomi/progressSync";
 import { getProgressHead, progressHeadVersion } from "../../api/suwayomi/progressStorage";
 
-type ChapterDetails = Awaited<ReturnType<SuwayomiSdk["GetChapter"]>>["chapter"];
+type LiveChapterDetails = Awaited<ReturnType<SuwayomiSdk["GetChapter"]>>["chapter"];
+type ChapterDetails = Omit<LiveChapterDetails, "url" | "manga"> & {
+  url?: string; localPath?: string; manga: { title: string; sourceId?: unknown };
+};
 export type ReaderChapterDetails = Awaited<ReturnType<typeof loadReaderChapterDetails>>;
 export type ReaderChapter = {
   progressLibraryId?: string | null;
   id: number; name: string; chapterNumber: number; mangaId: number; mangaTitle: string;
+  localPath?: string;
   uploadDate?: string | number | null;
   sourceOrder: number; pages: string[]; isRead: boolean; lastPageRead: number;
   progressEpoch: number; progressBaseline: { isRead: boolean; lastPageRead: number };
@@ -29,7 +33,7 @@ export async function loadReaderChapterDetails(backend: ProgressBackend, id: num
     details = { id: cached.id, name: cached.name, chapterNumber: cached.chapterNumber, isRead: cached.isRead ?? false,
       isBookmarked: cached.isBookmarked ?? false, scanlator: cached.scanlator ?? null, uploadDate: cached.uploadDate ?? null,
       lastPageRead: cached.lastPageRead ?? 0, lastReadAt: undefined, pageCount: cached.pageCount, sourceOrder: cached.sourceOrder, mangaId: cached.mangaId,
-      manga: { title: cached.mangaTitle },
+      manga: { title: cached.mangaTitle }, localPath: cached.localPath,
     };
     offline = true;
   }
@@ -51,7 +55,7 @@ export async function loadReaderChapterPages(backend: ProgressBackend, id: numbe
 export function readerChapter(details: ReaderChapterDetails, pages: string[]): ReaderChapter {
   const uploadDate = typeof details.uploadDate === "string" || typeof details.uploadDate === "number" ? details.uploadDate : undefined;
   return { id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId,
-    mangaTitle: details.manga?.title ?? "Unknown Manga", sourceOrder: details.sourceOrder, pages, uploadDate,
+    mangaTitle: details.manga?.title ?? "Unknown Manga", sourceOrder: details.sourceOrder, pages, uploadDate, localPath: progressChapterIdentity(details).localPath,
     isRead: details.isRead, lastPageRead: Math.max(0, Math.min(details.lastPageRead, pages.length - 1)),
     progressEpoch: details.progressEpoch, progressBaseline: details.progressBaseline, progressLibraryId: details.progressLibraryId,
   };

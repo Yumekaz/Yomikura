@@ -29,6 +29,7 @@ export type AboutServerPayload = {
   discord: Scalars['String']['output'];
   github: Scalars['String']['output'];
   name: Scalars['String']['output'];
+  platformInfo: PlatformInfo;
   /** @deprecated The version includes the revision as the patch number */
   revision: Scalars['String']['output'];
   version: Scalars['String']['output'];
@@ -79,7 +80,6 @@ export type BackupRestoreStatus = {
 export type BindTrackInput = {
   clientMutationId?: InputMaybe<Scalars['String']['input']>;
   mangaId: Scalars['Int']['input'];
-  /** This will only work if the tracker of the track record supports private tracking */
   private?: InputMaybe<Scalars['Boolean']['input']>;
   remoteId: Scalars['LongString']['input'];
   trackerId: Scalars['Int']['input'];
@@ -188,6 +188,7 @@ export type CategoryType = {
   id: Scalars['Int']['output'];
   includeInDownload: IncludeOrExclude;
   includeInUpdate: IncludeOrExclude;
+  isDefaultCategory: Scalars['Boolean']['output'];
   mangas: MangaNodeList;
   meta: Array<CategoryMetaType>;
   name: Scalars['String']['output'];
@@ -223,6 +224,11 @@ export type ChapterConditionInput = {
   sourceOrder?: InputMaybe<Scalars['Int']['input']>;
   uploadDate?: InputMaybe<Scalars['LongString']['input']>;
   url?: InputMaybe<Scalars['String']['input']>;
+};
+
+export type ChapterDownloadReorderInput = {
+  chapterId: Scalars['Int']['input'];
+  to: Scalars['Int']['input'];
 };
 
 export type ChapterEdge = Edge & {
@@ -350,6 +356,15 @@ export type ClearCachedImagesPayload = {
   cachedThumbnails?: Maybe<Scalars['Boolean']['output']>;
   clientMutationId?: Maybe<Scalars['String']['output']>;
   downloadedThumbnails?: Maybe<Scalars['Boolean']['output']>;
+};
+
+export type ClearCookiesAndCacheInput = {
+  clientMutationId?: InputMaybe<Scalars['String']['input']>;
+};
+
+export type ClearCookiesAndCachePayload = {
+  __typename?: 'ClearCookiesAndCachePayload';
+  clientMutationId?: Maybe<Scalars['String']['output']>;
 };
 
 export type ClearDownloaderInput = {
@@ -646,7 +661,6 @@ export type DoubleFilterInput = {
 };
 
 export type DownloadChangedInput = {
-  /** Sets a max number of updates that can be contained in a download update message.Everything above this limit will be omitted and the "downloadStatus" should be re-fetched via the corresponding query. Due to the graphql subscription execution strategy not supporting batching for data loaders, the data loaders run into the n+1 problem, which can cause the server to get unresponsive until the status update has been handled. This is an issue e.g. when mass en- or dequeuing downloads. */
   maxUpdates?: InputMaybe<Scalars['Int']['input']>;
 };
 
@@ -706,9 +720,7 @@ export enum DownloadUpdateType {
 
 export type DownloadUpdates = {
   __typename?: 'DownloadUpdates';
-  /** The current download queue at the time of sending initial message. Is null for all following messages */
   initial?: Maybe<Array<DownloadType>>;
-  /** Indicates whether updates have been omitted based on the "maxUpdates" subscription variable. In case updates have been omitted, the "downloadStatus" query should be re-fetched. */
   omittedUpdates: Scalars['Boolean']['output'];
   state: DownloaderState;
   updates: Array<DownloadUpdate>;
@@ -720,9 +732,7 @@ export enum DownloaderState {
 }
 
 export type Edge = {
-  /** A cursor for use in pagination. */
   cursor: Scalars['Cursor']['output'];
-  /** The [T] at the end of the edge. */
   node: Node;
 };
 
@@ -881,7 +891,6 @@ export type ExtensionStoreType = {
 
 export type ExtensionType = {
   __typename?: 'ExtensionType';
-  /** This will be nullable in the future */
   apkName?: Maybe<Scalars['String']['output']>;
   apkUrl?: Maybe<Scalars['String']['output']>;
   contentWarning: ContentWarning;
@@ -1078,6 +1087,14 @@ export type IntFilterInput = {
   notIn?: InputMaybe<Array<Scalars['Int']['input']>>;
 };
 
+export type JvmInfo = {
+  __typename?: 'JvmInfo';
+  javaVersion: Scalars['String']['output'];
+  vmName: Scalars['String']['output'];
+  vmVendor: Scalars['String']['output'];
+  vmVersion: Scalars['String']['output'];
+};
+
 export type KoSyncConnectPayload = {
   __typename?: 'KoSyncConnectPayload';
   clientMutationId?: Maybe<Scalars['String']['output']>;
@@ -1125,7 +1142,6 @@ export type LibraryUpdateStatus = {
 };
 
 export type LibraryUpdateStatusChangedInput = {
-  /** Sets a max number of updates that can be contained in a updater update message.Everything above this limit will be omitted and the "updateStatus" should be re-fetched via the corresponding query. Due to the graphql subscription execution strategy not supporting batching for data loaders, the data loaders run into the n+1 problem, which can cause the server to get unresponsive until the status update has been handled. This is an issue e.g. when starting an update. */
   maxUpdates?: InputMaybe<Scalars['Int']['input']>;
 };
 
@@ -1446,6 +1462,7 @@ export type Mutation = {
   bindTrack: BindTrackPayload;
   bindTrackRecord?: Maybe<BindTrackRecordPayload>;
   clearCachedImages: ClearCachedImagesPayload;
+  clearCookiesAndCache: ClearCookiesAndCachePayload;
   clearDownloader?: Maybe<ClearDownloaderPayload>;
   connectKoSyncAccount: KoSyncConnectPayload;
   createBackup: CreateBackupPayload;
@@ -1487,6 +1504,7 @@ export type Mutation = {
   refreshToken: RefreshTokenPayload;
   removeExtensionStore?: Maybe<RemoveExtensionStorePayload>;
   reorderChapterDownload?: Maybe<ReorderChapterDownloadPayload>;
+  reorderChapterDownloads?: Maybe<ReorderChapterDownloadPayload>;
   resetSettings: ResetSettingsPayload;
   resetWebUIUpdateStatus?: Maybe<WebUiUpdateStatus>;
   restoreBackup: RestoreBackupPayload;
@@ -1544,6 +1562,11 @@ export type MutationBindTrackRecordArgs = {
 
 export type MutationClearCachedImagesArgs = {
   input: ClearCachedImagesInput;
+};
+
+
+export type MutationClearCookiesAndCacheArgs = {
+  input?: InputMaybe<ClearCookiesAndCacheInput>;
 };
 
 
@@ -1742,6 +1765,11 @@ export type MutationReorderChapterDownloadArgs = {
 };
 
 
+export type MutationReorderChapterDownloadsArgs = {
+  input: ReorderChapterDownloadsInput;
+};
+
+
 export type MutationResetSettingsArgs = {
   input: ResetSettingsInput;
 };
@@ -1924,25 +1952,24 @@ export type MutationUpdateWebUiArgs = {
 export type Node = CategoryMetaType | CategoryType | ChapterMetaType | ChapterType | DownloadType | DownloadUpdate | ExtensionStoreType | ExtensionType | GlobalMetaType | MangaMetaType | MangaType | PartialSettingsType | SettingsType | SourceMetaType | SourceType | TrackRecordType | TrackerType;
 
 export type NodeList = {
-  /** A list of edges which contains the [T] and cursor to aid in pagination. */
   edges: Array<Edge>;
-  /** A list of [T] objects. */
   nodes: Array<Node>;
-  /** Information to aid in pagination. */
   pageInfo: PageInfo;
-  /** The count of all nodes you could get from the connection. */
   totalCount: Scalars['Int']['output'];
+};
+
+export type OsInfo = {
+  __typename?: 'OSInfo';
+  build?: Maybe<Scalars['String']['output']>;
+  name: Scalars['String']['output'];
+  version: Scalars['String']['output'];
 };
 
 export type PageInfo = {
   __typename?: 'PageInfo';
-  /** When paginating forwards, the cursor to continue. */
   endCursor?: Maybe<Scalars['Cursor']['output']>;
-  /** When paginating forwards, are there more items? */
   hasNextPage: Scalars['Boolean']['output'];
-  /** When paginating backwards, are there more items? */
   hasPreviousPage: Scalars['Boolean']['output'];
-  /** When paginating backwards, the cursor to continue. */
   startCursor?: Maybe<Scalars['Cursor']['output']>;
 };
 
@@ -1996,7 +2023,7 @@ export type PartialSettingsType = Settings & {
   excludeEntryWithUnreadChapters?: Maybe<Scalars['Boolean']['output']>;
   excludeNotStarted?: Maybe<Scalars['Boolean']['output']>;
   excludeUnreadChapters?: Maybe<Scalars['Boolean']['output']>;
-  /** @deprecated Replaced with addExtensionStore and removeExtensionStore mutations */
+  /** @deprecated Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores */
   extensionRepos?: Maybe<Array<Scalars['String']['output']>>;
   flareSolverrAsResponseFallback?: Maybe<Scalars['Boolean']['output']>;
   flareSolverrEnabled?: Maybe<Scalars['Boolean']['output']>;
@@ -2153,6 +2180,14 @@ export type PartialSettingsTypeInput = {
   webUIFlavor?: InputMaybe<WebUiFlavor>;
   webUIInterface?: InputMaybe<WebUiInterface>;
   webUIUpdateCheckInterval?: InputMaybe<Scalars['Float']['input']>;
+};
+
+export type PlatformInfo = {
+  __typename?: 'PlatformInfo';
+  arch: Scalars['String']['output'];
+  headless: Scalars['Boolean']['output'];
+  jvm: JvmInfo;
+  os: OsInfo;
 };
 
 export type Preference = CheckBoxPreference | EditTextPreference | ListPreference | MultiSelectListPreference | SwitchPreference;
@@ -2420,6 +2455,11 @@ export type ReorderChapterDownloadPayload = {
   downloadStatus: DownloadStatus;
 };
 
+export type ReorderChapterDownloadsInput = {
+  clientMutationId?: InputMaybe<Scalars['String']['input']>;
+  reorders: Array<ChapterDownloadReorderInput>;
+};
+
 export type ResetSettingsInput = {
   clientMutationId?: InputMaybe<Scalars['String']['input']>;
 };
@@ -2649,7 +2689,7 @@ export type Settings = {
   excludeEntryWithUnreadChapters?: Maybe<Scalars['Boolean']['output']>;
   excludeNotStarted?: Maybe<Scalars['Boolean']['output']>;
   excludeUnreadChapters?: Maybe<Scalars['Boolean']['output']>;
-  /** @deprecated Replaced with addExtensionStore and removeExtensionStore mutations */
+  /** @deprecated Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores */
   extensionRepos?: Maybe<Array<Scalars['String']['output']>>;
   flareSolverrAsResponseFallback?: Maybe<Scalars['Boolean']['output']>;
   flareSolverrEnabled?: Maybe<Scalars['Boolean']['output']>;
@@ -2804,7 +2844,7 @@ export type SettingsType = Settings & {
   excludeEntryWithUnreadChapters: Scalars['Boolean']['output'];
   excludeNotStarted: Scalars['Boolean']['output'];
   excludeUnreadChapters: Scalars['Boolean']['output'];
-  /** @deprecated Replaced with addExtensionStore and removeExtensionStore mutations */
+  /** @deprecated Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores */
   extensionRepos: Array<Scalars['String']['output']>;
   flareSolverrAsResponseFallback: Scalars['Boolean']['output'];
   flareSolverrEnabled: Scalars['Boolean']['output'];
@@ -3360,7 +3400,6 @@ export type TriStateFilter = {
 
 export type UnbindTrackInput = {
   clientMutationId?: InputMaybe<Scalars['String']['input']>;
-  /** This will only work if the tracker of the track record supports deleting tracks */
   deleteRemoteTrack?: InputMaybe<Scalars['Boolean']['input']>;
   recordId: Scalars['Int']['input'];
 };
@@ -3622,14 +3661,11 @@ export enum UpdateStrategy {
 
 export type UpdateTrackInput = {
   clientMutationId?: InputMaybe<Scalars['String']['input']>;
-  /** This will only work if the tracker of the track record supports reading dates */
   finishDate?: InputMaybe<Scalars['LongString']['input']>;
   lastChapterRead?: InputMaybe<Scalars['Float']['input']>;
-  /** This will only work if the tracker of the track record supports private tracking */
   private?: InputMaybe<Scalars['Boolean']['input']>;
   recordId: Scalars['Int']['input'];
   scoreString?: InputMaybe<Scalars['String']['input']>;
-  /** This will only work if the tracker of the track record supports reading dates */
   startDate?: InputMaybe<Scalars['LongString']['input']>;
   status?: InputMaybe<Scalars['Int']['input']>;
 };
@@ -3652,11 +3688,9 @@ export type UpdaterJobsInfoType = {
 export type UpdaterUpdates = {
   __typename?: 'UpdaterUpdates';
   categoryUpdates: Array<CategoryUpdateType>;
-  /** The current update status at the time of sending the initial message. Is null for all following messages */
   initial?: Maybe<LibraryUpdateStatus>;
   jobsInfo: UpdaterJobsInfoType;
   mangaUpdates: Array<MangaUpdateType>;
-  /** Indicates whether updates have been omitted based on the "maxUpdates" subscription variable. In case updates have been omitted, the "updateStatus" query should be re-fetched. */
   omittedUpdates: Scalars['Boolean']['output'];
 };
 
@@ -3751,7 +3785,6 @@ export type BackupRestoreState =
 export type BindTrackInput = {
   clientMutationId?: string | null | undefined;
   mangaId: number;
-  /** This will only work if the tracker of the track record supports private tracking */
   private?: boolean | null | undefined;
   remoteId: unknown;
   trackerId: number;
@@ -4318,7 +4351,6 @@ export type TriState =
 
 export type UnbindTrackInput = {
   clientMutationId?: string | null | undefined;
-  /** This will only work if the tracker of the track record supports deleting tracks */
   deleteRemoteTrack?: boolean | null | undefined;
   recordId: number;
 };
@@ -4405,14 +4437,11 @@ export type UpdateStopInput = {
 
 export type UpdateTrackInput = {
   clientMutationId?: string | null | undefined;
-  /** This will only work if the tracker of the track record supports reading dates */
   finishDate?: unknown;
   lastChapterRead?: number | null | undefined;
-  /** This will only work if the tracker of the track record supports private tracking */
   private?: boolean | null | undefined;
   recordId: number;
   scoreString?: string | null | undefined;
-  /** This will only work if the tracker of the track record supports reading dates */
   startDate?: unknown;
   status?: number | null | undefined;
 };
@@ -4777,7 +4806,7 @@ export type GetChapterQueryVariables = Exact<{
 }>;
 
 
-export type GetChapterQuery = { chapter: { id: number, name: string, chapterNumber: number, isRead: boolean, isBookmarked: boolean, scanlator: string | null, uploadDate: unknown, lastPageRead: number, lastReadAt: unknown, pageCount: number, sourceOrder: number, mangaId: number, manga: { title: string } } };
+export type GetChapterQuery = { chapter: { id: number, url: string, name: string, chapterNumber: number, isRead: boolean, isBookmarked: boolean, scanlator: string | null, uploadDate: unknown, lastPageRead: number, lastReadAt: unknown, pageCount: number, sourceOrder: number, mangaId: number, manga: { title: string, sourceId: unknown } } };
 
 export type GetReadingChaptersQueryVariables = Exact<{
   mangaId: number;
@@ -4786,6 +4815,16 @@ export type GetReadingChaptersQueryVariables = Exact<{
 
 
 export type GetReadingChaptersQuery = { chapters: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, mangaId: number, name: string, chapterNumber: number, sourceOrder: number, isRead: boolean, isBookmarked: boolean, isDownloaded: boolean, uploadDate: unknown, scanlator: string | null, lastPageRead: number, pageCount: number }> } };
+
+export type RuntimeInfoQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type RuntimeInfoQuery = { aboutServer: { version: string, platformInfo: { os: { name: string }, jvm: { javaVersion: string } } } };
+
+export type RuntimeVersionQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type RuntimeVersionQuery = { aboutServer: { version: string } };
 
 export type GetServerSettingsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -5718,6 +5757,7 @@ export const GetChapterDocument = gql`
     query GetChapter($id: Int!) {
   chapter(id: $id) {
     id
+    url
     name
     chapterNumber
     isRead
@@ -5731,6 +5771,7 @@ export const GetChapterDocument = gql`
     mangaId
     manga {
       title
+      sourceId
     }
   }
 }
@@ -5762,6 +5803,28 @@ export const GetReadingChaptersDocument = gql`
       lastPageRead
       pageCount
     }
+  }
+}
+    `;
+export const RuntimeInfoDocument = gql`
+    query RuntimeInfo {
+  aboutServer {
+    version
+    platformInfo {
+      os {
+        name
+      }
+      jvm {
+        javaVersion
+      }
+    }
+  }
+}
+    `;
+export const RuntimeVersionDocument = gql`
+    query RuntimeVersion {
+  aboutServer {
+    version
   }
 }
     `;
@@ -6236,6 +6299,12 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     GetReadingChapters(variables: GetReadingChaptersQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetReadingChaptersQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetReadingChaptersQuery>({ document: GetReadingChaptersDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetReadingChapters', 'query', variables);
+    },
+    RuntimeInfo(variables?: RuntimeInfoQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<RuntimeInfoQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<RuntimeInfoQuery>({ document: RuntimeInfoDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'RuntimeInfo', 'query', variables);
+    },
+    RuntimeVersion(variables?: RuntimeVersionQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<RuntimeVersionQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<RuntimeVersionQuery>({ document: RuntimeVersionDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'RuntimeVersion', 'query', variables);
     },
     GetServerSettings(variables?: GetServerSettingsQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetServerSettingsQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetServerSettingsQuery>({ document: GetServerSettingsDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetServerSettings', 'query', variables);

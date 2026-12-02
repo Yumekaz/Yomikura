@@ -26,6 +26,16 @@ describe("progress operation identity", () => {
     expect(chapterIdentityMatches(chapter, { ...chapter, mangaTitle: "Different library" })).toBe(false);
     expect(chapterIdentityMatches(chapter, { ...chapter, sourceOrder: 1 })).toBe(false);
   });
+
+  it("matches a renamed Local chapter only with its recorded path, page count and position", () => {
+    const local = { ...chapter, localPath: "Book/Chapter 01.cbz" };
+    const renamed = { ...local, chapterName: "Embedded title", chapterNumber: 25.5 };
+    expect(chapterIdentityMatches(local, renamed)).toBe(true);
+    expect(chapterIdentityMatches(chapter, renamed)).toBe(false);
+    expect(chapterIdentityMatches(local, { ...renamed, sourceOrder: 1 })).toBe(false);
+    expect(chapterIdentityMatches(local, { ...renamed, pageCount: 12 })).toBe(false);
+    expect(chapterIdentityMatches(local, { ...local, localPath: "Book/Replacement.cbz" })).toBe(false);
+  });
 });
 
 describe("durable ordered progress", () => {
