@@ -70,6 +70,24 @@ export async function makeFixtureCertificate(output, hostname) {
   return { ca, key: await readFile(key), cert: await readFile(cert) };
 }
 
+export async function updateWindowsFixtureTrust(ca, operation) {
+  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  assert.equal(process.env.RUNNER_OS, 'Windows');
+  const command = String.raw`
+    $ErrorActionPreference = 'Stop'
+    $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($env:YOMIKURA_FIXTURE_CA)
+    $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
+    $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+    try {
+      if ($env:YOMIKURA_FIXTURE_TRUST -eq 'add') { $store.Add($certificate) }
+      else { $store.Remove($certificate) }
+    } finally { $store.Dispose(); $certificate.Dispose() }`;
+  await exec('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    env: { ...process.env, YOMIKURA_FIXTURE_CA: ca, YOMIKURA_FIXTURE_TRUST: operation },
+    windowsHide: true, timeout: 15000,
+  });
+}
+
 export async function startFixtureProxy(certificate, upstream, observe = () => {}) {
   const server = createServer({ key: certificate.key, cert: certificate.cert }, (incoming, outgoing) => {
     const forwarded = request(upstream, {

@@ -33,8 +33,8 @@ async function readJournal(page, id, backend) {
   }, { id, backend });
 }
 
-async function useLegacyChapterIdentity(page, id, backend) {
-  await page.evaluate(async ({ id, backend }) => {
+async function useLegacyChapterIdentity(page, id, backend, unknownPageCount = false) {
+  await page.evaluate(async ({ id, backend, unknownPageCount }) => {
     const read = (request) => new Promise((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -51,13 +51,14 @@ async function useLegacyChapterIdentity(page, id, backend) {
         for (const record of await read(store.getAll())) {
           if (record.chapter.chapterId === id && record.backend.serverBaseUrl === backend) {
             delete record.chapter.localPath;
+            if (unknownPageCount) record.chapter.pageCount = 0;
             store.put(record);
           }
         }
       }
       await done;
     } finally { db.close(); }
-  }, { id, backend });
+  }, { id, backend, unknownPageCount });
 }
 
 async function seedBrowserCopy(page, chapter, backend, expected) {
@@ -200,14 +201,13 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
     assert.deepEqual(await savedHashes(page, id, libraryMarker), expected);
   }
 
-  // Model the released journal format alongside the new path-aware record.
-  // The legacy edit must stay pending if its title changes and replay on rollback.
+  // A legacy record without a proven page count must wait if its title changes.
   paused = true;
   await page.goto(`${appOrigin}/reader/${legacyId}`);
   await expect(pageImage(page, 1)).toHaveCSS('opacity', '1', { timeout: 30000 });
   await choosePage(2);
   const legacy = await pending(2, legacyId);
-  await useLegacyChapterIdentity(page, legacyId, backend);
+  await useLegacyChapterIdentity(page, legacyId, backend, true);
   assert.equal((await readJournal(page, legacyId, backend)).head.chapter.localPath, undefined);
   assert.equal((await readChapter(legacyId)).lastPageRead, 0);
   await page.goto(reader);
@@ -223,6 +223,31 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
     const queued = await pending(transition.nextPage);
     assert.equal(queued.chapter.localPath, before.url, 'The edit must retain the verified Local file path');
     assert.equal((await readChapter(id)).lastPageRead, transition.oldPage - 1, 'Do not let the write reach Suwayomi before the switch');
+    if (transition.runtime === 'patched') {
+      await useLegacyChapterIdentity(page, id, backend);
+      const oldJournal = await readJournal(page, id, backend);
+      assert.equal(oldJournal.head.chapter.localPath, undefined);
+      assert.ok(oldJournal.operations.every(({ chapter }) => chapter.localPath === undefined));
+      await page.goto(`${appOrigin}/settings/connection`);
+      const prepare = page.getByRole('button', { name: 'Prepare Local progress', exact: true });
+      const message = page.getByRole('status').filter({ hasText: /Prepared \d+ Local chapter/ });
+      // A background retry can briefly hold a pending operation open. Wait for
+      // it to settle and retry through the same control a reader can use.
+      await waitForFixture('stock Suwayomi proves the original Local chapter', async () => {
+        await prepare.click({ timeout: 5000 });
+        await expect(message).toBeVisible({ timeout: 10000 });
+        return (await message.textContent()) === 'Prepared 1 Local chapter. 1 chapter still needs review.';
+      }, 30000);
+      const ready = await readJournal(page, id, backend);
+      assert.equal(ready.head.chapter.localPath, before.url);
+      assert.deepEqual({ ...ready.head, chapter: { ...ready.head.chapter, localPath: undefined } },
+        { ...oldJournal.head, chapter: { ...oldJournal.head.chapter, localPath: undefined } });
+      assert.ok(ready.operations.some((operation) => operation.sequence === queued.sequence && operation.chapter.localPath === before.url));
+      const retained = await readJournal(page, legacyId, backend);
+      assert.equal(retained.head.chapter.localPath, undefined);
+      assert.equal(retained.head.sequence, legacy.sequence);
+      assert.equal((await readChapter(id)).lastPageRead, transition.oldPage - 1, 'Preparation should never send the edit');
+    }
     const replacement = await switchRuntime(transition.runtime, hold);
     page = replacement.page;
     assert.equal(replacement.backend, backend, 'Keep the installed library address and browser storage origin');
@@ -279,5 +304,6 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
       sameChapterId: id, sourceOrder: refreshed.sourceOrder, bookmark: true, note: true, devicePageHashes: expected, acknowledgedPage: transition.nextPage });
   }
   return { before: { chapterId: id, number: initial.chapterNumber, sourceOrder: initial.sourceOrder }, transitions: results,
-    legacyProgress: { pausedAfterRename: true, replayedOnRollback: true } };
+    legacyProgress: { matchedOriginalFileOnStock: true, syncedAfterUpgrade: true, ambiguousPausedAfterRename: true,
+      ambiguousReplayedOnRollback: true } };
 }

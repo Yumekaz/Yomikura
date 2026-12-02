@@ -497,31 +497,49 @@ async function verifyInstalledJourney() {
     } else {
       const { verifyRuntimeTransition } = await import('./fixtures/runtime-transition-journey.mjs');
       const { digestFile } = await import('./fixtures/patched-suwayomi.mjs');
-      const fixtureFolder = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'stock-transition-'));
-      const stockJar = path.join(fixtureFolder, managedJarName);
-      await copyFile(jar, stockJar);
+      const { startRuntimeDownload, stagedJarName } = await import('./fixtures/runtime-download.mjs');
+      const patchedJar = path.join(serverData, stagedJarName);
       const stagedFolder = path.join(process.env.RUNNER_TEMP, 'yomikura-patched-installer');
       const setupNames = (await readdir(stagedFolder)).filter((name) => name.endsWith('-setup.exe'));
       assert.equal(setupNames.length, 1);
       const staged = path.join(stagedFolder, setupNames[0]);
       report.runtimeTransition = { patchedInstallerSha256: await digestFile(staged), patchedJarSha256: runtime.sha256, stockJarSha256: installedJarSha256 };
-      report.runtimeTransition.library = await verifyRuntimeTransition({ ...fixture, switchRuntime: async (target, hold) => {
-        await closeWindow();
-        const usePatch = target === 'patched';
-        await copyFile(usePatch ? runtime.jar : stockJar, jar);
-        assert.equal(await digestFile(jar), usePatch ? runtime.sha256 : installedJarSha256);
-        executable = await installCandidate(usePatch ? staged : installer);
-        await launch();
-        await page.route(origin + '/api/graphql', hold);
-        await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 60000 });
-        const backend = await waitFor('restarted managed runtime', async () => {
-          const selected = await currentServer();
-          const { aboutServer } = await graphql(selected, '{ aboutServer { version } }');
-          return aboutServer ? selected : undefined;
-        });
-        assert.equal(await digestFile(jar), usePatch ? runtime.sha256 : installedJarSha256);
-        return { page, backend };
-      } });
+      const download = await startRuntimeDownload(runtime);
+      const noPublishedJar = async () => {
+        await assert.rejects(stat(patchedJar), { code: 'ENOENT' });
+        await assert.rejects(stat(patchedJar.replace(/\.jar$/, '.part')), { code: 'ENOENT' });
+      };
+      try {
+        await noPublishedJar();
+        report.runtimeTransition.library = await verifyRuntimeTransition({ ...fixture, switchRuntime: async (target, hold) => {
+          await closeWindow();
+          const usePatch = target === 'patched';
+          executable = await installCandidate(usePatch ? staged : installer);
+          await launch();
+          await page.route(origin + '/api/graphql', hold);
+          if (usePatch) {
+            const retry = page.getByRole('button', { name: 'Retry connection', exact: true });
+            await expect(retry).toBeVisible({ timeout: 60000 });
+            assert.deepEqual(download.counts, { redirects: 1, altered: 1, verified: 0 });
+            await noPublishedJar();
+            await assert.rejects(stat(pidFile), { code: 'ENOENT' });
+            assert.equal(await digestFile(jar), installedJarSha256);
+            download.serveVerifiedBytes();
+            await retry.click();
+          }
+          await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 60000 });
+          const backend = await waitFor('restarted managed runtime', async () => {
+            const selected = await currentServer();
+            const { aboutServer } = await graphql(selected, '{ aboutServer { version } }');
+            return aboutServer ? selected : undefined;
+          }, 120000);
+          assert.equal(await digestFile(jar), installedJarSha256);
+          assert.equal(await digestFile(patchedJar), runtime.sha256);
+          assert.deepEqual(download.counts, { redirects: 2, altered: 1, verified: 1 });
+          return { page, backend };
+        } });
+        report.runtimeTransition.download = { ...download.counts, protocol: 'HTTPS', rejectedInvalidBytes: true, stockJarPreserved: true };
+      } finally { await download.close(); }
     }
     await closeWindow();
     return;

@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { chromium, expect } from '@playwright/test';
 import {
   downloadSuwayomi, makeFixtureCertificate, sha256, startFixtureProxy, startSuwayomi,
-  stopFixtureServer, stopSuwayomi, waitForFixture,
+  stopFixtureServer, stopSuwayomi, updateWindowsFixtureTrust, waitForFixture,
 } from './fixtures/hosted-suwayomi.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
@@ -22,22 +22,6 @@ const originalPages = ['paper-garden-page', 'moonlit-courier-page', 'paper-garde
 const upstream = new URL('http://127.0.0.1:4599');
 const report = { commit: process.env.YOMIKURA_TESTED_COMMIT, verificationCommit: process.env.GITHUB_SHA, cases: {} };
 let backend, proxy, alternateProxy, edge, webview, app, page, trustedCa;
-
-async function updateFixtureTrust(ca, operation) {
-  const command = String.raw`
-    $ErrorActionPreference = 'Stop'
-    $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($env:YOMIKURA_FIXTURE_CA)
-    $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
-    $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-    try {
-      if ($env:YOMIKURA_FIXTURE_TRUST -eq 'add') { $store.Add($certificate) }
-      else { $store.Remove($certificate) }
-    } finally { $store.Dispose(); $certificate.Dispose() }`;
-  await exec('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
-    env: { ...process.env, YOMIKURA_FIXTURE_CA: ca, YOMIKURA_FIXTURE_TRUST: operation },
-    windowsHide: true, timeout: 15000,
-  });
-}
 
 async function installCandidate() {
   const directory = path.join(process.env.RUNNER_TEMP, 'yomikura-clean-installer');
@@ -223,7 +207,7 @@ try {
   await boot('NONE');
   console.log('The HTTPS control server is ready.');
   const cert = await makeFixtureCertificate(output, 'localhost');
-  await updateFixtureTrust(cert.ca, 'add');
+  await updateWindowsFixtureTrust(cert.ca, 'add');
   trustedCa = cert.ca;
   console.log('Windows trusts the disposable HTTPS certificate.');
   proxy = await startFixtureProxy(cert, upstream);
@@ -326,5 +310,5 @@ try {
   await stopFixtureServer(alternateProxy);
   await stopFixtureServer(proxy);
   await stopSuwayomi(backend);
-  if (trustedCa) await updateFixtureTrust(trustedCa, 'remove');
+  if (trustedCa) await updateWindowsFixtureTrust(trustedCa, 'remove');
 }

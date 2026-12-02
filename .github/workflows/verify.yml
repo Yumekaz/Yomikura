@@ -632,7 +632,7 @@ jobs:
           YOMIKURA_TRANSITION: ${{ inputs.library_journey == 'runtime-transition' && '1' || '0' }}
         run: |
           $folder = if ($env:YOMIKURA_TRANSITION -eq '1') { 'yomikura-patched-installer' } else { 'yomikura-clean-installer' }
-          ./scripts/build-patched-suwayomi-installer.ps1 -Destination (Join-Path $env:RUNNER_TEMP $folder)
+          ./scripts/build-patched-suwayomi-installer.ps1 -Destination (Join-Path $env:RUNNER_TEMP $folder) -TestRuntimeDownload:($env:YOMIKURA_TRANSITION -eq '1')
       - uses: actions/setup-python@v5
         if: inputs.library_journey == 'opds' || inputs.library_journey == 'patched-chapter-metadata'
         with:

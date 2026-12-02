@@ -1,4 +1,7 @@
-param([string] $Destination = (Join-Path $env:RUNNER_TEMP 'yomikura-clean-installer'))
+param(
+    [string] $Destination = (Join-Path $env:RUNNER_TEMP 'yomikura-clean-installer'),
+    [switch] $TestRuntimeDownload
+)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -23,7 +26,17 @@ $sourcePath = 'src-tauri/src/lib.rs'
 $officialDigest = 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217'
 $source = Get-Content -LiteralPath $sourcePath -Raw
 if ([regex]::Matches($source, $officialDigest).Count -ne 1) { throw 'The production runtime pin changed.' }
-Set-Content -LiteralPath $sourcePath -Value $source.Replace($officialDigest, $manifest.sha256) -NoNewline
+$stagedSource = $source.Replace($officialDigest, $manifest.sha256)
+if ($TestRuntimeDownload) {
+    $stockName = 'Suwayomi-Server-v2.4.2373.jar'
+    $stagedName = 'Suwayomi-Server-v2.4.2373-yomikura-staged.jar'
+    $officialUrl = 'https://github.com/Suwayomi/Suwayomi-Server/releases/download/v2.4.2373/' + $stockName
+    if (!$source.Contains($officialUrl) -or !$source.Contains('"' + $stockName + '"')) {
+        throw 'The production runtime file name or URL changed.'
+    }
+    $stagedSource = $stagedSource.Replace($officialUrl, 'https://localhost:9449/releases/' + $stagedName).Replace('"' + $stockName + '"', '"' + $stagedName + '"')
+}
+Set-Content -LiteralPath $sourcePath -Value $stagedSource -NoNewline
 # Build this installer with no release updater artifact or signing credentials.
 $configPath = Join-Path $env:RUNNER_TEMP 'staged-suwayomi-tauri.json'
 '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -LiteralPath $configPath
