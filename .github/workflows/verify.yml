@@ -55,7 +55,7 @@ on:
       library_journey:
         description: Verify a library or reader workflow on packages from clean_windows_run
         type: choice
-        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-compatibility, large-local]
+        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions]
         default: 'off'
       patched_runtime_run:
         description: Verify using a previously tested Suwayomi patch artifact from this workflow
@@ -88,7 +88,7 @@ jobs:
     name: Build and test the Suwayomi patches
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && inputs.clean_windows_run && !inputs.patched_runtime_run &&
-      contains(fromJSON('["patched-chapter-metadata","runtime-transition","runtime-compatibility"]'), inputs.library_journey) }}
+      contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -563,7 +563,7 @@ jobs:
     name: ${{ inputs.windows_rollback && 'Windows downgrade and recovery' || inputs.windows_stale_shell && 'Windows upgrade with a stale shell' || (inputs.clean_windows_run && inputs.hosting_journey && 'Windows remote sign-in') || (inputs.windows_recovery == 'settings' && 'Installed Windows settings recovery') || (inputs.windows_recovery == 'tray' && 'Installed Windows tray shutdown') || 'Clean Windows setup and first chapter' }}
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
-      (!contains(fromJSON('["patched-chapter-metadata","runtime-transition","runtime-compatibility"]'), inputs.library_journey) ||
+      (!contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey) ||
       needs.patched-suwayomi.result == 'success' || inputs.patched_runtime_run) && (inputs.clean_windows_run ||
       ((inputs.release_journey || inputs.windows_stale_shell || inputs.windows_rollback || inputs.windows_recovery == 'settings' ||
       inputs.windows_recovery == 'tray' || inputs.mihon_migration == 'verify') &&
@@ -578,7 +578,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Verify the source run for the existing installer
-        if: inputs.clean_windows_run && inputs.library_journey != 'patched-chapter-metadata'
+        if: inputs.clean_windows_run && !contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-interruption"]'), inputs.library_journey)
         id: installer-source
         shell: pwsh
         env:
@@ -600,14 +600,14 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: actions/download-artifact@v4
-        if: inputs.library_journey != 'patched-chapter-metadata'
+        if: ${{ !contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-interruption"]'), inputs.library_journey) }}
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-clean-installer
           run-id: ${{ inputs.clean_windows_run || github.run_id }}
           github-token: ${{ github.token }}
       - name: Verify the source run for the patched runtime
-        if: inputs.patched_runtime_run && contains(fromJSON('["patched-chapter-metadata","runtime-transition","runtime-compatibility"]'), inputs.library_journey)
+        if: inputs.patched_runtime_run && contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -615,33 +615,39 @@ jobs:
           SOURCE_RUN: ${{ inputs.patched_runtime_run }}
         run: ./scripts/verify-installer-source.ps1 -PatchedRuntime
       - uses: actions/download-artifact@v4
-        if: contains(fromJSON('["patched-chapter-metadata","runtime-transition","runtime-compatibility"]'), inputs.library_journey)
+        if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey)
         with:
           name: local-metadata-runtime
           path: ${{ runner.temp }}/local-metadata-runtime
           run-id: ${{ inputs.patched_runtime_run || github.run_id }}
           github-token: ${{ github.token }}
       - uses: dtolnay/rust-toolchain@stable
-        if: inputs.library_journey == 'patched-chapter-metadata' || inputs.library_journey == 'runtime-transition'
+        if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption"]'), inputs.library_journey)
       - uses: Swatinem/rust-cache@v2
-        if: inputs.library_journey == 'patched-chapter-metadata' || inputs.library_journey == 'runtime-transition'
+        if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption"]'), inputs.library_journey)
         with:
           workspaces: src-tauri -> target
           key: installer
+      - name: Verify and retain the production Java archive for the interrupted setup test
+        if: inputs.library_journey == 'runtime-interruption'
+        shell: pwsh
+        run: ./scripts/verify-private-runtime.ps1 -Destination (Join-Path $env:RUNNER_TEMP 'yomikura-setup-java')
       - name: Build an isolated Windows installer pinned to the patch artifact
-        if: inputs.library_journey == 'patched-chapter-metadata' || inputs.library_journey == 'runtime-transition'
+        if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption"]'), inputs.library_journey)
         shell: pwsh
         env:
-          YOMIKURA_TRANSITION: ${{ inputs.library_journey == 'runtime-transition' && '1' || '0' }}
+          YOMIKURA_RUNTIME_CASE: ${{ inputs.library_journey }}
         run: |
-          $folder = if ($env:YOMIKURA_TRANSITION -eq '1') { 'yomikura-patched-installer' } else { 'yomikura-clean-installer' }
-          ./scripts/build-patched-suwayomi-installer.ps1 -Destination (Join-Path $env:RUNNER_TEMP $folder) -TestRuntimeDownload:($env:YOMIKURA_TRANSITION -eq '1')
+          $transition = $env:YOMIKURA_RUNTIME_CASE -in @('runtime-transition', 'runtime-direct')
+          $interruption = $env:YOMIKURA_RUNTIME_CASE -eq 'runtime-interruption'
+          $folder = if ($transition) { 'yomikura-patched-installer' } else { 'yomikura-clean-installer' }
+          ./scripts/build-patched-suwayomi-installer.ps1 -Destination (Join-Path $env:RUNNER_TEMP $folder) -TestRuntimeDownload:($transition -or $interruption) -TestJavaDownload:$interruption
       - uses: actions/setup-python@v5
-        if: inputs.library_journey == 'opds' || inputs.library_journey == 'patched-chapter-metadata'
+        if: contains(fromJSON('["opds","patched-chapter-metadata","patched-local-covers"]'), inputs.library_journey)
         with:
           python-version: '3.12'
       - name: Install the independent OPDS reader
-        if: inputs.library_journey == 'opds' || inputs.library_journey == 'patched-chapter-metadata'
+        if: contains(fromJSON('["opds","patched-chapter-metadata","patched-local-covers"]'), inputs.library_journey)
         run: python -m pip install opds-client==1.1.1
       - name: Enable WebView inspection on this disposable runner
         shell: pwsh
@@ -719,8 +725,9 @@ jobs:
     name: Candidate self-hosted web package
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
-      (!contains(fromJSON('["patched-chapter-metadata","runtime-transition","runtime-compatibility"]'), inputs.library_journey) ||
+      (!contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey) ||
       needs.patched-suwayomi.result == 'success' || inputs.patched_runtime_run) &&
+      inputs.library_journey != 'runtime-interruption' &&
       (inputs.release_journey || inputs.mihon_migration == 'verify' || (inputs.library_journey && inputs.library_journey != 'off')) &&
       (needs.desktop-installer-windows.result == 'success' || (inputs.clean_windows_run && (inputs.mihon_migration == 'verify' || (inputs.library_journey && inputs.library_journey != 'off')))) &&
       (inputs.mihon_migration != 'verify' || inputs.mihon_fixture_run || needs.mihon-backup.result == 'success') }}
@@ -771,7 +778,7 @@ jobs:
           YOMIKURA_TESTED_COMMIT: ${{ steps.web-source.outputs.commit }}
         run: node scripts/prepare-candidate-web.mjs
       - name: Verify the source run for the patched runtime
-        if: inputs.patched_runtime_run && contains(fromJSON('["patched-chapter-metadata","runtime-transition","runtime-compatibility"]'), inputs.library_journey)
+        if: inputs.patched_runtime_run && contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -779,7 +786,7 @@ jobs:
           SOURCE_RUN: ${{ inputs.patched_runtime_run }}
         run: ./scripts/verify-installer-source.ps1 -PatchedRuntime
       - uses: actions/download-artifact@v4
-        if: contains(fromJSON('["patched-chapter-metadata","runtime-transition","runtime-compatibility"]'), inputs.library_journey)
+        if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility"]'), inputs.library_journey)
         with:
           name: local-metadata-runtime
           path: ${{ runner.temp }}/local-metadata-runtime
@@ -793,11 +800,11 @@ jobs:
           run-id: ${{ inputs.mihon_fixture_run || github.run_id }}
           github-token: ${{ github.token }}
       - uses: actions/setup-python@v5
-        if: inputs.library_journey == 'opds' || inputs.library_journey == 'patched-chapter-metadata'
+        if: contains(fromJSON('["opds","patched-chapter-metadata","patched-local-covers"]'), inputs.library_journey)
         with:
           python-version: '3.12'
       - name: Install the independent OPDS reader
-        if: inputs.library_journey == 'opds' || inputs.library_journey == 'patched-chapter-metadata'
+        if: contains(fromJSON('["opds","patched-chapter-metadata","patched-local-covers"]'), inputs.library_journey)
         run: python3 -m pip install opds-client==1.1.1
       - name: Exercise the extracted candidate on real Suwayomi
         env:

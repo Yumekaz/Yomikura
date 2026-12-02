@@ -18,12 +18,13 @@ if (candidate) assert.equal(process.env.GITHUB_ACTIONS, 'true');
 const build = JSON.parse(await readFile(path.join(checkoutRoot, candidate ? '.cache/candidate-web/build.json' : '.cache/public-site-current-build.json'), 'utf8'));
 const require = createRequire(path.join(build.source, "package.json"));
 const { chromium, expect } = require("@playwright/test");
-const patched = ['patched-chapter-metadata', 'runtime-transition', 'runtime-compatibility'].includes(libraryJourney)
+const startsPatched = ['patched-chapter-metadata', 'patched-local-covers'].includes(libraryJourney);
+const patched = (startsPatched || ['runtime-transition', 'runtime-direct', 'runtime-compatibility'].includes(libraryJourney))
   ? await patchedSuwayomi() : undefined;
 const patchedRuntime = patched ? { ...stockRuntime, label: 'patched-current', sha256: patched.sha256, jar: patched.jar } : null;
 const runtimes = !candidate ? JSON.parse(await readFile(new URL("./server-runtimes.json", import.meta.url), "utf8"))
   : libraryJourney === 'runtime-compatibility' ? [stockRuntime, patchedRuntime, olderRuntime]
-  : [libraryJourney === 'patched-chapter-metadata' ? patchedRuntime : stockRuntime];
+  : [startsPatched ? patchedRuntime : stockRuntime];
 const mihon = candidate && process.env.YOMIKURA_MIHON_FIXTURE ? await import("../../scripts/fixtures/mihon-migration.mjs") : null;
 for (const runtime of runtimes) {
   await verifyRuntime(runtime);
@@ -103,14 +104,27 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-compatibility", "large-local"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
       result.localImport = await verifyLocalImport({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false });
-    } else if (libraryJourney === "large-local") {
+    } else if (libraryJourney === "large-local" || libraryJourney === "patched-local-covers") {
       const { benchmarkLargeLocal } = await import("../../scripts/fixtures/large-local-journey.mjs");
-      result.largeLocal = await benchmarkLargeLocal({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source });
+      const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };
+      result.largeLocal = await benchmarkLargeLocal({ ...fixture, onDemand: startsPatched });
+      if (startsPatched) {
+        const { verifyLocalCoverFormats } = await import("../../scripts/fixtures/local-cover-formats.mjs");
+        const { verifyCustomCovers } = await import("../../scripts/fixtures/custom-cover-journey.mjs");
+        const { verifyOpdsJourney } = await import("../../scripts/fixtures/opds-journey.mjs");
+        result.localCoverFormats = await verifyLocalCoverFormats(fixture);
+        result.customCovers = await verifyCustomCovers({ ...fixture,
+          exportDirectory: await mkdtemp(path.join(process.env.RUNNER_TEMP, "local-cover-exports-")) });
+        result.opds = await verifyOpdsJourney({ ...fixture, jar, java, patched: true, verifyCover: true });
+      }
+    } else if (libraryJourney === "reader-chapter-actions") {
+      const { verifyReaderChapterActions } = await import("../../scripts/fixtures/reader-chapter-actions-journey.mjs");
+      result.readerChapterActions = await verifyReaderChapterActions({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false });
     } else if (libraryJourney === "opds") {
       const { verifyOpdsJourney } = await import("../../scripts/fixtures/opds-journey.mjs");
       result.opds = await verifyOpdsJourney({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false, java, jar });
@@ -121,11 +135,12 @@ try {
     } else if (libraryJourney === "runtime-compatibility") {
       const { verifyRuntimeCompatibility } = await import("../../scripts/fixtures/runtime-compatibility.mjs");
       result.compatibility = await verifyRuntimeCompatibility({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, runtime });
-    } else if (libraryJourney === "runtime-transition") {
+    } else if (libraryJourney === "runtime-transition" || libraryJourney === "runtime-direct") {
       const { verifyRuntimeTransition } = await import("../../scripts/fixtures/runtime-transition-journey.mjs");
       result.runtimeTransition = { patchedJarSha256: patched.sha256, stockJarSha256: expected };
       result.runtimeTransition.library = await verifyRuntimeTransition({
         page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false,
+        prepareLegacy: libraryJourney !== "runtime-direct",
         switchRuntime: async (target) => {
           await stopServer(true);
           startServer(target === 'patched' ? patched.jar : jar);

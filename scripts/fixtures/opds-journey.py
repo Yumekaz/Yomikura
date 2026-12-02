@@ -92,6 +92,17 @@ def navigate(args):
 
         library = client.fetch_feed(library_url)
         book = unique(library.entries, lambda entry: entry.title == args.title, "fixture book")
+        cover_hash = None
+        if args.verify_cover:
+            cover = unique(book.links, lambda link: link.rel == "http://opds-spec.org/image", "cover link")
+            cover_url = scoped_href(library_url, cover.href)
+            if args.prefix and not urlsplit(cover_url).path.startswith(args.prefix + "/"):
+                raise AssertionError("The cover address lost the application subpath")
+            response = session.get(cover_url, timeout=12)
+            response.raise_for_status()
+            cover_hash = hashlib.sha256(response.content).hexdigest()
+            if cover_hash != args.hashes[0]:
+                raise AssertionError("The cover did not match the first chapter image")
         chapters_url = scoped_href(library_url, subsection(book).href)
         chapters = client.fetch_feed(chapters_url)
         chapter = unique(chapters.entries, lambda entry: entry.title.endswith(" " + args.chapter), "fixture chapter")
@@ -127,6 +138,7 @@ def navigate(args):
             "feedPaths": paths,
             "pagePaths": page_paths,
             "pageHashes": page_hashes,
+            "coverSha256": cover_hash,
         }
 
 
@@ -138,6 +150,7 @@ if __name__ == "__main__":
     parser.add_argument("hashes", nargs="+")
     parser.add_argument("--prefix", default="")
     parser.add_argument("--username")
+    parser.add_argument("--verify-cover", action="store_true")
     arguments = parser.parse_args()
     try:
         print(json.dumps(navigate(arguments)))

@@ -1,6 +1,7 @@
 param(
     [string] $Destination = (Join-Path $env:RUNNER_TEMP 'yomikura-clean-installer'),
-    [switch] $TestRuntimeDownload
+    [switch] $TestRuntimeDownload,
+    [switch] $TestJavaDownload
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,6 +37,11 @@ if ($TestRuntimeDownload) {
         throw 'The production runtime file name or URL changed.'
     }
     $stagedSource = $stagedSource.Replace($officialUrl, 'https://localhost:9449/releases/' + $stagedName).Replace('"' + $stockName + '"', '"' + $stagedName + '"')
+}
+if ($TestJavaDownload) {
+    $javaPin = [regex]::Match($source, '(?s)\("windows",\s*"x86_64"\)\s*=>\s*\(\s*"(?<url>https://[^"]+)"')
+    if (!$javaPin.Success) { throw 'The production Windows Java URL changed.' }
+    $stagedSource = $stagedSource.Replace($javaPin.Groups['url'].Value, 'https://localhost:9449/releases/java.zip')
 }
 Set-Content -LiteralPath $sourcePath -Value $stagedSource -NoNewline
 # Build this installer with no release updater artifact or signing credentials.

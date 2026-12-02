@@ -460,16 +460,23 @@ async function verifyInstalledJourney() {
   const desktopOrigin = new URL(page.url()).origin;
   const begin = Date.now();
   const setup = page.getByRole('button', { name: 'Set up my library', exact: true });
-  const patched = libraryJourney === 'patched-chapter-metadata' ? await patchedSuwayomi() : undefined;
-  if (patched) {
+  const interruptedSetup = libraryJourney === 'runtime-interruption';
+  const patched = ['patched-chapter-metadata', 'patched-local-covers', 'runtime-interruption'].includes(libraryJourney) ? await patchedSuwayomi() : undefined;
+  if (patched && !interruptedSetup) {
     await expect(setup).toBeVisible();
     await mkdir(serverData, { recursive: true });
     await writeFile(path.join(serverData, '.yomikura-managed-storage'), 'YOMIKURA_MANAGED_STORAGE_V1', { flag: 'wx' });
     await copyFile(patched.jar, path.join(serverData, managedJarName));
-    report.patchedRuntime = { upstream: patched.upstream, sha256: patched.sha256, patchSha256: patched.patchSha256, opdsPatchSha256: patched.opdsPatchSha256 };
   }
-  await setup.click();
-  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 480000 });
+  if (patched) report.patchedRuntime = { upstream: patched.upstream, sha256: patched.sha256, patchSha256: patched.patchSha256,
+    opdsPatchSha256: patched.opdsPatchSha256, coversPatchSha256: patched.coversPatchSha256 };
+  if (interruptedSetup) {
+    const { verifyInterruptedRuntimeSetup } = await import('./fixtures/interrupted-runtime-setup.mjs');
+    report.runtimeInterruption = await verifyInterruptedRuntimeSetup({ page, setup, rootDir: serverData, pidFile, runtime: patched });
+  } else {
+    await setup.click();
+    await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 480000 });
+  }
   report.setupMs = Date.now() - begin;
   const origin = await currentServer();
   const { aboutServer } = await graphql(origin, '{ aboutServer { version } }');
@@ -479,16 +486,24 @@ async function verifyInstalledJourney() {
   const javaRelative = path.relative(path.join(serverData, 'jre-21.0.13.1'), liveJava);
   assert.ok(javaRelative && !path.isAbsolute(javaRelative) && !javaRelative.split(path.sep).includes('..'));
   assert.match((await exec(liveJava, ['-version'], { env })).stderr, /(?:java|openjdk) version "21\.0\.13\.1/);
-  const jar = path.join(serverData, managedJarName);
+  const jarName = interruptedSetup ? (await import('./fixtures/runtime-download.mjs')).stagedJarName : managedJarName;
+  const jar = path.join(serverData, jarName);
   const jarDigest = createHash('sha256');
   for await (const chunk of createReadStream(jar)) jarDigest.update(chunk);
   const installedJarSha256 = jarDigest.digest('hex');
   assert.equal(installedJarSha256, patched?.sha256 ?? 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217');
-  report.checks.push(patched
+  report.checks.push(interruptedSetup
+    ? 'Interrupted Java and Suwayomi transfers remained staged, cleared after failure, and succeeded after two user retries. The final installed JAR and private Java matched the pins.'
+    : patched
     ? 'The installed managed setup verified and started the preseeded patch build using its pinned private Java.'
     : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
 
-  if (libraryJourney === 'runtime-compatibility' || libraryJourney === 'runtime-transition') {
+  if (interruptedSetup) {
+    await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
+    await closeWindow();
+    return;
+  }
+  if (['runtime-compatibility', 'runtime-transition', 'runtime-direct'].includes(libraryJourney)) {
     const runtime = await patchedSuwayomi();
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
     if (libraryJourney === 'runtime-compatibility') {
@@ -511,7 +526,7 @@ async function verifyInstalledJourney() {
       };
       try {
         await noPublishedJar();
-        report.runtimeTransition.library = await verifyRuntimeTransition({ ...fixture, switchRuntime: async (target, hold) => {
+        report.runtimeTransition.library = await verifyRuntimeTransition({ ...fixture, prepareLegacy: libraryJourney !== 'runtime-direct', switchRuntime: async (target, hold) => {
           await closeWindow();
           const usePatch = target === 'patched';
           executable = await installCandidate(usePatch ? staged : installer);
@@ -544,9 +559,28 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
-  if (libraryJourney === 'large-local') {
+  if (libraryJourney === 'large-local' || libraryJourney === 'patched-local-covers') {
     const { benchmarkLargeLocal } = await import('./fixtures/large-local-journey.mjs');
-    report.largeLocal = await benchmarkLargeLocal({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd() });
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
+    report.largeLocal = await benchmarkLargeLocal({ ...fixture, onDemand: !!patched });
+    if (patched) {
+      const { verifyLocalCoverFormats } = await import('./fixtures/local-cover-formats.mjs');
+      const { verifyOpdsJourney } = await import('./fixtures/opds-journey.mjs');
+      const { verifyCustomCovers } = await import('./fixtures/custom-cover-journey.mjs');
+      report.localCoverFormats = await verifyLocalCoverFormats(fixture);
+      const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'local-cover-exports-'));
+      const config = path.join(process.env.APPDATA, 'app.yomikura');
+      await mkdir(config, { recursive: true });
+      await writeFile(path.join(config, 'reader-export-directory.json'), JSON.stringify(exportDirectory));
+      report.customCovers = await verifyCustomCovers({ ...fixture, exportDirectory });
+      report.opds = await verifyOpdsJourney({ ...fixture, jar, java: liveJava, patched: true, verifyCover: true });
+    }
+    await closeWindow();
+    return;
+  }
+  if (libraryJourney === 'reader-chapter-actions') {
+    const { verifyReaderChapterActions } = await import('./fixtures/reader-chapter-actions-journey.mjs');
+    report.readerChapterActions = await verifyReaderChapterActions({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
     await closeWindow();
     return;
   }

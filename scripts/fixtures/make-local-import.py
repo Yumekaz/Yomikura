@@ -65,6 +65,7 @@ def write_epub(output, pages):
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 <dc:identifier id="id">urn:yomikura:local-import</dc:identifier><dc:title>Chapter 03</dc:title>
+<dc:creator>Local Fixture Author</dc:creator><dc:description>Metadata from the packaged EPUB.</dc:description>
 <dc:language>en</dc:language><meta property="dcterms:modified">2025-01-01T00:00:00Z</meta>
 </metadata><manifest>
 <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"></item>

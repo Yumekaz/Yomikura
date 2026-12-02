@@ -124,7 +124,7 @@ async function savedHashes(page, id, marker) {
   }, { id, marker });
 }
 
-export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDir, source, desktop, switchRuntime }) {
+export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDir, source, desktop, switchRuntime, prepareLegacy = true }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   const demo = path.join(source, 'public', 'demo');
   const original = ['paper-garden-page.webp', 'moonlit-courier-page.webp', 'paper-garden-page.webp'];
@@ -210,6 +210,11 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
   await useLegacyChapterIdentity(page, legacyId, backend, true);
   assert.equal((await readJournal(page, legacyId, backend)).head.chapter.localPath, undefined);
   assert.equal((await readChapter(legacyId)).lastPageRead, 0);
+  if (!prepareLegacy) {
+    await page.goto(`${appOrigin}/settings/connection`);
+    await expect(page.getByRole('heading', { name: 'Keep saved reading data together' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Prepare Local progress' })).toHaveCount(0);
+  }
   await page.goto(reader);
   const results = [];
   for (const transition of [
@@ -223,7 +228,7 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
     const queued = await pending(transition.nextPage);
     assert.equal(queued.chapter.localPath, before.url, 'The edit must retain the verified Local file path');
     assert.equal((await readChapter(id)).lastPageRead, transition.oldPage - 1, 'Do not let the write reach Suwayomi before the switch');
-    if (transition.runtime === 'patched') {
+    if (transition.runtime === 'patched' && prepareLegacy) {
       await useLegacyChapterIdentity(page, id, backend);
       const oldJournal = await readJournal(page, id, backend);
       assert.equal(oldJournal.head.chapter.localPath, undefined);
@@ -304,6 +309,7 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
       sameChapterId: id, sourceOrder: refreshed.sourceOrder, bookmark: true, note: true, devicePageHashes: expected, acknowledgedPage: transition.nextPage });
   }
   return { before: { chapterId: id, number: initial.chapterNumber, sourceOrder: initial.sourceOrder }, transitions: results,
-    legacyProgress: { matchedOriginalFileOnStock: true, syncedAfterUpgrade: true, ambiguousPausedAfterRename: true,
+    legacyProgress: { matchedOriginalFileOnStock: prepareLegacy, preparedEditSyncedAfterUpgrade: prepareLegacy,
+      pathAwareEditSyncedAfterUpgrade: true, ambiguousPausedAfterRename: true,
       ambiguousReplayedOnRollback: true } };
 }

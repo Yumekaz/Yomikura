@@ -8,7 +8,7 @@ const seriesCount = 12;
 const chaptersPerSeries = 80;
 const catalogName = /^Benchmark (Album|Series) \d+$/;
 
-export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, source }) {
+export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, source, onDemand = false }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   const local = path.join(rootDir, 'local');
   const artwork = path.join(source, 'public', 'demo', 'paper-garden-page.webp');
@@ -39,7 +39,7 @@ export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, s
     return covers.filter(Boolean).length;
   }
 
-  async function measure(open, count) {
+  async function measure(open, count, beforeCover) {
     const round = (ms) => Math.round(ms);
     const start = performance.now();
     const result = page.waitForResponse((response) => response.url() === `${backend}/api/graphql`
@@ -57,6 +57,7 @@ export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, s
     const card = page.getByRole('link', { name: title, exact: true });
     await expect(card).toBeVisible({ timeout: 30000 });
     const firstTitleMs = round(performance.now() - start);
+    await beforeCover?.();
     const cover = card.getByRole('img', { name: title, exact: true });
     await expect.poll(() => cover.evaluate((element) => element.naturalWidth && element.currentSrc), { timeout: 30000 }).toMatch(/^https?:/);
     const coverUrl = new URL(await cover.evaluate((element) => element.currentSrc));
@@ -74,8 +75,25 @@ export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, s
   const browse = page.getByRole('region', { name: 'localsourcelang sources', exact: true })
     .getByRole('link', { name: 'Browse Local source', exact: true });
   await expect(browse).toBeVisible();
-  const initialBrowse = await measure(() => browse.click(), titles.length);
+  let atFirstTitle;
+  let releaseImages;
+  const gate = new Promise((resolve) => { releaseImages = resolve; });
+  const coverRequests = (url) => url.origin === backend && /^\/api\/v1\/manga\/\d+\/thumbnail$/.test(url.pathname);
+  const holdImages = async (route) => { await gate; await route.continue(); };
+  if (onDemand) await page.route(coverRequests, holdImages);
+  let initialBrowse;
+  try {
+    initialBrowse = await measure(() => browse.click(), titles.length, onDemand ? async () => {
+      atFirstTitle = await coversOnDisk();
+      assert.equal(atFirstTitle, 0, 'The catalog response must arrive before any thumbnail is derived');
+      releaseImages();
+    } : undefined);
+  } finally {
+    releaseImages();
+    if (onDemand) await page.unroute(coverRequests, holdImages);
+  }
   const afterBrowse = await coversOnDisk();
+  if (onDemand) assert.ok(afterBrowse > 0 && afterBrowse < titles.length, 'The visible catalog should load covers without generating the entire shelf');
   const warmBrowse = [];
   for (let sample = 0; sample < 3; sample++) warmBrowse.push(await measure(() => page.reload({ waitUntil: 'domcontentloaded' }), titles.length));
 
@@ -88,9 +106,9 @@ export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, s
 
   const result = {
     library: { albums: albumCount, series: seriesCount, chaptersPerSeries, chapters: albumCount + seriesCount * chaptersPerSeries },
-    covers: { beforeBrowse, afterBrowse, atEnd: await coversOnDisk() },
+    covers: { beforeBrowse, atFirstTitle, afterBrowse, atEnd: await coversOnDisk() },
     initialBrowse, warmBrowse, firstSearch, warmSearch,
-    conditions: 'Synthetic chapter folders and one shared original-art image. Initial Browse starts with no derived covers. Search runs after Browse. Warm samples reload the app and reissue the GraphQL request with the same running library.',
+    conditions: 'Synthetic chapter folders and one shared original-art image. Initial Browse starts with no derived covers. The on-demand case releases thumbnail requests after checking the first title. Search runs after Browse. Warm samples reload the app and reissue the GraphQL request with the same running library.',
   };
   console.log(`Local catalog benchmark ${JSON.stringify(result)}`);
   return result;

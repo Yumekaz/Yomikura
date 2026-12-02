@@ -9,29 +9,42 @@ import { makeFixtureCertificate, stopFixtureServer, updateWindowsFixtureTrust } 
 
 export const stagedJarName = 'Suwayomi-Server-v2.4.2373-yomikura-staged.jar';
 
-export async function startRuntimeDownload(runtime) {
+export async function startRuntimeDownload(runtime, javaArchive) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.equal(process.env.RUNNER_OS, 'Windows');
   const directory = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'runtime-download-tls-'));
   const certificate = await makeFixtureCertificate(directory, 'localhost');
-  const size = (await stat(runtime.jar)).size;
-  const counts = { redirects: 0, altered: 0, verified: 0 };
-  let serveVerified = false;
+  const jar = { file: runtime.jar, size: (await stat(runtime.jar)).size, mode: javaArchive ? 'hold' : 'altered',
+    counts: { redirects: 0, altered: 0, verified: 0 } };
+  const java = javaArchive ? { file: javaArchive, size: (await stat(javaArchive)).size, mode: 'hold',
+    counts: { redirects: 0, altered: 0, verified: 0 } } : undefined;
+  const assets = new Map([[stagedJarName, jar], ['java.zip', java]]);
   const server = createServer({ key: certificate.key, cert: certificate.cert }, (request, response) => {
     if (request.method !== 'GET') { response.writeHead(405).end(); return; }
-    if (request.url === `/releases/${stagedJarName}`) {
-      counts.redirects++;
-      response.writeHead(302, { location: `/assets/${stagedJarName}` }).end();
+    const name = request.url.split('/').at(-1);
+    const asset = assets.get(name);
+    if (!asset) { response.writeHead(404).end(); return; }
+    if (request.url === `/releases/${name}`) {
+      asset.counts.redirects++;
+      response.writeHead(302, { location: `/assets/${name}` }).end();
       return;
     }
-    if (request.url !== `/assets/${stagedJarName}`) { response.writeHead(404).end(); return; }
-    if (!serveVerified) {
-      counts.altered++;
-      response.writeHead(200, { 'content-type': 'application/java-archive' }).end('Invalid staging payload');
+    if (request.url !== `/assets/${name}`) { response.writeHead(404).end(); return; }
+    if (asset.mode === 'altered') {
+      asset.counts.altered++;
+      response.writeHead(200, { 'content-type': 'application/octet-stream' }).end('Invalid staging payload');
       return;
     }
-    response.writeHead(200, { 'content-type': 'application/java-archive', 'content-length': size });
-    void pipeline(createReadStream(runtime.jar), response).then(() => counts.verified++, () => response.destroy());
+    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': asset.size });
+    if (asset.mode === 'hold') {
+      asset.held = response;
+      const chunk = createReadStream(asset.file, { end: 256 * 1024 - 1 });
+      chunk.on('error', () => response.destroy());
+      response.once('close', () => chunk.destroy());
+      chunk.pipe(response, { end: false });
+    } else {
+      void pipeline(createReadStream(asset.file), response).then(() => asset.counts.verified++, () => response.destroy());
+    }
   });
 
   await updateWindowsFixtureTrust(certificate.ca, 'add');
@@ -44,8 +57,15 @@ export async function startRuntimeDownload(runtime) {
     throw error;
   }
   return {
-    counts,
-    serveVerifiedBytes() { serveVerified = true; },
+    counts: jar.counts,
+    javaCounts: java?.counts,
+    serveVerifiedBytes() { jar.mode = 'verified'; },
+    interrupt(name) {
+      const asset = assets.get(name);
+      assert.ok(asset?.held && !asset.held.destroyed, 'The transfer must be in progress before interrupting it');
+      asset.mode = 'verified';
+      asset.held.destroy();
+    },
     async close() {
       try { await stopFixtureServer(server); }
       finally { await updateWindowsFixtureTrust(certificate.ca, 'remove'); }

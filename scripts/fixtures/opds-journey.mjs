@@ -46,9 +46,10 @@ async function displayedCatalog(page, appOrigin, backend) {
   return link.getAttribute('href');
 }
 
-async function runExternalReader({ source, desktop, address, hashes, username, password }) {
+async function runExternalReader({ source, desktop, address, hashes, username, password, verifyCover }) {
   const args = [path.join(source, 'scripts', 'fixtures', 'opds-journey.py'), address, title, chapter, ...hashes];
   if (username) args.push('--username', username, '--prefix', prefix);
+  if (verifyCover) args.push('--verify-cover');
   const { stdout } = await exec(desktop ? 'python' : 'python3', args, {
     env: { ...process.env, YOMIKURA_OPDS_FIXTURE_PASSWORD: password ?? '' },
     timeout: 120000, windowsHide: true,
@@ -105,14 +106,14 @@ async function seedProtectedLibrary(server, auth) {
   assert.equal(updateManga.manga.inLibrary, true);
 }
 
-export async function verifyOpdsJourney({ page, appOrigin, backend, rootDir, source, desktop, jar, java, patched = false }) {
+export async function verifyOpdsJourney({ page, appOrigin, backend, rootDir, source, desktop, jar, java, patched = false, verifyCover = false }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.match(backend, /^http:\/\/127\.0\.0\.1:\d+$/);
   const demo = path.join(source, 'public', 'demo');
   const hashes = await seed(demo, rootDir);
   await addBook(page, appOrigin);
   const address = await displayedCatalog(page, appOrigin, backend);
-  const root = await runExternalReader({ source, desktop, address, hashes });
+  const root = await runExternalReader({ source, desktop, address, hashes, verifyCover });
   assert.equal(root.outcome, 'PASS', 'The independent reader must stream both pages from the root catalog');
 
   const directory = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'opds-subpath-'));
@@ -170,7 +171,7 @@ export async function verifyOpdsJourney({ page, appOrigin, backend, rootDir, sou
       await addBook(mounted, base);
       prefixedAddress = await displayedCatalog(mounted, base, base);
     }
-    const subpath = await runExternalReader({ source, desktop, address: prefixedAddress, hashes, username, password });
+    const subpath = await runExternalReader({ source, desktop, address: prefixedAddress, hashes, username, password, verifyCover });
     if (patched) assert.equal(subpath.outcome, 'PASS', 'The patched backend must serve all emitted links below the subpath');
     else assert.ok(['PASS', 'BLOCKED_UPSTREAM'].includes(subpath.outcome));
     return { client: 'opds-client 1.1.1', root, subpath };
