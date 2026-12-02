@@ -27,17 +27,23 @@ async function connectToQueue(page, appOrigin, backend, desktop) {
   await expect(page.getByRole('button', { name: 'Delete Disposable queue fixture profile', exact: true })).toBeVisible();
 }
 
-export async function verifyServerQueue({ page, appOrigin, source, java, desktop, webRoot, evidenceDir }) {
+export async function verifyServerQueue({ page, appOrigin, source, java, desktop, webRoot, evidenceDir, stockJar }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   const runtime = await patchedSuwayomi();
   const fixture = path.join(process.env.RUNNER_TEMP, 'local-queue-fixture');
   const sourceJar = path.join(fixture, 'queue-fixture.jar');
   assert.equal(await digestFile(sourceJar), (await readFile(path.join(fixture, 'queue-fixture.sha256'), 'utf8')).trim());
-  const pending = new Map();
+  const pending = new Map(), completed = new Set();
+  let holdImages = true;
   const artwork = await readFile(path.join(source, 'public/demo/paper-garden-page.webp'));
   const imageServer = createServer((request, response) => {
     const chapter = /^\/chapter\/(\d+)\/page\/[01]$/.exec(request.url)?.[1];
     if (!chapter) { response.writeHead(404).end(); return; }
+    if (!holdImages) {
+      completed.add(Number(chapter));
+      response.writeHead(200, { 'content-type': 'image/webp', 'content-length': artwork.length }).end(artwork);
+      return;
+    }
     // A real downloader will keep this chapter open while the queue changes.
     pending.set(request, Number(chapter));
     response.once('close', () => pending.delete(request));
@@ -59,16 +65,17 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
     if (desktop) {
       await mkdir(path.join(root, 'settings'));
       await writeFile(path.join(root, 'settings', 'migrations.xml'), '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd"><properties><entry key="version">3</entry></properties>');
-    } else if (webRoot) await cp(webRoot, path.join(root, 'webUI'), { recursive: true });
+    }
+    if (webRoot) await cp(webRoot, path.join(root, 'webUI'), { recursive: true });
     const log = createWriteStream(path.join(evidenceDir, 'queue-patched.log'));
     let worker, spawnError;
-    const start = async () => {
+    const start = async (jar = runtime.jar) => {
       spawnError = undefined;
       const config = { rootDir: root, port, ip: '127.0.0.1', initialOpenInBrowserEnabled: false,
-        webUIEnabled: !desktop, webUIFlavor: 'CUSTOM', kcefEnabled: false, systemTrayEnabled: false };
+        webUIEnabled: !!webRoot, webUIFlavor: 'CUSTOM', kcefEnabled: false, systemTrayEnabled: false };
       worker = spawn(java, ['-Xmx512m', '-XX:ActiveProcessorCount=2',
         ...Object.entries(config).map(([key, value]) => '-Dsuwayomi.tachidesk.config.server.' + key + '=' + value),
-        '-Dyomikura.queue.fixture.origin=' + imageOrigin, '-cp', [runtime.jar, sourceJar].join(path.delimiter),
+        '-Dyomikura.queue.fixture.origin=' + imageOrigin, '-cp', [jar, sourceJar].join(path.delimiter),
         'suwayomi.tachidesk.queuefixture.QueueFixtureMainKt'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       worker.stdout.pipe(log, { end: false });
       worker.stderr.pipe(log, { end: false });
@@ -131,8 +138,40 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
       const names = page.getByRole('region', { name: 'Server queue' }).getByRole('button', { name: /^Move up Queue Chapter/ });
       await expect(names.nth(reordered.indexOf(promoted.id))).toHaveAttribute('aria-label', 'Move up ' + promoted.name, { timeout: 30000 });
 
-      return { length: before.length, before, reordered, restored,
+      const result = { length: before.length, before, reordered, restored,
         activeDownloadPreserved: true, keyboardFocusRetained: true };
+      if (stockJar) {
+        await stopSuwayomi(worker);
+        // Let the official runtime drain the persisted jobs. A snapshot taken
+        // after downloads start can legitimately have fewer than 24 rows.
+        holdImages = false;
+        await start(stockJar);
+        const downloaded = async () => (await query(
+          'query($id:Int!){chapters(first:30,condition:{mangaId:$id}){nodes{id isDownloaded}}}', { id: book.id })).chapters.nodes;
+        const stock = await waitForFixture('all prior jobs to finish under stock Suwayomi', async () => {
+          const rows = await downloaded();
+          return rows.length === before.length && rows.every(({ isDownloaded }) => isDownloaded) && rows;
+        }, 90000);
+        assert.deepEqual(stock.map(({ id }) => id).sort((a, b) => a - b), before.slice().sort((a, b) => a - b));
+        assert.equal(completed.size, before.length);
+        assert.equal((await readQueue()).length, 0);
+        result.stockQueue = { restoredAndCompleted: stock.length, customOrderVerifiedOnPatchedRuntime: true };
+        console.log('Stock queue completed ' + stock.length + ' jobs');
+
+        const origin = desktop ? appOrigin : backend;
+        const { verifyDownloadRetention } = await import('./download-retention-journey.mjs');
+        result.retention = await verifyDownloadRetention({ page, appOrigin: origin, backend, book, chapters: activeQueue.map(({ chapter }) => chapter), desktop });
+        console.log('Retention journey ' + JSON.stringify(result.retention));
+        const { verifyCrossDeviceProgress } = await import('./cross-device-progress-journey.mjs');
+        const progress = { page, appOrigin: origin, backend, rootDir: root, source, connectWeb: (tab) => connectToQueue(tab, backend, backend, false) };
+        result.stockProgress = await verifyCrossDeviceProgress({ ...progress, conditional: false });
+        console.log('Stock progress journey ' + JSON.stringify(result.stockProgress));
+        await stopSuwayomi(worker);
+        await start();
+        result.patchedProgress = await verifyCrossDeviceProgress({ ...progress, conditional: true });
+        console.log('Patched progress journey ' + JSON.stringify(result.patchedProgress));
+      }
+      return result;
     } finally {
       try { await stopSuwayomi(worker); } finally { log.end(); }
     }

@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 import { waitForFixture } from './hosted-suwayomi.mjs';
 
-async function savedChapter(page, { id, backend }) {
+export async function savedChapter(page, { id, backend }) {
   return page.evaluate(async ({ id, backend }) => {
     const read = (request) => new Promise((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
@@ -27,7 +27,7 @@ async function savedChapter(page, { id, backend }) {
   }, { id, backend });
 }
 
-async function seedBrowserDownloads(page, backend, chapters) {
+export async function seedBrowserDownloads(page, backend, chapters) {
   // Normal browser downloads are server-owned. Model an older device copy
   // restored to this profile using the exact chapter and page bytes on Suwayomi.
   const copies = [];

@@ -533,6 +533,18 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'retention-and-progress') {
+    const { verifyServerQueue } = await import('./fixtures/server-queue-journey.mjs');
+    const webRoot = process.env.YOMIKURA_COMPANION_WEB_ROOT;
+    assert.ok(path.isAbsolute(webRoot || ''));
+    report.companionWebSha256 = process.env.YOMIKURA_COMPANION_WEB_SHA256;
+    report.retentionAndProgress = await verifyServerQueue({
+      page, appOrigin: desktopOrigin, source: process.cwd(), desktop: true,
+      java: liveJava, evidenceDir: root, webRoot, stockJar: jar,
+    });
+    await closeWindow();
+    return;
+  }
   if (['runtime-compatibility', 'runtime-transition', 'runtime-direct'].includes(libraryJourney)) {
     const runtime = await patchedSuwayomi();
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };

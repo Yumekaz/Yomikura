@@ -104,7 +104,7 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
@@ -128,6 +128,10 @@ try {
       const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };
       result.historySearch = await verifyHistorySearch(fixture);
       result.serverQueue = await verifyServerQueue({ ...fixture, java, webRoot: build.webRoot, evidenceDir: root });
+    } else if (libraryJourney === "retention-and-progress") {
+      const { verifyServerQueue } = await import("../../scripts/fixtures/server-queue-journey.mjs");
+      result.retentionAndProgress = await verifyServerQueue({ page, appOrigin: origin, source: build.source, desktop: false,
+        java, webRoot: build.webRoot, evidenceDir: root, stockJar: jar });
     } else if (libraryJourney === "reading-care") {
       const { verifyReadingCare } = await import("../../scripts/fixtures/reading-care-journey.mjs");
       result.readingCare = await verifyReadingCare({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false,

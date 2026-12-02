@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       windows_recovery:
-        description: Extend the installed Windows journey with settings recovery, tray shutdown, or startup checks
+        description: Extend the installed Windows journey with settings, tray, startup, or portable storage checks
         type: choice
         options: ['off', settings, tray, startup, portable]
         default: 'off'
@@ -649,6 +649,32 @@ jobs:
           path: ${{ runner.temp }}/local-queue-fixture
           run-id: ${{ inputs.patched_runtime_run || github.run_id }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: inputs.library_journey == 'retention-and-progress'
+        with:
+          name: candidate-web-evidence
+          path: ${{ runner.temp }}/companion-web
+          run-id: ${{ inputs.clean_windows_run }}
+          github-token: ${{ github.token }}
+      - name: Verify the companion web ZIP
+        if: inputs.library_journey == 'retention-and-progress'
+        shell: pwsh
+        env:
+          TESTED_COMMIT: ${{ steps.installer-source.outputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:RUNNER_TEMP 'companion-web/candidate-web'
+          $build = Get-Content -LiteralPath (Join-Path $folder 'build.json') -Raw | ConvertFrom-Json
+          $zip = Join-Path $folder "Yomikura-web-$($build.version).zip"
+          if ($build.commit -ne $env:TESTED_COMMIT -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $build.sha256) {
+            throw 'The companion web ZIP must match the candidate installer source.'
+          }
+          $extracted = Join-Path $folder 'extracted'
+          Expand-Archive -LiteralPath $zip -DestinationPath $extracted
+          "YOMIKURA_COMPANION_WEB_ROOT=$extracted" >> $env:GITHUB_ENV
+          "YOMIKURA_COMPANION_WEB_SHA256=$($build.sha256)" >> $env:GITHUB_ENV
+      - if: inputs.library_journey == 'retention-and-progress'
+        run: pnpm exec playwright install chromium
       - uses: dtolnay/rust-toolchain@stable
         if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption"]'), inputs.library_journey)
       - uses: Swatinem/rust-cache@v2
