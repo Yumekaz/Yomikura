@@ -19,6 +19,9 @@ export async function startRuntimeDownload(runtime, javaArchive) {
   const java = javaArchive ? { file: javaArchive, size: (await stat(javaArchive)).size, mode: 'hold',
     counts: { redirects: 0, altered: 0, verified: 0 } } : undefined;
   const assets = new Map([[stagedJarName, jar], ['java.zip', java]]);
+  const sendVerified = (asset, response) => {
+    void pipeline(createReadStream(asset.file), response).then(() => asset.counts.verified++, () => response.destroy());
+  };
   const server = createServer({ key: certificate.key, cert: certificate.cert }, (request, response) => {
     if (request.method !== 'GET') { response.writeHead(405).end(); return; }
     const name = request.url.split('/').at(-1);
@@ -42,9 +45,8 @@ export async function startRuntimeDownload(runtime, javaArchive) {
       chunk.on('error', () => response.destroy());
       response.once('close', () => chunk.destroy());
       chunk.pipe(response, { end: false });
-    } else {
-      void pipeline(createReadStream(asset.file), response).then(() => asset.counts.verified++, () => response.destroy());
-    }
+    } else if (asset.mode === 'pause') asset.held = response;
+    else sendVerified(asset, response);
   });
 
   await updateWindowsFixtureTrust(certificate.ca, 'add');
@@ -60,6 +62,22 @@ export async function startRuntimeDownload(runtime, javaArchive) {
     counts: jar.counts,
     javaCounts: java?.counts,
     serveVerifiedBytes() { jar.mode = 'verified'; },
+    pauseNext(name) {
+      const asset = assets.get(name);
+      assert.ok(asset);
+      asset.held = undefined;
+      asset.mode = 'pause';
+    },
+    waiting(name) {
+      const asset = assets.get(name);
+      return asset?.mode === 'pause' && asset.held && !asset.held.destroyed;
+    },
+    resume(name) {
+      const asset = assets.get(name);
+      assert.ok(asset?.mode === 'pause' && asset.held && !asset.held.destroyed);
+      asset.mode = 'verified';
+      sendVerified(asset, asset.held);
+    },
     interrupt(name) {
       const asset = assets.get(name);
       assert.ok(asset?.held && !asset.held.destroyed, 'The transfer must be in progress before interrupting it');

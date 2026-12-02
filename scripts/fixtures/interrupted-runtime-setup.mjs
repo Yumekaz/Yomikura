@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdir, stat } from 'node:fs/promises';
+import { mkdir, readdir, rmdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { waitForFixture } from './hosted-suwayomi.mjs';
@@ -34,6 +34,22 @@ export async function verifyInterruptedRuntimeSetup({ page, setup, rootDir, pidF
     assert.deepEqual(await javaStaging(), []);
     await absent(javaDir);
 
+    // Prevent the next attempt from writing a file at the actual staging path.
+    // This directory is owned by the fixture and contains no user data.
+    download.pauseNext('java.zip');
+    await retry.click();
+    const stage = await waitForFixture('Java transfer waiting to write', async () => {
+      const [folder] = await javaStaging();
+      return folder && download.waiting('java.zip') && folder;
+    });
+    await mkdir(path.join(rootDir, stage, 'jre.part'));
+    download.resume('java.zip');
+    await expect(retry).toBeVisible({ timeout: 60000 });
+    await absent(javaDir);
+    await absent(pidFile);
+    assert.deepEqual(await javaStaging(), []);
+    assert.equal(download.counts.redirects, 0);
+
     await retry.click();
     const jarBytes = await waitForFixture('Suwayomi staged after verified Java setup', () => downloadedBytes(jarPart));
     assert.ok((await stat(javaDir)).isDirectory());
@@ -45,14 +61,25 @@ export async function verifyInterruptedRuntimeSetup({ page, setup, rootDir, pidF
     await absent(jar);
     await absent(pidFile);
 
+    download.pauseNext(stagedJarName);
+    await retry.click();
+    await waitForFixture('Suwayomi transfer waiting to write', () => download.waiting(stagedJarName));
+    await mkdir(jarPart);
+    download.resume(stagedJarName);
+    await expect(retry).toBeVisible({ timeout: 60000 });
+    await absent(jar);
+    await absent(pidFile);
+    assert.ok((await stat(javaDir)).isDirectory());
+    await rmdir(jarPart);
+
     await retry.click();
     await expect(banner).toBeVisible({ timeout: 180000 });
-    assert.deepEqual(download.javaCounts, { redirects: 2, altered: 0, verified: 1 });
-    assert.deepEqual(download.counts, { redirects: 2, altered: 0, verified: 1 });
+    assert.equal(download.javaCounts.redirects, 3);
+    assert.equal(download.counts.redirects, 3);
     assert.deepEqual(await javaStaging(), []);
     await absent(jarPart);
     assert.ok((await stat(pidFile)).isFile());
     return { javaBytesBeforeDisconnect: javaBytes, jarBytesBeforeDisconnect: jarBytes,
-      java: { ...download.javaCounts }, suwayomi: { ...download.counts }, partialFilesCleared: true, reusedVerifiedJava: true };
+      java: { ...download.javaCounts }, suwayomi: { ...download.counts }, partialFilesCleared: true, blockedWritesRecovered: true, reusedVerifiedJava: true };
   } finally { await download.close(); }
 }

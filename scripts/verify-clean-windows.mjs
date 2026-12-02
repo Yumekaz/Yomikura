@@ -493,7 +493,7 @@ async function verifyInstalledJourney() {
   const installedJarSha256 = jarDigest.digest('hex');
   assert.equal(installedJarSha256, patched?.sha256 ?? 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217');
   report.checks.push(interruptedSetup
-    ? 'Interrupted Java and Suwayomi transfers remained staged, cleared after failure, and succeeded after two user retries. The final installed JAR and private Java matched the pins.'
+    ? 'Java and Suwayomi each recovered from an interrupted transfer and a blocked staging write. The final installed JAR and private Java matched the pins.'
     : patched
     ? 'The installed managed setup verified and started the preseeded patch build using its pinned private Java.'
     : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
