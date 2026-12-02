@@ -10,6 +10,14 @@ Because we strictly avoid hallucinating API queries, these notes are based on di
 - **Tooling:** We use `graphql-codegen` along with `graphql-request` to generate our TypeScript SDK.
 - **Generated Types:** Our types and SDK are automatically generated to `src/api/graphql/generated/graphql.ts`.
 
+## Versioned compatibility checks
+
+The checked-in schemas come from checksum-verified Suwayomi v2.3.2243 and v2.4.2373 servers running disposable loopback libraries. `pnpm codegen` uses the v2.4.2373 snapshot, so generation works with a stopped server.
+
+Run `node scripts/verify-suwayomi-contract.mjs --pinned` to validate the checked-in operation documents against both snapshots. The installer check also validates those documents against the running managed server. Validation covers operation arguments, nested fields, fragments and input types. Settings shows the server version even when the older server lacks its optional platform details.
+
+Before updating the managed pin, verify the candidate against a populated Local library in both directions. An installed candidate that preserves a chapter file path and source order can keep using the matching saved pages and progress after its display metadata changes. Older records without a confirmed Local path still need the original chapter metadata to match before pending writes can replay.
+
 ## Core Queries Implemented
 
 ### `ConnectionTest`

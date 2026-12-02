@@ -33,6 +33,33 @@ async function readJournal(page, id, backend) {
   }, { id, backend });
 }
 
+async function useLegacyChapterIdentity(page, id, backend) {
+  await page.evaluate(async ({ id, backend }) => {
+    const read = (request) => new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const db = await read(indexedDB.open('yomikura-progress'));
+    try {
+      const tx = db.transaction(['heads', 'operations'], 'readwrite');
+      const done = new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onerror = tx.onabort = () => reject(tx.error);
+      });
+      for (const name of ['heads', 'operations']) {
+        const store = tx.objectStore(name);
+        for (const record of await read(store.getAll())) {
+          if (record.chapter.chapterId === id && record.backend.serverBaseUrl === backend) {
+            delete record.chapter.localPath;
+            store.put(record);
+          }
+        }
+      }
+      await done;
+    } finally { db.close(); }
+  }, { id, backend });
+}
+
 async function seedBrowserCopy(page, chapter, backend, expected) {
   // This is the device record shape produced by a local copy. The web
   // download action itself writes to Suwayomi, so seed the browser fixture.
@@ -130,7 +157,8 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device. Sync' })).toBeVisible();
   const { manga } = await query('query($id:Int!){manga(id:$id){chapters{nodes{id name}}}}', { id: mangaId });
   const id = manga.chapters.nodes.find(({ name }) => name === oldName)?.id;
-  assert.ok(id);
+  const legacyId = manga.chapters.nodes.find(({ name }) => name === 'Chapter 10')?.id;
+  assert.ok(id && legacyId);
   await page.getByRole('button', { name: `Actions for ${oldName}`, exact: true }).click();
   await page.getByRole('menuitem', { name: 'Bookmark', exact: true }).click();
   await waitForFixture('bookmark acknowledged by stock Suwayomi', async () => (await readChapter(id)).isBookmarked);
@@ -154,13 +182,13 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
   let paused = false;
   const hold = (route) => {
     const body = route.request().method() === 'POST' ? route.request().postDataJSON() : undefined;
-    return paused && /mutation UpdateChapterProgress\b/.test(body?.query ?? '') && body?.variables?.input?.id === id
+    return paused && /mutation UpdateChapterProgress\b/.test(body?.query ?? '') && [id, legacyId].includes(body?.variables?.input?.id)
       ? route.abort('failed') : route.continue();
   };
   await page.route(endpoint, hold);
   const choosePage = (number) => page.getByRole('button', { name: `Go to page ${number}`, exact: true }).click();
-  const pending = (number) => waitForFixture('pending progress kept in the device journal', async () => {
-    const { head, operations } = await readJournal(page, id, backend);
+  const pending = (number, chapterId = id) => waitForFixture('pending progress kept in the device journal', async () => {
+    const { head, operations } = await readJournal(page, chapterId, backend);
     return head?.patch.lastPageRead === number - 1 && head.sequence > head.acknowledgedSequence &&
       operations.some((item) => item.sequence === head.sequence) && head;
   }, 25000);
@@ -172,6 +200,17 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
     assert.deepEqual(await savedHashes(page, id, libraryMarker), expected);
   }
 
+  // Model the released journal format alongside the new path-aware record.
+  // The legacy edit must stay pending if its title changes and replay on rollback.
+  paused = true;
+  await page.goto(`${appOrigin}/reader/${legacyId}`);
+  await expect(pageImage(page, 1)).toHaveCSS('opacity', '1', { timeout: 30000 });
+  await choosePage(2);
+  const legacy = await pending(2, legacyId);
+  await useLegacyChapterIdentity(page, legacyId, backend);
+  assert.equal((await readJournal(page, legacyId, backend)).head.chapter.localPath, undefined);
+  assert.equal((await readChapter(legacyId)).lastPageRead, 0);
+  await page.goto(reader);
   const results = [];
   for (const transition of [
     { runtime: 'patched', oldPage: 1, nextPage: 2, name: newName, number: 12.25 },
@@ -223,8 +262,19 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
       return !operations.length && head?.acknowledgedSequence >= queued.sequence &&
         (await readChapter(id)).lastPageRead === transition.nextPage - 1;
     }, 30000);
+    if (transition.runtime === 'patched') {
+      await waitForFixture('legacy progress remains available for review', async () =>
+        (await readJournal(page, legacyId, backend)).operations.some((operation) => operation.sequence === legacy.sequence && operation.status === 'blocked'), 30000);
+      assert.equal((await readChapter(legacyId)).lastPageRead, 0, 'An unverified legacy edition must not receive a pending write');
+    } else {
+      await waitForFixture('restored stock metadata matches and replays the legacy edit', async () => {
+        const { head, operations } = await readJournal(page, legacyId, backend);
+        return !operations.length && head?.acknowledgedSequence >= legacy.sequence && (await readChapter(legacyId)).lastPageRead === 1;
+      }, 30000);
+    }
     results.push({ runtime: transition.runtime, title: refreshed.name, number: refreshed.chapterNumber,
       sameChapterId: id, sourceOrder: refreshed.sourceOrder, bookmark: true, note: true, devicePageHashes: expected, acknowledgedPage: transition.nextPage });
   }
-  return { before: { chapterId: id, number: initial.chapterNumber, sourceOrder: initial.sourceOrder }, transitions: results };
+  return { before: { chapterId: id, number: initial.chapterNumber, sourceOrder: initial.sourceOrder }, transitions: results,
+    legacyProgress: { pausedAfterRename: true, replayedOnRollback: true } };
 }
