@@ -50,7 +50,7 @@ export async function verifyPortableStorage({ page, appOrigin, executable, serve
   await expect.poll(() => readPosition(original.serverBaseUrl), { timeout: 20000 }).toEqual({ lastPageRead: 1, isRead: false });
 
   await advanced();
-  const panel = () => page.getByRole('region', { name: 'Portable mode', exact: true });
+  const panel = () => page.getByRole('region', { name: 'Portable mode (data next to app)', exact: true });
   const usePortable = panel().getByRole('button', { name: 'Use portable folder', exact: true });
   const dialog = () => page.getByRole('alertdialog');
   await usePortable.click();
@@ -107,6 +107,7 @@ export async function verifyPortableStorage({ page, appOrigin, executable, serve
   assert.deepEqual(await hashes(), pages);
   assert.deepEqual(await readPosition(restored.serverBaseUrl), { lastPageRead: 1, isRead: false });
   await page.goto(appOrigin + reader);
+  await expect(page.getByText('2 of 4 pages', { exact: true })).toBeVisible();
   await expect(page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 2', exact: true })).toHaveCSS('opacity', '1');
   return { cancelledWithoutCreatingFolder: true, distinctAddressWithOverlappingIds: true, persistedAcrossRestart: true,
     remoteProfilePreserved: true, originalDraftAndReadPosition: true, originalPageHashes: pages };

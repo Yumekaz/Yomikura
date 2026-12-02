@@ -484,7 +484,8 @@ fn get_available_port(preferred: Option<u16>, reserved: &[u16]) -> Result<u16, S
         .chain(4567..=u16::MAX)
         .find(|port| {
             !reserved.contains(port)
-                && std::net::TcpListener::bind(([127, 0, 0, 1], *port)).is_ok()
+                && std::net::TcpListener::bind(std::net::SocketAddr::from(([127, 0, 0, 1], *port)))
+                    .is_ok()
         })
         .ok_or_else(|| "No port is available for this local library.".to_string())
 }
