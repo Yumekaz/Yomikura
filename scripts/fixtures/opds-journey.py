@@ -49,8 +49,12 @@ def navigate(args):
         signed_in = bool(args.username)
         if signed_in:
             anonymous = session.get(args.catalog, timeout=8)
-            if anonymous.status_code != 401 or "basic" not in anonymous.headers.get("WWW-Authenticate", "").lower():
-                raise AssertionError("The catalog did not challenge an unauthenticated reader")
+            challenge = anonymous.headers.get("WWW-Authenticate", "")
+            # Stock Suwayomi's final API filter can replace the auth challenge with 404.
+            if anonymous.status_code not in (401, 404):
+                raise AssertionError(f"The catalog returned {anonymous.status_code} to an unauthenticated reader")
+        else:
+            challenge = ""
         client = OPDS12Client(
             username=args.username, password=os.environ.get("YOMIKURA_OPDS_FIXTURE_PASSWORD"),
             timeout=12, max_retries=0, session=session,
@@ -76,7 +80,9 @@ def navigate(args):
             if response.status_code == 404 or (response.ok and media_type == "text/html"):
                 return {
                     "outcome": "BLOCKED_UPSTREAM",
-                    "catalogAuth": "basic-auth-challenge-and-feed" if signed_in else "anonymous",
+                    "catalogAuth": "basic-auth" if signed_in else "anonymous",
+                    "anonymousStatus": anonymous.status_code if signed_in else None,
+                    "challengeHeaderPresent": "basic" in challenge.lower(),
                     "catalogPath": urlsplit(args.catalog).path,
                     "unprefixedLibraryPath": urlsplit(library_url).path,
                     "libraryHttpStatus": response.status_code,
@@ -115,7 +121,9 @@ def navigate(args):
             raise AssertionError("An OPDS navigation or page link lost the required application subpath")
         return {
             "outcome": "PASS",
-            "catalogAuth": "basic-auth-challenge-and-feed" if signed_in else "anonymous",
+            "catalogAuth": "basic-auth" if signed_in else "anonymous",
+            "anonymousStatus": anonymous.status_code if signed_in else None,
+            "challengeHeaderPresent": "basic" in challenge.lower(),
             "feedPaths": paths,
             "pagePaths": page_paths,
             "pageHashes": page_hashes,

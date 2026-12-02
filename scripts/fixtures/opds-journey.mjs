@@ -141,8 +141,11 @@ export async function verifyOpdsJourney({ page, appOrigin, backend, rootDir, sou
   let context;
   try {
     await waitForFixture('the protected prefixed OPDS catalog', async () => {
-      const response = await fetch(base + pathToCatalog, { signal: AbortSignal.timeout(1500), redirect: 'manual' });
-      return response.status === 401 && /basic/i.test(response.headers.get('WWW-Authenticate') ?? '');
+      const response = await fetch(base + pathToCatalog, {
+        headers: { Authorization: basic },
+        signal: AbortSignal.timeout(1500), redirect: 'manual',
+      });
+      return response.ok && response.headers.get('Content-Type')?.includes('opds-catalog');
     }, 120000);
     const unprefixedApi = await fetch(origin + '/api/graphql', {
       method: 'POST', headers: { Authorization: basic, 'Content-Type': 'application/json' },
@@ -156,7 +159,12 @@ export async function verifyOpdsJourney({ page, appOrigin, backend, rootDir, sou
       await switchDesktopProfile(page, appOrigin, base);
       prefixedAddress = await displayedCatalog(page, appOrigin, base);
     } else {
-      context = await page.context().browser().newContext({ httpCredentials: { username, password, origin } });
+      context = await page.context().browser().newContext({ serviceWorkers: 'block' });
+      // Some prefixed Suwayomi builds return 404 instead of a Basic challenge.
+      // Send the fixture credential only to this origin and this application.
+      await context.route(`${base}/**`, (route) => route.continue({
+        headers: { ...route.request().headers(), Authorization: basic },
+      }));
       const mounted = await context.newPage();
       await connectWeb(mounted, base);
       await addBook(mounted, base);

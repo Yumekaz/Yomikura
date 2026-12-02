@@ -9,7 +9,8 @@ $jar = Join-Path $runtime 'Suwayomi-Server-v2.4.2373.jar'
 if ($manifest.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
     $manifest.upstream -cne '9f8cc818b5df6d0e7e10e0de415903635d2c04de' -or
     (Get-FileHash -LiteralPath $jar).Hash -ne $manifest.sha256 -or
-    (Get-FileHash -LiteralPath 'patches/suwayomi/local-chapter-comicinfo.patch').Hash -ne $manifest.patchSha256) {
+    (Get-FileHash -LiteralPath 'patches/suwayomi/local-chapter-comicinfo.patch').Hash -ne $manifest.patchSha256 -or
+    (Get-FileHash -LiteralPath 'patches/suwayomi/opds-subpath.patch').Hash -ne $manifest.opdsPatchSha256) {
     throw 'The patched runtime does not match the verification manifest.'
 }
 $sourcePath = 'src-tauri/src/lib.rs'

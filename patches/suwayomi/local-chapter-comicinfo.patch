@@ -59,7 +59,7 @@ index fc2a4fc..e6be68c 100644
              }.sortedWith { c1, c2 ->
 diff --git a/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfo.kt b/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfo.kt
 new file mode 100644
-index 0000000..d63ee9c
+index 0000000..c8280c3
 --- /dev/null
 +++ b/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfo.kt
 @@ -0,0 +1,116 @@
@@ -128,7 +128,7 @@ index 0000000..d63ee9c
 +    val metadata =
 +        try {
 +            val text = readLocalChapterComicInfo(format) ?: return
-+            xml.decodeFromString<LocalChapterComicInfo>(text)
++            xml.decodeFromString(LocalChapterComicInfo.serializer(), text)
 +        } catch (error: CancellationException) {
 +            throw error
 +        } catch (error: Exception) {

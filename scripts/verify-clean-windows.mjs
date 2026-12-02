@@ -462,7 +462,7 @@ async function verifyInstalledJourney() {
     await mkdir(serverData);
     await writeFile(path.join(serverData, '.yomikura-managed-storage'), 'YOMIKURA_MANAGED_STORAGE_V1', { flag: 'wx' });
     await copyFile(patched.jar, path.join(serverData, managedJarName));
-    report.patchedRuntime = { upstream: patched.upstream, sha256: patched.sha256, patchSha256: patched.patchSha256 };
+    report.patchedRuntime = { upstream: patched.upstream, sha256: patched.sha256, patchSha256: patched.patchSha256, opdsPatchSha256: patched.opdsPatchSha256 };
   }
   await setup.click();
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 480000 });
@@ -508,6 +508,11 @@ async function verifyInstalledJourney() {
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
     if (libraryJourney !== 'portable-cbz') {
       report.localMetadata = await verifyLocalChapterMetadata({ ...fixture, patched: !!patched });
+      if (patched) {
+        console.log(JSON.stringify({ localMetadata: report.localMetadata, patchedRuntime: report.patchedRuntime }));
+        const { verifyOpdsJourney } = await import('./fixtures/opds-journey.mjs');
+        report.opds = await verifyOpdsJourney({ ...fixture, jar, java: liveJava, patched: true });
+      }
     } else {
       const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'reader-cbz-'));
       // Use the ordinary saved folder preference so the installed writer runs without a modal picker.

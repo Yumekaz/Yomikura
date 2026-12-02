@@ -134,7 +134,12 @@ try {
       const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };
       if (libraryJourney !== "portable-cbz") {
         result.localMetadata = await verifyLocalChapterMetadata({ ...fixture, patched: !!patched });
-        if (patched) result.patchedRuntime = { upstream: patched.upstream, sha256: patched.sha256, patchSha256: patched.patchSha256 };
+        if (patched) {
+          result.patchedRuntime = { upstream: patched.upstream, sha256: patched.sha256, patchSha256: patched.patchSha256, opdsPatchSha256: patched.opdsPatchSha256 };
+          console.log(JSON.stringify({ localMetadata: result.localMetadata, patchedRuntime: result.patchedRuntime }));
+          const { verifyOpdsJourney } = await import("../../scripts/fixtures/opds-journey.mjs");
+          result.opds = await verifyOpdsJourney({ ...fixture, jar, java, patched: true });
+        }
       } else {
         const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, "reader-cbz-"));
         result.portableCbz = await verifyPortableCbz({ ...fixture, exportDirectory });

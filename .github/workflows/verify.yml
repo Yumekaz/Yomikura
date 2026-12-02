@@ -81,7 +81,7 @@ permissions:
 
 jobs:
   patched-suwayomi:
-    name: Build and test the Suwayomi Local metadata patch
+    name: Build and test the Suwayomi patches
     if: github.event_name == 'workflow_dispatch' && inputs.clean_windows_run && inputs.library_journey == 'patched-chapter-metadata'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -105,6 +105,8 @@ jobs:
         run: |
           git apply --check ../patches/suwayomi/local-chapter-comicinfo.patch
           git apply ../patches/suwayomi/local-chapter-comicinfo.patch
+          git apply --check ../patches/suwayomi/opds-subpath.patch
+          git apply ../patches/suwayomi/opds-subpath.patch
           ./gradlew :server:test --tests '*LocalChapterComicInfoTest' :server:shadowJar --stacktrace
       - name: Record the JAR and its provenance
         run: |
@@ -115,8 +117,9 @@ jobs:
           upstream="$(git -C upstream rev-parse HEAD)"
           jar_digest="$(sha256sum .cache/local-metadata-runtime/*.jar | cut -d' ' -f1)"
           patch_digest="$(sha256sum patches/suwayomi/local-chapter-comicinfo.patch | cut -d' ' -f1)"
-          jq -n --arg upstream "$upstream" --arg sha256 "$jar_digest" --arg patchSha256 "$patch_digest" \
-            '{upstream: $upstream, sha256: $sha256, patchSha256: $patchSha256}' > .cache/local-metadata-runtime/runtime.json
+          opds_digest="$(sha256sum patches/suwayomi/opds-subpath.patch | cut -d' ' -f1)"
+          jq -n --arg upstream "$upstream" --arg sha256 "$jar_digest" --arg patchSha256 "$patch_digest" --arg opdsPatchSha256 "$opds_digest" \
+            '{upstream: $upstream, sha256: $sha256, patchSha256: $patchSha256, opdsPatchSha256: $opdsPatchSha256}' > .cache/local-metadata-runtime/runtime.json
       - uses: actions/upload-artifact@v4
         with:
           name: local-metadata-runtime
@@ -602,11 +605,11 @@ jobs:
         shell: pwsh
         run: ./scripts/build-patched-suwayomi-installer.ps1
       - uses: actions/setup-python@v5
-        if: inputs.library_journey == 'opds'
+        if: inputs.library_journey == 'opds' || inputs.library_journey == 'patched-chapter-metadata'
         with:
           python-version: '3.12'
       - name: Install the independent OPDS reader
-        if: inputs.library_journey == 'opds'
+        if: inputs.library_journey == 'opds' || inputs.library_journey == 'patched-chapter-metadata'
         run: python -m pip install opds-client==1.1.1
       - name: Enable WebView inspection on this disposable runner
         shell: pwsh
@@ -747,11 +750,11 @@ jobs:
           run-id: ${{ inputs.mihon_fixture_run || github.run_id }}
           github-token: ${{ github.token }}
       - uses: actions/setup-python@v5
-        if: inputs.library_journey == 'opds'
+        if: inputs.library_journey == 'opds' || inputs.library_journey == 'patched-chapter-metadata'
         with:
           python-version: '3.12'
       - name: Install the independent OPDS reader
-        if: inputs.library_journey == 'opds'
+        if: inputs.library_journey == 'opds' || inputs.library_journey == 'patched-chapter-metadata'
         run: python3 -m pip install opds-client==1.1.1
       - name: Exercise the extracted candidate on real Suwayomi
         env:
