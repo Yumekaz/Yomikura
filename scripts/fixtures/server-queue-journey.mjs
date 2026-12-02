@@ -53,8 +53,16 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
   assert.equal(await digestFile(sourceJar), (await readFile(path.join(fixture, 'queue-fixture.sha256'), 'utf8')).trim());
   const pending = new Map(), completed = new Set();
   let holdImages = true, sourceUnavailable = false;
+  let heldRefresh, waitingRefresh = false;
   const artwork = await readFile(path.join(source, 'public/demo/paper-garden-page.webp'));
   const imageServer = createServer((request, response) => {
+    if (request.url === '/refresh-checkpoint') {
+      if (waitingRefresh) {
+        waitingRefresh = false;
+        heldRefresh = response;
+      } else response.writeHead(200).end('continue');
+      return;
+    }
     const chapter = /^\/chapter\/(\d+)\/page\/[01]$/.exec(request.url)?.[1];
     if (!chapter) { response.writeHead(404).end(); return; }
     if (sourceUnavailable) { response.writeHead(503).end(); return; }
@@ -105,6 +113,32 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
     };
     const query = (document, variables) => fixtureGraphql(backend, document, variables);
     const readQueue = async () => (await query('{downloadStatus{queue{position state chapter{id name chapterNumber}}}}')).downloadStatus.queue;
+
+    const readDownloadState = async (address, id) => (await fixtureGraphql(address,
+      'query($id:Int!){chapter(id:$id){isDownloaded isRead lastPageRead}}', { id })).chapter;
+
+    async function checkConcurrentRefresh(address, bookId, chapterId, expectStaleFlag) {
+      const before = await readDownloadState(address, chapterId);
+      assert.equal(before.isDownloaded, true);
+      waitingRefresh = true;
+      const refresh = fixtureGraphql(address, 'mutation($id:Int!){fetchChapters(input:{mangaId:$id}){chapters{id}}}', { id: bookId });
+      refresh.catch(() => {});
+      try {
+        // The source callback is after the refresh took its database snapshot.
+        await waitForFixture('source refresh captured its chapter snapshot', () => heldRefresh, 7500);
+        const deletion = await fixtureGraphql(address, 'mutation($id:Int!){deleteDownloadedChapter(input:{id:$id}){chapters{id isDownloaded}}}', { id: chapterId });
+        assert.deepEqual(deletion.deleteDownloadedChapter.chapters, { id: chapterId, isDownloaded: false });
+        assert.equal((await readDownloadState(address, chapterId)).isDownloaded, false);
+      } finally {
+        waitingRefresh = false;
+        heldRefresh?.writeHead(200).end('continue');
+        heldRefresh = undefined;
+        await refresh;
+      }
+      const after = await readDownloadState(address, chapterId);
+      assert.deepEqual(after, { ...before, isDownloaded: expectStaleFlag });
+      return { chapterId, statusAfterRefresh: after.isDownloaded };
+    }
 
     async function verifyCompletedFiles(address, book, originalIds) {
       const request = (document, variables) => fixtureGraphql(address, document, variables);
@@ -231,9 +265,10 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
         const { verifyDownloadRetention } = await import('./download-retention-journey.mjs');
         const damaged = new Set(result.stockQueue.damagedPages.map(({ chapter }) => chapter));
         await check('stockRetention', () => verifyDownloadRetention({
-          page, appOrigin: stockOrigin, backend, rootDir: root, book, stock: true,
+          page, appOrigin: stockOrigin, backend, rootDir: root, book,
           chapters: activeQueue.map(({ chapter }) => chapter).filter(({ id }) => !damaged.has(id)), desktop,
         }));
+        await check('stockConcurrentRefresh', () => checkConcurrentRefresh(backend, book.id, before.at(-1), true));
         const { verifyCrossDeviceProgress } = await import('./cross-device-progress-journey.mjs');
         await check('stockProgress', () => verifyCrossDeviceProgress({ ...progressFixture(backend, root), conditional: false }));
         await stopSuwayomi(worker);
@@ -248,8 +283,20 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
         await connectToQueue(page, appOrigin, patchedBackend, desktop, 'Patched queue fixture');
         await check('patchedRetention', () => verifyDownloadRetention({
           page, appOrigin: desktop ? appOrigin : patchedBackend, backend: patchedBackend, rootDir: patchedRoot,
-          book, chapters: activeQueue.map(({ chapter }) => chapter), desktop,
+          book, chapters: activeQueue.map(({ chapter }) => chapter), desktop, reloadDuringCleanup: true,
         }));
+        await check('patchedConcurrentRefresh', () => checkConcurrentRefresh(patchedBackend, book.id, before.at(-1), false));
+        await stopSuwayomi(worker);
+        await start(runtime.jar, patchedRoot, patchedPort);
+        await check('patchedAfterRestart', async () => {
+          const id = result.patchedRetention.removedChapterId;
+          assert.equal((await readDownloadState(patchedBackend, id)).isDownloaded, false);
+          assert.equal((await readDownloadState(patchedBackend, before.at(-1))).isDownloaded, false);
+          for (const protectedId of result.patchedRetention.keptChapterIds) {
+            assert.equal((await readDownloadState(patchedBackend, protectedId)).isDownloaded, true);
+          }
+          return true;
+        });
         await check('patchedProgress', () => verifyCrossDeviceProgress({ ...progressFixture(patchedBackend, patchedRoot), conditional: true }));
         if (failures.length) throw new AggregateError(failures, 'One or more isolated library checks failed');
       }

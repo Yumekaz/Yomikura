@@ -90,69 +90,23 @@ diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileP
 diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt
 --- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt
 +++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt
-@@ -2,15 +2,11 @@ package suwayomi.tachidesk.manga.impl.download.fileProvider.impl
-
- import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
- import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
--import org.jetbrains.exposed.v1.core.eq
--import org.jetbrains.exposed.v1.jdbc.transactions.transaction
--import org.jetbrains.exposed.v1.jdbc.update
- import suwayomi.tachidesk.manga.impl.download.fileProvider.ChaptersFilesProvider
- import suwayomi.tachidesk.manga.impl.download.fileProvider.FileType.RegularFile
- import suwayomi.tachidesk.manga.impl.util.getChapterCachePath
- import suwayomi.tachidesk.manga.impl.util.getChapterDownloadPath
- import suwayomi.tachidesk.manga.impl.util.storage.FileDeletionHelper
--import suwayomi.tachidesk.manga.model.table.ChapterTable
- import suwayomi.tachidesk.server.ApplicationDirs
- import uy.kohesive.injekt.injectLazy
- import java.io.BufferedOutputStream
-@@ -55,7 +51,9 @@ class FolderProvider(
+@@ -54,8 +54,10 @@
+         val chapterDir = getChapterDownloadPath(mangaId, chapterId)
          val folder = File(chapterDir)
 
-         val cacheChapterDir = getChapterCachePath(mangaId, chapterId)
+-        val cacheChapterDir = getChapterCachePath(mangaId, chapterId)
 -        File(cacheChapterDir).copyRecursively(folder, true)
++        val cacheChapterDir = getChapterCachePath(mangaId, chapterId)
 +        publishedCacheFiles(File(cacheChapterDir)).forEach { file ->
 +            file.copyTo(File(folder, file.name), overwrite = true)
 +        }
      }
 
      override suspend fun delete(): Boolean {
-@@ -66,13 +64,6 @@ class FolderProvider(
-         }
-
-         val chapterDirDeleted = chapterDir.deleteRecursively()
--        if (chapterDirDeleted) {
--            transaction {
--                ChapterTable.update({ ChapterTable.id eq chapterId }) {
--                    it[koreaderHash] = null
--                }
--            }
--        }
-         FileDeletionHelper.cleanupParentFoldersFor(chapterDir, applicationDirs.mangaDownloadsRoot)
-         return chapterDirDeleted
-     }
 diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt
 --- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt
 +++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt
-@@ -6,9 +6,6 @@ import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
- import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream
- import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
- import org.apache.commons.compress.archivers.zip.ZipFile
--import org.jetbrains.exposed.v1.core.eq
--import org.jetbrains.exposed.v1.jdbc.transactions.transaction
--import org.jetbrains.exposed.v1.jdbc.update
- import suwayomi.tachidesk.manga.impl.download.fileProvider.ChaptersFilesProvider
- import suwayomi.tachidesk.manga.impl.download.fileProvider.FileType
- import suwayomi.tachidesk.manga.impl.util.getChapterCachePath
-@@ -16,7 +13,6 @@ import suwayomi.tachidesk.manga.impl.util.getChapterCbzPath
- import suwayomi.tachidesk.manga.impl.util.getChapterDownloadPath
- import suwayomi.tachidesk.manga.impl.util.getMangaDownloadDir
- import suwayomi.tachidesk.manga.impl.util.storage.FileDeletionHelper
--import suwayomi.tachidesk.manga.model.table.ChapterTable
- import suwayomi.tachidesk.server.ApplicationDirs
- import uy.kohesive.injekt.injectLazy
- import java.io.File
-@@ -66,7 +62,7 @@ class ArchiveProvider(
+@@ -66,7 +66,7 @@
              zipOut.setMethod(ZipArchiveOutputStream.DEFLATED)
              zipOut.setLevel(Deflater.DEFAULT_COMPRESSION)
              if (chapterCacheFolder.isDirectory) {
@@ -161,151 +115,80 @@ diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileP
                      val entry = ZipArchiveEntry(it.name)
                      entry.time = 0L
                      try {
-@@ -93,13 +89,6 @@ class ArchiveProvider(
-         }
-
-         val cbzDeleted = cbzFile.delete()
--        if (cbzDeleted) {
--            transaction {
--                ChapterTable.update({ ChapterTable.id eq chapterId }) {
--                    it[koreaderHash] = null
--                }
--            }
--        }
-         FileDeletionHelper.cleanupParentFoldersFor(cbzFile, applicationDirs.mangaDownloadsRoot)
-         return cbzDeleted
-     }
 diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt
 --- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt
 +++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt
-@@ -695,69 +695,65 @@
-     }
+@@ -303,37 +303,42 @@
+                 }
+             }
 
--    suspend fun deleteChapter(
--        mangaId: Int,
--        chapterIndex: Int,
--    ) {
--        suspendTransaction {
--            val chapterId =
--                ChapterTable
--                    .selectAll()
--                    .where { (ChapterTable.manga eq mangaId) and (ChapterTable.sourceOrder eq chapterIndex) }
--                    .first()[ChapterTable.id]
--                    .value
+-            if (chaptersToUpdate.isNotEmpty()) {
+-                BatchUpdateStatement(ChapterTable)
+-                    .apply {
+-                        chaptersToUpdate.forEach {
+-                            addBatch(EntityID(it.id, ChapterTable))
 -
--            ChapterDownloadHelper.delete(mangaId, chapterId)
+-                            val currentChapter = chaptersInDb.find { dbChapter -> dbChapter.id == it.id }!!
 -
--            ChapterTable.update({ (ChapterTable.manga eq mangaId) and (ChapterTable.sourceOrder eq chapterIndex) }) {
--                it[isDownloaded] = false
--            }
--        }
--    }
+-                            this[ChapterTable.name] = it.name
+-                            this[ChapterTable.date_upload] = it.uploadDate
+-                            this[ChapterTable.chapter_number] = it.chapterNumber
+-                            this[ChapterTable.scanlator] = it.scanlator
+-                            this[ChapterTable.sourceOrder] = it.index
+-                            this[ChapterTable.realUrl] = it.realUrl
+-                            this[ChapterTable.memo] = it.memo
+-                            this[ChapterTable.isDownloaded] = currentChapter.downloaded
+-                            this[ChapterTable.pageCount] = currentChapter.pageCount
 -
--    private suspend fun deleteChapters(
--        input: MangaChapterBatchEditInput,
--        mangaId: Int? = null,
--    ) {
--        if (input.chapterIds != null) {
--            deleteChapters(input.chapterIds)
--        } else if (input.chapterIndexes != null && mangaId != null) {
--            suspendTransaction {
--                val chapterIds =
--                    ChapterTable
--                        .select(ChapterTable.manga, ChapterTable.id)
--                        .where {
--                            (ChapterTable.sourceOrder inList input.chapterIndexes) and
--                                (ChapterTable.manga eq mangaId)
--                        }.map { row ->
--                            val chapterId = row[ChapterTable.id].value
--                            ChapterDownloadHelper.delete(mangaId, chapterId)
+-                            if (!currentChapter.downloaded) {
+-                                return@forEach
+-                            }
 -
--                            chapterId
+-                            val isDownloadPreservable = updateChapterDownloadDir(currentChapter, it)
+-                            if (!isDownloadPreservable) {
+-                                this[ChapterTable.isDownloaded] = false
+-                                this[ChapterTable.pageCount] = -1
+-                            }
 -                        }
--
--                ChapterTable.update({ ChapterTable.id inList chapterIds }) {
--                    it[isDownloaded] = false
--                }
+-                    }.toExecutable()
+-                    .execute(this@suspendTransaction)
 -            }
--        }
--    }
--
--    suspend fun deleteChapters(chapterIds: List<Int>) {
--        suspendTransaction {
--            ChapterTable
--                .select(ChapterTable.manga, ChapterTable.id)
--                .where { ChapterTable.id inList chapterIds }
--                .forEach { row ->
--                    val chapterMangaId = row[ChapterTable.manga].value
--                    val chapterId = row[ChapterTable.id].value
--                    ChapterDownloadHelper.delete(chapterMangaId, chapterId)
--                }
--
--            ChapterTable.update({ ChapterTable.id inList chapterIds }) {
--                it[isDownloaded] = false
--            }
--        }
--    }
--
-+    suspend fun deleteChapter(
-+        mangaId: Int,
-+        chapterIndex: Int,
-+    ) {
-+        val chapterId = transaction {
-+            ChapterTable
-+                .select(ChapterTable.id)
-+                .where { (ChapterTable.manga eq mangaId) and (ChapterTable.sourceOrder eq chapterIndex) }
-+                .first()[ChapterTable.id]
-+                .value
-+        }
-+        deleteChapters(listOf(chapterId))
-+    }
++            if (chaptersToUpdate.isNotEmpty()) {
++                // A metadata refresh must not overwrite download state read
++                // before the user removed or finished downloading a chapter.
++                BatchUpdateStatement(ChapterTable)
++                    .apply {
++                        chaptersToUpdate.forEach {
++                            addBatch(EntityID(it.id, ChapterTable))
 +
-+    private suspend fun deleteChapters(
-+        input: MangaChapterBatchEditInput,
-+        mangaId: Int? = null,
-+    ) {
-+        if (input.chapterIds != null) {
-+            deleteChapters(input.chapterIds)
-+        } else if (input.chapterIndexes != null && mangaId != null) {
-+            val chapterIds = transaction {
-+                ChapterTable
-+                    .select(ChapterTable.id)
-+                    .where { (ChapterTable.sourceOrder inList input.chapterIndexes) and (ChapterTable.manga eq mangaId) }
-+                    .map { it[ChapterTable.id].value }
-+            }
-+            deleteChapters(chapterIds)
-+        }
-+    }
++                            this[ChapterTable.name] = it.name
++                            this[ChapterTable.date_upload] = it.uploadDate
++                            this[ChapterTable.chapter_number] = it.chapterNumber
++                            this[ChapterTable.scanlator] = it.scanlator
++                            this[ChapterTable.sourceOrder] = it.index
++                            this[ChapterTable.realUrl] = it.realUrl
++                            this[ChapterTable.memo] = it.memo
++                        }
++                    }.toExecutable()
++                    .execute(this@suspendTransaction)
 +
-+    suspend fun deleteChapters(chapterIds: List<Int>) {
-+        val targets = transaction {
-+            ChapterTable
-+                .select(ChapterTable.manga, ChapterTable.id)
-+                .where { ChapterTable.id inList chapterIds }
-+                .map { it[ChapterTable.manga].value to it[ChapterTable.id].value }
-+        }
++                val beforeById = chaptersInDb.associateBy { it.id }
++                for (chapter in chaptersToUpdate) {
++                    val before = beforeById.getValue(chapter.id)
++                    if (before.name == chapter.name && before.scanlator == chapter.scanlator) continue
 +
-+        // File providers use their own database work when resolving paths
-+        // and clearing archive metadata. Commit downloaded flags separately.
-+        val removed = mutableListOf<Int>()
-+        try {
-+            for ((mangaId, chapterId) in targets) {
-+                if (ChapterDownloadHelper.delete(mangaId, chapterId)) {
-+                    removed += chapterId
-+                }
-+            }
-+        } finally {
-+            if (removed.isNotEmpty()) {
-+                transaction {
-+                    ChapterTable.update({ ChapterTable.id inList removed }) {
-+                        it[isDownloaded] = false
-+                        it[koreaderHash] = null
++                    val stillDownloaded = ChapterTable
++                        .select(ChapterTable.isDownloaded)
++                        .where { ChapterTable.id eq chapter.id }
++                        .first()[ChapterTable.isDownloaded]
++                    if (stillDownloaded && !updateChapterDownloadDir(before, chapter)) {
++                        ChapterTable.update({ ChapterTable.id eq chapter.id }) {
++                            it[isDownloaded] = false
++                            it[pageCount] = -1
++                        }
 +                    }
 +                }
 +            }
-+        }
-+        check(removed.size == targets.size) { "Some downloaded chapter files could not be removed" }
-+    }
-+
-     fun getRecentChapters(pageNum: Int): PaginatedList<MangaChapterDataClass> =
-         paginatedFrom(pageNum) {
+
+             MangaTable.update({ MangaTable.id eq mangaEntry[MangaTable.id].value }) {
+                 it[chaptersLastFetchedAt] = Instant.now().epochSecond

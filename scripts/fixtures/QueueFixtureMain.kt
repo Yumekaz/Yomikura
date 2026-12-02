@@ -43,6 +43,16 @@ private class QueueFixtureSource(override val baseUrl: String) : HttpSource() {
 
     override fun fetchPageList(chapter: SChapter): Observable<List<Page>> =
         Observable.just((0..1).map { index -> Page(index, imageUrl = baseUrl + chapter.url + "/page/$index") })
+
+    override fun getChapterUrl(chapter: SChapter): String {
+        if (chapter.url == "/chapter/1") {
+            URI.create("$baseUrl/refresh-checkpoint").toURL().openConnection().apply {
+                connectTimeout = 5_000
+                readTimeout = 15_000
+            }.getInputStream().use { it.read() }
+        }
+        return super.getChapterUrl(chapter)
+    }
 }
 
 fun main() {

@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { savedChapter, seedBrowserDownloads } from './download-repair-journey.mjs';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 
-export async function verifyDownloadRetention({ page, appOrigin, backend, rootDir, book, chapters, desktop, stock = false }) {
+export async function verifyDownloadRetention({ page, appOrigin, backend, rootDir, book, chapters, desktop, reloadDuringCleanup = false }) {
   const query = (document, variables) => fixtureGraphql(backend, document, variables);
   const categoryName = 'Keep these fixture downloads';
   const { createCategory: { category } } = await query('mutation($name:String!){createCategory(input:{name:$name}){category{id}}}', { name: categoryName });
@@ -55,7 +55,8 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
     await page.goto(bookUrl);
     const requests = [], replies = [];
     const endpoint = backend + '/api/graphql';
-    const reloadDuringCleanup = !stock && id === bookmarked.id;
+    const reloadHere = reloadDuringCleanup && id === bookmarked.id;
+    let sourceRefreshes = 0;
     let interrupted = false, stopHolding;
     const hold = new Promise((resolve) => { stopHolding = resolve; });
     const interrupt = async (route) => {
@@ -71,9 +72,10 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
     const observe = (response) => {
       if (response.url() !== endpoint || response.request().method() !== 'POST') return;
       const { operationName, variables, query } = response.request().postDataJSON();
+      const name = operationName ?? /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1];
+      if (name === 'FetchChapters' || name === 'RefreshMigrationTarget') sourceRefreshes++;
       const chapterId = variables?.id ?? variables?.input?.id;
       if (Number(chapterId) !== Number(id)) return;
-      const name = operationName ?? /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1];
       requests.push({ name, status: response.status() });
       if (name === 'GetCleanupChapterContext' || name === 'DeleteDownloadedChapter') {
         replies.push(response.json().then(({ data, errors }) => ({
@@ -82,14 +84,14 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
         })).catch(() => ({ name, responseUnavailable: true })));
       }
     };
-    if (reloadDuringCleanup) await page.route(endpoint, interrupt);
+    if (reloadHere) await page.route(endpoint, interrupt);
     page.on('response', observe);
     try {
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings')).state.experience.downloads.removeAfterMarkedRead)).toBe(true);
       await page.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
       await page.getByRole('menuitem', { name: 'Mark read', exact: true }).click();
       await expect.poll(async () => (await getChapter({ id })).isRead, { timeout: 20000 }).toBe(true);
-      if (reloadDuringCleanup) {
+      if (reloadHere) {
         await expect.poll(() => interrupted, { timeout: 30000 }).toBe(true);
         assert.equal((await pending()).some(({ chapter }) => chapter.chapterId === id), true);
         await page.reload({ waitUntil: 'domcontentloaded' });
@@ -99,9 +101,8 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
       await expect.poll(() => requests.some(({ name, status }) => name === 'GetCleanupChapterContext' && status === 200), {
         timeout: 38000, message: 'Cleanup must check ' + name + ' on the real server',
       }).toBe(true);
-      if (!stock || id !== ordinary.id) {
-        await expect.poll(async () => (await pending()).length, { timeout: 30000 }).toBe(0);
-      }
+      await expect.poll(async () => (await pending()).length, { timeout: 30000 }).toBe(0);
+      assert.equal(sourceRefreshes, 0, 'Marking a chapter read must only reload stored chapter data');
       console.log('Cleanup check ' + JSON.stringify({
         chapter: id, requests, replies: await Promise.all(replies), onDisk: await onDisk({ name }),
         stillDownloaded: (await getChapter({ id })).isDownloaded,
@@ -115,7 +116,7 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
       throw error;
     } finally {
       stopHolding();
-      if (reloadDuringCleanup) await page.unroute(endpoint, interrupt);
+      if (reloadHere) await page.unroute(endpoint, interrupt);
       page.off('response', observe);
     }
   };
@@ -132,20 +133,13 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
   assert.deepEqual(after.slice(0, 2).map(({ isDownloaded }) => isDownloaded), [true, true]);
   assert.deepEqual(await Promise.all(candidates.map(onDisk)), [true, true, false]);
   const flags = await serverFlags(ordinary.id);
-  const stockStatusUnconfirmed = stock && flags.chapter && flags.list;
   const copies = await Promise.all(candidates.map((chapter) => savedChapter(page, { backend, id: chapter.id })));
   assert.deepEqual(copies.slice(0, 2).map(({ hashes }) => hashes), before.slice(0, 2).map(({ hashes }) => hashes));
   console.log('Removal status ' + JSON.stringify({ chapter: ordinary.id, initial: after[2].isDownloaded, ...flags }));
-  if (stockStatusUnconfirmed) {
-    assert.deepEqual(copies[2]?.hashes, before[2].hashes, 'Keep the device copy while stock Suwayomi reports a server download');
-    assert.ok((await pending()).some(({ chapter }) => chapter.chapterId === ordinary.id));
-  } else {
-    await expect.poll(() => serverFlags(ordinary.id), {
-      timeout: 8000, message: 'The server chapter and chapter list must report the completed removal',
-    }).toEqual({ chapter: false, list: false });
-    await expect.poll(() => savedChapter(page, { backend, id: ordinary.id }), { timeout: 15000 }).toBeNull();
-  }
+  assert.deepEqual(flags, { chapter: false, list: false });
+  assert.equal(copies[2], null);
   return { serverRetention: ['bookmark', 'collection'], protectedDeviceCopies: 2, unprotectedServerFileRemoved: true,
-    recoveredCleanupOnReload: !stock, serverDownloadFlagCleared: !stockStatusUnconfirmed, retainedUnconfirmedDeviceCopy: stockStatusUnconfirmed,
+    recoveredCleanupOnReload: reloadDuringCleanup, serverDownloadFlagCleared: true,
+    removedChapterId: ordinary.id, keptChapterIds: [bookmarked.id, excluded.id],
     webDeviceCopies: desktop ? undefined : 'seeded from the exact server pages as existing device copies' };
 }
