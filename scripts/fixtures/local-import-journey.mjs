@@ -92,7 +92,8 @@ export async function verifyLocalImport({ page, appOrigin, backend, rootDir, sou
 export async function openLocalTitle(page, appOrigin, title) {
   await page.goto(appOrigin + '/library');
   await page.getByRole('link', { name: 'Add books', exact: true }).click();
-  await page.getByRole('link', { name: 'Browse Local source', exact: true }).click();
+  await page.getByRole('region', { name: 'localsourcelang sources', exact: true })
+    .getByRole('link', { name: 'Browse Local source', exact: true }).click();
   await page.getByRole('link', { name: title, exact: true }).click({ timeout: 45000 });
   await expect(page).toHaveURL(/\/manga\/\d+$/);
   return page.url();
