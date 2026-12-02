@@ -488,6 +488,12 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'opds') {
+    const { verifyOpdsJourney } = await import('./fixtures/opds-journey.mjs');
+    report.opds = await verifyOpdsJourney({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true, jar, java: liveJava });
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'local-chapter-metadata' || libraryJourney === 'patched-chapter-metadata' || libraryJourney === 'portable-cbz') {
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
     if (libraryJourney !== 'portable-cbz') {

@@ -601,6 +601,13 @@ jobs:
         if: inputs.library_journey == 'patched-chapter-metadata'
         shell: pwsh
         run: ./scripts/build-patched-suwayomi-installer.ps1
+      - uses: actions/setup-python@v5
+        if: inputs.library_journey == 'opds'
+        with:
+          python-version: '3.12'
+      - name: Install the independent OPDS reader
+        if: inputs.library_journey == 'opds'
+        run: python -m pip install opds-client==1.1.1
       - name: Enable WebView inspection on this disposable runner
         shell: pwsh
         run: |
@@ -739,6 +746,13 @@ jobs:
           path: ${{ runner.temp }}/mihon-backup
           run-id: ${{ inputs.mihon_fixture_run || github.run_id }}
           github-token: ${{ github.token }}
+      - uses: actions/setup-python@v5
+        if: inputs.library_journey == 'opds'
+        with:
+          python-version: '3.12'
+      - name: Install the independent OPDS reader
+        if: inputs.library_journey == 'opds'
+        run: python3 -m pip install opds-client==1.1.1
       - name: Exercise the extracted candidate on real Suwayomi
         env:
           YOMIKURA_CANDIDATE_WEB: '1'
