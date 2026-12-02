@@ -21,7 +21,8 @@ if ((Get-FileHash -LiteralPath $jar).Hash -ne $manifest.sha256) {
 }
 if ((Get-FileHash -LiteralPath 'patches/suwayomi/local-chapter-comicinfo.patch').Hash -ne $manifest.patchSha256 -or
     (Get-FileHash -LiteralPath 'patches/suwayomi/opds-subpath.patch').Hash -ne $manifest.opdsPatchSha256 -or
-    (Get-FileHash -LiteralPath 'patches/suwayomi/local-covers-on-demand.patch').Hash -ne $manifest.coversPatchSha256) {
+    (Get-FileHash -LiteralPath 'patches/suwayomi/local-covers-on-demand.patch').Hash -ne $manifest.coversPatchSha256 -or
+    (Get-FileHash -LiteralPath 'patches/suwayomi/download-queue-order.patch').Hash -ne $manifest.queuePatchSha256) {
     throw 'The staged build was created from different patch bytes.'
 }
 $sourcePath = 'src-tauri/src/lib.rs'

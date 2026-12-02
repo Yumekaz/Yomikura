@@ -1,0 +1,78 @@
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/DownloadManager.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/DownloadManager.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/DownloadManager.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/DownloadManager.kt
+@@ -69,20 +69,33 @@
+     private val downloaders = ConcurrentHashMap<Long, Downloader>()
+
+     private const val DOWNLOAD_QUEUE_KEY = "downloadQueueKey"
++    private const val DOWNLOAD_QUEUE_ORDER_KEY = "downloadQueueOrderV1"
+     private val sharedPreferences =
+         Injekt.get<Application>().getSharedPreferences(DownloadManager::class.jvmName, Context.MODE_PRIVATE)
+
+-    private fun loadDownloadQueue(): List<Int> =
+-        sharedPreferences
++    private fun loadDownloadQueue(): List<Int> {
++        val legacy =
++            sharedPreferences
+             .getStringSet(DOWNLOAD_QUEUE_KEY, emptySet())
+-            ?.mapNotNull {
+-                it.toInt()
+-            }.orEmpty()
++                ?.mapNotNull(String::toIntOrNull)
++                .orEmpty()
++        val ordered =
++            sharedPreferences.getString(DOWNLOAD_QUEUE_ORDER_KEY, null)
++                ?.split(',')
++                ?.mapNotNull(String::toIntOrNull)
++                ?.distinct()
++                .orEmpty()
++        // Older servers still update the set. Treat membership as authoritative
++        // after a downgrade so a stale order cannot resurrect removed jobs.
++        return if (ordered.toSet() == legacy.toSet()) ordered else legacy
++    }
+
+     private fun saveDownloadQueue() {
++        val ids = downloadQueue.map { it.chapterId.toString() }
+         sharedPreferences
+             .edit()
+-            .putStringSet(DOWNLOAD_QUEUE_KEY, downloadQueue.map { it.chapterId.toString() }.toSet())
++            .putStringSet(DOWNLOAD_QUEUE_KEY, ids.toSet())
++            .putString(DOWNLOAD_QUEUE_ORDER_KEY, ids.joinToString(","))
+             .commit()
+     }
+
+@@ -100,7 +113,7 @@
+     fun restoreAndResumeDownloads() {
+         scope.launch {
+             logger.debug { "restoreAndResumeDownloads: Restore download queue..." }
+-            enqueue(EnqueueInput(loadDownloadQueue()))
++            enqueue(EnqueueInput(loadDownloadQueue()), preserveOrder = true)
+
+             if (downloadQueue.size > 0) {
+                 logger.info { "restoreAndResumeDownloads: Restored download queue, starting downloads..." }
+@@ -359,7 +372,9 @@
+         val chapterIds: List<Int>?,
+     )
+
+-    fun enqueue(input: EnqueueInput) {
++    fun enqueue(input: EnqueueInput) = enqueue(input, preserveOrder = false)
++
++    private fun enqueue(input: EnqueueInput, preserveOrder: Boolean) {
+         if (input.chapterIds.isNullOrEmpty()) return
+
+         val chapters =
+@@ -391,7 +406,13 @@
+                 }
+             }
+
+-        addMultipleToQueue(inputPairs)
++        val ordered = if (preserveOrder) {
++            val byId = inputPairs.associateBy { it.second.id }
++            input.chapterIds.mapNotNull { byId[it] }
++        } else {
++            inputPairs
++        }
++        addMultipleToQueue(ordered)
+     }
+
+     /**
