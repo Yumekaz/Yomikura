@@ -158,6 +158,22 @@ async function checkResumedDownload(verifiedPage) {
   assert.equal(bytes, verifiedPage.checksum);
 }
 
+async function resizeInstalledReader(width) {
+  const initialWidth = await page.evaluate(() => innerWidth);
+  await ps(String.raw`
+    $process = Get-Process -Id ([int]$env:YOMIKURA_TEST_PID)
+    if ($process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Test window handle was unavailable' }
+    Add-Type -Namespace YomikuraTest -Name Window -MemberDefinition @'
+      [DllImport("user32.dll", SetLastError = true)]
+      public static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+'@
+    if (![YomikuraTest.Window]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, 0, 0, [int]$env:YOMIKURA_TEST_WIDTH, 760, 0x16)) {
+      throw 'Could not resize the installed test window'
+    }
+  `, { YOMIKURA_TEST_PID: String(app.pid), YOMIKURA_TEST_WIDTH: String(width ?? (initialWidth > 960 ? 880 : 1100)) });
+  await expect.poll(async () => Math.abs(await page.evaluate(() => innerWidth) - initialWidth)).toBeGreaterThan(50);
+}
+
 async function verifyReaderLayout(chapterId) {
   const layout = page.getByRole('button', { name: 'Layout', exact: true });
   const surface = page.getByRole('region', { name: 'Reading surface', exact: true });
@@ -174,19 +190,7 @@ async function verifyReaderLayout(chapterId) {
   await expect(art(4)).toHaveCSS('opacity', '1');
   await expect(position).toBeVisible();
 
-  const initialWidth = await page.evaluate(() => innerWidth);
-  await ps(String.raw`
-    $process = Get-Process -Id ([int]$env:YOMIKURA_TEST_PID)
-    if ($process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Test window handle was unavailable' }
-    Add-Type -Namespace YomikuraTest -Name Window -MemberDefinition @'
-      [DllImport("user32.dll", SetLastError = true)]
-      public static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
-'@
-    if (![YomikuraTest.Window]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, 0, 0, [int]$env:YOMIKURA_TEST_WIDTH, 760, 0x16)) {
-      throw 'Could not resize the installed test window'
-    }
-  `, { YOMIKURA_TEST_PID: String(app.pid), YOMIKURA_TEST_WIDTH: initialWidth > 960 ? '880' : '1100' });
-  await expect.poll(async () => Math.abs(await page.evaluate(() => innerWidth) - initialWidth)).toBeGreaterThan(50);
+  await resizeInstalledReader();
   await expect(position).toBeVisible();
 
   await chooseMode('Long strip');
@@ -575,6 +579,13 @@ async function verifyInstalledJourney() {
       report.customCovers = await verifyCustomCovers({ ...fixture, exportDirectory });
       report.opds = await verifyOpdsJourney({ ...fixture, jar, java: liveJava, patched: true, verifyCover: true });
     }
+    await closeWindow();
+    return;
+  }
+  if (libraryJourney === 'reading-care') {
+    const { verifyReadingCare } = await import('./fixtures/reading-care-journey.mjs');
+    report.readingCare = await verifyReadingCare({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true,
+      resize: () => resizeInstalledReader(700) });
     await closeWindow();
     return;
   }

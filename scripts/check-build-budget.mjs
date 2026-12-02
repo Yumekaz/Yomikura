@@ -3,15 +3,18 @@ import path from "node:path";
 
 const root = path.resolve("dist");
 const readerPageAllowance = 80 * 1024;
+const settingsPageAllowance = 134 * 1024;
+const repairStorageAllowance = 4 * 1024;
 const limits = {
   // Original palette-aware branding and self-hosted display type ship offline.
   // Preserve beta.5's measured application allowance, plus bounded legal text.
-  totalBytes: 3 * 1024 * 1024 + 80 * 1024 - readerPageAllowance,
+  totalBytes: 3 * 1024 * 1024 + 80 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance,
   licenseNoticeBytes: 128 * 1024,
   identityBytes: 768 * 1024,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
-  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance,
+  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance,
   readerPageBytes: 82 * 1024,
+  settingsPageBytes: 140 * 1024,
   deviceRecoveryBytes: 32 * 1024,
   restoreToolsBytes: 6 * 1024,
   pageArchiveBytes: 5 * 1024,
@@ -50,7 +53,8 @@ try {
   const libraryIdentityBytes = javascript.filter(({ file }) => /^LibraryIdentityPanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerChapterActionsBytes = javascript.filter(({ file }) => /^ReaderChapterActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerPageBytes = javascript.filter(({ file }) => /^ReaderPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + readerChapterActionsBytes + readerPageBytes;
+  const settingsPageBytes = javascript.filter(({ file }) => /^SettingsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + readerChapterActionsBytes + readerPageBytes + settingsPageBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -65,6 +69,7 @@ try {
   if (libraryIdentityBytes > limits.libraryIdentityBytes) failures.push(`Library identity tools are ${libraryIdentityBytes} bytes`);
   if (readerChapterActionsBytes > limits.readerChapterActionsBytes) failures.push(`Reader chapter actions are ${readerChapterActionsBytes} bytes`);
   if (readerPageBytes > limits.readerPageBytes) failures.push(`Reader route is ${readerPageBytes} bytes`);
+  if (settingsPageBytes > limits.settingsPageBytes) failures.push(`Settings route is ${settingsPageBytes} bytes`);
   if (largestJavaScript?.bytes > limits.largestJavaScriptBytes) {
     failures.push(`largest JavaScript chunk is ${largestJavaScript.bytes} bytes (${path.basename(largestJavaScript.file)})`);
   }
@@ -79,6 +84,7 @@ try {
   console.log(`Library identity tools: ${libraryIdentityBytes} bytes (loaded in Connection settings)`);
   console.log(`Reader chapter actions: ${readerChapterActionsBytes} bytes (loaded with reader controls)`);
   console.log(`Reader route: ${readerPageBytes} bytes (separate allowance for the lazy route)`);
+  console.log(`Settings route: ${settingsPageBytes} bytes (separate allowance for the lazy route)`);
   if (largestJavaScript) console.log(`Largest JavaScript chunk: ${path.basename(largestJavaScript.file)} (${largestJavaScript.bytes} bytes)`);
 
   if (failures.length) {

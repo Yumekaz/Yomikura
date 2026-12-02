@@ -104,7 +104,7 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
@@ -122,6 +122,10 @@ try {
           exportDirectory: await mkdtemp(path.join(process.env.RUNNER_TEMP, "local-cover-exports-")) });
         result.opds = await verifyOpdsJourney({ ...fixture, jar, java, patched: true, verifyCover: true });
       }
+    } else if (libraryJourney === "reading-care") {
+      const { verifyReadingCare } = await import("../../scripts/fixtures/reading-care-journey.mjs");
+      result.readingCare = await verifyReadingCare({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false,
+        resize: () => page.setViewportSize({ width: 700, height: 760 }) });
     } else if (libraryJourney === "reader-chapter-actions") {
       const { verifyReaderChapterActions } = await import("../../scripts/fixtures/reader-chapter-actions-journey.mjs");
       result.readerChapterActions = await verifyReaderChapterActions({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false });
