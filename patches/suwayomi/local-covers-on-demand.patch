@@ -418,3 +418,88 @@ diff --git a/server/src/main/kotlin/suwayomi/tachidesk/opds/repository/ChapterRe
                          mangaTotalChapters = chapterCounts[mId] ?: 0L,
                      )
                  }
+diff --git a/server/src/main/kotlin/eu/kanade/tachiyomi/util/storage/EpubFile.kt b/server/src/main/kotlin/eu/kanade/tachiyomi/util/storage/EpubFile.kt
+--- a/server/src/main/kotlin/eu/kanade/tachiyomi/util/storage/EpubFile.kt
++++ b/server/src/main/kotlin/eu/kanade/tachiyomi/util/storage/EpubFile.kt
+@@ -58,9 +58,9 @@
+         val meta = zip.getEntry(resolveZipPath("META-INF", "container.xml"))
+         if (meta != null) {
+             val metaDoc = zip.getInputStream(meta).use { Jsoup.parse(it, null, "") }
+-            val path = metaDoc.getElementsByTag("rootfile").first()?.attr("full-path")
++            val path = metaDoc.getElementsByTag("rootfile").first()?.attr("full-path")?.takeIf(String::isNotBlank)
+             if (path != null) {
+-                return path
++                return resolveZipPath("", path)
+             }
+         }
+         return resolveZipPath("OEBPS", "content.opf")
+@@ -133,21 +133,7 @@
+     private fun resolveZipPath(
+         basePath: String,
+         relativePath: String,
+-    ): String {
+-        if (relativePath.startsWith(pathSeparator)) {
+-            // Path is absolute, so return as-is.
+-            return relativePath
+-        }
+-
+-        var fixedBasePath = basePath.replace(pathSeparator, File.separator)
+-        if (!fixedBasePath.startsWith(File.separator)) {
+-            fixedBasePath = "${File.separator}$fixedBasePath"
+-        }
+-
+-        val fixedRelativePath = relativePath.replace(pathSeparator, File.separator)
+-        val resolvedPath = File(fixedBasePath, fixedRelativePath).canonicalPath
+-        return resolvedPath.replace(File.separator, pathSeparator).substring(1)
+-    }
++    ): String = resolveEpubZipPath(basePath, relativePath, pathSeparator)
+
+     /**
+      * Gets the parent directory of a path.
+@@ -161,3 +147,22 @@
+         }
+     }
+ }
++
++/** ZIP entry names are independent of the host filesystem and drive letter. */
++internal fun resolveEpubZipPath(
++    basePath: String,
++    relativePath: String,
++    separator: String,
++): String {
++    val relative = relativePath.replace('\\', '/')
++    val path = if (relative.startsWith('/')) relative else basePath.replace('\\', '/') + "/" + relative
++    val parts = ArrayDeque<String>()
++    for (segment in path.split('/')) {
++        when (segment) {
++            "", "." -> Unit
++            ".." -> parts.removeLastOrNull()
++            else -> parts.addLast(segment)
++        }
++    }
++    return parts.joinToString(separator)
++}
+diff --git a/server/src/test/kotlin/eu/kanade/tachiyomi/util/storage/EpubArchivePathTest.kt b/server/src/test/kotlin/eu/kanade/tachiyomi/util/storage/EpubArchivePathTest.kt
+new file mode 100644
+--- /dev/null
++++ b/server/src/test/kotlin/eu/kanade/tachiyomi/util/storage/EpubArchivePathTest.kt
+@@ -0,0 +1,19 @@
++package eu.kanade.tachiyomi.util.storage
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++class EpubArchivePathTest {
++    @Test
++    fun resolvesStandardZipEntriesAndParentLinks() {
++        assertEquals("META-INF/container.xml", resolveEpubZipPath("META-INF", "container.xml", "/"))
++        assertEquals("OEBPS/images/001.webp", resolveEpubZipPath("OEBPS/pages", "../images/001.webp", "/"))
++        assertEquals("cover.webp", resolveEpubZipPath("OEBPS", "/cover.webp", "/"))
++    }
++
++    @Test
++    fun keepsLegacySeparatorsAndStaysInsideTheArchive() {
++        assertEquals("OEBPS\\images\\001.webp", resolveEpubZipPath("OEBPS\\pages", "../images/001.webp", "\\"))
++        assertEquals("cover.webp", resolveEpubZipPath("OEBPS", "../../cover.webp", "/"))
++    }
++}

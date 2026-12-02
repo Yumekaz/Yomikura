@@ -116,7 +116,7 @@ jobs:
           git apply ../patches/suwayomi/opds-subpath.patch
           git apply --check ../patches/suwayomi/local-covers-on-demand.patch
           git apply ../patches/suwayomi/local-covers-on-demand.patch
-          ./gradlew :server:test --tests '*LocalChapterComicInfoTest' :server:shadowJar --stacktrace
+          ./gradlew :server:test --tests '*LocalChapterComicInfoTest' --tests '*EpubArchivePathTest' :server:shadowJar --stacktrace
       - name: Record the JAR and its provenance
         run: |
           mkdir -p .cache/local-metadata-runtime
