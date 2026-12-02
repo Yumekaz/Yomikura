@@ -14,9 +14,19 @@ import { fixtureGraphql } from './runtime-compatibility.mjs';
 async function connectToQueue(page, appOrigin, backend, desktop, name = 'Disposable queue fixture') {
   if (!desktop) {
     await page.goto(backend + '/setup');
-    await page.getByLabel('Your Suwayomi address', { exact: true }).fill(backend);
-    await page.getByRole('button', { name: 'Connect my library', exact: true }).click();
-    await expect(page.getByText('Your library is connected. Next, choose your sources below.', { exact: true })).toBeVisible();
+    const connected = page.getByText('Your library is connected. Next, choose your sources below.', { exact: true });
+    const connect = page.getByRole('button', { name: 'Connect my library', exact: true });
+    await expect(connected.or(connect).first()).toBeVisible({ timeout: 15000 });
+    if (!await connected.isVisible()) {
+      try {
+        await page.getByLabel('Your Suwayomi address', { exact: true }).fill(backend, { timeout: 5000 });
+        await connect.click({ timeout: 5000 });
+      } catch (error) {
+        // Same-origin startup can complete while the visible form is being filled.
+        if (!await connected.isVisible()) throw error;
+      }
+    }
+    await expect(connected).toBeVisible();
     return;
   }
   await page.goto(appOrigin + '/settings/connection');

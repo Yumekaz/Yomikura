@@ -34,23 +34,43 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, book, 
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
-      const request = db.transaction('jobs').objectStore('jobs').count();
+      const request = db.transaction('jobs').objectStore('jobs').getAll();
       request.onerror = () => { db.close(); reject(request.error); };
       request.onsuccess = () => { db.close(); resolve(request.result); };
     };
   }));
   const markRead = async ({ name, id }) => {
     await page.goto(bookUrl);
-    const checking = page.waitForResponse((response) => {
-      if (response.url() !== backend + '/api/graphql' || response.request().method() !== 'POST') return false;
-      const request = response.request().postDataJSON();
-      return request.operationName === 'GetCleanupChapterContext' && request.variables.id === id;
-    }, { timeout: 30000 });
-    await page.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Mark read', exact: true }).click();
-    assert.ok((await checking).ok(), 'Cleanup must check the actual server chapter');
-    await expect.poll(pending, { timeout: 30000 }).toBe(0);
-    assert.equal((await getChapter({ id })).isRead, true);
+    const requests = [];
+    const observe = (response) => {
+      if (response.url() !== backend + '/api/graphql' || response.request().method() !== 'POST') return;
+      const { operationName, variables, query } = response.request().postDataJSON();
+      const chapterId = variables?.id ?? variables?.input?.id;
+      if (Number(chapterId) !== id) return;
+      requests.push({ name: operationName ?? /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1], status: response.status() });
+    };
+    page.on('response', observe);
+    try {
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings')).state.experience.downloads.removeAfterMarkedRead)).toBe(true);
+      await page.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Mark read', exact: true }).click();
+      await expect.poll(async () => (await getChapter({ id })).isRead, { timeout: 20000 }).toBe(true);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect.poll(() => requests.some(({ name, status }) => name === 'GetCleanupChapterContext' && status === 200), {
+        timeout: 38000, message: 'Cleanup must check ' + name + ' on the real server',
+      }).toBe(true);
+      await expect.poll(async () => (await pending()).length, { timeout: 30000 }).toBe(0);
+      console.log('Cleanup check ' + JSON.stringify({ chapter: id, requests, stillDownloaded: (await getChapter({ id })).isDownloaded }));
+    } catch (error) {
+      console.error('Cleanup diagnostics ' + JSON.stringify({
+        chapter: id, requests,
+        jobs: await pending().then((jobs) => jobs.map(({ kind, chapter }) => ({ kind, id: chapter.chapterId }))).catch(() => null),
+        serverRead: await getChapter({ id }).then(({ isRead }) => isRead).catch(() => null),
+      }));
+      throw error;
+    } finally {
+      page.off('response', observe);
+    }
   };
 
   // The bookmark is added by the other client after the device copy is saved.
@@ -60,6 +80,9 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, book, 
   await markRead(excluded);
   await patchCategory({ removeFromCategories: [category.id] });
   await markRead(ordinary);
+  await expect.poll(async () => (await getChapter(ordinary)).isDownloaded, {
+    timeout: 8000, message: 'Unprotected server chapter must be removed',
+  }).toBe(false);
   const after = await Promise.all(candidates.map(getChapter));
   assert.deepEqual(after.map(({ isDownloaded }) => isDownloaded), [true, true, false]);
   const copies = await Promise.all(candidates.map((chapter) => savedChapter(page, { backend, id: chapter.id })));
