@@ -47,6 +47,22 @@ describe("durable download cleanup", () => {
     expect(mocks.remove).toHaveBeenCalledWith({ input: { id: 12 } }, undefined, expect.any(AbortSignal));
     expect(await saved()).toBeNull(); expect(await getCleanupJobs(backend)).toEqual([]);
   });
+  it("recovers an abandoned cleanup after a reload while honoring an older client's lease", async () => {
+    vi.stubGlobal("navigator", { locks: { request: async (_name: string, work: () => Promise<void>) => work() } });
+    await confirmed();
+    const lease = { ...backend, key: `${backend.key}:download-cleanup` };
+    await acquireProgressLease(lease, "older-client");
+    await runDownloadCleanup(backend);
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(await getCleanupJobs(backend)).toHaveLength(1);
+
+    await releaseProgressLease(lease, "older-client");
+    await acquireProgressLease(lease, "closed-tab", "recover-browser");
+    await runDownloadCleanup(backend);
+    expect(mocks.remove).toHaveBeenCalledOnce();
+    expect(await saved()).toBeNull();
+    expect(await getCleanupJobs(backend)).toEqual([]);
+  });
   it.each(["bookmark", "unread", "collection", "identity", "unknown-bookmark"])("keeps files protected by %s metadata", async (reason) => {
     await confirmed(); const value = context();
     if (reason === "bookmark") value.chapter.isBookmarked = true;

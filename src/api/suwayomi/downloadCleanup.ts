@@ -8,7 +8,7 @@ import { deleteCachedChapter, getCachedChapter } from "./offlineCache";
 import { CLEANUP_CHANGED, cleanupJobKey, getCleanupJobs, isCurrentCleanupJob, removeCleanupJob, saveCleanupJob, type CleanupJob } from "./cleanupStorage";
 import { rememberedLibrary, assertLibrarySession } from "./librarySession";
 export { CLEANUP_CHANGED } from "./cleanupStorage";
-const inFlight = new Map<string, Promise<void>>();
+const inFlight = new Map<string, { promise: Promise<void>; rerun: boolean }>();
 const changed = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(CLEANUP_CHANGED)); };
 const preferences = () => useSettingsStore.getState().experience?.downloads ?? DEFAULT_DOWNLOAD_EXPERIENCE;
 const enabled = (job: CleanupJob) => job.kind === "automatic" ? useSettingsStore.getState().autoDeleteReadChapters : preferences().removeAfterMarkedRead;
@@ -33,9 +33,10 @@ async function currentHead(job: CleanupJob) {
   const head = await getProgressHead(job.backend, job.chapter.chapterId);
   return head && head.epoch === job.epoch && head.patch.isRead && head.acknowledgedSequence >= job.sequence && chapterIdentityMatches(job.chapter, head.chapter) ? head : undefined;
 }
-async function drain(backend: ProgressBackend) {
+async function drain(backend: ProgressBackend, browserLock = false) {
   const lease = { ...backend, key: `${backend.key}:download-cleanup` }, owner = crypto.randomUUID();
-  if (!await acquireProgressLease(lease, owner)) return;
+  const acquire = () => acquireProgressLease(lease, owner, browserLock ? "recover-browser" : false);
+  if (!selected(backend) || !await acquire()) return;
   const sdk = createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live");
   const lists = new Map<number, Awaited<ReturnType<typeof fetchReadingChapters>>>();
   const readContext = async (id: number) => (await sdk.GetCleanupChapterContext({ id }, undefined, AbortSignal.timeout(15_000))).chapter;
@@ -72,7 +73,7 @@ async function drain(backend: ProgressBackend) {
           context = await readContext(job.chapter.chapterId);
         }
         const [lastHead, lastCopy] = await Promise.all([currentHead(job), readCopy(context.id)]);
-        if (!selected(backend) || !lastHead || !await isCurrentCleanupJob(job) || !await acquireProgressLease(lease, owner)) continue;
+        if (!selected(backend) || !lastHead || !await isCurrentCleanupJob(job) || !await acquire()) continue;
         if (!enabled(job)) { await removeCleanupJob(job); continue; }
         if (preferences() !== policy) continue;
         if (protectedChapter(job, policy, context, lastHead, lastCopy)) { await removeCleanupJob(job); continue; }
@@ -96,6 +97,18 @@ async function drain(backend: ProgressBackend) {
   } finally { await releaseProgressLease(lease, owner); }
 }
 export function runDownloadCleanup(backend: ProgressBackend): Promise<void> {
-  const current = inFlight.get(backend.key); if (current) return current;
-  const pending = drain(backend).finally(() => { if (inFlight.get(backend.key) === pending) inFlight.delete(backend.key); }); inFlight.set(backend.key, pending); return pending;
+  const scope = JSON.stringify([backend.key, backend.libraryId]);
+  const current = inFlight.get(scope);
+  if (current) { current.rerun = true; return current.promise; }
+  const job = { promise: Promise.resolve(), rerun: false };
+  job.promise = (async () => {
+    do {
+      job.rerun = false;
+      if (globalThis.navigator?.locks) {
+        await navigator.locks.request(`yomikura-cleanup:${backend.key}`, () => drain(backend, true));
+      } else await drain(backend);
+    } while (job.rerun && selected(backend));
+  })().finally(() => { if (inFlight.get(scope) === job) inFlight.delete(scope); });
+  inFlight.set(scope, job);
+  return job.promise;
 }

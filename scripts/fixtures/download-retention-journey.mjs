@@ -47,8 +47,22 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
   const markRead = async ({ name, id }) => {
     await page.goto(bookUrl);
     const requests = [], replies = [];
+    const endpoint = backend + '/api/graphql';
+    const reloadDuringCleanup = !stock && id === bookmarked.id;
+    let interrupted = false, stopHolding;
+    const hold = new Promise((resolve) => { stopHolding = resolve; });
+    const interrupt = async (route) => {
+      const request = route.request();
+      const payload = request.method() === 'POST' ? request.postDataJSON() : undefined;
+      if (interrupted || payload?.operationName !== 'GetCleanupChapterContext' || Number(payload.variables?.id) !== id) {
+        return route.continue();
+      }
+      interrupted = true;
+      await hold;
+      await route.abort().catch(() => {});
+    };
     const observe = (response) => {
-      if (response.url() !== backend + '/api/graphql' || response.request().method() !== 'POST') return;
+      if (response.url() !== endpoint || response.request().method() !== 'POST') return;
       const { operationName, variables, query } = response.request().postDataJSON();
       const chapterId = variables?.id ?? variables?.input?.id;
       if (Number(chapterId) !== Number(id)) return;
@@ -61,12 +75,19 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
         })).catch(() => ({ name, responseUnavailable: true })));
       }
     };
+    if (reloadDuringCleanup) await page.route(endpoint, interrupt);
     page.on('response', observe);
     try {
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings')).state.experience.downloads.removeAfterMarkedRead)).toBe(true);
       await page.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
       await page.getByRole('menuitem', { name: 'Mark read', exact: true }).click();
       await expect.poll(async () => (await getChapter({ id })).isRead, { timeout: 20000 }).toBe(true);
+      if (reloadDuringCleanup) {
+        await expect.poll(() => interrupted, { timeout: 30000 }).toBe(true);
+        assert.equal((await pending()).some(({ chapter }) => chapter.chapterId === id), true);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        stopHolding();
+      }
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect.poll(() => requests.some(({ name, status }) => name === 'GetCleanupChapterContext' && status === 200), {
         timeout: 38000, message: 'Cleanup must check ' + name + ' on the real server',
@@ -84,6 +105,8 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
       }));
       throw error;
     } finally {
+      stopHolding();
+      if (reloadDuringCleanup) await page.unroute(endpoint, interrupt);
       page.off('response', observe);
     }
   };
@@ -106,7 +129,7 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
   const copies = await Promise.all(candidates.map((chapter) => savedChapter(page, { backend, id: chapter.id })));
   assert.deepEqual(copies.slice(0, 2).map(({ hashes }) => hashes), before.slice(0, 2).map(({ hashes }) => hashes));
   assert.equal(copies[2], null);
-  return { serverRetention: ['bookmark', 'collection'], deviceBytesKept: 2, unprotectedDownloadsRemoved: 1,
+  return { serverRetention: ['bookmark', 'collection'], deviceBytesKept: 2, unprotectedDownloadsRemoved: 1, recoveredCleanupOnReload: !stock,
     serverDownloadFlagCleared: !after[2].isDownloaded,
     webDeviceCopies: desktop ? undefined : 'seeded from the exact server pages as existing device copies' };
 }

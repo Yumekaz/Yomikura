@@ -61,7 +61,7 @@ export interface ProgressOperation extends ProgressIntent {
   error?: string;
   fields: (keyof ProgressPatch)[];
 }
-type Lease = { key: string; owner: string; expires: number };
+type Lease = { key: string; owner: string; expires: number; browserLock?: boolean };
 const entityKey = (backend: ProgressBackend, chapterId: number) => JSON.stringify([backend.key, chapterId]);
 
 export function progressChanged(backend: ProgressBackend, kind: "queued" | "changed" | "error" | "tracking" = "changed") {
@@ -312,14 +312,16 @@ export async function moveManagedProgress(from: string, to: string, marker: stri
   });
 }
 
-export async function acquireProgressLease(backend: ProgressBackend, owner: string, exclusiveBrowserLock = false) {
+export async function acquireProgressLease(backend: ProgressBackend, owner: string, exclusiveBrowserLock: boolean | "recover-browser" = false) {
   return transaction(["leases"], "readwrite", async (tx) => {
     const store = tx.objectStore("leases");
     const lease = await read<Lease | undefined>(store.get(backend.key));
     // A granted Web Lock proves the previous tab/process no longer owns the worker.
-    // Recover its durable lease immediately instead of waiting for a crash timeout.
-    if (!exclusiveBrowserLock && lease && lease.owner !== owner && lease.expires > Date.now()) return false;
-    store.put({ key: backend.key, owner, expires: Date.now() + 60_000 });
+    // Cleanup can recover its own lock-backed leases after a reload while
+    // allowing a client from an older build to finish a live cleanup.
+    const canRecover = exclusiveBrowserLock === true || exclusiveBrowserLock === "recover-browser" && lease?.browserLock;
+    if (!canRecover && lease && lease.owner !== owner && lease.expires > Date.now()) return false;
+    store.put({ key: backend.key, owner, expires: Date.now() + 60_000, browserLock: !!exclusiveBrowserLock });
     return true;
   });
 }
