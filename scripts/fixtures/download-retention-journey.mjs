@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { savedChapter, seedBrowserDownloads } from './download-repair-journey.mjs';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 
-export async function verifyDownloadRetention({ page, appOrigin, backend, rootDir, book, chapters, desktop }) {
+export async function verifyDownloadRetention({ page, appOrigin, backend, rootDir, book, chapters, desktop, stock = false }) {
   const query = (document, variables) => fixtureGraphql(backend, document, variables);
   const categoryName = 'Keep these fixture downloads';
   const { createCategory: { category } } = await query('mutation($name:String!){createCategory(input:{name:$name}){category{id}}}', { name: categoryName });
@@ -95,15 +95,18 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
   await markRead(excluded);
   await patchCategory({ removeFromCategories: [category.id] });
   await markRead(ordinary);
-  await expect.poll(async () => (await getChapter(ordinary)).isDownloaded, {
-    timeout: 8000, message: 'Unprotected server chapter must be removed',
-  }).toBe(false);
+  if (!stock) {
+    await expect.poll(async () => (await getChapter(ordinary)).isDownloaded, {
+      timeout: 8000, message: 'Suwayomi must report the completed removal',
+    }).toBe(false);
+  }
   const after = await Promise.all(candidates.map(getChapter));
-  assert.deepEqual(after.map(({ isDownloaded }) => isDownloaded), [true, true, false]);
+  assert.deepEqual(after.slice(0, 2).map(({ isDownloaded }) => isDownloaded), [true, true]);
   assert.deepEqual(await Promise.all(candidates.map(onDisk)), [true, true, false]);
   const copies = await Promise.all(candidates.map((chapter) => savedChapter(page, { backend, id: chapter.id })));
   assert.deepEqual(copies.slice(0, 2).map(({ hashes }) => hashes), before.slice(0, 2).map(({ hashes }) => hashes));
   assert.equal(copies[2], null);
   return { serverRetention: ['bookmark', 'collection'], deviceBytesKept: 2, unprotectedDownloadsRemoved: 1,
+    serverDownloadFlagCleared: !after[2].isDownloaded,
     webDeviceCopies: desktop ? undefined : 'seeded from the exact server pages as existing device copies' };
 }

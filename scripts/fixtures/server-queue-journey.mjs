@@ -14,19 +14,19 @@ import { fixtureGraphql } from './runtime-compatibility.mjs';
 async function connectToQueue(page, appOrigin, backend, desktop, name = 'Disposable queue fixture') {
   if (!desktop) {
     await page.goto(backend + '/setup');
-    const connected = page.getByText('Your library is connected. Next, choose your sources below.', { exact: true });
-    const connect = page.getByRole('button', { name: 'Connect my library', exact: true });
-    await expect(connected.or(connect).first()).toBeVisible({ timeout: 15000 });
-    if (!await connected.isVisible()) {
-      try {
-        await page.getByLabel('Your Suwayomi address', { exact: true }).fill(backend, { timeout: 5000 });
-        await connect.click({ timeout: 5000 });
-      } catch (error) {
-        // Same-origin startup can complete while the visible form is being filled.
-        if (!await connected.isVisible()) throw error;
-      }
+    const settings = () => page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings') ?? '{}').state);
+    await expect.poll(async () => (await settings())?.connectionStatus, { timeout: 20000 }).toMatch(/^(connected|error)$/);
+    const current = await settings();
+    if (current.connectionStatus === 'connected') {
+      if (current.serverBaseUrl === backend) return;
+      // On Windows the fixture's default address can reach the managed
+      // app library. Select the disposable shared library explicitly.
+      await page.getByRole('button', { name: 'Connect another library', exact: true }).click();
     }
-    await expect(connected).toBeVisible();
+    await page.getByLabel('Your Suwayomi address', { exact: true }).fill(backend);
+    await page.getByRole('button', { name: 'Connect my library', exact: true }).click();
+    await expect(page.getByText('Your library is connected. Next, choose your sources below.', { exact: true })).toBeVisible();
+    assert.equal((await settings()).serverBaseUrl, backend);
     return;
   }
   await page.goto(appOrigin + '/settings/connection');
@@ -230,8 +230,8 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
         });
         const { verifyDownloadRetention } = await import('./download-retention-journey.mjs');
         const damaged = new Set(result.stockQueue.damagedPages.map(({ chapter }) => chapter));
-        await check('retention', () => verifyDownloadRetention({
-          page, appOrigin: stockOrigin, backend, rootDir: root, book,
+        await check('stockRetention', () => verifyDownloadRetention({
+          page, appOrigin: stockOrigin, backend, rootDir: root, book, stock: true,
           chapters: activeQueue.map(({ chapter }) => chapter).filter(({ id }) => !damaged.has(id)), desktop,
         }));
         const { verifyCrossDeviceProgress } = await import('./cross-device-progress-journey.mjs');
@@ -245,10 +245,12 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
           assert.equal(recovered.verifiedPages, 48);
           return recovered;
         });
-        await check('patchedProgress', async () => {
-          await connectToQueue(page, appOrigin, patchedBackend, desktop, 'Patched queue fixture');
-          return verifyCrossDeviceProgress({ ...progressFixture(patchedBackend, patchedRoot), conditional: true });
-        });
+        await connectToQueue(page, appOrigin, patchedBackend, desktop, 'Patched queue fixture');
+        await check('patchedRetention', () => verifyDownloadRetention({
+          page, appOrigin: desktop ? appOrigin : patchedBackend, backend: patchedBackend, rootDir: patchedRoot,
+          book, chapters: activeQueue.map(({ chapter }) => chapter), desktop,
+        }));
+        await check('patchedProgress', () => verifyCrossDeviceProgress({ ...progressFixture(patchedBackend, patchedRoot), conditional: true }));
         if (failures.length) throw new AggregateError(failures, 'One or more isolated library checks failed');
       }
       return result;

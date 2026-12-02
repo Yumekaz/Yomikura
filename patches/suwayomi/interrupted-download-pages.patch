@@ -115,3 +115,137 @@ diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileP
                      val entry = ZipArchiveEntry(it.name)
                      entry.time = 0L
                      try {
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt
+@@ -695,69 +695,65 @@
+     }
+
+-    suspend fun deleteChapter(
+-        mangaId: Int,
+-        chapterIndex: Int,
+-    ) {
+-        suspendTransaction {
+-            val chapterId =
+-                ChapterTable
+-                    .selectAll()
+-                    .where { (ChapterTable.manga eq mangaId) and (ChapterTable.sourceOrder eq chapterIndex) }
+-                    .first()[ChapterTable.id]
+-                    .value
+-
+-            ChapterDownloadHelper.delete(mangaId, chapterId)
+-
+-            ChapterTable.update({ (ChapterTable.manga eq mangaId) and (ChapterTable.sourceOrder eq chapterIndex) }) {
+-                it[isDownloaded] = false
+-            }
+-        }
+-    }
+-
+-    private suspend fun deleteChapters(
+-        input: MangaChapterBatchEditInput,
+-        mangaId: Int? = null,
+-    ) {
+-        if (input.chapterIds != null) {
+-            deleteChapters(input.chapterIds)
+-        } else if (input.chapterIndexes != null && mangaId != null) {
+-            suspendTransaction {
+-                val chapterIds =
+-                    ChapterTable
+-                        .select(ChapterTable.manga, ChapterTable.id)
+-                        .where {
+-                            (ChapterTable.sourceOrder inList input.chapterIndexes) and
+-                                (ChapterTable.manga eq mangaId)
+-                        }.map { row ->
+-                            val chapterId = row[ChapterTable.id].value
+-                            ChapterDownloadHelper.delete(mangaId, chapterId)
+-
+-                            chapterId
+-                        }
+-
+-                ChapterTable.update({ ChapterTable.id inList chapterIds }) {
+-                    it[isDownloaded] = false
+-                }
+-            }
+-        }
+-    }
+-
+-    suspend fun deleteChapters(chapterIds: List<Int>) {
+-        suspendTransaction {
+-            ChapterTable
+-                .select(ChapterTable.manga, ChapterTable.id)
+-                .where { ChapterTable.id inList chapterIds }
+-                .forEach { row ->
+-                    val chapterMangaId = row[ChapterTable.manga].value
+-                    val chapterId = row[ChapterTable.id].value
+-                    ChapterDownloadHelper.delete(chapterMangaId, chapterId)
+-                }
+-
+-            ChapterTable.update({ ChapterTable.id inList chapterIds }) {
+-                it[isDownloaded] = false
+-            }
+-        }
+-    }
+-
++    suspend fun deleteChapter(
++        mangaId: Int,
++        chapterIndex: Int,
++    ) {
++        val chapterId = transaction {
++            ChapterTable
++                .select(ChapterTable.id)
++                .where { (ChapterTable.manga eq mangaId) and (ChapterTable.sourceOrder eq chapterIndex) }
++                .first()[ChapterTable.id]
++                .value
++        }
++        deleteChapters(listOf(chapterId))
++    }
++
++    private suspend fun deleteChapters(
++        input: MangaChapterBatchEditInput,
++        mangaId: Int? = null,
++    ) {
++        if (input.chapterIds != null) {
++            deleteChapters(input.chapterIds)
++        } else if (input.chapterIndexes != null && mangaId != null) {
++            val chapterIds = transaction {
++                ChapterTable
++                    .select(ChapterTable.id)
++                    .where { (ChapterTable.sourceOrder inList input.chapterIndexes) and (ChapterTable.manga eq mangaId) }
++                    .map { it[ChapterTable.id].value }
++            }
++            deleteChapters(chapterIds)
++        }
++    }
++
++    suspend fun deleteChapters(chapterIds: List<Int>) {
++        val targets = transaction {
++            ChapterTable
++                .select(ChapterTable.manga, ChapterTable.id)
++                .where { ChapterTable.id inList chapterIds }
++                .map { it[ChapterTable.manga].value to it[ChapterTable.id].value }
++        }
++
++        // File providers use their own database work when resolving paths
++        // and clearing archive metadata. Commit downloaded flags separately.
++        val removed = mutableListOf<Int>()
++        try {
++            for ((mangaId, chapterId) in targets) {
++                if (ChapterDownloadHelper.delete(mangaId, chapterId)) {
++                    removed += chapterId
++                }
++            }
++        } finally {
++            if (removed.isNotEmpty()) {
++                transaction {
++                    ChapterTable.update({ ChapterTable.id inList removed }) {
++                        it[isDownloaded] = false
++                        it[koreaderHash] = null
++                    }
++                }
++            }
++        }
++        check(removed.size == targets.size) { "Some downloaded chapter files could not be removed" }
++    }
++
+     fun getRecentChapters(pageNum: Int): PaginatedList<MangaChapterDataClass> =
+         paginatedFrom(pageNum) {
