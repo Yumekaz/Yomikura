@@ -915,7 +915,13 @@ fn start_backend_sync(
     preferred_port: Option<u16>,
     reserved_ports: &[u16],
 ) -> Result<u16, String> {
-    let port = spawn_backend(app_handle, data_path.into(), attempt, preferred_port, reserved_ports)?;
+    let port = spawn_backend(
+        app_handle,
+        data_path.into(),
+        attempt,
+        preferred_port,
+        reserved_ports,
+    )?;
     let state = app_handle.state::<BackendState>();
     let deadline = Instant::now() + Duration::from_secs(75);
     loop {
