@@ -26,7 +26,7 @@ async function fixture(page: Page, options: { read?: boolean; pages?: number; sp
     const name = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1] || "ConnectionTest";
     let data: unknown;
     if (name === "GetChapter" || name === "GetCleanupChapterContext") {
-      data = { chapter: { id: 12, name: "Reader correctness fixture", chapterNumber: 1, isRead: read, isBookmarked: false, isDownloaded: true, lastPageRead, pageCount: count, sourceOrder: 1, mangaId: 10002, manga: { title: "Reader fixture", categories: { nodes: [] }, chapters: { edges: [{ node: { id: 12, chapterNumber: 1 } }] } } } };
+      data = { chapter: { id: 12, name: "Reader correctness fixture", chapterNumber: 1, isRead: read, isBookmarked: false, isDownloaded: !deleted.includes(12), lastPageRead, pageCount: count, sourceOrder: 1, mangaId: 10002, manga: { title: "Reader fixture", categories: { nodes: [] }, chapters: { edges: [{ node: { id: 12, chapterNumber: 1 } }] } } } };
     } else if (name === "GetReadingChapters") {
       data = chapterConnection(10002, [{ id: 12, chapterNumber: 1, name: "Reader correctness fixture", isRead: read }]);
     } else if (name === "FetchChapterPages") {
@@ -39,7 +39,7 @@ async function fixture(page: Page, options: { read?: boolean; pages?: number; sp
       data = { updateChapter: { chapter: { id: 12, isRead: read, lastPageRead } } };
     } else if (name === "DeleteDownloadedChapter") {
       deleted.push(variables.input.id);
-      data = { deleteDownloadedChapter: { clientMutationId: null } };
+      data = { deleteDownloadedChapter: { chapters: { id: variables.input.id, isDownloaded: false } } };
     } else {
       const method = (mockSdk as unknown as Record<string, (variables: unknown) => Promise<unknown>>)[name];
       if (!method) throw new Error(`Unhandled fixture operation: ${name}`);

@@ -77,7 +77,7 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
       requests.push({ name, status: response.status() });
       if (name === 'GetCleanupChapterContext' || name === 'DeleteDownloadedChapter') {
         replies.push(response.json().then(({ data, errors }) => ({
-          name, downloaded: data?.chapter?.isDownloaded, acknowledgedRemoval: !!data?.deleteDownloadedChapter,
+          name, downloaded: data?.chapter?.isDownloaded, removedChapter: data?.deleteDownloadedChapter?.chapters,
           errors: errors?.map(({ message }) => message),
         })).catch(() => ({ name, responseUnavailable: true })));
       }
@@ -99,7 +99,9 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
       await expect.poll(() => requests.some(({ name, status }) => name === 'GetCleanupChapterContext' && status === 200), {
         timeout: 38000, message: 'Cleanup must check ' + name + ' on the real server',
       }).toBe(true);
-      await expect.poll(async () => (await pending()).length, { timeout: 30000 }).toBe(0);
+      if (!stock || id !== ordinary.id) {
+        await expect.poll(async () => (await pending()).length, { timeout: 30000 }).toBe(0);
+      }
       console.log('Cleanup check ' + JSON.stringify({
         chapter: id, requests, replies: await Promise.all(replies), onDisk: await onDisk({ name }),
         stillDownloaded: (await getChapter({ id })).isDownloaded,
@@ -125,20 +127,25 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
   await markRead(excluded);
   await patchCategory({ removeFromCategories: [category.id] });
   await markRead(ordinary);
+  await expect.poll(() => onDisk(ordinary), { timeout: 10000 }).toBe(false);
   const after = await Promise.all(candidates.map(getChapter));
   assert.deepEqual(after.slice(0, 2).map(({ isDownloaded }) => isDownloaded), [true, true]);
   assert.deepEqual(await Promise.all(candidates.map(onDisk)), [true, true, false]);
+  const flags = await serverFlags(ordinary.id);
+  const stockStatusUnconfirmed = stock && flags.chapter && flags.list;
   const copies = await Promise.all(candidates.map((chapter) => savedChapter(page, { backend, id: chapter.id })));
   assert.deepEqual(copies.slice(0, 2).map(({ hashes }) => hashes), before.slice(0, 2).map(({ hashes }) => hashes));
-  assert.equal(copies[2], null);
-  const flags = await serverFlags(ordinary.id);
   console.log('Removal status ' + JSON.stringify({ chapter: ordinary.id, initial: after[2].isDownloaded, ...flags }));
-  if (!stock) {
+  if (stockStatusUnconfirmed) {
+    assert.deepEqual(copies[2]?.hashes, before[2].hashes, 'Keep the device copy while stock Suwayomi reports a server download');
+    assert.ok((await pending()).some(({ chapter }) => chapter.chapterId === ordinary.id));
+  } else {
     await expect.poll(() => serverFlags(ordinary.id), {
       timeout: 8000, message: 'The server chapter and chapter list must report the completed removal',
     }).toEqual({ chapter: false, list: false });
+    await expect.poll(() => savedChapter(page, { backend, id: ordinary.id }), { timeout: 15000 }).toBeNull();
   }
-  return { serverRetention: ['bookmark', 'collection'], deviceBytesKept: 2, unprotectedDownloadsRemoved: 1, recoveredCleanupOnReload: !stock,
-    serverDownloadFlagCleared: !after[2].isDownloaded,
+  return { serverRetention: ['bookmark', 'collection'], protectedDeviceCopies: 2, unprotectedServerFileRemoved: true,
+    recoveredCleanupOnReload: !stock, serverDownloadFlagCleared: !stockStatusUnconfirmed, retainedUnconfirmedDeviceCopy: stockStatusUnconfirmed,
     webDeviceCopies: desktop ? undefined : 'seeded from the exact server pages as existing device copies' };
 }

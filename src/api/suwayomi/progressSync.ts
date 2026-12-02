@@ -169,7 +169,7 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
     try {
       await queueDownloadCleanup(backend, operation.chapter, operation.epoch, operation.sequence, operation.deleteAfterAck ? "automatic" : "manual");
       void runDownloadCleanup(backend).catch(() => undefined);
-    } catch { console.warn("Progress synchronized; download removal was retained because its cleanup job could not be saved."); }
+    } catch { console.warn("Download cleanup could not be queued."); }
   }
 }
 

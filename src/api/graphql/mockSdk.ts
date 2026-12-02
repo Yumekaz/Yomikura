@@ -440,7 +440,7 @@ const mockImpl: any = {
     return { enqueueChapterDownload: { downloadStatus: { state: "STARTED", queue: [] } } };
   },
   async DeleteDownloadedChapter({ input }: any) {
-    return { deleteDownloadedChapter: { clientMutationId: input.clientMutationId || "1" } };
+    return { deleteDownloadedChapter: { chapters: { id: input.id, isDownloaded: false } } };
   },
   async GetExtensionStores() {
     return { extensionStores: { totalCount: 0, nodes: [] } };

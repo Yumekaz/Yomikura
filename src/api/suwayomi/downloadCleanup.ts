@@ -36,11 +36,12 @@ async function currentHead(job: CleanupJob) {
 async function drain(backend: ProgressBackend, browserLock = false) {
   const lease = { ...backend, key: `${backend.key}:download-cleanup` }, owner = crypto.randomUUID();
   const acquire = () => acquireProgressLease(lease, owner, browserLock ? "recover-browser" : false);
-  if (!selected(backend) || !await acquire()) return;
+  if (!selected(backend) || !await acquire()) return false;
   const sdk = createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live");
   const lists = new Map<number, Awaited<ReturnType<typeof fetchReadingChapters>>>();
   const readContext = async (id: number) => (await sdk.GetCleanupChapterContext({ id }, undefined, AbortSignal.timeout(15_000))).chapter;
   const readCopy = (id: number) => getCachedChapter(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "");
+  let retryConfirmation = false;
   function protectedChapter(job: CleanupJob, policy: DownloadExperience, context: Awaited<ReturnType<typeof readContext>>, head: NonNullable<Awaited<ReturnType<typeof currentHead>>>, copy: Awaited<ReturnType<typeof readCopy>>) {
     const identity = { chapterId: context.id, chapterName: context.name, chapterNumber: context.chapterNumber, sourceOrder: context.sourceOrder, pageCount: context.pageCount, mangaId: context.mangaId, mangaTitle: context.manga?.title ?? "" };
     return !chapterIdentityMatches(job.chapter, identity)
@@ -53,7 +54,7 @@ async function drain(backend: ProgressBackend, browserLock = false) {
   }
   try {
     for (const job of await getCleanupJobs(backend)) {
-      if (!selected(backend)) return;
+      if (!selected(backend)) return false;
       if (!backend.isDemo && (!job.backend.libraryId || job.backend.libraryId !== rememberedLibrary(backend.serverBaseUrl)?.marker)) continue;
       const policy = preferences();
       if (!enabled(job)) { await removeCleanupJob(job); continue; }
@@ -79,12 +80,16 @@ async function drain(backend: ProgressBackend, browserLock = false) {
         if (protectedChapter(job, policy, context, lastHead, lastCopy)) { await removeCleanupJob(job); continue; }
         if (context.isDownloaded) {
           const result = await sdk.DeleteDownloadedChapter({ input: { id: context.id } }, undefined, AbortSignal.timeout(15_000));
-          if (!result.deleteDownloadedChapter) continue;
+          if (result.deleteDownloadedChapter?.chapters.id !== context.id) continue;
+          if (!backend.isDemo) await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
+          context = await readContext(job.chapter.chapterId);
+          // Suwayomi can remove the files while leaving their download flag set.
+          // Retain the device copy until a guarded retry confirms the removal.
+          if (context.isDownloaded) { retryConfirmation = true; continue; }
         }
         // A server-side change made during removal can still protect the device copy.
         if (lastCopy) {
           if (!backend.isDemo) await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
-          if (context.isDownloaded) context = await readContext(job.chapter.chapterId);
           const [after, copy] = await Promise.all([currentHead(job), readCopy(context.id)]);
           if (copy && after && await isCurrentCleanupJob(job) && selected(backend) && enabled(job) && preferences() === policy &&
             !protectedChapter(job, policy, context, after, copy)) {
@@ -95,6 +100,7 @@ async function drain(backend: ProgressBackend, browserLock = false) {
       } catch { /* Retain files and the durable job until metadata/storage can be checked again. */ }
     }
   } finally { await releaseProgressLease(lease, owner); }
+  return retryConfirmation;
 }
 export function runDownloadCleanup(backend: ProgressBackend): Promise<void> {
   const scope = JSON.stringify([backend.key, backend.libraryId]);
@@ -102,11 +108,13 @@ export function runDownloadCleanup(backend: ProgressBackend): Promise<void> {
   if (current) { current.rerun = true; return current.promise; }
   const job = { promise: Promise.resolve(), rerun: false };
   job.promise = (async () => {
+    let retryAvailable = true;
     do {
       job.rerun = false;
-      if (globalThis.navigator?.locks) {
-        await navigator.locks.request(`yomikura-cleanup:${backend.key}`, () => drain(backend, true));
-      } else await drain(backend);
+      const retry = globalThis.navigator?.locks
+        ? await navigator.locks.request(`yomikura-cleanup:${backend.key}`, () => drain(backend, true))
+        : await drain(backend);
+      if (retry && retryAvailable) { retryAvailable = false; job.rerun = true; }
     } while (job.rerun && selected(backend));
   })().finally(() => { if (inFlight.get(scope) === job) inFlight.delete(scope); });
   inFlight.set(scope, job);

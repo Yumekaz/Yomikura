@@ -4534,7 +4534,7 @@ export type DeleteDownloadedChapterMutationVariables = Exact<{
 }>;
 
 
-export type DeleteDownloadedChapterMutation = { deleteDownloadedChapter: { clientMutationId: string | null } | null };
+export type DeleteDownloadedChapterMutation = { deleteDownloadedChapter: { chapters: { id: number, isDownloaded: boolean } } | null };
 
 export type EnqueueChapterDownloadMutationVariables = Exact<{
   input: EnqueueChapterDownloadInput;
@@ -5161,7 +5161,10 @@ export const UpdateMangaCategoriesDocument = gql`
 export const DeleteDownloadedChapterDocument = gql`
     mutation DeleteDownloadedChapter($input: DeleteDownloadedChapterInput!) {
   deleteDownloadedChapter(input: $input) {
-    clientMutationId
+    chapters {
+      id
+      isDownloaded
+    }
   }
 }
     `;
