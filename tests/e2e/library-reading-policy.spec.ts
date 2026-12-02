@@ -13,7 +13,7 @@ async function fixture(page: Page) {
     { id: 14, name: "Selected chapter A", chapterNumber: 2, sourceOrder: 3, isRead: false, scanlator: "A", isBookmarked: true },
     { id: 15, name: "Special chapter A", chapterNumber: -1, sourceOrder: 4, isRead: false, scanlator: "A", isBookmarked: true },
   ].map((chapter) => ({ ...chapter, mangaId: 42, isDownloaded: false, lastPageRead: 0, pageCount: 2, uploadDate: "1000" }));
-  const mangas = [42, 43, 44, 45].map((id, index) => ({ id, title: ["Device only", "Server only", "Both copies", "No downloads"][index], downloadCount: index === 1 || index === 2 ? 1 : 0, unreadCount: 4, lastReadChapter: null, thumbnailUrl: null, categories: { nodes: [] } }));
+  const mangas = [42, 43, 44, 45].map((id, index) => ({ id, title: ["Device only", "Server only", "Both copies", "No downloads"][index], downloadCount: index === 1 || index === 2 ? 1 : 0, unreadCount: 4, lastReadChapter: null, thumbnailUrl: null, categories: { nodes: [] as { id: number }[] } }));
   await page.addInitScript(({ first, second }) => {
     if (localStorage.getItem("yomikura-settings")) return;
     localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: first, mockMode: false, connectionStatus: "connected", readerMode: "LTR", pageSpread: "SINGLE", autoDownloadCount: 0, autoDeleteReadChapters: false, infiniteChapterReading: false, pageTransition: "none", activeProfileId: "first", profiles: [{ id: "first", name: "First", url: first }, { id: "second", name: "Second", url: second }] } }));
@@ -29,10 +29,17 @@ async function fixture(page: Page) {
       const entries = manga.id === 42 ? chapters : [{ ...chapters[1], id: manga.id * 100 + 1, mangaId: manga.id }];
       data = { manga: { ...original.manga, ...manga, inLibrary: true, chapters: { nodes: entries, edges: [entries[0], entries.at(-1)].map((node) => ({ node })) } } };
     }
+    else if (name === "GetMigrationManga") data = { manga: { ...mangas.find(({ id }) => id === variables.id), inLibrary: true } };
     else if (name === "GetCategories") data = { categories: { nodes: [{ id: 2, name: "Weekend shelf", order: 1 }] } };
     else if (name === "UpdateMangaCategories") {
-      collectionWrites.push(variables.input.id);
-      data = { updateMangaCategories: { manga: { id: variables.input.id } } };
+      const { id, patch } = variables.input;
+      const manga = mangas.find((book) => book.id === id)!;
+      const next = new Set(manga.categories.nodes.map((category) => category.id));
+      for (const id of patch.addToCategories) next.add(id);
+      for (const id of patch.removeFromCategories) next.delete(id);
+      manga.categories.nodes = [...next].map((id) => ({ id }));
+      collectionWrites.push(id);
+      data = { updateMangaCategories: { manga: { id } } };
     }
     else if (name === "GetHistory") data = { chapters: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: chapters.map((chapter) => ({ ...chapter, lastReadAt: String(historyTime + (chapter.id === 14 ? 10_000 : chapter.id)), manga: { id: 42, title: "Device only", thumbnailUrl: null } })), edges: [chapters[0], chapters[chapters.length - 1]].map((node) => ({ node })) } };
     else if (name === "EnqueueChapterDownload") { queued.push(variables.input.id); data = await mockSdk.EnqueueChapterDownload(variables); }
@@ -112,6 +119,7 @@ test("library grid range follows the displayed order and bulk collections exclud
   await expect(dialog.getByText("Applying to 1 selected title", { exact: true })).toBeVisible();
   await dialog.getByRole("checkbox", { name: "Weekend shelf", exact: true }).check();
   await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect.poll(() => state.collectionWrites).toEqual([45]);
 });
 test("a list range stays keyboard operable and a filtered bulk download only uses visible titles", async ({ page }) => {

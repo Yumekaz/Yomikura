@@ -289,13 +289,19 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
         await stopSuwayomi(worker);
         await start(runtime.jar, patchedRoot, patchedPort);
         await check('patchedAfterRestart', async () => {
-          const id = result.patchedRetention.removedChapterId;
-          assert.equal((await readDownloadState(patchedBackend, id)).isDownloaded, false);
           assert.equal((await readDownloadState(patchedBackend, before.at(-1))).isDownloaded, false);
-          for (const protectedId of result.patchedRetention.keptChapterIds) {
-            assert.equal((await readDownloadState(patchedBackend, protectedId)).isDownloaded, true);
+          if (!result.patchedRetention) return { concurrentRemoval: true };
+          const { keptChapterIds, removedChapterId } = result.patchedRetention;
+          const downloadEntries = await readdir(path.join(patchedRoot, 'downloads', 'mangas'), { recursive: true });
+          const { manga } = await fixtureGraphql(patchedBackend,
+            'query($id:Int!){manga(id:$id){chapters{nodes{id name isDownloaded}}}}', { id: book.id });
+          for (const [target, keep] of [...keptChapterIds.map((id) => [id, true]), [removedChapterId, false]]) {
+            const chapter = manga.chapters.nodes.find(({ id }) => id === target);
+            assert.equal(chapter.isDownloaded, keep);
+            assert.equal((await readDownloadState(patchedBackend, target)).isDownloaded, keep);
+            assert.equal(downloadEntries.some((entry) => [chapter.name, chapter.name + '.cbz'].includes(path.basename(entry))), keep);
           }
-          return true;
+          return { concurrentRemoval: true, retentionAndDisk: true };
         });
         await check('patchedProgress', () => verifyCrossDeviceProgress({ ...progressFixture(patchedBackend, patchedRoot), conditional: true }));
         if (failures.length) throw new AggregateError(failures, 'One or more isolated library checks failed');

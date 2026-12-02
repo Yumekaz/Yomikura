@@ -43,6 +43,18 @@ export async function verifyRangeSelection({ page, appOrigin, backend, rootDir, 
   const membership = async ({ id }) => (await query('query($id:Int!){manga(id:$id){categories{nodes{id}}}}', { id })).manga.categories.nodes.some(({ id }) => id === category.id);
   assert.deepEqual(await Promise.all(books.map(membership)), [false, true, false]);
 
+  const search = page.getByRole('searchbox', { name: 'Search library', exact: true });
+  await search.fill(prefix.trim());
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.getByRole('button', { name: 'Select visible', exact: true }).click();
+  await search.fill(titles[2]);
+  await page.getByRole('button', { name: 'Categories', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove titles', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const inLibrary = async ({ id }) => (await query('query($id:Int!){manga(id:$id){inLibrary}}', { id })).manga.inLibrary;
+  assert.deepEqual(await Promise.all(books.map(inLibrary)), [true, true, false]);
+
   await page.goto(appOrigin + '/manga/' + books[0].id);
   const select = (number) => page.getByRole('checkbox', { name: 'Select Chapter ' + number, exact: true });
   await page.getByRole('button', { name: 'Select chapters', exact: true }).click({ timeout: 30000 });
@@ -57,5 +69,5 @@ export async function verifyRangeSelection({ page, appOrigin, backend, rootDir, 
     return manga.chapters.nodes.toSorted((a, b) => a.chapterNumber - b.chapterNumber).map(({ isRead }) => isRead);
   };
   await expect.poll(readState, { timeout: 20000 }).toEqual([false, false, true]);
-  return { gridRange: 3, filteredLibraryWrites: 1, keyboardChapterRange: 3, filteredChapterWrites: 1 };
+  return { gridRange: 3, filteredCategoryWrites: 1, filteredLibraryRemovals: 1, keyboardChapterRange: 3, filteredChapterWrites: 1 };
 }
