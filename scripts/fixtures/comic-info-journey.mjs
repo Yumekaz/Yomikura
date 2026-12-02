@@ -63,6 +63,7 @@ export async function verifyLocalChapterMetadata({ page, appOrigin, backend, roo
   await expect(page.getByRole('region', { name: 'Server folder instructions' })).toContainText('Chapter 02.5.cbz');
   const book = await openLocalTitle(page, appOrigin, title);
   await expect(chapterLinks(page).locator(':scope > span:first-child')).toHaveText(names, { timeout: 30000 });
+  await expect(page.getByText('Fixture Author', { exact: true })).toBeVisible({ timeout: 30000 });
   const manga = await getLocalBook(backend, book);
   assert.deepEqual([manga.title, manga.author], [title, 'Fixture Author']);
   assert.equal(manga.chapters.nodes.length, names.length);
