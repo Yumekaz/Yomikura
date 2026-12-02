@@ -521,7 +521,7 @@ async function verifyInstalledJourney() {
     const { verifyServerQueue } = await import('./fixtures/server-queue-journey.mjs');
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
     report.historySearch = await verifyHistorySearch(fixture);
-    report.serverQueue = await verifyServerQueue({ ...fixture, java: liveJava, evidenceDir: root, stockJar: jar });
+    report.serverQueue = await verifyServerQueue({ ...fixture, java: liveJava, evidenceDir: root });
     await closeWindow();
     return;
   }

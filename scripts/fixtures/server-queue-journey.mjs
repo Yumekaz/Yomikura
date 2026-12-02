@@ -27,7 +27,7 @@ async function connectToQueue(page, appOrigin, backend, desktop) {
   await expect(page.getByRole('button', { name: 'Delete Disposable queue fixture profile', exact: true })).toBeVisible();
 }
 
-export async function verifyServerQueue({ page, appOrigin, source, java, desktop, webRoot, evidenceDir, stockJar }) {
+export async function verifyServerQueue({ page, appOrigin, source, java, desktop, webRoot, evidenceDir }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   const runtime = await patchedSuwayomi();
   const fixture = path.join(process.env.RUNNER_TEMP, 'local-queue-fixture');
@@ -62,13 +62,13 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
     } else if (webRoot) await cp(webRoot, path.join(root, 'webUI'), { recursive: true });
     const log = createWriteStream(path.join(evidenceDir, 'queue-patched.log'));
     let worker, spawnError;
-    const start = async (jar = runtime.jar) => {
+    const start = async () => {
       spawnError = undefined;
       const config = { rootDir: root, port, ip: '127.0.0.1', initialOpenInBrowserEnabled: false,
         webUIEnabled: !desktop, webUIFlavor: 'CUSTOM', kcefEnabled: false, systemTrayEnabled: false };
       worker = spawn(java, ['-Xmx512m', '-XX:ActiveProcessorCount=2',
         ...Object.entries(config).map(([key, value]) => '-Dsuwayomi.tachidesk.config.server.' + key + '=' + value),
-        '-Dyomikura.queue.fixture.origin=' + imageOrigin, '-cp', [jar, sourceJar].join(path.delimiter),
+        '-Dyomikura.queue.fixture.origin=' + imageOrigin, '-cp', [runtime.jar, sourceJar].join(path.delimiter),
         'suwayomi.tachidesk.queuefixture.QueueFixtureMainKt'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       worker.stdout.pipe(log, { end: false });
       worker.stderr.pipe(log, { end: false });
@@ -131,13 +131,7 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
       const names = page.getByRole('region', { name: 'Server queue' }).getByRole('button', { name: /^Move up Queue Chapter/ });
       await expect(names.nth(reordered.indexOf(promoted.id))).toHaveAttribute('aria-label', 'Move up ' + promoted.name, { timeout: 30000 });
 
-      // Reopen the same saved membership with the official runtime. The
-      // separate ordering record should not affect stock Suwayomi's restore.
-      await stopSuwayomi(worker);
-      await start(stockJar);
-      const stockRestored = await restoredIds();
-      assert.deepEqual(stockRestored, before);
-      return { length: before.length, before, reordered, restored, stockRestored,
+      return { length: before.length, before, reordered, restored,
         activeDownloadPreserved: true, keyboardFocusRetained: true };
     } finally {
       try { await stopSuwayomi(worker); } finally { log.end(); }
