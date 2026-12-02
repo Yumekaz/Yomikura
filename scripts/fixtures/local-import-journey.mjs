@@ -73,25 +73,12 @@ export async function verifyLocalImport({ page, appOrigin, backend, rootDir, sou
   }
   const expectedPage = sha256(await readFile(firstPage));
 
-  await page.goto(appOrigin + '/library');
-  await page.getByRole('link', { name: 'Add books', exact: true }).click();
-  await page.getByRole('link', { name: 'Browse Local source', exact: true }).click();
-  await page.getByRole('link', { name: title, exact: true }).click({ timeout: 45000 });
-  const book = page.url();
+  const book = await openLocalTitle(page, appOrigin, title);
   const pageHashes = {};
   for (const number of ['01', '02', '03', '04']) {
     await page.goto(book);
     await page.getByRole('link', { name: new RegExp(`^Chapter ${number}\\b`) }).click({ timeout: 30000 });
-    const image = page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 1', exact: true });
-    await expect(image, `Chapter ${number} should decode its first image`).toHaveCSS('opacity', '1', { timeout: 30000 });
-    const displayedPage = await image.evaluate((element) => {
-      if (!element.naturalWidth) throw new Error('The reader did not decode the fixture image');
-      return element.currentSrc;
-    });
-    assert.equal(new URL(displayedPage).origin, backend);
-    const response = await fetch(displayedPage, { signal: AbortSignal.timeout(10000) });
-    assert.ok(response.ok, `Get the page displayed for Chapter ${number}`);
-    pageHashes[number] = sha256(Buffer.from(await response.arrayBuffer()));
+    pageHashes[number] = await hashDisplayedPage(page, backend, 1, `Chapter ${number} should decode its first image`);
     assert.equal(pageHashes[number], expectedPage, `Chapter ${number} should display the original page`);
   }
   return {
@@ -100,4 +87,26 @@ export async function verifyLocalImport({ page, appOrigin, backend, rootDir, sou
     epub: desktop ? 'The picker directed EPUB to an image folder. The extracted page displayed.' : 'The image EPUB opened directly on the Linux server.',
     input: desktop ? 'Verified managed importer and server image folder' : 'Verified server folder instructions and reader',
   };
+}
+
+export async function openLocalTitle(page, appOrigin, title) {
+  await page.goto(appOrigin + '/library');
+  await page.getByRole('link', { name: 'Add books', exact: true }).click();
+  await page.getByRole('link', { name: 'Browse Local source', exact: true }).click();
+  await page.getByRole('link', { name: title, exact: true }).click({ timeout: 45000 });
+  await expect(page).toHaveURL(/\/manga\/\d+$/);
+  return page.url();
+}
+
+export async function hashDisplayedPage(page, backend, number, description = `Decode page ${number}`) {
+  const image = page.locator('[id^="reader-page-"]').getByRole('img', { name: `Page ${number}`, exact: true });
+  await expect(image, description).toHaveCSS('opacity', '1', { timeout: 30000 });
+  const displayedPage = await image.evaluate((element) => {
+    if (!element.naturalWidth) throw new Error('The reader did not decode the fixture image');
+    return element.currentSrc;
+  });
+  assert.equal(new URL(displayedPage).origin, backend);
+  const response = await fetch(displayedPage, { signal: AbortSignal.timeout(10000) });
+  assert.ok(response.ok, `Get the displayed page ${number}`);
+  return sha256(Buffer.from(await response.arrayBuffer()));
 }

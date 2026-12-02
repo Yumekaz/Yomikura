@@ -96,12 +96,12 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (libraryJourney === "local-import" || libraryJourney === "scheduled-backups") {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "portable-cbz"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
       result.localImport = await verifyLocalImport({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false });
-    } else {
+    } else if (libraryJourney === "scheduled-backups") {
       const { verifyDeviceSchedule, verifyServerSchedule } = await import("../../scripts/fixtures/scheduled-backup-journey.mjs");
       result.serverSchedule = await verifyServerSchedule({
         page, appOrigin: origin, rootDir: root, source: build.source,
@@ -120,6 +120,15 @@ try {
       });
       await openReader(true);
       result.deviceSchedule = await verifyDeviceSchedule({ page, appOrigin: origin, backend: origin, twoTabs: true });
+    } else {
+      const { verifyLocalChapterMetadata, verifyPortableCbz } = await import("../../scripts/fixtures/comic-info-journey.mjs");
+      const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };
+      if (libraryJourney === "local-chapter-metadata") {
+        result.localMetadata = await verifyLocalChapterMetadata(fixture);
+      } else {
+        const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, "reader-cbz-"));
+        result.portableCbz = await verifyPortableCbz({ ...fixture, exportDirectory });
+      }
     }
     await writeFile(path.join(root, "result.json"), JSON.stringify({ ...result, result: "PASS" }, null, 2));
     console.log(JSON.stringify({ ...result, result: "PASS" }));

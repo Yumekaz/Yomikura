@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -13,6 +13,7 @@ import { exerciseStagedFeed, installStagedUpdate, startStagingFeed } from './fix
 import { mihonFixture, seedMihonLocalPages, verifyMihonRestore } from './fixtures/mihon-migration.mjs';
 import { verifyWindowsSettingsRecovery } from './fixtures/windows-settings-recovery.mjs';
 import { verifyLocalImport } from './fixtures/local-import-journey.mjs';
+import { verifyLocalChapterMetadata, verifyPortableCbz } from './fixtures/comic-info-journey.mjs';
 import { verifyDeviceSchedule, verifyServerSchedule } from './fixtures/scheduled-backup-journey.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
@@ -471,6 +472,21 @@ async function verifyInstalledJourney() {
 
   if (libraryJourney === 'local-import') {
     report.localImport = await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
+    await closeWindow();
+    return;
+  }
+  if (libraryJourney === 'local-chapter-metadata' || libraryJourney === 'portable-cbz') {
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
+    if (libraryJourney === 'local-chapter-metadata') {
+      report.localMetadata = await verifyLocalChapterMetadata(fixture);
+    } else {
+      const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'reader-cbz-'));
+      // Use the ordinary saved folder preference so the installed writer runs without a modal picker.
+      const config = path.join(process.env.APPDATA, 'app.yomikura');
+      await mkdir(config, { recursive: true });
+      await writeFile(path.join(config, 'reader-export-directory.json'), JSON.stringify(exportDirectory));
+      report.portableCbz = await verifyPortableCbz({ ...fixture, exportDirectory });
+    }
     await closeWindow();
     return;
   }

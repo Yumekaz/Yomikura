@@ -53,9 +53,9 @@ on:
         type: boolean
         default: false
       library_journey:
-        description: Verify scheduled backups or Local import on packages from clean_windows_run
+        description: Verify a library or reader workflow on packages from clean_windows_run
         type: choice
-        options: ['off', scheduled-backups, local-import]
+        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz]
         default: 'off'
       mihon_migration:
         description: Export a pinned Mihon backup, with optional Windows and web restore verification

@@ -442,10 +442,10 @@ mod tests {
         use std::io::Read;
 
         let root = root();
+        let metadata = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ComicInfo>\n  <PageCount>1</PageCount>\n</ComicInfo>\n";
         let info = || ExportPage {
             name: COMIC_INFO.into(),
-            bytes: b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ComicInfo>\n  <PageCount>1</PageCount>\n</ComicInfo>\n"
-                .to_vec(),
+            bytes: metadata.to_vec(),
         };
         assert!(validate(None, None, &[page(), info()]).is_err());
         assert!(validate(None, Some("Comic.cbz"), &[info()]).is_err());
