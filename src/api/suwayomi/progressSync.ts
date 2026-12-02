@@ -73,9 +73,7 @@ export async function projectChapterProgress<T extends RemoteChapter>(backend: P
   const pending = head && (backend.isDemo || options.offline || observation.stale || head.sequence > head.acknowledgedSequence) && matches;
   return { ...chapter, ...(pending ? { isRead: backend.isDemo || options.offline || head.dirtyFields?.includes("isRead") || observation.stale ? head.patch.isRead : chapter.isRead, lastPageRead: backend.isDemo || options.offline || head.dirtyFields?.includes("lastPageRead") || observation.stale && head.sequence <= head.acknowledgedSequence ? head.patch.lastPageRead : chapter.lastPageRead,
     ...(head.patch.isBookmarked !== undefined ? { isBookmarked: head.patch.isBookmarked } : {}) } : {}), progressEpoch: (head?.epoch ?? 0) + (head && (head.libraryId ?? null) !== (libraryId ?? null) && head.sequence <= head.acknowledgedSequence ? 1 : 0),
-    progressBaseline: pending ? head.lastAcknowledged ?? head.baseline : {
-      isRead: chapter.isRead, lastPageRead: chapter.lastPageRead, lastReadAt: serverReadTimestamp(chapter.lastReadAt),
-    }, progressLibraryId: libraryId,
+    progressBaseline: pending ? head.lastAcknowledged ?? head.baseline : { isRead: chapter.isRead, lastPageRead: chapter.lastPageRead }, progressLibraryId: libraryId,
   };
 }
 
@@ -120,10 +118,7 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
   // A bookmark can share an outbox record with an automatic position update.
   const automatic = !cancelledDuplicate && (operation.kind === "reading" || !!operation.duplicateOf || operation.coalescedReading === true);
   const baseline = head?.lastAcknowledged ?? head?.baseline ?? operation.baseline;
-  const readAtBefore = serverReadTimestamp(remote.lastReadAt);
-  const baselineReadAt = Math.max(baseline.lastReadAt ?? -1, sameState(baseline, operation.baseline) ? operation.baseline.lastReadAt ?? -1 : -1);
-  if (automatic && !sameState(state, operation.patch) && (!sameState(state, baseline)
-    || baselineReadAt >= 0 && readAtBefore !== undefined && readAtBefore > baselineReadAt)) {
+  if (automatic && !sameState(state, operation.patch) && !sameState(state, baseline)) {
     await markProgressOperation(operation, owner, "blocked", PROGRESS_CONFLICT);
     progressChanged(backend, "error");
     return;
@@ -134,6 +129,7 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
   // Visiting a chapter can record activity even if its page did not change.
   const acceptCurrent = operation.reviewedLibrary && Object.entries(patch).every(([field, value]) => remote[field as keyof ProgressPatch] === value);
   if (!acceptCurrent) {
+    const readAtBefore = serverReadTimestamp(remote.lastReadAt);
     const guard = (automatic || reviewed) && readAtBefore !== undefined ? await import("./progressGuard") : undefined;
     const expectedProgress = guard && await guard.supportsConditionalProgress(backend)
       ? { ...state, isBookmarked: !!remote.isBookmarked, lastReadAt: String(readAtBefore) } : undefined;

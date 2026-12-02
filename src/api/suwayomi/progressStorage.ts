@@ -14,7 +14,7 @@ export type ProgressIntent = {
   kind: "reading" | "explicit";
   chapter: ChapterProgressIdentity;
   patch: Partial<ProgressPatch>;
-  baseline: { isRead: boolean; lastPageRead: number; lastReadAt?: number };
+  baseline: { isRead: boolean; lastPageRead: number };
   epoch?: number;
   hideHistory?: boolean;
   deleteAfterAck?: boolean;
@@ -34,7 +34,7 @@ export interface ProgressHead {
   sequence: number;
   acknowledgedSequence: number;
   patch: ProgressPatch;
-  baseline: ProgressIntent["baseline"];
+  baseline: { isRead: boolean; lastPageRead: number };
   lastAcknowledged?: { isRead: boolean; lastPageRead: number; lastReadAt?: number };
   hasActivity: boolean;
   hideHistory: boolean;
@@ -142,8 +142,7 @@ export async function observeChapterProgress(backend: ProgressBackend, chapter: 
     }
     const changed = identityChanged || head.patch.isRead !== state.isRead || head.patch.lastPageRead !== state.lastPageRead;
     if (!changed) return { head, stale: false };
-    const baseline = { ...state, lastReadAt: serverReadAt };
-    const next: ProgressHead = { ...head, chapter, patch: { ...head.patch, ...state }, baseline, lastAcknowledged: baseline,
+    const next: ProgressHead = { ...head, chapter, patch: { ...head.patch, ...state }, baseline: state, lastAcknowledged: state,
       epoch: head.epoch + (identityChanged || head.patch.isRead && !state.isRead ? 1 : 0),
       serverRevision: (head.serverRevision ?? 0) + 1,
       ...(identityChanged ? { hasActivity: false, activityAt: undefined, hideHistory: true, dirtyFields: [] } : {}),

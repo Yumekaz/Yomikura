@@ -354,15 +354,16 @@ describe("progress replay and acknowledgement", () => {
     expect(mocks.update).toHaveBeenCalledOnce();
   });
 
-  it("retains an offline position when a second reader has returned to the same baseline page", async () => {
+  it("replays an offline position when the server recorded a new visit without changing its position", async () => {
     const server = servers.get(first.serverBaseUrl)!;
     server.lastReadAt = 10;
     const { progressBaseline } = await projectChapterProgress(first, server);
     await saveProgressIntent(first, { ...reading(1), baseline: progressBaseline });
     server.lastReadAt = 12;
     await synchronizeProgress(first);
-    expect(mocks.update).not.toHaveBeenCalled();
-    expect((await getProgressOperations(first))[0]).toMatchObject({ status: "blocked" });
+    expect(mocks.update).toHaveBeenCalledOnce();
+    expect(server.lastPageRead).toBe(1);
+    expect(await getProgressOperations(first)).toEqual([]);
   });
 
   it("does not let a delayed conflict choice overwrite a newer reset", async () => {

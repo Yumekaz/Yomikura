@@ -55,6 +55,7 @@ export async function verifyCrossDeviceProgress({ page, appOrigin, backend, root
     await connectWeb(other);
     await openPagedReader(page, appOrigin, id);
     await openPagedReader(other, backend, id);
+    await expect(progressStatus(other)).toHaveCount(0);
     holdRequest = true;
     await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
     await expect(page.getByText('2 of 4 pages', { exact: true })).toBeVisible();
@@ -77,7 +78,9 @@ export async function verifyCrossDeviceProgress({ page, appOrigin, backend, root
     holdRequest = false;
     releaseWrite();
     if (refused) {
-      assert.deepEqual(await (await refused).json(), { data: { updateChapter: null } });
+      const response = await (await refused).json();
+      assert.equal(response.errors, undefined);
+      assert.equal(response.data?.updateChapter, null);
       await expect(progressStatus(page)).toContainText('Reading progress changed on the server', { timeout: 20000 });
     }
     await page.goto(appOrigin + '/history');
