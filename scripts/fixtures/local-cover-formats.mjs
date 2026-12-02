@@ -52,7 +52,10 @@ export async function verifyLocalCoverFormats({ page, appOrigin, backend, rootDi
     await page.goto(appOrigin + '/manga/' + book.id);
     const chapter = page.locator('a.yomi-chapter-content').filter({ hasText: path.parse(entry.archive).name });
     await expect(chapter).toBeVisible({ timeout: 30000 });
-    if (entry.label === 'EPUB') await expect(page.getByText('Local Fixture Author', { exact: true })).toBeVisible();
+    if (entry.label === 'EPUB') {
+      await expect(page.locator('.yomi-detail-summary').getByText('Local Fixture Author', { exact: true })).toBeVisible();
+      await expect(chapter.getByText('Local Fixture Author', { exact: true })).toBeVisible();
+    }
     await chapter.click();
     assert.equal(await hashDisplayedPage(page, backend, 1), original);
     result[entry.label] = { coverHash, chapterRead: true };
