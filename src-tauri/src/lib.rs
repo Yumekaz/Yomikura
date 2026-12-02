@@ -874,7 +874,10 @@ fn spawn_backend(
         cmd.arg("-Djavax.net.ssl.trustStoreType=Windows-ROOT");
     }
 
-    cmd.arg(format!("-Djava.io.tmpdir={}", runtime_temp.to_string_lossy()));
+    cmd.arg(format!(
+        "-Djava.io.tmpdir={}",
+        runtime_temp.to_string_lossy()
+    ));
     cmd.arg(format!(
         "-Dsuwayomi.tachidesk.config.server.rootDir={}",
         data_dir.to_string_lossy()
