@@ -77,7 +77,7 @@ async function switchDesktopProfile(page, appOrigin, base) {
   await page.getByLabel('Profile Name', { exact: true }).fill('Prefixed OPDS fixture');
   await page.getByLabel('Server URL', { exact: true }).fill(base);
   await page.getByRole('button', { name: 'Save Profile', exact: true }).click();
-  await expect(page.getByText('Prefixed OPDS fixture', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete Prefixed OPDS fixture profile', exact: true })).toBeVisible();
 }
 
 async function seedProtectedLibrary(server, auth) {

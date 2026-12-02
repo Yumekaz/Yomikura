@@ -114,6 +114,7 @@ jobs:
           jars=(upstream/server/build/*.jar)
           test "${#jars[@]}" -eq 1
           cp "${jars[0]}" .cache/local-metadata-runtime/Suwayomi-Server-v2.4.2373.jar
+          cp upstream/LICENSE patches/suwayomi/*.patch .cache/local-metadata-runtime/
           upstream="$(git -C upstream rev-parse HEAD)"
           jar_digest="$(sha256sum .cache/local-metadata-runtime/*.jar | cut -d' ' -f1)"
           patch_digest="$(sha256sum patches/suwayomi/local-chapter-comicinfo.patch | cut -d' ' -f1)"
