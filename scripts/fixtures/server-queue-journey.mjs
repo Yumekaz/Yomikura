@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { createServer as reservePort } from 'node:net';
 import path from 'node:path';
 import { expect } from '@playwright/test';
-import { stopFixtureServer, stopSuwayomi, waitForFixture } from './hosted-suwayomi.mjs';
+import { sha256, stopFixtureServer, stopSuwayomi, waitForFixture } from './hosted-suwayomi.mjs';
 import { digestFile, patchedSuwayomi } from './patched-suwayomi.mjs';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 
@@ -34,11 +34,12 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
   const sourceJar = path.join(fixture, 'queue-fixture.jar');
   assert.equal(await digestFile(sourceJar), (await readFile(path.join(fixture, 'queue-fixture.sha256'), 'utf8')).trim());
   const pending = new Map(), completed = new Set();
-  let holdImages = true;
+  let holdImages = true, sourceUnavailable = false;
   const artwork = await readFile(path.join(source, 'public/demo/paper-garden-page.webp'));
   const imageServer = createServer((request, response) => {
     const chapter = /^\/chapter\/(\d+)\/page\/[01]$/.exec(request.url)?.[1];
     if (!chapter) { response.writeHead(404).end(); return; }
+    if (sourceUnavailable) { response.writeHead(503).end(); return; }
     if (!holdImages) {
       completed.add(Number(chapter));
       response.writeHead(200, { 'content-type': 'image/webp', 'content-length': artwork.length }).end(artwork);
@@ -153,10 +154,31 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
           return rows.length === before.length && rows.every(({ isDownloaded }) => isDownloaded) && rows;
         }, 90000);
         assert.deepEqual(stock.map(({ id }) => id).sort((a, b) => a - b), before.slice().sort((a, b) => a - b));
-        assert.equal(completed.size, before.length);
-        assert.equal((await readQueue()).length, 0);
-        result.stockQueue = { restoredAndCompleted: stock.length, customOrderVerifiedOnPatchedRuntime: true };
-        console.log('Stock queue completed ' + stock.length + ' jobs');
+        await waitForFixture('the stock download queue to clear', async () => (await readQueue()).length === 0);
+        console.log('Stock queue marked ' + stock.length + ' downloads complete. Origin served new pages for ' + completed.size + ' jobs.');
+        // Suwayomi can reuse a page already present when it resumes. Verify
+        // every downloaded page against the original bytes with the source down.
+        sourceUnavailable = true;
+        let verifiedPages = 0;
+        const originalPageHash = sha256(artwork);
+        try {
+          for (const { id } of stock) {
+            const { fetchChapterPages: { pages } } = await query(
+              'mutation($id:Int!){fetchChapterPages(input:{chapterId:$id}){pages}}', { id });
+            assert.equal(pages.length, 2, 'Both pages must be present after restoring chapter ' + id);
+            for (const pagePath of pages) {
+              const url = new URL(pagePath, backend);
+              assert.equal(url.origin, backend);
+              const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+              assert.ok(response.ok, 'Saved page could not be served from disk: ' + url.pathname);
+              assert.equal(sha256(Buffer.from(await response.arrayBuffer())), originalPageHash, 'Saved page bytes changed: ' + url.pathname);
+              verifiedPages++;
+            }
+          }
+        } finally { sourceUnavailable = false; }
+        result.stockQueue = { restoredAndCompleted: stock.length, verifiedPages, originTransfers: completed.size,
+          customOrderVerifiedOnPatchedRuntime: true };
+        console.log('Stock queue journey ' + JSON.stringify(result.stockQueue));
 
         const origin = desktop ? appOrigin : backend;
         const { verifyDownloadRetention } = await import('./download-retention-journey.mjs');
