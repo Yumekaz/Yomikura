@@ -459,7 +459,7 @@ async function verifyInstalledJourney() {
   const patched = libraryJourney === 'patched-chapter-metadata' ? await patchedSuwayomi() : undefined;
   if (patched) {
     await expect(setup).toBeVisible();
-    await mkdir(serverData);
+    await mkdir(serverData, { recursive: true });
     await writeFile(path.join(serverData, '.yomikura-managed-storage'), 'YOMIKURA_MANAGED_STORAGE_V1', { flag: 'wx' });
     await copyFile(patched.jar, path.join(serverData, managedJarName));
     report.patchedRuntime = { upstream: patched.upstream, sha256: patched.sha256, patchSha256: patched.patchSha256, opdsPatchSha256: patched.opdsPatchSha256 };
