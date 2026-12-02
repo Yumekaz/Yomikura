@@ -24,14 +24,18 @@ fn java_version(output: &str) -> Option<[u32; 4]> {
     Some(parsed)
 }
 
-fn supported_java_version(output: &str) -> bool {
+fn patched_java_version(output: &str) -> Option<[u32; 4]> {
     // Use the LTS lines with published patches for CVE-2026-114938.
-    matches!(java_version(output), Some(version) if
-        (version[0] == 21 && version >= [21, 0, 13, 1]) ||
-        (version[0] == 25 && version >= [25, 0, 5, 1]))
+    java_version(output).filter(|version|
+        (version[0] == 21 && *version >= [21, 0, 13, 1]) ||
+        (version[0] == 25 && *version >= [25, 0, 5, 1]))
 }
 
 pub(crate) fn compatible_java(binary: &Path) -> bool {
+    compatible_java_version(binary).is_some()
+}
+
+pub(crate) fn compatible_java_version(binary: &Path) -> Option<[u32; 4]> {
     let mut command = Command::new(binary);
     #[cfg(windows)]
     {
@@ -39,18 +43,16 @@ pub(crate) fn compatible_java(binary: &Path) -> bool {
         command.creation_flags(0x08000000);
     }
     command.arg("-version");
-    let Ok(output) = command.output() else {
-        return false;
-    };
+    let output = command.output().ok()?;
     if !output.status.success() {
-        return false;
+        return None;
     }
     let version = format!(
         "{}\n{}",
         String::from_utf8_lossy(&output.stderr),
         String::from_utf8_lossy(&output.stdout)
     );
-    supported_java_version(&version)
+    patched_java_version(&version)
 }
 
 pub(crate) fn extract_verified_java_archive(
@@ -89,13 +91,13 @@ pub(crate) fn extract_verified_java_archive(
 
 #[cfg(test)]
 mod tests {
-    use super::supported_java_version;
+    use super::patched_java_version;
 
     #[test]
     fn requires_a_patched_lts_runtime_for_the_managed_server() {
         for version in ["21.0.13.1", "21.0.14", "25.0.5.1", "25.0.5.1+2-LTS"] {
             assert!(
-                supported_java_version(&format!("openjdk version \"{version}\"")),
+                patched_java_version(&format!("openjdk version \"{version}\"")).is_some(),
                 "{version}"
             );
         }
@@ -110,11 +112,11 @@ mod tests {
             "25.invalid",
         ] {
             assert!(
-                !supported_java_version(&format!("java version \"{version}\"")),
+                patched_java_version(&format!("java version \"{version}\"")).is_none(),
                 "{version}"
             );
         }
-        assert!(!supported_java_version("not a Java runtime"));
+        assert!(patched_java_version("not a Java runtime").is_none());
     }
 
     #[cfg(windows)]

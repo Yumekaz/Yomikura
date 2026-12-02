@@ -1,5 +1,5 @@
 import { ThemedSelect } from "../ui/ThemedSelect";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BookOpen, Server, ShieldCheck, ArrowRight, Loader2, Sparkles, FolderOpen, HardDrive, RefreshCw, AlertTriangle, CloudOff } from "lucide-react";
 import { Link, NavLink, Outlet, useHref, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -33,6 +33,8 @@ import { rememberedLibrary } from "../../api/suwayomi/librarySession";
 import { readLibraryIdentity } from "../../api/suwayomi/libraryIdentity";
 import { allowManagedEngineSession } from "../../api/suwayomi/managedLibraryLocations";
 import { ExtensionUpdateNotice, ExtensionUpdatesBadge } from "../../features/extensions/ExtensionUpdateNotice";
+
+const StartupAttempts = lazy(() => import("../settings/StartupAttempts"));
 
 function ProfileSwitcher() {
   const { profiles, activeProfileId, setActiveProfileId } = useSettingsStore();
@@ -348,7 +350,8 @@ export function WelcomeOnboarding({
   const { serverDataPath, setServerDataPath, setPortableMode, managedLibraryProfileId, activeProfileId } = useSettingsStore();
   const [currentStep, setCurrentStep] = useState<"storage" | "backend" | "ready">(isTauri() ? "storage" : "ready");
   const [javaStatus, setJavaStatus] = useState<"checking" | "downloading" | "installed" | "missing">("checking");
-  const [serverStatus, setServerStatus] = useState<"idle" | "starting" | "running" | "error">("idle");
+  const [serverStatus, setServerStatus] = useState<"idle" | "preparing" | "starting" | "running" | "cancelled" | "error">("idle");
+  const [stopping, setStopping] = useState(false);
   const [localError, setLocalError] = useState("");
   const [inputUrl, setInputUrl] = useState(serverBaseUrl === DEFAULT_SERVER_BASE_URL ? "" : serverBaseUrl);
   const [testStatus, setTestStatus] = useState<"idle" | "testing" | "success" | "error">("idle");
@@ -396,17 +399,27 @@ export function WelcomeOnboarding({
       return active && !current.mockMode && current.activeProfileId === launch.activeProfileId
         && current.serverDataPath === serverDataPath && current.serverBaseUrl === selectionAddress;
     };
-    let backendLaunchRequested = false;
+    let reservation: Promise<string> | undefined;
+    let stoppingAttempt: Promise<void> | undefined;
     let transitioningToReady = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let finishTimer: ReturnType<typeof setTimeout> | undefined;
     let revokeEngineSession: (() => void) | undefined;
-    const stopOwnedAttempt = async () => {
-      if (!backendLaunchRequested || transitioningToReady) return;
-      backendLaunchRequested = false;
+    const stopOwnedAttempt = async (healthCheckFailed = false) => {
+      if (transitioningToReady) return;
+      active = false;
+      clearTimeout(retryTimer);
+      clearTimeout(finishTimer);
       revokeEngineSession?.();
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("stop_backend");
+      if (!reservation) return;
+      const reserved = reservation;
+      stoppingAttempt ??= (async () => {
+        const attempt = await reserved.catch(() => undefined);
+        if (!attempt) return;
+        const { invoke } = await import("@tauri-apps/api/core");
+        await invoke("stop_backend", { attempt, healthCheckFailed });
+      })().catch((error) => { stoppingAttempt = undefined; throw error; });
+      await stoppingAttempt;
     };
     stopAttempt.current = stopOwnedAttempt;
 
@@ -441,14 +454,17 @@ export function WelcomeOnboarding({
         }
 
         setJavaStatus("installed");
-        setServerStatus("starting");
+        setServerStatus("preparing");
 
         await invoke<string>("download_suwayomi_jar", { dataPath: serverDataPath });
         if (!active) return;
 
-        backendLaunchRequested = true;
-        const port = await invoke<number>("start_backend", { dataPath: serverDataPath });
-        if (!isSelectedAttempt()) return;
+        reservation = invoke<string>("begin_backend_start", { dataPath: serverDataPath });
+        setServerStatus("starting");
+        const attempt = await reservation;
+        if (!isSelectedAttempt()) { await stopOwnedAttempt(); return; }
+        const port = await invoke<number>("start_backend", { dataPath: serverDataPath, attempt });
+        if (!isSelectedAttempt()) { await stopOwnedAttempt(); return; }
         const [root, soleRegisteredRoot] = await invoke<[string, boolean]>("managed_backend_location", { port });
         if (!isSelectedAttempt()) return;
         const server = `http://127.0.0.1:${port}`;
@@ -487,6 +503,8 @@ export function WelcomeOnboarding({
             try { ok = await testConnection(expectedLibraryId); } catch { /* Retry while startup is in progress. */ }
           }
           if (ok && isSelectedAttempt()) {
+            await invoke("complete_backend_start", { attempt });
+            if (!isSelectedAttempt()) return true;
             if (pausedRestore) {
               useSettingsStore.setState({ connectionStatus: "error", errorMessage: "A restore still needs confirmation. Open Backups to review its status." });
             } else {
@@ -522,7 +540,7 @@ export function WelcomeOnboarding({
               setLocalError(message);
               useSettingsStore.setState({ connectionStatus: "error", errorMessage: message });
             }
-            await stopOwnedAttempt().catch(() => undefined);
+            await stopOwnedAttempt(true).catch(() => undefined);
           }
         };
         await pollConnection();
@@ -646,6 +664,18 @@ export function WelcomeOnboarding({
     } catch (error) { setLocalError(String(error)); }
   };
 
+  const cancelStartup = async () => {
+    if (stopping) return;
+    setStopping(true);
+    try {
+      await stopAttempt.current();
+      setServerStatus("cancelled");
+    } catch (error) {
+      setLocalError(String(error));
+      setServerStatus("error");
+    } finally { setStopping(false); }
+  };
+
   const chooseAnotherStorage = async () => {
     try {
       await stopAttempt.current();
@@ -665,9 +695,11 @@ export function WelcomeOnboarding({
   if (background) {
     if (serverStatus === "running") return null;
     const failed = javaStatus === "missing" || serverStatus === "error";
+    const cancelled = serverStatus === "cancelled";
     return <div className="fixed bottom-24 right-4 z-40 max-w-sm rounded-xl border border-white/10 bg-ink-900 p-4 text-sm text-slate-300 shadow-lg lg:bottom-5" role="status">
-      <p className="font-medium text-slate-100">{failed ? "Your saved library is still available." : "Opening your library in the background…"}</p>
-      {failed && <><p className="mt-1 text-slate-400">The local reading service couldn’t start. Downloaded chapters stay readable.</p><div className="mt-3 flex gap-2"><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void triggerRetry()}>Retry connection</button><Link to="/settings/connection" className="yomi-button yomi-button-quiet">Connection settings</Link></div></>}
+      <p className="font-medium text-slate-100">{cancelled ? "Local startup paused." : failed ? "Your saved library is still available." : "Opening your library in the background…"}</p>
+      {(failed || cancelled) && <><div className="mt-3 flex gap-2"><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void triggerRetry()}>Retry connection</button><Link to="/settings/connection" className="yomi-button yomi-button-quiet">Connection settings</Link></div><Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} /></Suspense></>}
+      {serverStatus === "starting" && <button type="button" disabled={stopping} className="yomi-button yomi-button-quiet" onClick={() => void cancelStartup()}>Cancel startup</button>}
     </div>;
   }
 
@@ -713,14 +745,16 @@ export function WelcomeOnboarding({
 
         {currentStep === "backend" && (
           <div className="yomi-local-setup" aria-live="polite">
-            {javaStatus !== "missing" && serverStatus !== "error" ? <>
+            {javaStatus !== "missing" && serverStatus !== "error" && serverStatus !== "cancelled" ? <>
               <span className="yomi-setup-emblem">{serverStatus === "running" ? <ShieldCheck aria-hidden="true" /> : <Loader2 className="animate-spin" aria-hidden="true" />}</span>
               <h2>{serverStatus === "running" ? "Your library is ready." : "Making room for your stories…"}</h2>
-              <p>{javaStatus === "downloading" ? "Downloading the reading essentials. This is only needed the first time." : serverStatus === "starting" ? "Preparing your library. We’ll open it as soon as it’s ready." : "Checking what’s already available on this computer."}</p>
+              <p>{javaStatus === "downloading" || serverStatus === "preparing" ? "Preparing the reading essentials." : "Opening your library as soon as it’s ready."}</p>
               <ol className="yomi-setup-progress" aria-label="Library setup progress"><li data-complete={javaStatus === "installed"}><span aria-hidden="true">1</span>Prepare reading essentials</li><li data-complete={serverStatus === "running"}><span aria-hidden="true">2</span>Open your private library</li></ol>
+              {serverStatus === "starting" && <button type="button" disabled={stopping} className="yomi-button yomi-button-secondary" onClick={() => void cancelStartup()}>Cancel startup</button>}
             </> : <>
-              <span className="yomi-setup-emblem"><AlertTriangle aria-hidden="true" /></span><h2>Your library couldn’t start.</h2><p>{friendlyStartupError(localError)}</p>
+              <span className="yomi-setup-emblem"><AlertTriangle aria-hidden="true" /></span><h2>{serverStatus === "cancelled" ? "Library startup paused." : "Your library couldn’t start."}</h2><p>{serverStatus === "cancelled" ? "Try again when you’re ready to open your local library." : friendlyStartupError(localError)}</p>
               <div className="yomi-setup-actions"><button type="button" className="yomi-button yomi-button-primary" onClick={() => void triggerRetry()}><RefreshCw aria-hidden="true" />Try again</button><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void chooseAnotherStorage()}>Choose another folder</button></div>
+              <Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} /></Suspense>
               <details className="yomi-error-details"><summary>Help with setup</summary><p>Retry when your connection is available. For a managed or work computer, a different folder may help.</p><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void openDiagnosticLogs()}>Open setup logs</button><pre>{localError}</pre><a href="https://adoptium.net/temurin/releases/?version=21&package=jre" target="_blank" rel="noreferrer">Manual runtime download</a></details>
               <button type="button" className="yomi-quiet-button" onClick={() => setMockMode(true)}>Explore the demo while you wait</button>
             </>}

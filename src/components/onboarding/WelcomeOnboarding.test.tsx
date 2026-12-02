@@ -2,10 +2,12 @@
 import { act, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WelcomeOnboarding } from "../layout/AppShell";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { render, waitForRender } from "../../test/render";
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), complete: vi.fn(), hasJava: true, failStart: false, jar: undefined as Promise<unknown> | undefined }));
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), complete: vi.fn(), hasJava: true, failStart: false,
+  jar: undefined as Promise<unknown> | undefined, startup: undefined as Promise<number> | undefined, nextAttempt: 0 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/api/path", () => ({ appLocalDataDir: async () => "C:/OwnedPreview/app.yomikura.firstlaunch/" }));
 vi.mock("../../stores/settingsStorage", () => ({ createSettingsStorage: () => localStorage }));
@@ -23,22 +25,24 @@ function Harness() {
 }
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); mocks.hasJava = true; mocks.failStart = false; mocks.jar = undefined;
+  mocks.startup = undefined; mocks.nextAttempt = 0;
   Object.defineProperty(window, "isTauri", { value: true, configurable: true });
   useSettingsStore.setState({ ...useSettingsStore.getInitialState(), hasHydrated: true });
   mocks.invoke.mockImplementation(async (command: string) => {
     if (command === "check_java_installed") return mocks.hasJava;
     if (command === "download_and_install_jre") { mocks.hasJava = true; return; }
     if (command === "download_suwayomi_jar") return mocks.jar ?? "verified.jar";
-    if (command === "start_backend") { if (mocks.failStart) throw new Error("Local engine could not start"); return 4568; }
+    if (command === "begin_backend_start") return "attempt-" + ++mocks.nextAttempt;
+    if (command === "start_backend") { if (mocks.failStart) throw new Error("Local engine could not start"); return mocks.startup ?? 4568; }
     if (command === "managed_backend_location") return ["C:/OwnedPreview/app.yomikura.firstlaunch/server-data", true];
-    if (command === "stop_backend") return;
+    if (command === "stop_backend" || command === "complete_backend_start") return;
     throw new Error(`Unexpected native command: ${command}`);
   });
 });
 afterEach(async () => { await view?.unmount(); view = undefined; Object.defineProperty(window, "isTauri", { value: false, configurable: true }); });
 const calls = (command: string) => mocks.invoke.mock.calls.filter(([name]) => name === command);
 async function setup() {
-  view = await render(<MemoryRouter><Harness /></MemoryRouter>);
+  view = await render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><Harness /></MemoryRouter></QueryClientProvider>);
   const start = [...view.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Set up my library"));
   if (!start) throw new Error("Recommended setup action is missing");
   await act(async () => start.click());
@@ -72,6 +76,22 @@ it("a failed startup can retry without an old cleanup killing its replacement", 
   await act(async () => retry.click());
   await vi.waitFor(() => expect(mocks.complete).toHaveBeenCalledOnce(), { timeout: 3000 });
   expect(calls("start_backend")).toHaveLength(2);
+  expect(calls("stop_backend")).toHaveLength(1);
+});
+it("cancels only the owned startup and ignores its late result after retry", async () => {
+  let finishOld!: (port: number) => void;
+  mocks.startup = new Promise<number>((resolve) => { finishOld = resolve; });
+  await setup();
+  await waitForRender(() => expect(calls("start_backend")).toHaveLength(1));
+  const cancel = [...view!.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Cancel startup"))!;
+  await act(async () => cancel.click());
+  await waitForRender(() => expect(view!.container.textContent).toContain("Library startup paused."));
+  expect(calls("stop_backend")).toEqual([["stop_backend", { attempt: "attempt-1", healthCheckFailed: false }]]);
+  mocks.startup = undefined;
+  const retry = [...view!.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Try again"))!;
+  await act(async () => { retry.click(); finishOld(4567); });
+  await vi.waitFor(() => expect(mocks.complete).toHaveBeenCalledOnce(), { timeout: 3000 });
+  expect(calls("complete_backend_start")).toEqual([["complete_backend_start", { attempt: "attempt-2" }]]);
   expect(calls("stop_backend")).toHaveLength(1);
 });
 it("creates a local profile without overwriting an existing remote library", async () => {

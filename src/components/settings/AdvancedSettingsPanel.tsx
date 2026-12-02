@@ -1,4 +1,5 @@
 import { HardDrive, Sliders, Wrench } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { ExtensionHealthPanel } from "../ExtensionHealthPanel";
 import { DuplicateScanner } from "../library/DuplicateScanner";
 import { LocalImportSection } from "../library/LocalImportSection";
@@ -8,6 +9,7 @@ import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import { OpdsPanel } from "./OpdsPanel";
 import { TrackerSettingsPanel } from "./TrackerSettingsPanel";
 import { ImageMaintenancePanel } from "./ImageMaintenancePanel";
+const StartupAttempts = lazy(() => import("./StartupAttempts"));
 
 function Switch({ checked, label, onChange }: { checked: boolean; label: string; onChange: () => void }) {
   return (
@@ -95,6 +97,7 @@ export function AdvancedSettingsPanel() {
         <h2 id="maintenance-title" className="flex items-center gap-2 text-lg font-semibold text-white"><HardDrive className="h-5 w-5 text-yomi-jade" />Storage and library maintenance</h2>
         <div className="mt-6 space-y-6">
           {isTauri() && <div className="flex items-start justify-between gap-5"><div><h3 className="text-sm font-semibold text-slate-200">Application storage</h3><p className="mt-1 max-w-lg text-xs leading-5 text-slate-400">Open the folder containing databases, extensions, configuration, and logs.</p></div><button type="button" onClick={() => void openStorage()} className="yomi-button yomi-button-secondary shrink-0">Open folder</button></div>}
+          {isTauri() && serverDataPath && <Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} /></Suspense>}
           {isTauri() && <div className="flex items-start justify-between gap-5 border-t border-white/10 pt-6"><div><h3 className="text-sm font-semibold text-slate-200">{t("portable_mode")}</h3><p className="mt-1 max-w-lg text-xs leading-5 text-slate-400">Keep Suwayomi data beside the application for a portable installation.</p></div><Switch checked={portableMode} label="Portable mode" onChange={() => void togglePortable()} /></div>}
           <div className="border-t border-white/10 pt-6"><DuplicateScanner /></div>
         </div>

@@ -53,9 +53,10 @@ beforeEach(() => {
   mocks.invoke.mockImplementation(async (command: string) => {
     if (command === "check_java_installed") return true;
     if (command === "download_suwayomi_jar") return mocks.jar ?? "verified.jar";
+    if (command === "begin_backend_start") return "returning-library-startup";
     if (command === "start_backend") return 4567;
     if (command === "managed_backend_location") return ["C:/ReturningFixture/library", true];
-    if (command === "stop_backend") return;
+    if (command === "stop_backend" || command === "complete_backend_start") return;
     throw new Error(`Unexpected native command: ${command}`);
   });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

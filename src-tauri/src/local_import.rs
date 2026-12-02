@@ -262,7 +262,7 @@ pub(crate) fn get_local_import_target(
         .backend
         .lock()
         .map_err(|_| "Local engine state is unavailable.")?;
-    match lock.as_mut() {
+    match lock.running.as_mut() {
         Some(running) => {
             let target = verified_target(running, &server_base_url, &reported_path)?;
             Ok(target.map(|path| LocalImportTarget {
@@ -284,7 +284,7 @@ pub(crate) async fn import_local_archives(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<BackendState>();
         let mut lock = state.backend.lock().map_err(|_| "Local engine state is unavailable.")?;
-        let running = lock.as_mut().ok_or("Start the managed local engine before importing.")?;
+        let running = lock.running.as_mut().ok_or("Start the managed local engine before importing.")?;
         let target = verified_target(running, &server_base_url, &reported_path)?.ok_or("This server/destination is not owned by the running local engine. Use server-side copy instructions.")?;
         copy_archives(&target, &title, archives)
     }).await.map_err(|error| format!("Import worker failed: {error}"))?
