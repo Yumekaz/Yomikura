@@ -16,13 +16,13 @@ async function chooseMode(page: Page, mode: string) {
 }
 const picture = (chapter: number, index: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="${height}"><rect width="600" height="${height}" fill="${chapter === 12 ? "#264653" : "#563d55"}"/><text x="35" y="100" font-size="30" fill="white">Chapter ${chapter} / Page ${index + 1}</text></svg>`;
 
-async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean } = {}) {
+async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean; chapterSource?: boolean } = {}) {
   const records = new Map([
-    [12, { name: "First chapter", number: 1, heights: options.single ? [400] : [400, 900, 700, 500], page: options.saved ?? 0, read: false }],
-    [13, { name: "Second chapter", number: 2, heights: [500, 1000], page: 0, read: false }],
-    [14, { name: "Third chapter", number: 3, heights: [650, 550, 800], page: 0, read: false }],
+    [12, { name: "First chapter", number: 1, heights: options.single ? [400] : [400, 900, 700, 500], page: options.saved ?? 0, read: false, bookmarked: false }],
+    [13, { name: "Second chapter", number: 2, heights: [500, 1000], page: 0, read: false, bookmarked: false }],
+    [14, { name: "Third chapter", number: 3, heights: [650, 550, 800], page: 0, read: false, bookmarked: false }],
   ]);
-  const writes: { id: number; patch: { lastPageRead: number; isRead: boolean } }[] = [];
+  const writes: { id: number; patch: { lastPageRead: number; isRead: boolean; isBookmarked?: boolean } }[] = [];
   const pageFetches: number[] = [];
   const metadataFetches: number[] = [];
   let allowNext = !options.failNext;
@@ -43,6 +43,7 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
       if (id === 13 && !allowNext) return route.fulfill({ status: 503, json: { errors: [{ message: "Fixture next chapter is temporarily unavailable" }] } });
       if (!record) throw new Error(`Unknown continuity fixture chapter ${id}`);
       data = { chapter: { id, name: record.name, chapterNumber: record.number, mangaId: 42, sourceOrder: record.number, pageCount: record.heights.length, isRead: record.read, lastPageRead: record.page,
+        isBookmarked: record.bookmarked, realUrl: options.chapterSource ? "https://reader-origin.example/chapter/" + id : null,
         manga: { title, chapters: { edges: [...records].map(([id, value]) => ({ node: { id, chapterNumber: value.number } })) } } } };
     } else if (name === "GetReadingChapters") {
       data = chapterConnection(42, [...records].map(([id, record]) => ({ id, chapterNumber: record.number, name: record.name, isRead: record.read })));
@@ -51,8 +52,8 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
       data = { fetchChapterPages: { pages: record!.heights.map((_height, index) => `${backend}/api/v1/manga/42/chapter/${record!.number}/page/${index}`) } };
     } else if (name === "UpdateChapterProgress") {
       writes.push(variables.input);
-      Object.assign(record!, { read: variables.input.patch.isRead ?? record!.read, page: variables.input.patch.lastPageRead ?? record!.page });
-      data = { updateChapter: { chapter: { id, isRead: record!.read, lastPageRead: record!.page } } };
+      Object.assign(record!, { read: variables.input.patch.isRead ?? record!.read, page: variables.input.patch.lastPageRead ?? record!.page, bookmarked: variables.input.patch.isBookmarked ?? record!.bookmarked });
+      data = { updateChapter: { chapter: { id, isRead: record!.read, lastPageRead: record!.page, isBookmarked: record!.bookmarked } } };
     } else {
       const method = (mockSdk as unknown as Record<string, (variables: unknown) => Promise<unknown>>)[name];
       if (!method) throw new Error(`Unhandled continuity fixture operation ${name}`);
@@ -176,6 +177,27 @@ test("paged mode and thumbnails use the active appended chapter", async ({ page 
   await expect(next).toHaveCSS("opacity", "1");
   await expect(next).toHaveAttribute("src", /chapter\/2\/page\/1/);
   await expect.poll(() => data.records.get(13)!.page).toBe(1);
+});
+
+test("chapter actions follow the active strip chapter in a compact reader", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const data = await fixture(page, { chapterSource: true });
+  const bookmark = page.getByRole("button", { name: "Bookmark chapter", exact: true });
+  const source = page.getByRole("link", { name: "Open source chapter", exact: true });
+  await expect(source).toHaveAttribute("href", "https://reader-origin.example/chapter/12");
+  await page.getByRole("button", { name: "Go to page 4", exact: true }).click();
+  await expect(fullPage(page, 13, 0)).toHaveCSS("opacity", "1");
+  await fullPage(page, 13, 0).scrollIntoViewIfNeeded();
+  await expect(page).toHaveURL(/\/reader\/13$/);
+  await expect(source).toHaveAttribute("href", "https://reader-origin.example/chapter/13");
+  await expect(source).toBeInViewport({ ratio: 1 });
+  await bookmark.focus();
+  await page.keyboard.press("Enter");
+  await expect(bookmark).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => data.records.get(13)!.bookmarked).toBe(true);
+  expect(data.records.get(12)!.bookmarked).toBe(false);
+  expect(data.writes.filter(({ patch }) => patch.isBookmarked !== undefined).map(({ id }) => id)).toEqual([13]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
 test("changing spread and switching to the strip keeps the selected page and leaves the chapter unread", async ({ page }) => {
