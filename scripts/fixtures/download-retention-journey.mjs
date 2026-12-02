@@ -138,8 +138,15 @@ export async function verifyDownloadRetention({ page, appOrigin, backend, rootDi
   console.log('Removal status ' + JSON.stringify({ chapter: ordinary.id, initial: after[2].isDownloaded, ...flags }));
   assert.deepEqual(flags, { chapter: false, list: false });
   assert.equal(copies[2], null);
+  // Leave the book open. Its badge must update after cleanup finishes.
+  const serverBadge = ({ name }) => page.locator('.yomi-chapter-row')
+    .filter({ has: page.locator('.yomi-chapter-content').getByText(name, { exact: true }) })
+    .getByTitle('Downloaded on server', { exact: true });
+  await expect(serverBadge(ordinary)).toHaveCount(0);
+  await expect(serverBadge(bookmarked)).toBeVisible();
+  await expect(serverBadge(excluded)).toBeVisible();
   return { serverRetention: ['bookmark', 'collection'], protectedDeviceCopies: 2, unprotectedServerFileRemoved: true,
-    recoveredCleanupOnReload: reloadDuringCleanup, serverDownloadFlagCleared: true,
+    recoveredCleanupOnReload: reloadDuringCleanup, serverDownloadFlagCleared: true, openChapterListUpdated: true,
     removedChapterId: ordinary.id, keptChapterIds: [bookmarked.id, excluded.id],
     webDeviceCopies: desktop ? undefined : 'seeded from the exact server pages as existing device copies' };
 }
