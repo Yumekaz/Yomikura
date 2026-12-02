@@ -14,6 +14,7 @@ const limits = {
   restoreToolsBytes: 6 * 1024,
   pageArchiveBytes: 5 * 1024,
   coverActionsBytes: 9 * 1024,
+  libraryIdentityBytes: 5 * 1024,
   largestJavaScriptBytes: 350 * 1024,
 };
 
@@ -43,7 +44,8 @@ try {
   const restoreToolsBytes = javascript.filter(({ file }) => /^(RestoreBackupDialog|backupUpload)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const pageArchiveBytes = javascript.filter(({ file }) => /^pageArchive-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const coverActionsBytes = javascript.filter(({ file }) => /^CoverActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes;
+  const libraryIdentityBytes = javascript.filter(({ file }) => /^LibraryIdentityPanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -55,6 +57,7 @@ try {
   if (restoreToolsBytes > limits.restoreToolsBytes) failures.push(`restore tools are ${restoreToolsBytes} bytes`);
   if (pageArchiveBytes > limits.pageArchiveBytes) failures.push(`CBZ export is ${pageArchiveBytes} bytes`);
   if (coverActionsBytes > limits.coverActionsBytes) failures.push(`Cover actions are ${coverActionsBytes} bytes`);
+  if (libraryIdentityBytes > limits.libraryIdentityBytes) failures.push(`Library identity tools are ${libraryIdentityBytes} bytes`);
   if (largestJavaScript?.bytes > limits.largestJavaScriptBytes) {
     failures.push(`largest JavaScript chunk is ${largestJavaScript.bytes} bytes (${path.basename(largestJavaScript.file)})`);
   }
@@ -66,6 +69,7 @@ try {
   console.log(`Restore tools: ${restoreToolsBytes} bytes (loaded when reviewing a backup)`);
   console.log(`CBZ export: ${pageArchiveBytes} bytes (loaded when exporting a chapter)`);
   console.log(`Cover actions: ${coverActionsBytes} bytes (loaded on book details)`);
+  console.log(`Library identity tools: ${libraryIdentityBytes} bytes (loaded in Connection settings)`);
   if (largestJavaScript) console.log(`Largest JavaScript chunk: ${path.basename(largestJavaScript.file)} (${largestJavaScript.bytes} bytes)`);
 
   if (failures.length) {

@@ -24,7 +24,6 @@ import { AboutSettingsPanel } from "../components/settings/AboutSettingsPanel";
 import { SettingsStatusPanel } from "../components/settings/SettingsStatusPanel";
 import { OfflineSettingsPanel } from "../components/settings/OfflineSettingsPanel";
 import { EarlierLibraryData } from "../components/settings/EarlierLibraryData";
-import { LibraryIdentityPanel } from "../components/settings/LibraryIdentityPanel";
 import { beginLibraryRestore, checkRestoreCanStart, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
 import { BackupSettingsPanel, type BackupMessage } from "../components/settings/BackupSettingsPanel";
 import { useFeedback } from "../components/ui/FeedbackProvider";
@@ -50,6 +49,7 @@ import { hasDesktopAuth } from "../api/suwayomi/desktopAuth";
 
 const DesktopSignIn = lazy(() => import("../components/settings/DesktopSignIn"));
 const RestoreBackupDialog = lazy(() => import("../components/settings/RestoreBackupDialog"));
+const LibraryIdentityPanel = lazy(() => import("../components/settings/LibraryIdentityPanel"));
 
 type RestoreDraft = { file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string; libraryName: string };
 
@@ -662,7 +662,7 @@ function SettingsPage() {
                   <Suspense fallback={null}><DesktopSignIn key={activeProfileId + serverBaseUrl} profileId={activeProfileId} address={serverBaseUrl} /></Suspense>}
               </div>
 
-              <LibraryIdentityPanel />
+              <Suspense fallback={null}><LibraryIdentityPanel key={serverBaseUrl} /></Suspense>
               {/* Portability: Backup Server Profiles */}
               <div className="rounded-md border border-white/10 bg-ink-900 p-6 shadow-panel">
                 <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">

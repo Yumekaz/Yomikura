@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { chapterIdentityMatches, progressBackend } from "./backendIdentity";
-import { acknowledgeProgress, acquireProgressLease, AlreadyRecoveredProgress, enqueueProgress, getProgressHead, getProgressOperations, markProgressOperation, releaseProgressLease, type ProgressIntent } from "./progressStorage";
+import { acknowledgeProgress, acquireProgressLease, AlreadyRecoveredProgress, bindLegacyLocalProgress, enqueueProgress, getProgressHead, getProgressOperations, markProgressOperation, releaseProgressLease, type ProgressIntent } from "./progressStorage";
 
 const server = progressBackend("http://localhost:4567");
 const second = progressBackend("http://localhost:4568");
@@ -39,6 +39,43 @@ describe("progress operation identity", () => {
 });
 
 describe("durable ordered progress", () => {
+  it("binds a Local file to matching queued records without changing their order or sync state", async () => {
+    const backend = { ...server, libraryId: "11111111-1111-4111-8111-111111111111" };
+    await enqueueProgress(backend, { ...reading(0), kind: "explicit", libraryId: backend.libraryId });
+    const { head } = await enqueueProgress(backend, { ...reading(2, 1), libraryId: backend.libraryId });
+    const before = await getProgressOperations(backend);
+    expect(before).toHaveLength(2);
+    const verified = { ...chapter, localPath: "Fixture/Chapter 01.cbz" };
+    await expect(bindLegacyLocalProgress(backend, head, verified, () => true)).resolves.toBe(true);
+    expect(await getProgressHead(backend, chapter.chapterId)).toEqual({ ...head, chapter: verified });
+    expect(await getProgressOperations(backend)).toEqual(before.map((operation) => ({ ...operation, chapter: verified })));
+  });
+
+  it("retains unproven Local progress and allows a changed or active queue to settle before binding", async () => {
+    const backend = { ...server, libraryId: "11111111-1111-4111-8111-111111111111" };
+    const { head: earlier } = await enqueueProgress(backend, { ...reading(1), libraryId: backend.libraryId });
+    const { head } = await enqueueProgress(backend, { ...reading(2), libraryId: backend.libraryId });
+    const verified = { ...chapter, localPath: "Fixture/Chapter 01.cbz" };
+    const selected = () => true;
+    const replaced = { ...backend, libraryId: "22222222-2222-4222-8222-222222222222" };
+    await expect(bindLegacyLocalProgress(replaced, head, verified, selected)).resolves.toBe(false);
+    await expect(bindLegacyLocalProgress(backend, head, verified, () => false)).resolves.toBe(false);
+    await expect(bindLegacyLocalProgress(backend, earlier, verified, selected)).resolves.toBe(false);
+    for (const different of [{ pageCount: 0 }, { sourceOrder: 2 }, { chapterName: "Revised" }, { chapterNumber: 2.5 }, { mangaTitle: "Other" }]) {
+      await expect(bindLegacyLocalProgress(backend, head, { ...verified, ...different }, selected)).resolves.toBe(false);
+    }
+
+    const [operation] = await getProgressOperations(backend);
+    await acquireProgressLease(backend, "worker");
+    await markProgressOperation(operation, "worker", "sending");
+    await expect(bindLegacyLocalProgress(backend, head, verified, selected)).resolves.toBe(false);
+    expect(await getProgressHead(backend, chapter.chapterId)).toEqual(head);
+    await markProgressOperation(operation, "worker", "blocked", "Review pending");
+    await releaseProgressLease(backend, "worker");
+    await expect(bindLegacyLocalProgress(backend, head, verified, selected)).resolves.toBe(true);
+    expect(await getProgressOperations(backend)).toEqual([{ ...operation, chapter: verified, status: "blocked", error: "Review pending" }]);
+  });
+
   it("keeps a recovery receipt across acknowledgments and protects newer device progress on retry", async () => {
     const recovery = { ...reading(2), kind: "explicit" as const, recoveryKey: "archive-fixture:chapter-12" };
     await enqueueProgress(server, recovery);

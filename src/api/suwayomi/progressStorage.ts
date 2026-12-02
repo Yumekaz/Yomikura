@@ -169,6 +169,35 @@ export async function getProgressOperations(backend: ProgressBackend) {
   });
 }
 
+/** Attach a verified Local identity while the old chapter metadata is still available. */
+export async function bindLegacyLocalProgress(backend: ProgressBackend, snapshot: ProgressHead, verified: ChapterProgressIdentity, stillSelected: () => boolean) {
+  const libraryId = backend.libraryId;
+  const localPath = verified.localPath;
+  if (backend.isDemo || !libraryId || !localPath) return false;
+  const matches = (saved: ChapterProgressIdentity) => (!saved.localPath || saved.localPath === localPath)
+    && saved.chapterName === verified.chapterName && saved.chapterNumber === verified.chapterNumber
+    && saved.sourceOrder !== undefined && saved.sourceOrder === verified.sourceOrder
+    && saved.pageCount > 0 && saved.pageCount === verified.pageCount && chapterIdentityMatches(saved, verified);
+  if (snapshot.chapter.localPath || !matches(snapshot.chapter)) return false;
+
+  return transaction(["heads", "operations"], "readwrite", async (tx) => {
+    const heads = tx.objectStore("heads"), operations = tx.objectStore("operations");
+    const key = entityKey(backend, verified.chapterId);
+    const head = await read<ProgressHead | undefined>(heads.get(key));
+    if (!head || head.libraryId !== libraryId || head.backend.key !== backend.key || head.chapter.localPath
+      || head.sequence <= head.acknowledgedSequence || progressHeadVersion(head) !== progressHeadVersion(snapshot) || !matches(head.chapter)) return false;
+    const queued = await read<ProgressOperation[]>(operations.index("entity").getAll(key));
+    if (!queued.some((operation) => operation.sequence === head.sequence)
+      || queued.some((operation) => operation.libraryId !== libraryId || operation.backend.key !== backend.key || operation.status === "sending" || !matches(operation.chapter))
+      || !stillSelected()) return false;
+    assertManagedDeviceDataAddress(backend.serverBaseUrl, libraryId);
+
+    heads.put({ ...head, chapter: { ...head.chapter, localPath } });
+    for (const operation of queued) operations.put({ ...operation, chapter: { ...operation.chapter, localPath } });
+    return true;
+  });
+}
+
 export async function enqueueProgress(backend: ProgressBackend, intent: ProgressIntent) {
   const libraryId = backend.isDemo ? undefined : Object.prototype.hasOwnProperty.call(intent, "libraryId") ? intent.libraryId : rememberedLibrary(backend.serverBaseUrl)?.marker;
   const storeNames = ["heads", "operations", ...(intent.recoveryKey ? ["recovered"] : [])];
