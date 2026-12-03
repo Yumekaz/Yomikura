@@ -14,6 +14,14 @@ async function choose(page, select, option) {
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
+async function switchLibrary(page, appOrigin, name) {
+  await page.goto(appOrigin + '/settings/connection');
+  await page.locator('div.rounded-xl').filter({ has: page.getByText(name, { exact: true }) })
+    .getByRole('button', { name: 'Switch Server', exact: true }).click();
+  await expect(page.getByText('Connected Successfully', { exact: true })).toBeVisible({ timeout: 45000 });
+  await page.goto(appOrigin + '/browse');
+}
+
 async function pinLocalSearch(page, appOrigin, name) {
   await page.goto(appOrigin + '/browse/0?query=Audit%20story');
   await expect(page.getByRole('link', { name: 'Audit story', exact: true })).toBeVisible({ timeout: 30000 });
@@ -234,10 +242,10 @@ export async function verifyUpdatesPinsPageTools(fixture) {
     } else await page.reload();
     await expect(pins().getByRole('link', { name: /Second library pin/ })).toBeVisible({ timeout: 30000 });
     await expect(pins().getByRole('link', { name: /First library pin/ })).toHaveCount(0);
-    await choose(page, 'Server profile', profile);
+    await switchLibrary(page, appOrigin, profile);
     await expect(pins().getByRole('link', { name: /First library pin/ })).toBeVisible({ timeout: 60000 });
     await expect(pins().getByRole('link', { name: /Second library pin/ })).toHaveCount(0);
-    await choose(page, 'Server profile', 'Other audit library');
+    await switchLibrary(page, appOrigin, 'Other audit library');
     await expect(pins().getByRole('link', { name: /Second library pin/ })).toBeVisible();
     const scopes = (await settings()).savedSearches.map(({ libraryKey }) => libraryKey);
     assert.ok(scopes.every((owner) => owner?.startsWith('library:')) && new Set(scopes).size === 2);
