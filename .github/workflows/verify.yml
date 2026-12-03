@@ -943,7 +943,9 @@ jobs:
 
   rehearsal-release-packages:
     name: Rehearse the Windows and web release gate
-    if: github.event_name == 'workflow_dispatch' && inputs.library_journey == 'reset-navigation'
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.library_journey == 'reset-navigation' &&
+      needs.clean-setup-windows.result == 'success' && needs.candidate-web.result == 'success' }}
     needs: [clean-setup-windows, candidate-web]
     runs-on: ubuntu-24.04
     permissions:
