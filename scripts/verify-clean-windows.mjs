@@ -528,6 +528,15 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'offline-migration-restore') {
+    const { verifyInstalledLibraryReliability } = await import('./fixtures/library-recovery-journey.mjs');
+    report.libraryReliability = await verifyInstalledLibraryReliability({
+      page, appOrigin: desktopOrigin, java: liveJava, javaHome: process.env.JAVA_HOME, jar, source: process.cwd(),
+      evidenceDir: root, closeClient: closeWindow, openClient: async () => { await launch(); return page; },
+    });
+    await closeWindow();
+    return;
+  }
   if (startupJourney) {
     await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
     await closeWindow();

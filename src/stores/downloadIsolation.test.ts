@@ -66,6 +66,36 @@ beforeEach(() => {
 afterEach(async () => { releases.forEach((release) => release()); await store.dispose(); vi.unstubAllGlobals(); });
 
 describe("download backend ownership", () => {
+  it("resumes a browser device copy using its saved page without queueing a server copy", async () => {
+    mocks.native = false;
+    vi.stubGlobal("isSecureContext", true);
+    const owner = identifyLibrary();
+    let interrupt = true;
+    const fetchPage = vi.fn(async (url: string, init?: RequestInit) => {
+      if (interrupt && url === liveUrl(owner, 1)) {
+        return new Promise<Response>((_, reject) => {
+          const abort = () => reject(new DOMException("Interrupted", "AbortError"));
+          if (init?.signal?.aborted) abort();
+          else init?.signal?.addEventListener("abort", abort, { once: true });
+        });
+      }
+      return new Response(url, { headers: { "content-type": "image/png" } });
+    });
+    vi.stubGlobal("fetch", fetchPage);
+    await store.getState().saveChapterToDevice(12, undefined, owner);
+    await vi.waitFor(async () => expect((await cache.getDownloadJobs(owner.serverBaseUrl))[0]?.checkpoint?.pages[0]).toBeDefined());
+    expect(await saved(owner)).toBeNull();
+    await store.dispose();
+    interrupt = false;
+    fetchPage.mockClear();
+    store = createDownloadStore();
+    await store.getState().restoreDownloadJobs();
+    await vi.waitFor(async () => expect(await saved(owner)).toMatchObject({ id: 12, libraryId: marker }));
+    expect(fetchPage.mock.calls.map(([url]) => url)).toEqual([liveUrl(owner, 1)]);
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(mocks.client.mock.results.flatMap(({ value }) => value?.EnqueueChapterDownload?.mock.calls ?? [])).toEqual([]);
+  });
+
   it("repairs only an absent page and preserves the completed copy when a repair runs out of room", async () => {
     const owner = identifyLibrary();
     const neighbor = identifyLibrary(second.serverBaseUrl, "22222222-2222-4222-8222-222222222222");

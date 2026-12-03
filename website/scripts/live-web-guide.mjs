@@ -64,9 +64,11 @@ const log = createWriteStream(path.join(root, "server.log"));
 const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, "bin", process.platform === "win32" ? "java.exe" : "java") : "java";
 const origin = "http://127.0.0.1:4599";
 let child, exit, exited = false, spawnError, browser, page;
+const reliabilityJourney = libraryJourney === "offline-migration-restore";
+let profile;
 function startServer(selectedJar = jar) {
 exited = false; spawnError = undefined;
-child = spawn(java, ["-Xmx512m", "-XX:ActiveProcessorCount=2", `-Dsuwayomi.tachidesk.config.server.rootDir=${root}`, "-Dsuwayomi.tachidesk.config.server.port=4599", "-Dsuwayomi.tachidesk.config.server.ip=127.0.0.1", "-Dsuwayomi.tachidesk.config.server.webUIFlavor=CUSTOM", "-Dsuwayomi.tachidesk.config.server.webUIEnabled=true", "-Dsuwayomi.tachidesk.config.server.initialOpenInBrowserEnabled=false", "-Dsuwayomi.tachidesk.config.server.kcefEnabled=false", "-jar", selectedJar], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+child = spawn(java, ["-Xmx512m", "-XX:ActiveProcessorCount=2", ...(reliabilityJourney ? [`-Dyomikura.fixture.origin=${origin}`] : []), `-Dsuwayomi.tachidesk.config.server.rootDir=${root}`, "-Dsuwayomi.tachidesk.config.server.port=4599", "-Dsuwayomi.tachidesk.config.server.ip=127.0.0.1", "-Dsuwayomi.tachidesk.config.server.webUIFlavor=CUSTOM", "-Dsuwayomi.tachidesk.config.server.webUIEnabled=true", "-Dsuwayomi.tachidesk.config.server.initialOpenInBrowserEnabled=false", "-Dsuwayomi.tachidesk.config.server.kcefEnabled=false", "-jar", selectedJar], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
 child.stdout.pipe(log, { end: false }); child.stderr.pipe(log, { end: false });
 exit = new Promise((resolve) => child.once("exit", () => { exited = true; resolve(); }));
 child.once("error", (error) => { spawnError = error; });
@@ -88,10 +90,20 @@ async function stopServer(requireGraceful = false) {
   if (!graceful) { child.kill("SIGKILL"); await exit; }
   assert.ok(graceful || !requireGraceful, "Server did not stop gracefully; restart preservation is not proven");
 }
+const viewportOptions = { viewport: { width: 1440, height: 980 }, reducedMotion: "reduce" };
+async function openPersistentReader() {
+  profile ??= await mkdtemp(path.join(process.env.RUNNER_TEMP, "yomikura-offline-browser-"));
+  browser = await chromium.launchPersistentContext(profile, viewportOptions);
+  page = browser.pages()[0] ?? await browser.newPage();
+  return page;
+}
 async function openReader(libraryExists = false) {
-  browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1440, height: 980 }, reducedMotion: "reduce" });
-  page = await context.newPage();
+  if (reliabilityJourney) await openPersistentReader();
+  else {
+    browser = await chromium.launch();
+    const context = await browser.newContext(viewportOptions);
+    page = await context.newPage();
+  }
   await page.goto(origin + "/setup");
   await expect(page.getByRole("heading", { name: "Your browser. Your reading room.", exact: true })).toBeVisible({ timeout: 30000 });
   await page.getByLabel("Your Suwayomi address", { exact: true }).fill(origin);
@@ -104,7 +116,7 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
@@ -142,6 +154,13 @@ try {
         page, appOrigin: origin, backend: origin, desktop: false, jar,
         javaHome: process.env.JAVA_HOME, source: build.source, rootDir: root, evidenceDir: root,
       });
+    } else if (reliabilityJourney) {
+      const { verifyLibraryReliability } = await import("../../scripts/fixtures/library-recovery-journey.mjs");
+      result.libraryReliability = (await verifyLibraryReliability({ page, backend: origin, appOrigin: origin, rootDir: root,
+        desktop: false, jar, javaHome: process.env.JAVA_HOME, source: build.source, evidenceDir: root,
+        closeClient: async () => { await browser?.close(); browser = undefined; }, openClient: openPersistentReader,
+        stopBackend: () => stopServer(true),
+      })).evidence;
     } else if (libraryJourney === "reading-care") {
       const { verifyReadingCare } = await import("../../scripts/fixtures/reading-care-journey.mjs");
       result.readingCare = await verifyReadingCare({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false,
