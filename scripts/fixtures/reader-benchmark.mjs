@@ -144,19 +144,25 @@ export async function benchmarkReading({ page, appOrigin, prepareStart, samplePr
   const elapsedMs = Math.round(performance.now() - started);
   const pageTurnP95Ms = percentile(turns, 0.95);
   const retainedJsGrowthBytes = Math.max(0, samples.at(-1).jsHeapBytes - samples[0].jsHeapBytes);
+  const appResidentPeakBytes = Math.max(...samples.map(({ appResidentBytes }) => appResidentBytes));
+  const serverResidentPeakBytes = Math.max(...samples.map(({ serverResidentBytes }) => serverResidentBytes));
   const peakResidentBytes = Math.max(...samples.map(({ appResidentBytes, serverResidentBytes }) => appResidentBytes + serverResidentBytes));
+  const finalQuarterAppGrowthBytes = Math.max(0, samples.at(-2).appResidentBytes - samples.at(-3).appResidentBytes);
   const measurements = { inventory, startupMs, librarySearchMs, elapsedMs, decodedPageVisits: firstPages.length + turns.length,
     firstPageMs: firstPages[0], chapterOpenP95Ms: percentile(firstPages, 0.95), pageTurnP95Ms, retainedJsGrowthBytes,
-    peakResidentBytes, samples };
+    appResidentPeakBytes, serverResidentPeakBytes, peakResidentBytes, finalQuarterAppGrowthBytes, samples };
   console.log('Reader performance ' + JSON.stringify(measurements));
 
-  // Hosted runner ceilings catch large regressions. Raw timings also let us compare later runs.
-  assert.ok(startupMs <= 45000, 'Open a populated library within the startup ceiling');
-  assert.ok(librarySearchMs <= 4000, 'Show a filtered library within the search ceiling');
-  assert.ok(measurements.chapterOpenP95Ms <= 10000, 'Decode the first page within the chapter-opening ceiling');
-  assert.ok(pageTurnP95Ms <= 3000, 'Keep 95% of page turns within the interaction ceiling');
+  // Keep the reading workload's client and Java ceilings separate. The
+  // installer smoke test retains its separate startup working-set budget.
+  assert.ok(startupMs <= 35000, 'Open a populated library within the startup ceiling');
+  assert.ok(librarySearchMs <= 3000, 'Show a filtered library within the search ceiling');
+  assert.ok(measurements.chapterOpenP95Ms <= 5000, 'Decode the first page within the chapter-opening ceiling');
+  assert.ok(pageTurnP95Ms <= 1200, 'Keep 95% of page turns within the interaction ceiling');
   assert.ok(retainedJsGrowthBytes <= 64 * mib, 'Bound retained renderer heap after repeated chapters');
-  assert.ok(peakResidentBytes <= 1536 * mib, 'Stay below the Windows smoke working-set ceiling in this reading fixture');
+  assert.ok(appResidentPeakBytes <= 1280 * mib, 'Bound the reader and its browser processes during the full reading workload');
+  assert.ok(serverResidentPeakBytes <= 768 * mib, 'Bound the Suwayomi working set separately');
+  assert.ok(finalQuarterAppGrowthBytes <= 128 * mib, 'Keep late-session working-set growth within the reading ceiling');
   return { page, measurements };
 }
 

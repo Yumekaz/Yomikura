@@ -175,6 +175,23 @@ test("border cropping detects the actual blank strips and zoom/pan preserves nav
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x - 80, y - 70, { steps: 8 }); await page.mouse.up();
   await expect(page).toHaveURL(/\/reader\/12$/); await page.getByRole("button", { name: "Fit page", exact: true }).click(); await expect(images(page)).toHaveAttribute("data-image-zoom", "1.00");
 });
+
+test("a displayed cross-origin page can be cropped when the anonymous image retry fails", async ({ page }) => {
+  await fixture(page, { crop: true, count: 1 });
+  let analysisRequest = false;
+  await page.route("**/api/v1/manga/*/chapter/*/page/*", async (route) => {
+    const request = route.request();
+    const headers = await request.allHeaders();
+    if (request.resourceType() === "image" && headers.origin) return route.abort("failed");
+    if (request.resourceType() === "fetch" && headers["cache-control"] === "no-cache") analysisRequest = true;
+    await route.fallback();
+  });
+  await page.goto("/reader/12");
+  const pageImage = images(page).getByRole("img", { name: "Page 1", exact: true });
+  await expect(pageImage).toHaveCSS("opacity", "1");
+  await expect(images(page)).toHaveAttribute("data-border-crop", "checked");
+  expect(analysisRequest).toBe(true);
+});
 test("fullscreen can be entered and is restored when leaving the reader", async ({ page }) => {
   await fixture(page); await page.goto("/reader/12"); await page.getByRole("button", { name: "Enter fullscreen", exact: true }).click();
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);

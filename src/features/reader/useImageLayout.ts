@@ -1,19 +1,9 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { FitMode } from "../../stores/useSettingsStore";
 import { scrollsPagedImage, type ReaderExperience } from "../../stores/readerExperience";
-import { blankBorderBounds, clampPan, fullImageBounds, imageFrame, splitImageBounds, type CropBounds } from "./imageGeometry";
+import { clampPan, fullImageBounds, imageFrame, splitImageBounds, type CropBounds } from "./imageGeometry";
 import { ReaderZoomContext } from "./useReaderZoom";
 const cropCache = new Map<string, CropBounds>();
-function findImageBorders(image: HTMLImageElement): CropBounds {
-  const scale = Math.min(1, 256 / Math.max(image.naturalWidth, image.naturalHeight));
-  const canvas = document.createElement("canvas"); canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-  try {
-    const context = canvas.getContext("2d", { willReadFrequently: true }); if (!context) throw new Error("Image analysis is unavailable");
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const bounds = blankBorderBounds(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
-    return { x: bounds.x / canvas.width * image.naturalWidth, y: bounds.y / canvas.height * image.naturalHeight, width: bounds.width / canvas.width * image.naturalWidth, height: bounds.height / canvas.height * image.naturalHeight };
-  } finally { canvas.width = 0; canvas.height = 0; }
-}
 export function useImageLayout({ url, container, image, mode, fit, crop, preferences, half, rtl }: { url: string; container: RefObject<HTMLDivElement>; image: RefObject<HTMLImageElement>; mode: "webtoon" | "single"; fit: FitMode; crop: boolean; preferences: ReaderExperience; half?: 0 | 1; rtl: boolean }) {
   const [naturalRecord, setNatural] = useState<{ url: string; width: number; height: number }>();
   const natural = naturalRecord?.url === url ? naturalRecord : undefined;
@@ -38,22 +28,15 @@ export function useImageLayout({ url, container, image, mode, fit, crop, prefere
   useEffect(() => {
     if (!crop || !natural) { setBounds(undefined); setCropState("off"); return; }
     const known = cropCache.get(url); if (known) { setBounds({ url, value: known }); setCropState("checked"); return; }
-    let active = true; let copy: HTMLImageElement | undefined;
-    const apply = (source: HTMLImageElement) => {
-      const found = findImageBorders(source);
-      if (!active) return;
+    const source = image.current;
+    if (!source) return;
+    const request = new AbortController();
+    void import("./imageBorderAnalysis").then(({ inspectImageBorders }) => inspectImageBorders(source, request.signal)).then((found) => {
+      if (request.signal.aborted) return;
       cropCache.set(url, found); if (cropCache.size > 100) cropCache.delete(cropCache.keys().next().value!);
       setBounds({ url, value: found }); setCropState("checked");
-    };
-    try { if (image.current) apply(image.current); }
-    catch {
-      // Retry just the analysis with CORS. The successfully displayed image is
-      // never replaced by a failed request from a source that blocks access.
-      copy = new Image(); copy.crossOrigin = "anonymous";
-      copy.onload = () => { try { apply(copy!); } catch { if (active) setCropState("unavailable"); } };
-      copy.onerror = () => { if (active) setCropState("unavailable"); }; copy.src = url;
-    }
-    return () => { active = false; if (copy) { copy.onload = null; copy.onerror = null; } };
+    }).catch(() => { if (!request.signal.aborted) setCropState("unavailable"); });
+    return () => request.abort();
   }, [crop, natural, url, image]);
   const layout = useMemo(() => {
     if (!natural) return;

@@ -586,7 +586,6 @@ async function verifyInstalledJourney() {
       await closeWindow();
       const started = performance.now();
       await launch();
-      await expect.poll(currentServer, { timeout: 60000 }).toBe(origin);
       return { page, started };
     }, sampleProcesses: async () => {
       const result = await ps(String.raw`
@@ -612,7 +611,7 @@ async function verifyInstalledJourney() {
     report.readingPerformance = reading.measurements;
     report.readerDisplay = await verifyReaderDisplay({ ...fixture, page, benchmark });
     console.log('Reader display ' + JSON.stringify(report.readerDisplay));
-    report.aboutHelp = await verifyAboutHelp({ ...fixture, page });
+    report.aboutHelp = await verifyAboutHelp({ ...fixture, page, backend: await currentServer() });
     await closeWindow();
     return;
   }
