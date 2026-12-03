@@ -1,14 +1,22 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FolderOpen, Upload, Loader2 } from "lucide-react";
 import { createGraphqlClient } from "../../api/graphql/client";
-import { useSettingsStore, isTauri } from "../../stores/useSettingsStore";
-import { progressBackend } from "../../api/suwayomi/backendIdentity";
+import { isTauri } from "../../stores/useSettingsStore";
+import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
+import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { validateImportSelection } from "./importValidation";
 
 export function LocalImportSection() {
-  const { serverBaseUrl, mockMode } = useSettingsStore();
-  const backend = useMemo(() => progressBackend(serverBaseUrl, mockMode), [serverBaseUrl, mockMode]);
+  const backend = useProgressBackend();
+  return backend ? <LocalImport backend={backend} /> : <section className="yomi-surface p-6">
+    <h2 className="text-lg font-semibold text-white">Local archive import</h2>
+    <p className="mt-2 text-sm text-slate-400">Connect your library to import archives.</p>
+  </section>;
+}
+
+function LocalImport({ backend }: { backend: ProgressBackend }) {
+  const mockMode = backend.isDemo;
   const current = useRef(backend.key); current.current = backend.key;
   const [mangaTitle, setMangaTitle] = useState(""); const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [status, setStatus] = useState<"idle" | "importing" | "success" | "error">("idle"); const [message, setMessage] = useState("");

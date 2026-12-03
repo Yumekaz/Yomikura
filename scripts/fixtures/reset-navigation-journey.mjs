@@ -34,6 +34,7 @@ export async function verifyCompactNavigation({ page, appOrigin, desktop }) {
     await menu.getByRole("link", { name: "History", exact: true }).press("Enter");
     await expect(page).toHaveURL(/\/history$/);
     await expect(menu).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: /^(History|No reading history yet)$/ }).first()).toBeVisible();
     await more.press("Enter");
     await expect(menu.getByRole("link", { name: "History", exact: true })).toHaveAttribute("aria-current", "page");
     await page.keyboard.press("Escape");
@@ -75,14 +76,28 @@ async function confirmReset(page, action, confirmations) {
 
 const wipeConfirmations = [["Wipe Yomikura-managed data?", "Continue"], ["Wipe and restart?", "Wipe and restart"]];
 
+export async function connectedFixtureAddress(page) {
+  let address;
+  await expect.poll(async () => {
+    const current = await settings(page);
+    if (current?.connectionStatus !== "connected") return false;
+    try {
+      await fixtureGraphql(current.serverBaseUrl, "{aboutServer{version}}");
+      address = current.serverBaseUrl;
+      return true;
+    } catch {
+      return false;
+    }
+  }, { timeout: 60000 }).toBe(true);
+  return address;
+}
+
 async function reconnect({ page, appOrigin, desktop, backend }) {
   if (desktop) {
     const setup = page.getByRole("button", { name: "Set up my library", exact: true });
     await setup.click({ timeout: 30000 });
     await expect(page.getByRole("link", { name: title, exact: true }).first()).toBeVisible({ timeout: 90000 });
-    const address = (await settings(page)).serverBaseUrl;
-    await expect.poll(() => fixtureGraphql(address, "{aboutServer{version}}").then(() => true).catch(() => false)).toBe(true);
-    return address;
+    return connectedFixtureAddress(page);
   }
   await expect(page).toHaveURL(/\/setup$/);
   await page.getByLabel("Your Suwayomi address", { exact: true }).fill(backend);

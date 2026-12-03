@@ -566,11 +566,11 @@ async function verifyInstalledJourney() {
     return;
   }
   if (libraryJourney === 'reset-navigation') {
-    const { verifyCompactNavigation, verifyPreservingResets, verifyNativeWipe } = await import('./fixtures/reset-navigation-journey.mjs');
+    const { connectedFixtureAddress, verifyCompactNavigation, verifyPreservingResets, verifyNativeWipe } = await import('./fixtures/reset-navigation-journey.mjs');
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
     report.compactNavigation = await verifyCompactNavigation(fixture);
     console.log('Compact navigation ' + JSON.stringify(report.compactNavigation));
-    const saved = await verifyPreservingResets({ ...fixture, backend: await currentServer() });
+    const saved = await verifyPreservingResets({ ...fixture, backend: await connectedFixtureAddress(page) });
     report.preservingResets = saved.evidence;
     console.log('Preserving resets ' + JSON.stringify(report.preservingResets));
     const config = path.join(process.env.APPDATA, 'app.yomikura');
