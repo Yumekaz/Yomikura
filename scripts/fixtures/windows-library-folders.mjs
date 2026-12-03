@@ -66,7 +66,8 @@ export async function verifyInstalledLibraryFolders({ page, appOrigin, backend, 
   for (const [index, name] of ['paper-garden-page', 'moonlit-courier-page', 'paper-garden-page'].entries()) {
     await writeFile(path.join(pages, `00${index + 1}.webp`), await readFile(path.join(source, 'public/demo', name + '.webp')), { flag: 'wx' });
   }
-  const bookId = await openLocalTitle(page, appOrigin, title);
+  const bookId = Number(await openLocalTitle(page, appOrigin, title));
+  assert.ok(Number.isSafeInteger(bookId) && bookId > 0);
   await page.getByRole('button', { name: 'Add to Library', exact: true }).click();
   await page.getByRole('button', { name: 'Save to library', exact: true }).click();
   await page.getByRole('button', { name: 'Save Chapter 1 for offline reading', exact: true }).click();
