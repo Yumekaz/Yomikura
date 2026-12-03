@@ -9,7 +9,10 @@ pub(crate) struct StagedCopy(PathBuf);
 impl StagedCopy {
     pub(crate) fn create(folder: &Path) -> io::Result<(Self, File)> {
         let path = folder.join(format!(".yomikura-copy-{}.pending", uuid::Uuid::new_v4()));
-        let file = OpenOptions::new().write(true).create_new(true).open(&path)?;
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
         Ok((Self(path), file))
     }
 

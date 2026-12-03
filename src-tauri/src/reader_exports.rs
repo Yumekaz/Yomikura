@@ -233,9 +233,8 @@ fn write_export(
             .map_err(|error| error.to_string())?
             .sync_all()
             .map_err(|error| error.to_string())?;
-        let mut verified =
-            zip::ZipArchive::new(staged.open().map_err(|error| error.to_string())?)
-                .map_err(|error| error.to_string())?;
+        let mut verified = zip::ZipArchive::new(staged.open().map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
         if verified.len() != pages.len() {
             return Err("The exported archive could not be verified.".into());
         }
@@ -253,8 +252,8 @@ fn write_export(
         saved.push(path.to_string_lossy().into_owned());
     } else {
         for page in pages {
-            let staged = StagedCopy::from_bytes(&folder, &page.bytes)
-                .map_err(|error| error.to_string())?;
+            let staged =
+                StagedCopy::from_bytes(&folder, &page.bytes).map_err(|error| error.to_string())?;
             let path = publish_export(&folder, &page.name, &staged)?;
             saved.push(path.to_string_lossy().into_owned());
         }
