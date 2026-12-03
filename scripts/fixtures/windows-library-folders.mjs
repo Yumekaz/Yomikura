@@ -66,7 +66,8 @@ export async function verifyInstalledLibraryFolders({ page, appOrigin, backend, 
   for (const [index, name] of ['paper-garden-page', 'moonlit-courier-page', 'paper-garden-page'].entries()) {
     await writeFile(path.join(pages, `00${index + 1}.webp`), await readFile(path.join(source, 'public/demo', name + '.webp')), { flag: 'wx' });
   }
-  const bookId = Number(await openLocalTitle(page, appOrigin, title));
+  const bookUrl = new URL(await openLocalTitle(page, appOrigin, title));
+  const bookId = Number(bookUrl.pathname.split('/').at(-1));
   assert.ok(Number.isSafeInteger(bookId) && bookId > 0);
   await page.getByRole('button', { name: 'Add to Library', exact: true }).click();
   await page.getByRole('button', { name: 'Save to library', exact: true }).click();
@@ -84,7 +85,7 @@ export async function verifyInstalledLibraryFolders({ page, appOrigin, backend, 
     await expect.poll(async () => (await current()).connectionStatus, { timeout: 90000 }).toBe('connected');
     const active = await current();
     assert.equal(path.normalize(active.serverDataPath), path.normalize(serverData));
-    await page.goto(appOrigin + `/manga/${bookId}`);
+    await page.goto(bookUrl.href);
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Remove offline download of Chapter 1', exact: true })).toBeVisible();
     const restored = await fixtureChapter(active.serverBaseUrl, chapter.id);
