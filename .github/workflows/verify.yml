@@ -55,7 +55,7 @@ on:
       library_journey:
         description: Verify a library or reader workflow on packages from clean_windows_run
         type: choice
-        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel, offline-migration-restore]
+        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel, offline-migration-restore, library-search-reader]
         default: 'off'
       patched_runtime_run:
         description: Verify using a previously tested Suwayomi patch artifact from this workflow
@@ -783,7 +783,7 @@ jobs:
           retention-days: 14
 
   candidate-web:
-    name: Candidate self-hosted web package
+    name: ${{ matrix.engine == 'chromium' && 'Candidate self-hosted web package' || format('Candidate self-hosted web package ({0})', matrix.engine) }}
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
       (!contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue","retention-and-progress"]'), inputs.library_journey) ||
@@ -793,6 +793,10 @@ jobs:
       (needs.desktop-installer-windows.result == 'success' || (inputs.clean_windows_run && (inputs.mihon_migration == 'verify' || (inputs.library_journey && inputs.library_journey != 'off')))) &&
       (inputs.mihon_migration != 'verify' || inputs.mihon_fixture_run || needs.mihon-backup.result == 'success') }}
     needs: [desktop-installer-windows, mihon-backup, patched-suwayomi]
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: ${{ fromJSON(inputs.library_journey == 'library-search-reader' && '["chromium","firefox","webkit"]' || '["chromium"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -821,7 +825,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install the test browser
+        run: pnpm exec playwright install --with-deps ${{ matrix.engine }}
       - uses: actions/download-artifact@v4
         if: ${{ !inputs.clean_windows_run }}
         with:
@@ -877,6 +882,7 @@ jobs:
       - name: Exercise the extracted candidate on real Suwayomi
         env:
           YOMIKURA_CANDIDATE_WEB: '1'
+          YOMIKURA_TEST_BROWSER: ${{ matrix.engine }}
           YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && format('{0}/mihon-backup', runner.temp) || '' }}
           YOMIKURA_LIBRARY_JOURNEY: ${{ inputs.library_journey || 'off' }}
         run: node website/scripts/live-web-guide.mjs
@@ -884,7 +890,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: candidate-web-evidence
+          name: ${{ matrix.engine == 'chromium' && 'candidate-web-evidence' || format('candidate-web-evidence-{0}', matrix.engine) }}
           path: |
             .cache/candidate-web/*.zip
             .cache/candidate-web/*.sha256

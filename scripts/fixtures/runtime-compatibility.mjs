@@ -20,10 +20,10 @@ export const stockRuntime = {
   sha256: 'dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217',
 };
 
-export async function fixtureGraphql(base, query, variables) {
+export async function fixtureGraphql(base, query, variables, timeoutMs = 10000) {
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
   const response = await fetch(base + '/api/graphql', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10000),
+    method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs),
     body: JSON.stringify({ query, variables }),
   });
   const payload = await response.json();

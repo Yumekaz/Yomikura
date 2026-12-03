@@ -17,7 +17,10 @@ const libraryJourney = candidate ? process.env.YOMIKURA_LIBRARY_JOURNEY : undefi
 if (candidate) assert.equal(process.env.GITHUB_ACTIONS, 'true');
 const build = JSON.parse(await readFile(path.join(checkoutRoot, candidate ? '.cache/candidate-web/build.json' : '.cache/public-site-current-build.json'), 'utf8'));
 const require = createRequire(path.join(build.source, "package.json"));
-const { chromium, expect } = require("@playwright/test");
+const { chromium, firefox, webkit, expect } = require("@playwright/test");
+const engine = process.env.YOMIKURA_TEST_BROWSER ?? "chromium";
+const browserType = { chromium, firefox, webkit }[engine];
+assert.ok(browserType, "Choose Chromium, Firefox or WebKit.");
 const startsPatched = ['patched-chapter-metadata', 'patched-local-covers'].includes(libraryJourney);
 const patched = (startsPatched || ['runtime-transition', 'runtime-direct', 'runtime-compatibility'].includes(libraryJourney))
   ? await patchedSuwayomi() : undefined;
@@ -65,6 +68,7 @@ const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, "bin", pro
 const origin = "http://127.0.0.1:4599";
 let child, exit, exited = false, spawnError, browser, page;
 const reliabilityJourney = libraryJourney === "offline-migration-restore";
+const searchReaderJourney = libraryJourney === "library-search-reader";
 let profile;
 function startServer(selectedJar = jar) {
 exited = false; spawnError = undefined;
@@ -93,12 +97,12 @@ async function stopServer(requireGraceful = false) {
 const viewportOptions = { viewport: { width: 1440, height: 980 }, reducedMotion: "reduce" };
 async function openPersistentReader() {
   profile ??= await mkdtemp(path.join(process.env.RUNNER_TEMP, "yomikura-offline-browser-"));
-  browser = await chromium.launchPersistentContext(profile, viewportOptions);
+  browser = await browserType.launchPersistentContext(profile, viewportOptions);
   page = browser.pages()[0] ?? await browser.newPage();
   return page;
 }
 async function openReader(libraryExists = false) {
-  if (reliabilityJourney) await openPersistentReader();
+  if (reliabilityJourney || searchReaderJourney) await openPersistentReader();
   else {
     browser = await chromium.launch();
     const context = await browser.newContext(viewportOptions);
@@ -109,14 +113,14 @@ async function openReader(libraryExists = false) {
   await page.getByLabel("Your Suwayomi address", { exact: true }).fill(origin);
   await page.getByRole("button", { name: "Connect my library", exact: true }).click();
   await expect(page.getByText(libraryExists ? "Your current library is connected." : "Your library is connected. Next, choose your sources below.", { exact: true })).toBeVisible({ timeout: 30000 });
-  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 45000 }).toBe(true);
   await expect(page.getByText(/An app update is ready/)).toHaveCount(0);
 }
 try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore", "library-search-reader"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
@@ -154,6 +158,20 @@ try {
         page, appOrigin: origin, backend: origin, desktop: false, jar,
         javaHome: process.env.JAVA_HOME, source: build.source, rootDir: root, evidenceDir: root,
       });
+    } else if (searchReaderJourney) {
+      const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };
+      result.browser = engine;
+      result.userAgent = await page.evaluate(() => navigator.userAgent);
+      if (engine === "chromium") {
+        const { verifyLibraryMetadata, verifyReaderRecovery } = await import("../../scripts/fixtures/search-and-reader-journey.mjs");
+        result.libraryMetadata = await verifyLibraryMetadata(fixture);
+        result.readerRecovery = await verifyReaderRecovery(fixture);
+      }
+      const { verifyDeviceSaveAfterRestart } = await import("../../scripts/fixtures/library-recovery-journey.mjs");
+      result.offlineReading = (await verifyDeviceSaveAfterRestart({ ...fixture,
+        closeClient: async () => { await browser?.close(); browser = undefined; },
+        openClient: openPersistentReader, stopBackend: () => stopServer(true),
+      })).evidence;
     } else if (reliabilityJourney) {
       const { verifyLibraryReliability } = await import("../../scripts/fixtures/library-recovery-journey.mjs");
       result.libraryReliability = (await verifyLibraryReliability({ page, backend: origin, appOrigin: origin, rootDir: root,

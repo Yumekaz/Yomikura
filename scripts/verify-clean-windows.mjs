@@ -542,6 +542,14 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'library-search-reader') {
+    const { verifyLibraryMetadata, verifyReaderRecovery } = await import('./fixtures/search-and-reader-journey.mjs');
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd() };
+    report.libraryMetadata = await verifyLibraryMetadata(fixture);
+    report.readerRecovery = await verifyReaderRecovery(fixture);
+    await closeWindow();
+    return;
+  }
   if (startupJourney) {
     await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
     await closeWindow();

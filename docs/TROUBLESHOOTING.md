@@ -26,7 +26,7 @@ Retry once. If the source reports a certificate, timeout, rate-limit, Cloudflare
 
 ## Downloads are incomplete
 
-On Desktop, Yomikura saves a verified local copy for offline reading. On the website, the same button queues the chapter in Suwayomi because a browser cannot safely cache pages from every remote server. Watch progress in Downloads and keep the server running while reading server-managed downloads.
+On Desktop, Yomikura saves a verified local copy for offline reading. In a supported browser on HTTPS or localhost, use **Save on this device** beside a chapter. Save and open offline copies in the same browser profile and at the same Yomikura address. Clearing site data removes the browser copies. **Download on server** queues a Suwayomi copy, which needs a running server to read. Check both queues in Downloads.
 
 Cancel the failed item, retry it once, and confirm that there is enough free disk space. Yomikura should not treat a partial cache as a completed chapter. If the same chapter repeatedly fails, preserve the logs and report the title, source, chapter, and error.
 
