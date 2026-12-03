@@ -24,6 +24,7 @@ import { LibraryCover } from "../../components/library/LibraryCover";
 import { isProtectedLibraryImage, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
 import { isMetadataSnapshot, metadataScope } from "../../api/suwayomi/libraryMetadata";
 import { BookBackLink } from "../../app/BookNavigation";
+import { metadataSearchLink } from "../library/libraryMetadataSearch";
 import { useCustomCover } from "../../hooks/useCustomCover";
 
 const CoverActions = lazy(() => import("./CoverActions"));
@@ -105,6 +106,7 @@ export default function MangaDetailPage() {
         artist: null,
         status: "UNKNOWN",
         source: { name: "Saved on this device" },
+        sourceId: undefined,
         genre: [],
         description: "Viewing in offline mode. Only cached chapters are available.",
         categories: { nodes: [] },
@@ -281,16 +283,17 @@ export default function MangaDetailPage() {
               </h1>
 
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-medium text-slate-300">
-                {manga.author && <span>{manga.author}</span>}
-                {manga.artist && manga.artist.trim().toLocaleLowerCase() !== manga.author?.trim().toLocaleLowerCase() && <span>Art: {manga.artist}</span>}
+                {manga.author && <Link className="yomi-text-link" to={metadataSearchLink("creator", manga.author)}>{manga.author}</Link>}
+                {manga.artist && manga.artist.trim().toLocaleLowerCase() !== manga.author?.trim().toLocaleLowerCase() &&
+                  <Link className="yomi-text-link" to={metadataSearchLink("creator", manga.artist)}>Art: {manga.artist}</Link>}
                 {manga.status && manga.status !== "UNKNOWN" && (
                   <span className="rounded bg-white/10 px-2 py-0.5 text-xs text-slate-200">
                     {manga.status.replace(/_/g, " ")}
                   </span>
                 )}
-                {manga.source?.name && (
-                  <span className="text-yomi-jade/80">{manga.source.name}</span>
-                )}
+                {manga.source?.name && (manga.sourceId != null
+                  ? <Link className="yomi-text-link" to={metadataSearchLink("source", String(manga.sourceId))}>{manga.source.name}</Link>
+                  : <span>{manga.source.name}</span>)}
               </div>
 
               {/* Action Buttons */}
@@ -347,12 +350,13 @@ export default function MangaDetailPage() {
               {manga.genre && manga.genre.length > 0 && (
                 <div className="mt-6 flex flex-wrap gap-2">
                   {manga.genre.map((g) => (
-                    <span
+                    <Link
                       key={g}
+                      to={metadataSearchLink("genre", g)}
                       className="rounded-full border border-white/5 bg-ink-850 px-3 py-1.5 text-xs text-slate-300 hover:border-white/10 hover:text-white transition duration-200"
                     >
                       {g}
-                    </span>
+                    </Link>
                   ))}
                 </div>
               )}

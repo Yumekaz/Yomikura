@@ -1004,7 +1004,7 @@ export type GetLibraryQueryVariables = Exact<{
 }>;
 
 
-export type GetLibraryQuery = { mangas: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, title: string, thumbnailUrl: string | null, unreadCount: number, downloadCount: number, status: MangaStatus, inLibraryAt: unknown, sourceId: unknown, chapters: { totalCount: number }, latestReadChapter: { lastReadAt: unknown } | null, latestFetchedChapter: { fetchedAt: unknown } | null, latestUploadedChapter: { uploadDate: unknown } | null, lastReadChapter: { id: number } | null, categories: { nodes: Array<{ id: number }> } }> } };
+export type GetLibraryQuery = { mangas: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, title: string, author: string | null, artist: string | null, genre: Array<string>, thumbnailUrl: string | null, unreadCount: number, downloadCount: number, status: MangaStatus, inLibraryAt: unknown, sourceId: unknown, source: { name: string } | null, trackRecords: { totalCount: number }, chapters: { totalCount: number }, latestReadChapter: { lastReadAt: unknown } | null, latestFetchedChapter: { fetchedAt: unknown } | null, latestUploadedChapter: { uploadDate: unknown } | null, lastReadChapter: { id: number } | null, categories: { nodes: Array<{ id: number }> } }> } };
 
 export type GetBookmarkedLibraryChaptersQueryVariables = Exact<{
   after?: unknown;
@@ -1075,7 +1075,7 @@ export type GetMangaDetailsQueryVariables = Exact<{
 }>;
 
 
-export type GetMangaDetailsQuery = { manga: { id: number, initialized: boolean, title: string, author: string | null, artist: string | null, description: string | null, thumbnailUrl: string | null, status: MangaStatus, genre: Array<string>, inLibrary: boolean, realUrl: string | null, categories: { nodes: Array<{ id: number }> }, source: { name: string } | null, chapters: { nodes: Array<{ id: number, name: string, chapterNumber: number, sourceOrder: number, isRead: boolean, isBookmarked: boolean, isDownloaded: boolean, lastPageRead: number, pageCount: number, uploadDate: unknown, scanlator: string | null }> } } };
+export type GetMangaDetailsQuery = { manga: { id: number, initialized: boolean, title: string, author: string | null, artist: string | null, description: string | null, thumbnailUrl: string | null, status: MangaStatus, genre: Array<string>, inLibrary: boolean, realUrl: string | null, sourceId: unknown, categories: { nodes: Array<{ id: number }> }, source: { name: string } | null, chapters: { nodes: Array<{ id: number, name: string, chapterNumber: number, sourceOrder: number, isRead: boolean, isBookmarked: boolean, isDownloaded: boolean, lastPageRead: number, pageCount: number, uploadDate: unknown, scanlator: string | null }> } } };
 
 export type GetMangaNotesQueryVariables = Exact<{
   id: number;
@@ -1908,7 +1908,12 @@ export const GetCategoriesDocument = gql`
     `;
 export const GetLibraryDocument = gql`
     query GetLibrary($filter: MangaFilterInput, $first: Int, $after: Cursor) {
-  mangas(filter: $filter, first: $first, after: $after) {
+  mangas(
+    filter: $filter
+    first: $first
+    after: $after
+    order: [{by: ID, byType: ASC}]
+  ) {
     totalCount
     pageInfo {
       hasNextPage
@@ -1917,12 +1922,21 @@ export const GetLibraryDocument = gql`
     nodes {
       id
       title
+      author
+      artist
+      genre
       thumbnailUrl
       unreadCount
       downloadCount
       status
       inLibraryAt
       sourceId
+      source {
+        name
+      }
+      trackRecords {
+        totalCount
+      }
       chapters {
         totalCount
       }
@@ -2116,6 +2130,7 @@ export const GetMangaDetailsDocument = gql`
     genre
     inLibrary
     realUrl
+    sourceId
     categories {
       nodes {
         id

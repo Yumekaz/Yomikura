@@ -54,6 +54,7 @@ const mockImpl: any = {
             unreadCount: 1,
             downloadCount: 0,
             sourceId: "mock-source", status: "COMPLETED", chapters: { totalCount: 1 }, inLibraryAt: "1780272000000",
+            author: "Yomikura", artist: "Yomikura", genre: ["Demo", "Fantasy", "Indie"], source: { name: "Yomikura Playground" }, trackRecords: { totalCount: 0 },
             lastReadChapter: null,
             categories: { nodes: demoCategoryNodes(10001) },
           },
@@ -64,6 +65,7 @@ const mockImpl: any = {
             unreadCount: 1,
             downloadCount: 0,
             sourceId: "mock-source", status: "COMPLETED", chapters: { totalCount: 2 }, inLibraryAt: "1780272000001",
+            author: "Yomikura", artist: "Yomikura", genre: ["Demo", "Fantasy", "Indie"], source: { name: "Yomikura Playground" }, trackRecords: { totalCount: 0 },
             lastReadChapter: { id: 20002 },
             categories: { nodes: demoCategoryNodes(10002) },
           },
@@ -98,6 +100,7 @@ const mockImpl: any = {
         inLibrary: demoMembership.get(id) ?? true,
         categories: { nodes: demoCategoryNodes(id), edges: demoCategoryNodes(id).map((node) => ({ node })) },
         source: { name: "Yomikura Playground" },
+        sourceId: "mock-source",
         chapters: {
           edges: [
             {

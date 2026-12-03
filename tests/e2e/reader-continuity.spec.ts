@@ -16,7 +16,7 @@ async function chooseMode(page: Page, mode: string) {
 }
 const picture = (chapter: number, index: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="${height}"><rect width="600" height="${height}" fill="${chapter === 12 ? "#264653" : "#563d55"}"/><text x="35" y="100" font-size="30" fill="white">Chapter ${chapter} / Page ${index + 1}</text></svg>`;
 
-async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean; chapterSource?: boolean } = {}) {
+async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; nextGate?: Promise<void>; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean; chapterSource?: boolean } = {}) {
   const records = new Map([
     [12, { name: "First chapter", number: 1, heights: options.single ? [400] : [400, 900, 700, 500], page: options.saved ?? 0, read: false, bookmarked: false }],
     [13, { name: "Second chapter", number: 2, heights: [500, 1000], page: 0, read: false, bookmarked: false }],
@@ -40,6 +40,7 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
     let data: unknown;
     if (name === "GetChapter") {
       metadataFetches.push(id);
+      if (id === 13 && metadataFetches.filter((item) => item === 13).length === 1) await options.nextGate;
       if (id === 13 && !allowNext) return route.fulfill({ status: 503, json: { errors: [{ message: "Fixture next chapter is temporarily unavailable" }] } });
       if (!record) throw new Error(`Unknown continuity fixture chapter ${id}`);
       data = { chapter: { id, name: record.name, chapterNumber: record.number, mangaId: 42, sourceOrder: record.number, pageCount: record.heights.length, isRead: record.read, lastPageRead: record.page,
@@ -442,6 +443,33 @@ test("auto-scroll crosses chapters and pauses on manual scrolling", async ({ pag
   await expect.poll(() => data.writes.some((write) => write.id === 13)).toBe(true);
   await page.mouse.wheel(0, -120);
   await expect(page.getByRole("button", { name: "Start Scroll", exact: true })).toBeVisible();
+});
+
+test("auto-scroll pauses on a failed append and resumes the same chapter after retry", async ({ page }) => {
+  let finish!: () => void;
+  const nextGate = new Promise<void>((resolve) => { finish = resolve; });
+  try {
+    const data = await fixture(page, { single: true, failNext: true, nextGate });
+    await expect(fullPage(page, 12, 0)).toHaveCSS("opacity", "1");
+    await page.getByRole("button", { name: "Scroll", exact: true }).click();
+    await page.getByRole("slider", { name: "Scrolling speed" }).fill("10");
+    await page.getByRole("button", { name: "Start Scroll", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Pause Scroll", exact: true })).toBeVisible();
+    await expect.poll(() => data.metadataFetches.includes(13)).toBe(true);
+    finish();
+    const retry = page.getByRole("button", { name: "Retry next chapter", exact: true });
+    await expect(retry).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start Scroll", exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/reader\/12$/);
+    expect(data.writes.every(({ id }) => id !== 13)).toBe(true);
+    data.allowNext();
+    await retry.click();
+    await expect(fullPage(page, 13, 0)).toHaveCSS("opacity", "1");
+    await expect(page).toHaveURL(/\/reader\/12$/);
+    await expect(page.getByRole("button", { name: "Start Scroll", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Start Scroll", exact: true }).click();
+    await expect(page).toHaveURL(/\/reader\/13$/);
+  } finally { finish(); }
 });
 
 // Confirm the visible page reaches the backend before leaving. This separates

@@ -13,7 +13,7 @@ query GetLibrary(
   $first: Int
   $after: Cursor
 ) {
-  mangas(filter: $filter, first: $first, after: $after) {
+  mangas(filter: $filter, first: $first, after: $after, order: [{ by: ID, byType: ASC }]) {
     totalCount
     pageInfo {
       hasNextPage
@@ -22,12 +22,17 @@ query GetLibrary(
     nodes {
       id
       title
+      author
+      artist
+      genre
       thumbnailUrl
       unreadCount
       downloadCount
       status
       inLibraryAt
       sourceId
+      source { name }
+      trackRecords { totalCount }
       chapters { totalCount }
       latestReadChapter { lastReadAt }
       latestFetchedChapter { fetchedAt }

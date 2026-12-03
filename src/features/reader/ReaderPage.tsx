@@ -392,6 +392,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       setStreamChapters((prev) => prev.some((item) => item.id === nextId) ? prev : [...prev, next]);
     } catch (err) {
       if (signal?.aborted) return;
+      setIsAutoScrolling(false);
       console.error("Failed to append binge chapter:", err);
       setAppendError(err instanceof Error && !(err as Error & { response?: unknown }).response ? err.message : getErrorMessage(err));
     } finally {
@@ -749,7 +750,9 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
 
       const scrolledToBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 5;
       if (scrolledToBottom) {
-        setIsAutoScrolling(false);
+        // Wait for an in-flight append at the end of the strip. A successful
+        // append restarts the loop when appending changes, and a failure pauses it.
+        if (!bingeLoadingRef.current) setIsAutoScrolling(false);
       } else {
         scrollRef.current = requestAnimationFrame(scrollLoop);
       }
@@ -762,7 +765,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         cancelAnimationFrame(scrollRef.current);
       }
     };
-  }, [isAutoScrolling, aligningStrip, autoScrollSpeed]);
+  }, [isAutoScrolling, aligningStrip, autoScrollSpeed, appending]);
 
   // Pause scroll on user manual actions
   useEffect(() => {
@@ -773,9 +776,11 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     };
 
     window.addEventListener("wheel", stopScroll, { passive: true });
+    window.addEventListener("touchmove", stopScroll, { passive: true });
 
     return () => {
       window.removeEventListener("wheel", stopScroll);
+      window.removeEventListener("touchmove", stopScroll);
     };
   }, [isAutoScrolling]);
 
