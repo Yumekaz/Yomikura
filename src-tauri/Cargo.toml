@@ -28,6 +28,7 @@ tauri = { version = "=2.12.5", features = ["tray-icon"] }
 tauri-plugin-log = "2"
 tauri-plugin-fs = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+same-file = "1.0.6"
 tauri-plugin-process = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-single-instance = "2"

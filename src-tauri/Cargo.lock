@@ -81,6 +81,7 @@ version = "1.0.26"
 dependencies = [
  "log",
  "reqwest",
+ "same-file",
  "serde",
  "serde_json",
  "sha2",

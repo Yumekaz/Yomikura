@@ -212,7 +212,14 @@ fn write_export(
             Err(error) => return Err(error.to_string()),
         }
         let canonical = directory(&child)?;
-        if canonical.parent() != Some(folder.as_path()) {
+        let parent = canonical
+            .parent()
+            .ok_or("The title folder has no parent directory.")?;
+        // UNC roots can acquire a different spelling when resolved as the
+        // parent of a child. Compare directory handles if the paths differ.
+        if parent != folder.as_path()
+            && !same_file::is_same_file(parent, &folder).map_err(|error| error.to_string())?
+        {
             return Err("The title folder leaves the chosen export folder.".into());
         }
         folder = canonical;
