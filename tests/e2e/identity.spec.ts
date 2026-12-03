@@ -18,6 +18,13 @@ async function noSeriousViolations(page: Page) {
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(result.violations.filter((item) => ["critical", "serious"].includes(item.impact ?? "")).map((item) => ({ id: item.id, targets: item.nodes.map((node) => node.target) }))).toEqual([]);
 }
+
+async function openCompactSettings(page: Page) {
+  await page.getByRole("navigation", { name: "Mobile navigation", exact: true }).getByRole("button", { name: "More", exact: true }).click();
+  const destinations = page.getByRole("dialog", { name: "More destinations", exact: true });
+  await expect(destinations).toBeInViewport();
+  await destinations.getByRole("link", { name: "Settings", exact: true }).click();
+}
 for (const palette of ["ember", "sakura", "forest", "moonstone"]) for (const mode of ["dark", "light"]) {
   test(`${palette} ${mode} coordinates branding and readable library/settings controls`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1024 });
@@ -72,7 +79,7 @@ test("identity remains usable on a phone with reduced motion", async ({ page }) 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await demo(page, "sakura", "light");
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await openCompactSettings(page);
   await noSeriousViolations(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await page.screenshot({ path: `${evidence}/appearance-mobile.png` });
@@ -82,7 +89,7 @@ test.describe("enlarged desktop presentation", () => {
   test("a 200-percent equivalent viewport keeps navigation and controls reachable", async ({ page }) => {
     await demo(page, "forest", "light");
     await expect(page.getByRole("link", { name: "Add books", exact: true })).toBeVisible();
-    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await openCompactSettings(page);
     await expect(page.getByRole("button", { name: "Forest", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `${evidence}/appearance-equivalent-200-percent.png` });
