@@ -160,6 +160,23 @@ jobs:
           $backend = Join-Path $env:RUNNER_TEMP "yomikura-smoke-deps\Suwayomi-Server-v2.4.2373.jar"
           ./scripts/smoke-test-installer.ps1 -InstallerPath $installers[0].FullName -PreservedStoragePath $storage -PreseedRuntime -JavaHomePath $env:YOMIKURA_PRIVATE_JAVA -BackendJarCachePath $backend -StartupTimeoutSeconds 240
 
+      - name: Attach the Windows software inventory to the release draft
+        if: matrix.platform == 'windows-latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $draft = gh release view $env:GITHUB_REF_NAME --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -ne 0 -or $draft -cne 'true') { throw 'Expected a release draft' }
+          $installers = @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe")
+          if ($installers.Count -ne 1) { throw 'Expected exactly one release installer' }
+          $installer = $installers[0].FullName
+          node scripts/release-sbom.mjs windows $installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/release-sbom.mjs verify $installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload $env:GITHUB_REF_NAME "$installer.spdx.json" --clobber
+
       - name: Create release checksums
         run: node scripts/write-artifact-checksums.mjs "src-tauri/target/release/bundle" "SHA256SUMS-${{ matrix.platform }}.txt"
 

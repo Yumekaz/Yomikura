@@ -59,6 +59,7 @@ interface ReaderOverlayProps {
   mangaTitle: string;
   currentPage: number;
   totalPages: number;
+  previewRadius: number;
   readerMode: ReaderMode;
   onModeChange: (mode: ReaderMode) => void;
   fitMode: FitMode;
@@ -100,6 +101,7 @@ export function ReaderOverlay({
   mangaTitle,
   currentPage,
   totalPages,
+  previewRadius,
   readerMode,
   onModeChange,
   fitMode,
@@ -355,7 +357,8 @@ export function ReaderOverlay({
                         : "border-white/5 opacity-60 hover:opacity-100"
                     }`}
                   >
-                    <ReaderThumbnail url={buildPageUrl(idx)} number={idx + 1} />
+                    {Math.abs(idx - currentPage) <= previewRadius &&
+                      <ReaderThumbnail url={buildPageUrl(idx)} number={idx + 1} />}
                     <div className="yomi-reader-thumbnail-index absolute inset-x-0 bottom-0 py-0.2 text-xs font-semibold text-center">
                       {idx + 1}
                     </div>

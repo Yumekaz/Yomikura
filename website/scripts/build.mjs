@@ -9,6 +9,7 @@ import { checkoutRoot, websiteRoot, PAGES_BASE, readReleases, releaseHtml } from
 import readerConfig from "../vite.reader.config.ts";
 import { generateLicenseNotices } from "../../scripts/generate-license-notices.mjs";
 import { copyReleasedWebReader, packageWebReader } from "./package-web-reader.mjs";
+import { writeReleaseSbom } from "../../scripts/release-sbom.mjs";
 
 const run = promisify(execFile);
 const source = path.resolve(process.env.READER_SOURCE || path.join(checkoutRoot, ".reader-source"));
@@ -46,6 +47,7 @@ if (metadata.primary.webPackage) {
   }
   finally { process.chdir(originalCwd); }
   Object.assign(metadata.web, await packageWebReader({ source, webRoot, destination, version: metadata.primary.version, reader: metadata.reader }));
+  await writeReleaseSbom({ source, artifact: destination, kind: "web", commit: metadata.reader.commit });
 }
 
 // Only the public hosted demo gets a hash router and base-aware public assets.

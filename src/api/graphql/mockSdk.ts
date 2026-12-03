@@ -389,6 +389,7 @@ const mockImpl: any = {
   },
   async GetLibraryUpdateStatus() {
     return {
+      lastUpdateTimestamp: { timestamp: "0" },
       libraryUpdateStatus: {
         jobsInfo: {
           isRunning: false,

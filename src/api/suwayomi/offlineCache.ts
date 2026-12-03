@@ -561,9 +561,12 @@ async function ownedCachedPageAddress(source: string, serverBaseUrl: string, isD
   return (await index.promise).get(imageCacheKey(source));
 }
 
-export async function getOwnedCachedPage(source: string, serverBaseUrl: string, isDemo = false): Promise<Response | undefined> {
+export async function getOwnedCachedPage(source: string, serverBaseUrl: string, isDemo = false, preview = false): Promise<Response | undefined> {
   const stored = await ownedCachedPageAddress(source, serverBaseUrl, isDemo);
-  return stored ? (await caches.open("yomikura-page-cache")).match(stored.url) : undefined;
+  if (!stored) return undefined;
+  const cache = await caches.open("yomikura-page-cache");
+  const firstTile = preview ? stored.tiles?.tiles[0]?.url : undefined;
+  return (firstTile ? await cache.match(firstTile) : undefined) ?? cache.match(stored.url);
 }
 export async function getOwnedCachedPageTiles(source: string, serverBaseUrl: string, isDemo = false) {
   return (await ownedCachedPageAddress(source, serverBaseUrl, isDemo))?.tiles;

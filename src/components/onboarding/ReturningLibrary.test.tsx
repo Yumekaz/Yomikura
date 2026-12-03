@@ -28,7 +28,6 @@ vi.mock("../../api/suwayomi/offlineCache", () => ({ getCachedChapters: async () 
 vi.mock("../../api/suwayomi/libraryMetadata", () => ({ hasLibraryMetadata: async () => true }));
 vi.mock("../../hooks/useDeviceProfile", () => ({ useDeviceProfileBootstrap: () => {} }));
 vi.mock("../../hooks/useScheduledBackup", () => ({ useScheduledBackup: () => {} }));
-vi.mock("../../hooks/useScheduledLibraryUpdate", () => ({ useScheduledLibraryUpdate: () => {} }));
 vi.mock("../../hooks/useProgressSynchronization", () => ({ useProgressSynchronization: () => {} }));
 vi.mock("../../hooks/useDownloadCleanup", () => ({ useDownloadCleanup: () => {} }));
 vi.mock("../UpdateNotificationBanner", () => ({ UpdateNotificationBanner: () => null }));

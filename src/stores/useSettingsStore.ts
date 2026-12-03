@@ -113,9 +113,6 @@ interface SettingsState {
   scheduledBackupStatus: "idle" | "running" | "success" | "error";
   scheduledBackupError: string;
   libraryUpdateIntervalHours: number;
-  lastLibraryUpdateAt: number;
-  scheduledLibraryUpdateStatus: "idle" | "running" | "success" | "error";
-  scheduledLibraryUpdateError: string;
   readerNavigationMode: ReaderNavigationMode;
   libraryViewMode: LibraryViewMode;
   librarySortMode: LibrarySortMode;
@@ -168,8 +165,7 @@ interface SettingsState {
   setDownloadConcurrency: (count: number) => void;
   setBackupIntervalHours: (hours: number) => void;
   setScheduledBackupResult: (status: "idle" | "running" | "success" | "error", error?: string, savedAt?: number) => void;
-  setLibraryUpdateIntervalHours: (hours: number) => void;
-  setScheduledLibraryUpdateResult: (status: "idle" | "running" | "success" | "error", error?: string) => void;
+  dismissLegacyLibrarySchedule: () => void;
   setReaderNavigationMode: (mode: ReaderNavigationMode) => void;
   setLibraryViewMode: (mode: LibraryViewMode) => void;
   setLibrarySortMode: (mode: LibrarySortMode) => void;
@@ -246,9 +242,6 @@ export const useSettingsStore = create<SettingsState>()(
       scheduledBackupStatus: "idle",
       scheduledBackupError: "",
       libraryUpdateIntervalHours: 0,
-      lastLibraryUpdateAt: 0,
-      scheduledLibraryUpdateStatus: "idle",
-      scheduledLibraryUpdateError: "",
       readerNavigationMode: "edge",
       libraryViewMode: "grid",
       librarySortMode: "title",
@@ -434,12 +427,7 @@ export const useSettingsStore = create<SettingsState>()(
         scheduledBackupError: error,
         ...(savedAt !== undefined ? { lastScheduledBackupAt: savedAt } : status === "success" ? { lastScheduledBackupAt: Date.now() } : {}),
       }),
-      setLibraryUpdateIntervalHours: (hours) => set({ libraryUpdateIntervalHours: Math.max(0, Math.round(hours)) }),
-      setScheduledLibraryUpdateResult: (status, error = "") => set({
-        scheduledLibraryUpdateStatus: status,
-        scheduledLibraryUpdateError: error,
-        ...(status === "success" ? { lastLibraryUpdateAt: Date.now() } : {}),
-      }),
+      dismissLegacyLibrarySchedule: () => set({ libraryUpdateIntervalHours: 0 }),
       setReaderNavigationMode: (mode) => set({ readerNavigationMode: mode }),
       setLibraryViewMode: (mode) => set({ libraryViewMode: mode }),
       setLibrarySortMode: (mode) => set({ librarySortMode: mode }),
@@ -533,9 +521,6 @@ export const useSettingsStore = create<SettingsState>()(
           scheduledBackupStatus: "idle",
           scheduledBackupError: "",
           libraryUpdateIntervalHours: 0,
-          lastLibraryUpdateAt: 0,
-          scheduledLibraryUpdateStatus: "idle",
-          scheduledLibraryUpdateError: "",
           readerNavigationMode: "edge",
           libraryViewMode: "grid",
           librarySortMode: "title",
@@ -596,9 +581,6 @@ export const useSettingsStore = create<SettingsState>()(
         scheduledBackupStatus: state.scheduledBackupStatus === "running" ? "idle" : state.scheduledBackupStatus,
         scheduledBackupError: state.scheduledBackupError,
         libraryUpdateIntervalHours: state.libraryUpdateIntervalHours,
-        lastLibraryUpdateAt: state.lastLibraryUpdateAt,
-        scheduledLibraryUpdateStatus: state.scheduledLibraryUpdateStatus === "running" ? "idle" : state.scheduledLibraryUpdateStatus,
-        scheduledLibraryUpdateError: state.scheduledLibraryUpdateError,
         readerNavigationMode: state.readerNavigationMode,
         libraryViewMode: state.libraryViewMode,
         librarySortMode: state.librarySortMode,
@@ -661,10 +643,7 @@ export const useSettingsStore = create<SettingsState>()(
           lastScheduledBackupAt: persisted?.lastScheduledBackupAt ?? currentState.lastScheduledBackupAt,
           scheduledBackupStatus: persisted?.scheduledBackupStatus === "running" ? "idle" : persisted?.scheduledBackupStatus ?? currentState.scheduledBackupStatus,
           scheduledBackupError: persisted?.scheduledBackupError ?? currentState.scheduledBackupError,
-          libraryUpdateIntervalHours: persisted?.libraryUpdateIntervalHours ?? currentState.libraryUpdateIntervalHours,
-          lastLibraryUpdateAt: persisted?.lastLibraryUpdateAt ?? currentState.lastLibraryUpdateAt,
-          scheduledLibraryUpdateStatus: persisted?.scheduledLibraryUpdateStatus === "running" ? "idle" : persisted?.scheduledLibraryUpdateStatus ?? currentState.scheduledLibraryUpdateStatus,
-          scheduledLibraryUpdateError: persisted?.scheduledLibraryUpdateError ?? currentState.scheduledLibraryUpdateError,
+          libraryUpdateIntervalHours: Number.isFinite(persisted?.libraryUpdateIntervalHours) ? Math.max(0, Math.round(persisted?.libraryUpdateIntervalHours ?? 0)) : 0,
           readerNavigationMode: persisted?.readerNavigationMode ?? currentState.readerNavigationMode,
           libraryViewMode: persisted?.libraryViewMode ?? currentState.libraryViewMode,
           librarySortMode: persisted?.librarySortMode ?? currentState.librarySortMode,

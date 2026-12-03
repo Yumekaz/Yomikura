@@ -637,7 +637,12 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     changePageWithTransition(target, { exactPage: true });
   }, [pages.length, changePageWithTransition]);
 
-  const prefetchDirectly = mockMode || !hasDesktopAuth(serverBaseUrl);
+  const prefetchDirectly = readerMode !== "WEBTOON" && (mockMode ||
+    connectionStatus === "connected" && !readingSequence.data?.offline && !hasDesktopAuth(serverBaseUrl));
+  const pageUrl = useCallback((owner: StreamChapter, pageIndex: number) => mockMode
+    ? resolveBackendUrl(serverBaseUrl, owner.pages[pageIndex])
+    : buildSuwayomiPageUrl({ serverBaseUrl, mangaId: owner.mangaId, chapterSourceOrder: owner.sourceOrder, pageIndex }),
+  [mockMode, serverBaseUrl]);
   const authRevision = useDesktopAuthRevision();
   // Protected webtoon pages prefetch through their viewport. Direct browser
   // preloads cannot use the native session.
@@ -649,17 +654,9 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     for (let j = 1; j <= preloadCount; j++) {
       const nextIdx = currentPage + j;
       if (nextIdx < pages.length) {
-        const preloadUrl = mockMode
-          ? resolveBackendUrl(serverBaseUrl, pages[nextIdx])
-          : buildSuwayomiPageUrl({
-              serverBaseUrl,
-              mangaId: activeChapter.mangaId,
-              chapterSourceOrder: activeChapter.sourceOrder,
-              pageIndex: nextIdx,
-            });
-
         const img = new Image();
-        img.src = preloadUrl;
+        img.fetchPriority = "low";
+        img.src = pageUrl(activeChapter, nextIdx);
         preloadedImages.push(img);
       }
     }
@@ -669,7 +666,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         img.src = "";
       });
     };
-  }, [currentPage, pages, activeChapter, mockMode, serverBaseUrl, preloadCount, prefetchDirectly, authRevision]);
+  }, [currentPage, pages, activeChapter, pageUrl, serverBaseUrl, preloadCount, prefetchDirectly, authRevision]);
 
   // Webtoon infinite-scroll binge (append chapters or navigate)
   const autoAdvanceReadiness = infiniteChapterReading ? 0 : readyPageVersion;
@@ -898,14 +895,6 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     ? (readerMode === "RTL" ? [idxB, idxA] : [idxA, idxB])
     : [idxA];
 
-  const pageUrl = (owner: StreamChapter, pageIndex: number) => mockMode
-    ? resolveBackendUrl(serverBaseUrl, owner.pages[pageIndex])
-    : buildSuwayomiPageUrl({
-      serverBaseUrl,
-      mangaId: owner.mangaId,
-      chapterSourceOrder: owner.sourceOrder,
-      pageIndex,
-    });
   const buildPageUrl = (pageIndex: number) => pageUrl(activeChapter, pageIndex);
   const pageToolsFor = (owner: StreamChapter, pageIndex: number) => ({
     url: pageUrl(owner, pageIndex), title: owner.mangaTitle, page: pageIndex + 1, chapter: owner, backend: progressTarget,
@@ -987,6 +976,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         mangaTitle={activeChapter.mangaTitle}
         chapterName={activeChapter.name}
         currentPage={currentPage}
+        previewRadius={Math.min(preloadCount, 2)}
         totalPages={pages.length}
         readerMode={readerMode}
         onModeChange={handleReaderModeChange}
@@ -1058,7 +1048,9 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
                   {streamCh.pages.map((_, i) => (
                     <WebtoonPage key={`${streamCh.id}-${i}`} chapterId={streamCh.id} pageIndex={i}
                       scale={zoom.scale}
-                      preloadMargin={preloadCount > 0 ? 1200 : 0}
+                      preloadMargin={preloadCount > 0 && (streamCh.id === activeChapter.id
+                        ? Math.abs(i - currentPage) <= preloadCount
+                        : streamCh.id === nextChapterId && pages.length - currentPage + i <= preloadCount) ? 1200 : 0}
                       forceVisible={webtoon.target?.chapterId === streamCh.id && webtoon.target.pageIndex === i}
                       onAnchor={webtoon.onAnchor} onLayout={webtoon.onLayout}>
                       {readerPreferences.wideWebtoon === "split" && wideImages[`${streamCh.id}:${i}`]

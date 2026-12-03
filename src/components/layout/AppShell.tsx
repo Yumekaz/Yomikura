@@ -12,7 +12,6 @@ import { useTranslation } from "../../hooks/useTranslation";
 import { UpdateNotificationBanner } from "../UpdateNotificationBanner";
 import { useDeviceProfileBootstrap } from "../../hooks/useDeviceProfile";
 import { useScheduledBackup } from "../../hooks/useScheduledBackup";
-import { useScheduledLibraryUpdate } from "../../hooks/useScheduledLibraryUpdate";
 import { getCachedChapters, normalizeCacheServerUrl } from "../../api/suwayomi/offlineCache";
 import { useProgressSynchronization } from "../../hooks/useProgressSynchronization";
 import { useDownloadCleanup } from "../../hooks/useDownloadCleanup";
@@ -138,7 +137,6 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
 
   useDeviceProfileBootstrap();
   useScheduledBackup();
-  useScheduledLibraryUpdate();
   useProgressSynchronization();
   useDownloadCleanup();
 

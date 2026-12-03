@@ -6,11 +6,11 @@ import { useVisibleImage } from "../../hooks/useVisibleImage";
 export type ReaderTiles = { width: number; height: number; tiles: { url: string; height: number }[] };
 
 /** Resolve full pages and previews through the same device cache. */
-export function useReaderImageSource(source: string, lazy = false) {
+export function useReaderImageSource(source: string, preview = false) {
   const { serverBaseUrl, mockMode } = useSettingsStore();
   const authRevision = useDesktopAuthRevision();
   const needsAuth = !mockMode && isProtectedLibraryImage(source, serverBaseUrl);
-  const { ref, ready } = useVisibleImage(lazy && needsAuth);
+  const { ref, ready } = useVisibleImage(preview);
   const scope = JSON.stringify([normalizeCacheServerUrl(serverBaseUrl), mockMode, authRevision]);
   const [attempt, setAttempt] = useState(0);
   const [resolved, setResolved] = useState<{ source: string; scope: string; attempt: number; url: string; tiles?: ReaderTiles; failed?: boolean }>({ source: "", scope: "", attempt: -1, url: "" });
@@ -34,7 +34,10 @@ export function useReaderImageSource(source: string, lazy = false) {
         } catch { /* Continue through the normal page/cache path. */ }
       }
       try {
-        const [match, tiles] = await Promise.all([getOwnedCachedPage(source, serverBaseUrl, mockMode), getOwnedCachedPageTiles(source, serverBaseUrl, mockMode)]);
+        const [match, tiles] = await Promise.all([
+          getOwnedCachedPage(source, serverBaseUrl, mockMode, preview),
+          preview ? undefined : getOwnedCachedPageTiles(source, serverBaseUrl, mockMode),
+        ]);
         if (match) {
           const blob = await match.blob();
           if (active) {
@@ -74,7 +77,7 @@ export function useReaderImageSource(source: string, lazy = false) {
       abort.abort();
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [source, scope, attempt, needsAuth, ready, serverBaseUrl, mockMode]);
+  }, [source, scope, attempt, needsAuth, preview, ready, serverBaseUrl, mockMode]);
 
   const current = resolved.source === source && resolved.scope === scope && resolved.attempt === attempt;
   return { url: current ? resolved.url : "", tiles: current ? resolved.tiles : undefined, failed: current && resolved.failed, reload, ref };

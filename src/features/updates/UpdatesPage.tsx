@@ -167,7 +167,7 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
       <span className="yomi-status-chip" role="status">{visible.length === rows.length ? `${rows.length} chapters loaded` : `${visible.length} of ${rows.length} loaded chapters`}</span>
     </header>
     <div className="mb-4 flex flex-wrap items-center gap-3">
-      <LibraryUpdateButton />
+      <LibraryUpdateButton showLastCheck />
       <Link className="yomi-button yomi-button-secondary" to="/upcoming">Release calendar</Link>
       <button type="button" className="yomi-button yomi-button-secondary" onClick={() => void feed.refetch()} disabled={feed.isFetching || busy}><RefreshCw />Refresh feed</button>
     </div>

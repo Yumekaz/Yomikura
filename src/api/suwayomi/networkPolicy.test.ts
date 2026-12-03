@@ -16,6 +16,8 @@ it("limits automatic preloading without blocking a foreground reading request", 
   expect(allowedPreloadPages(DEFAULT_DOWNLOAD_EXPERIENCE, connection({ saveData: true }))).toBe(0);
   expect(allowedPreloadPages({ ...DEFAULT_DOWNLOAD_EXPERIENCE, preloadUnmeteredOnly: true }, connection({}))).toBe(0);
   expect(allowedPreloadPages({ ...DEFAULT_DOWNLOAD_EXPERIENCE, connectionCost: "unmetered", preloadUnmeteredOnly: true }, connection({}))).toBe(3);
+  expect(allowedPreloadPages(DEFAULT_DOWNLOAD_EXPERIENCE, connection({ effectiveType: "3g" }))).toBe(1);
+  expect(allowedPreloadPages({ ...DEFAULT_DOWNLOAD_EXPERIENCE, preloadPages: 0 }, connection({ effectiveType: "2g" }))).toBe(0);
 });
 it("resumes a network wait on a preference change and releases its listeners", async () => {
   let allowed = false; const listeners = new Set<() => void>(); const controller = new AbortController();

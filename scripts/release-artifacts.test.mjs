@@ -7,6 +7,7 @@ import path from "node:path";
 import { inspectUpdaterManifest } from "./verify-updater-manifest.mjs";
 import { reconcileChecksums } from "./reconcile-artifact-checksums.mjs";
 import { inspectReleaseOrigin, REQUIRED_RELEASE_BUILDS } from "./verify-release-origin.mjs";
+import { parseCargoTree, verifyReleaseSbom, windowsRuntimePins, writeReleaseSbom } from "./release-sbom.mjs";
 
 const run = promisify(execFile);
 const script = path.resolve("scripts/write-artifact-checksums.mjs");
@@ -28,13 +29,14 @@ test("checksums verify assets downloaded without the build directory structure",
   const { bundle, output } = await fixture();
   await asset(bundle, "nsis/Yomikura_setup.exe");
   await asset(bundle, "nsis/Yomikura_setup.exe.sig");
+  await asset(bundle, "nsis/Yomikura_setup.exe.spdx.json");
   await asset(bundle, "deb/staging/control.tar.gz");
   await asset(bundle, "deb/staging/data.tar.gz");
   await asset(bundle, "ignored.txt");
   await run(process.execPath, [script, bundle, output]);
   const lines = (await readFile(output, "utf8")).trim().split("\n").sort();
   const hello = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
-  assert.deepEqual(lines, [`${hello}  Yomikura_setup.exe`, `${hello}  Yomikura_setup.exe.sig`]);
+  assert.deepEqual(lines, [`${hello}  Yomikura_setup.exe`, `${hello}  Yomikura_setup.exe.sig`, `${hello}  Yomikura_setup.exe.spdx.json`]);
 });
 
 test("duplicate flattened names fail instead of publishing ambiguous checksums", async () => {
@@ -125,4 +127,36 @@ test("staging-only manifests and accidental staging uploads cannot pass", () => 
   const digest = "a".repeat(64), manifest = `${digest}  control.tar.gz\n`;
   assert.throws(() => reconcileChecksums(manifest, []), /No distributable build checksums/);
   assert.throws(() => reconcileChecksums(manifest, [{ name: "control.tar.gz", digest }]), /staging archive was uploaded/);
+});
+
+test("release SBOM identifies the exact web ZIP and its resolved production dependencies", async () => {
+  const { root: source, bundle } = await fixture();
+  const version = "1.2.3";
+  const name = `Yomikura-web-${version}.zip`, artifact = path.join(bundle, name), commit = "a".repeat(40);
+  await asset(source, "package.json", JSON.stringify({ version, dependencies: { "reader-runtime": "1.0.0" },
+    devDependencies: { "reader-test": "1.0.0" } }));
+  await asset(source, "node_modules/reader-runtime/package.json", JSON.stringify({ name: "reader-runtime", version: "1.0.0", dependencies: { "@fixture/image": "2.0.0" } }));
+  await asset(source, "node_modules/@fixture/image/package.json", JSON.stringify({ name: "@fixture/image", version: "2.0.0" }));
+  await asset(source, "node_modules/reader-test/package.json", JSON.stringify({ name: "reader-test", version: "1.0.0" }));
+  await asset(bundle, name, "web package bytes");
+  const inventory = await writeReleaseSbom({ source, artifact, kind: "web", commit });
+  assert.equal(inventory.documentDescribes[0], "SPDXRef-Distribution");
+  assert.deepEqual(inventory.packages.slice(1).map(({ externalRefs }) => externalRefs[0].referenceLocator),
+    ["pkg:npm/%40fixture/image@2.0.0", "pkg:npm/reader-runtime@1.0.0"]);
+  await verifyReleaseSbom(artifact, commit);
+  await assert.rejects(verifyReleaseSbom(artifact, "b".repeat(40)));
+  await asset(bundle, name, "altered bytes");
+  await assert.rejects(verifyReleaseSbom(artifact, commit));
+});
+
+test("release inventory reads the production setup pins and Windows dependency graph", async () => {
+  const pins = windowsRuntimePins(await readFile("src-tauri/src/lib.rs", "utf8"));
+  assert.equal(pins.length, 2);
+  for (const pin of pins) {
+    assert.match(pin.digest, /^[a-f0-9]{64}$/);
+    assert.ok(decodeURIComponent(pin.url).includes(pin.version));
+  }
+  assert.deepEqual(parseCargoTree("app v1.0.26 (D:/repo/src-tauri)\nsha2 v0.10.9\nserde v1.0.0 (*)"), [
+    { name: "sha2", version: "0.10.9" }, { name: "serde", version: "1.0.0" },
+  ]);
 });

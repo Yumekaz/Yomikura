@@ -55,7 +55,7 @@ on:
       library_journey:
         description: Verify a library or reader workflow on packages from clean_windows_run
         type: choice
-        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel, offline-migration-restore, library-search-reader, updates-pins-page-tools]
+        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel, offline-migration-restore, library-search-reader, updates-pins-page-tools, schedule-reader-inventory]
         default: 'off'
       patched_runtime_run:
         description: Verify using a previously tested Suwayomi patch artifact from this workflow
@@ -449,6 +449,24 @@ jobs:
           path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 7
+      - name: Bind the Windows software inventory to the installer
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe")
+          if ($installers.Count -ne 1) { throw "Expected exactly one installer" }
+          $installer = $installers[0].FullName
+          node scripts/release-sbom.mjs windows $installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/release-sbom.mjs verify $installer
+      - name: Preserve the exact Windows software inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: yomikura-windows-sbom
+          path: |
+            src-tauri/target/release/bundle/nsis/*.spdx.json
+            src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload the candidate's Tauri signature
         if: inputs.staging_updater || (inputs.staging_update_work && inputs.staging_update_work != 'off')
         uses: actions/upload-artifact@v4
@@ -634,6 +652,23 @@ jobs:
           path: ${{ runner.temp }}/yomikura-clean-installer
           run-id: ${{ inputs.clean_windows_run || github.run_id }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: inputs.library_journey == 'schedule-reader-inventory'
+        with:
+          name: yomikura-windows-sbom
+          path: ${{ runner.temp }}/yomikura-clean-installer
+          run-id: ${{ inputs.clean_windows_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Confirm the inventory for the exact installed bytes
+        if: inputs.library_journey == 'schedule-reader-inventory'
+        shell: pwsh
+        env:
+          PACKAGE_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
+        run: |
+          $installers = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'yomikura-clean-installer') -Filter '*-setup.exe')
+          if ($installers.Count -ne 1) { throw 'Expected exactly one candidate installer' }
+          $installer = $installers[0].FullName
+          node scripts/release-sbom.mjs verify $installer $env:PACKAGE_COMMIT
       - name: Verify the source run for the patched runtime
         if: inputs.patched_runtime_run && contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue","retention-and-progress"]'), inputs.library_journey)
         shell: pwsh
@@ -894,6 +929,7 @@ jobs:
           path: |
             .cache/candidate-web/*.zip
             .cache/candidate-web/*.sha256
+            .cache/candidate-web/*.spdx.json
             .cache/candidate-web/build.json
             .cache/web-guide-live/**/*.json
             .cache/web-guide-live/**/*.jpg

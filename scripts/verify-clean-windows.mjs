@@ -467,6 +467,12 @@ async function verifyInstalledJourney() {
   const setup = page.getByRole('button', { name: 'Set up my library', exact: true });
   const interruptedSetup = libraryJourney === 'runtime-interruption';
   const patched = ['patched-chapter-metadata', 'patched-local-covers', 'runtime-interruption'].includes(libraryJourney) ? await patchedSuwayomi() : undefined;
+  if (libraryJourney === 'schedule-reader-inventory') {
+    const { prepareScheduleServer } = await import('./fixtures/schedule-reader-journey.mjs');
+    await expect(setup).toBeVisible();
+    await prepareScheduleServer(serverData);
+    await writeFile(path.join(serverData, '.yomikura-managed-storage'), 'YOMIKURA_MANAGED_STORAGE_V1', { flag: 'wx' });
+  }
   if (patched && !interruptedSetup) {
     await expect(setup).toBeVisible();
     await mkdir(serverData, { recursive: true });
@@ -547,6 +553,15 @@ async function verifyInstalledJourney() {
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd() };
     report.libraryMetadata = await verifyLibraryMetadata(fixture);
     report.readerRecovery = await verifyReaderRecovery(fixture);
+    await closeWindow();
+    return;
+  }
+  if (libraryJourney === 'schedule-reader-inventory') {
+    const { verifyServerSchedule, verifyStripPerformance } = await import('./fixtures/schedule-reader-journey.mjs');
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
+    report.librarySchedule = await verifyServerSchedule(fixture);
+    console.log('Library schedule ' + JSON.stringify(report.librarySchedule));
+    report.stripPerformance = await verifyStripPerformance(fixture);
     await closeWindow();
     return;
   }

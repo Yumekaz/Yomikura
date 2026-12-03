@@ -12,9 +12,9 @@ function formatIntervalHours(hours: number): string {
   return `${hours} hours`;
 }
 
-export function LibraryUpdateButton() {
+export function LibraryUpdateButton({ showLastCheck = false }: { showLastCheck?: boolean }) {
   const backend = useProgressBackend();
-  const { isRunning, isStarting, isStopping, finishedJobs, totalJobs, startUpdate, canUpdate, stopUpdate, error, statusError, retryStatus, statusLoading } =
+  const { isRunning, isStarting, isStopping, finishedJobs, totalJobs, startedAt, startUpdate, canUpdate, stopUpdate, error, statusError, retryStatus, statusLoading } =
     useLibraryUpdate();
 
   const sdk = useMemo(() => {
@@ -22,7 +22,7 @@ export function LibraryUpdateButton() {
   }, [backend]);
 
   const { data: settingsData } = useQuery({
-    queryKey: ["server-settings", backend?.key],
+    queryKey: ["server-settings", backend?.key, backend?.libraryId],
     queryFn: () => sdk!.GetServerSettings(),
     enabled: !!backend,
     staleTime: 300_000,
@@ -59,6 +59,9 @@ export function LibraryUpdateButton() {
       <span className="hidden sm:inline">{label}</span>
     </button>{isRunning && <button type="button" className="yomi-button yomi-button-secondary" disabled={isStopping} onClick={stopUpdate}>{isStopping ? "Stopping…" : "Stop updates"}</button>}
     {statusError && <button type="button" className="yomi-text-link text-xs" onClick={retryStatus}>Retry update status</button>}
-    {error && <span className="text-xs text-red-400" role="alert">The library couldn’t confirm that request. Check its status and try again.</span>}</div>
+    {error && <span className="text-xs text-red-400" role="alert">The library couldn’t confirm that request. Check its status and try again.</span>}
+    {showLastCheck && startedAt && <p className="!my-0 text-xs text-slate-400" role="status">
+      Last check started{" "}<time dateTime={new Date(startedAt).toISOString()}>{new Date(startedAt).toLocaleString()}</time>
+    </p>}</div>
   );
 }

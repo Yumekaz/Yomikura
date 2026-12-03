@@ -52,6 +52,9 @@ if (!runtime.jar && (!await stat(jar).catch(() => null) || await digest(jar) !==
 }
 const parent = path.join(checkoutRoot, ".cache/web-guide-live"); await mkdir(parent, { recursive: true });
 const root = await mkdtemp(path.join(parent, `library-${version}-`));
+const scheduleJourney = libraryJourney === "schedule-reader-inventory"
+  ? await import("../../scripts/fixtures/schedule-reader-journey.mjs") : undefined;
+if (scheduleJourney) await scheduleJourney.prepareScheduleServer(root);
 await cp(build.webRoot, path.join(root, "webUI"), { recursive: true });
 if (migration) {
   await migration.seedMihonLocalPages(root, build.source);
@@ -121,7 +124,7 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore", "library-search-reader", "updates-pins-page-tools"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore", "library-search-reader", "updates-pins-page-tools", "schedule-reader-inventory"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
@@ -159,6 +162,16 @@ try {
         page, appOrigin: origin, backend: origin, desktop: false, jar,
         javaHome: process.env.JAVA_HOME, source: build.source, rootDir: root, evidenceDir: root,
       });
+    } else if (scheduleJourney) {
+      assert.ok(build.sbom, "Expected the exact web ZIP inventory from the package job");
+      const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };
+      result.sbom = build.sbom;
+      result.librarySchedule = await scheduleJourney.verifyServerSchedule({ ...fixture, createPeer: async () => {
+        const context = await browser.newContext({ ...viewportOptions, timezoneId: "America/Los_Angeles", storageState: await page.context().storageState() });
+        return { page: await context.newPage() };
+      } });
+      console.log("Library schedule " + JSON.stringify(result.librarySchedule));
+      result.stripPerformance = await scheduleJourney.verifyStripPerformance(fixture);
     } else if (pageToolsJourney) {
       const { verifyUpdatesPinsPageTools } = await import("../../scripts/fixtures/updates-pins-page-tools.mjs");
       result.updateAndPageTools = await verifyUpdatesPinsPageTools({

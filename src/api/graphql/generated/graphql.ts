@@ -1076,7 +1076,7 @@ export type StopLibraryUpdateMutation = { updateStop: { clientMutationId: string
 export type GetLibraryUpdateStatusQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetLibraryUpdateStatusQuery = { libraryUpdateStatus: { jobsInfo: { isRunning: boolean, finishedJobs: number, totalJobs: number, skippedMangasCount: number } } };
+export type GetLibraryUpdateStatusQuery = { lastUpdateTimestamp: { timestamp: unknown }, libraryUpdateStatus: { jobsInfo: { isRunning: boolean, finishedJobs: number, totalJobs: number, skippedMangasCount: number } } };
 
 export type GetLibraryUpdateResultsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -2119,6 +2119,9 @@ export const StopLibraryUpdateDocument = gql`
     `;
 export const GetLibraryUpdateStatusDocument = gql`
     query GetLibraryUpdateStatus {
+  lastUpdateTimestamp {
+    timestamp
+  }
   libraryUpdateStatus {
     jobsInfo {
       isRunning

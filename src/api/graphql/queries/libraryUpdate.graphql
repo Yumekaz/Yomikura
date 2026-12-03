@@ -1,4 +1,5 @@
 query GetLibraryUpdateStatus {
+  lastUpdateTimestamp { timestamp }
   libraryUpdateStatus {
     jobsInfo {
       isRunning
