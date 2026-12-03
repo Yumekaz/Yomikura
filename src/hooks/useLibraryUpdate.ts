@@ -36,9 +36,13 @@ export function useLibraryUpdate() {
       if (!result.updateLibrary?.updateStatus?.jobsInfo) throw new Error("The library did not confirm the update request.");
       return result;
     },
-    onSuccess: (_result, { backend }) => {
+    onSuccess: (result, { backend }) => {
       void queryClient.invalidateQueries({ queryKey: ["library-update-status", backend.key] });
       void queryClient.invalidateQueries({ queryKey: ["library-update-results", backend.key] });
+      if (!result.updateLibrary?.updateStatus.jobsInfo.isRunning) {
+        void queryClient.invalidateQueries({ queryKey: ["updates", backend.key, backend.libraryId] });
+        void queryClient.invalidateQueries({ queryKey: ["manga"] });
+      }
     },
   });
   const stop = useMutation({ mutationFn: async (backend: ProgressBackend) => {

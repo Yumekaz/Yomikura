@@ -1081,7 +1081,7 @@ export type GetLibraryUpdateStatusQuery = { libraryUpdateStatus: { jobsInfo: { i
 export type GetLibraryUpdateResultsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetLibraryUpdateResultsQuery = { libraryUpdateStatus: { jobsInfo: { isRunning: boolean }, mangaUpdates: Array<{ status: MangaJobStatus, manga: { id: number, title: string } }> } };
+export type GetLibraryUpdateResultsQuery = { libraryUpdateStatus: { jobsInfo: { isRunning: boolean, skippedMangasCount: number }, mangaUpdates: Array<{ status: MangaJobStatus, manga: { id: number, title: string } }> } };
 
 export type GetMangaDetailsQueryVariables = Exact<{
   id: number;
@@ -2134,6 +2134,7 @@ export const GetLibraryUpdateResultsDocument = gql`
   libraryUpdateStatus {
     jobsInfo {
       isRunning
+      skippedMangasCount
     }
     mangaUpdates {
       status

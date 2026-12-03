@@ -11,7 +11,7 @@ query GetLibraryUpdateStatus {
 
 query GetLibraryUpdateResults {
   libraryUpdateStatus {
-    jobsInfo { isRunning }
+    jobsInfo { isRunning skippedMangasCount }
     mangaUpdates {
       status
       manga { id title }

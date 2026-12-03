@@ -63,16 +63,31 @@ async function verifyUpdates({ page, appOrigin, backend }, book) {
   await expect(page.getByRole('button', { name: 'Remove offline download of Chapter 1', exact: true })).toBeVisible();
 
   await page.goto(appOrigin + '/updates');
-  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  const updatePolicy = (excludeUnreadChapters) => fixtureGraphql(backend,
+    'mutation($input:SetSettingsInput!){setSettings(input:$input){settings{excludeUnreadChapters}}}',
+    { input: { settings: { excludeUnreadChapters, excludeNotStarted: false, excludeCompleted: false } } });
+  const checkLibrary = async () => {
+    const [response] = await Promise.all([
+      page.waitForResponse((reply) => reply.url() === backend + '/api/graphql' && reply.request().method() === 'POST' &&
+        reply.request().postDataJSON()?.operationName === 'UpdateLibrary'),
+      page.getByRole('button', { name: 'Check for updates', exact: true }).click(),
+    ]);
+    assert.ok((await response.json()).data?.updateLibrary?.updateStatus);
+  };
+  await updatePolicy(true);
+  await checkLibrary();
+  await page.getByText('Library check results', { exact: true }).click();
+  await expect(page.getByText('1 book skipped by library rules.', { exact: true })).toBeVisible({ timeout: 20000 });
+  await updatePolicy(false);
+  await checkLibrary();
   const result = await waitForFixture('real Suwayomi result for the test book', async () => {
     const { libraryUpdateStatus } = await fixtureGraphql(backend, '{libraryUpdateStatus{jobsInfo{isRunning} mangaUpdates{status manga{id}}}}');
     return !libraryUpdateStatus.jobsInfo.isRunning && libraryUpdateStatus.mangaUpdates.find(({ manga }) => manga.id === book.id)?.status;
   }, 30000);
-  await page.getByText('Library check results', { exact: true }).click();
   const label = { COMPLETE: 'Checked', FAILED: 'Failed', SKIPPED: 'Skipped' }[result];
   assert.ok(label, 'The server must return a final result');
-  await expect(page.getByRole('list', { name: 'Results by book', exact: true }).getByRole('listitem').filter({ hasText: 'Audit story' })).toContainText(label);
-  return { hiddenProgressPreserved: true, selectedProgressMatchedBook: true, onlySelectedChapterSaved: true, suwayomiTitleResult: result };
+  await expect(page.getByRole('list', { name: 'Results by book', exact: true }).getByRole('listitem').filter({ hasText: 'Audit story' })).toContainText(label, { timeout: 20000 });
+  return { hiddenProgressPreserved: true, selectedProgressMatchedBook: true, onlySelectedChapterSaved: true, skippedByPolicyVisible: true, suwayomiTitleResult: result };
 }
 
 async function fileExport(page, action, name, { desktop, exportDirectory }) {

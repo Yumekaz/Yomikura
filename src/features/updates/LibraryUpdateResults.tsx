@@ -26,8 +26,9 @@ export function LibraryUpdateResults({ backend, sdk }: { backend: ProgressBacken
       return response.libraryUpdateStatus;
     },
     retry: false,
-    refetchInterval: (query) => open && query.state.data?.jobsInfo.isRunning ? 2_000 : false,
+    refetchInterval: (query) => open ? (query.state.data?.jobsInfo.isRunning ? 2_000 : 10_000) : false,
   });
+  const skipped = results.data?.jobsInfo.skippedMangasCount ?? 0;
   const titles = [...(results.data?.mangaUpdates ?? [])].sort((a, b) =>
     priority.indexOf(a.status) - priority.indexOf(b.status) || a.manga.title.localeCompare(b.manga.title));
   if (backend.isDemo) return null;
@@ -38,7 +39,8 @@ export function LibraryUpdateResults({ backend, sdk }: { backend: ProgressBacken
       <p>Couldn’t get results from Suwayomi.</p>
       <button type="button" className="yomi-text-link mt-2" onClick={() => void results.refetch()}>Retry results</button>
     </div>}
-    {results.isSuccess && !titles.length && <p className="mt-3 text-sm text-slate-400">Suwayomi has no recent results to show.</p>}
+    {skipped > 0 && <p className="mt-3 text-sm text-slate-400">{skipped} {skipped === 1 ? "book" : "books"} skipped by library rules.</p>}
+    {results.isSuccess && !titles.length && !skipped && <p className="mt-3 text-sm text-slate-400">Suwayomi has no recent results to show.</p>}
     {titles.length > 0 && <ul className="mt-3 max-h-72 divide-y divide-[var(--line)] overflow-y-auto" aria-label="Results by book">
       {titles.map(({ manga, status }) => <li key={manga.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
         <BookLink bookId={manga.id} className="yomi-text-link min-w-0 break-words">{manga.title}</BookLink>
