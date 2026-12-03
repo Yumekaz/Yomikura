@@ -48,12 +48,11 @@ pub(crate) fn wipe_targets(config: &Path, data: &Path) -> Result<Vec<PathBuf>, S
         }
     }
     let has_default = ordinary_path(&default_library, true)?;
-    if has_default {
-        if !ordinary_path(&default_library.join(MANAGED_STORAGE_MARKER), false)?
-            || !has_valid_storage_marker(&default_library)
-        {
-            return Err("The default library folder could not be verified. Reset settings to keep its contents and choose it again.".into());
-        }
+    if has_default
+        && (!ordinary_path(&default_library.join(MANAGED_STORAGE_MARKER), false)?
+            || !has_valid_storage_marker(&default_library))
+    {
+        return Err("The default library folder could not be verified. Reset settings to keep its contents and choose it again.".into());
     }
     let backups = data.join("library-backups");
     if ordinary_path(&backups, true)? {
