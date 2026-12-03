@@ -19,7 +19,7 @@ import { useSettingsStore } from "../../stores/useSettingsStore";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { getErrorMessage } from "../../api/suwayomi/errors";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
-import { performVerifiedExtensionAction } from "./extensionLifecycle";
+import { ExtensionVerificationError, performVerifiedExtensionAction, type VerifiedExtensionResult } from "./extensionLifecycle";
 import { useExtensionUpdates } from "./useExtensionUpdates";
 import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
 
@@ -33,7 +33,15 @@ type StatusMessage = {
   kind: "success" | "error";
   title: string;
   detail?: string;
+  results?: { pkgName: string; name: string; outcome: string }[];
 };
+
+function updateResult({ extension, outcome }: VerifiedExtensionResult) {
+  const version = extension?.versionName ?? "unknown";
+  if (outcome === "recovered") return `Recovered installation · version ${version}`;
+  if (outcome === "unchanged") return `No update offered · version ${version}`;
+  return `Updated to ${version}${extension?.hasUpdate ? " · another update is available" : ""}`;
+}
 
 const ALL_LANG_FILTER = "__all__";
 
@@ -108,7 +116,7 @@ export default function ExtensionsPage() {
   const { mutate: toggleInstall } = useMutation({
     mutationFn: ({ pkgName, action }: ExtensionAction) => {
       if (!backend || !canCheck || !isSelectedLibrary(backend)) throw new Error("Reconnect this library before changing its sources.");
-      return performVerifiedExtensionAction(sdk, pkgName, action);
+      return performVerifiedExtensionAction(sdk, pkgName, action, { isCurrent: () => isSelectedLibrary(backend) });
     },
     onMutate: ({ pkgName }) => {
       markExtensionBusy(pkgName, true);
@@ -117,20 +125,18 @@ export default function ExtensionsPage() {
     onSuccess: (result, variables) => {
       const isInstalled = result.extension?.isInstalled ?? (variables.action !== "uninstall");
       setStatusMessage({
-        kind: result.recovered ? "error" : "success",
+        kind: result.outcome === "recovered" ? "error" : "success",
         title:
-          result.recovered
-            ? "Update failed; extension recovered"
-            : variables.action === "update"
-            ? "Extension updated"
+          result.outcome === "recovered"
+            ? "Extension installation recovered"
+            : result.outcome === "unchanged" ? "Package state checked"
+            : variables.action === "update" ? "Extension updated"
             : isInstalled
               ? "Extension installed"
               : "Extension uninstalled",
         detail:
-          result.recovered
-            ? `${variables.name} was removed during the failed update, so Yomikura reinstalled it. Verify the source before continuing.`
-            : variables.action === "update"
-            ? `${variables.name} has been updated to the latest version.`
+          variables.action === "update"
+            ? `${variables.name} · ${updateResult(result)}`
             : `${variables.name} ${isInstalled ? "is available in Browse." : "was removed from this Suwayomi server."}`,
       });
       invalidateExtensionData();
@@ -144,8 +150,9 @@ export default function ExtensionsPage() {
             : variables.action === "install"
               ? "Install failed"
               : "Uninstall failed",
-        detail: `${variables.name}: ${getErrorMessage(error)}`,
+        detail: `${variables.name} · ${error instanceof ExtensionVerificationError ? error.message : getErrorMessage(error)}`,
       });
+      invalidateExtensionData();
     },
     onSettled: (_result, _error, variables) => {
       markExtensionBusy(variables.pkgName, false);
@@ -158,33 +165,35 @@ export default function ExtensionsPage() {
 
   const { mutate: updateAllExtensions, isPending: updatingAll } = useMutation({
     mutationFn: async (extensionsToUpdate: typeof outdatedExtensions) => {
-      const failures: string[] = [];
-      const recovered: string[] = [];
-      let updated = 0;
+      const results: NonNullable<StatusMessage["results"]> = [];
+      let updated = 0, unchanged = 0, recovered = 0, unverified = 0;
       for (const extension of extensionsToUpdate) {
         try {
-          if (!backend || !canCheck || !isSelectedLibrary(backend)) throw new Error("The selected library changed.");
-          const result = await performVerifiedExtensionAction(sdk, extension.pkgName, "update");
-          if (result.recovered) recovered.push(extension.name);
-          else updated += 1;
-        } catch {
-          failures.push(extension.name);
+          if (!backend || !canCheck) throw new ExtensionVerificationError("Reconnect to this library before retrying.");
+          const result = await performVerifiedExtensionAction(sdk, extension.pkgName, "update", { isCurrent: () => isSelectedLibrary(backend) });
+          if (result.outcome === "changed") updated += 1;
+          if (result.outcome === "unchanged") unchanged += 1;
+          if (result.outcome === "recovered") recovered += 1;
+          results.push({ pkgName: extension.pkgName, name: extension.name, outcome: updateResult(result) });
+        } catch (error) {
+          unverified += 1;
+          results.push({ pkgName: extension.pkgName, name: extension.name,
+            outcome: error instanceof ExtensionVerificationError ? error.message : "Update could not be verified." });
         }
       }
-      return { failures, recovered, updated };
+      return { results, updated, unchanged, recovered, unverified };
     },
     onMutate: (extensionsToUpdate) => {
       setStatusMessage(null);
       extensionsToUpdate.forEach((ext) => markExtensionBusy(ext.pkgName, true));
     },
     onSuccess: (result) => {
-      const hasProblems = result.failures.length > 0 || result.recovered.length > 0;
+      const hasProblems = result.unverified > 0 || result.recovered > 0;
       setStatusMessage({
         kind: hasProblems ? "error" : "success",
-        title: hasProblems ? "Extension updates need attention" : "Extensions updated",
-        detail: hasProblems
-          ? `${result.updated} updated; ${result.recovered.length} recovered after an unsafe server failure; ${result.failures.length} could not be verified. Installed sources were checked after every operation.`
-          : `${result.updated} extension${result.updated === 1 ? "" : "s"} updated and verified individually.`,
+        title: hasProblems ? "Extension updates need attention" : "Extension updates checked",
+        detail: `${result.updated} updated · ${result.unchanged} unchanged · ${result.recovered} recovered · ${result.unverified} unverified`,
+        results: result.results,
       });
       invalidateExtensionData();
     },
@@ -378,6 +387,9 @@ export default function ExtensionsPage() {
               {statusMessage.detail && (
                 <p className="mt-1 break-words text-sm text-slate-300">{statusMessage.detail}</p>
               )}
+              {statusMessage.results && <ul className="mt-2 max-h-56 space-y-1 overflow-auto text-sm text-slate-300">
+                {statusMessage.results.map(({ pkgName, name, outcome }) => <li key={pkgName}><strong>{name}</strong> · {outcome}</li>)}
+              </ul>}
             </div>
           </div>
         )}

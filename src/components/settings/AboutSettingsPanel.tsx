@@ -1,12 +1,13 @@
 import { AlertCircle, Bug, CircleHelp, FlaskConical, ShieldCheck } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { isTauri } from "../../stores/useSettingsStore";
-import { APP_VERSION } from "../../utils/appVersion";
+import { APP_RELEASE_CHANNEL, APP_VERSION } from "../../utils/appVersion";
 import { SuwayomiServerUpdaterRow, TauriUpdaterRow } from "./UpdatePanels";
 import { BrandLogo } from "../Brand";
 
 const SupportReport = lazy(() => import("./SupportReport"));
 const projectUrl = "https://github.com/Yumekaz/Yomikura/";
+const channelNames = { stable: "Stable", preview: "Preview", development: "Development" };
 const helpLinks = [
   [FlaskConical, "Beta feedback", "issues/new?template=beta_feedback.yml"],
   [Bug, "Report a bug", "issues/new?template=bug_report.yml"],
@@ -24,11 +25,12 @@ export function AboutSettingsPanel() {
           <div className="h-16 w-16"><BrandLogo /></div>
           <h2 className="yomi-about-wordmark mt-4 text-white">Yomikura</h2>
           <p className="text-xs font-semibold text-yomi-jade uppercase tracking-wider mt-1">Version {APP_VERSION}</p>
+          <p className="mt-2 text-xs text-slate-400">{channelNames[APP_RELEASE_CHANNEL]} {desktop ? "desktop build" : "web build"}</p>
           <p className="mt-3 text-sm text-slate-400 max-w-md">A focused manga reader for Suwayomi libraries. Built for speed, privacy, and a calm reading experience.</p>
         </div>
 
         <div className="mt-6 space-y-6">
-          {desktop && <TauriUpdaterRow />}
+          {desktop ? <TauriUpdaterRow /> : <p className="text-xs text-slate-400">This web app updates when the host deploys a new build. Reload when Yomikura offers the update.</p>}
           <SuwayomiServerUpdaterRow />
 
           <div className="rounded-xl border border-red-500/10 bg-red-500/5 p-5">

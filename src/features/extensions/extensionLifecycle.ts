@@ -3,84 +3,109 @@ type ExtensionSnapshot = {
   isInstalled: boolean;
   hasUpdate: boolean;
   versionName: string;
+  versionCodeLong?: unknown;
+  extensionStore?: { indexUrl: string } | null;
 };
 
 type ExtensionSdk = {
-  GetExtensionState?(variables: { pkgName: string }): Promise<{ extension: ExtensionSnapshot }>;
-  GetExtensions(): Promise<{ extensions?: { nodes?: Array<ExtensionSnapshot | null> } }>;
+  GetExtensionState?(variables: { pkgName: string }, headers?: undefined, signal?: AbortSignal): Promise<{ extension: ExtensionSnapshot }>;
+  GetExtensions(variables?: {}, headers?: undefined, signal?: AbortSignal): Promise<{ extensions?: { nodes?: Array<ExtensionSnapshot | null>; pageInfo?: { hasNextPage: boolean } } }>;
   ToggleExtensionInstall(input: {
     input: { id: string; patch: { install?: boolean; uninstall?: boolean; update?: boolean } };
-  }): Promise<unknown>;
+  }, headers?: undefined, signal?: AbortSignal): Promise<unknown>;
 };
+type Action = "install" | "uninstall" | "update";
 
 export type VerifiedExtensionResult = {
   extension: ExtensionSnapshot | null;
-  recovered: boolean;
+  outcome: "changed" | "unchanged" | "recovered";
 };
 
+export class ExtensionVerificationError extends Error {}
 const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-function actionCompleted(action: "install" | "uninstall" | "update", extension: ExtensionSnapshot | null) {
-  if (action === "uninstall") return !extension?.isInstalled;
-  if (action === "install") return extension?.isInstalled === true;
-  return extension?.isInstalled === true && extension.hasUpdate === false;
+function versionCode(extension: ExtensionSnapshot) {
+  const value = extension.versionCodeLong;
+  if (typeof value === "string" && /^\d{1,19}$/.test(value)) return BigInt(value);
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return BigInt(value);
 }
 
-async function readExtension(sdk: ExtensionSdk, pkgName: string) {
+async function readExtension(sdk: ExtensionSdk, pkgName: string, allowMissing = false) {
   if (sdk.GetExtensionState) {
-    const extension = (await sdk.GetExtensionState({ pkgName })).extension;
-    if (!extension || extension.pkgName !== pkgName) throw new Error("The requested extension state wasn’t confirmed.");
-    return extension;
+    try {
+      const extension = (await sdk.GetExtensionState({ pkgName }, undefined, AbortSignal.timeout(5000))).extension;
+      if (extension?.pkgName !== pkgName) throw new Error("Missing extension state");
+      return extension;
+    } catch (error) {
+      if (!allowMissing) throw error;
+      // Uninstalling an obsolete or externally installed package can remove
+      // the row. A complete catalogue is the evidence for that absence.
+    }
   }
-  const result = await sdk.GetExtensions();
-  return result.extensions?.nodes?.find((extension) => extension?.pkgName === pkgName) ?? null;
-}
-
-async function pollForState(
-  sdk: ExtensionSdk,
-  pkgName: string,
-  action: "install" | "uninstall" | "update",
-  attempts = 6,
-  pause = wait,
-) {
-  let extension: ExtensionSnapshot | null = null;
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    extension = await readExtension(sdk, pkgName);
-    if (actionCompleted(action, extension)) return extension;
-    if (attempt < attempts - 1) await pause(650 * (attempt + 1));
-  }
-  return extension;
+  const { extensions } = await sdk.GetExtensions({}, undefined, AbortSignal.timeout(5000));
+  if (!extensions?.nodes || extensions.pageInfo?.hasNextPage) throw new Error("Incomplete extension state");
+  return extensions.nodes.find((extension) => extension?.pkgName === pkgName) ?? null;
 }
 
 export async function performVerifiedExtensionAction(
-  sdk: ExtensionSdk,
-  pkgName: string,
-  action: "install" | "uninstall" | "update",
-  options?: { pause?: (milliseconds: number) => Promise<unknown> },
+  sdk: ExtensionSdk, pkgName: string, action: Action,
+  options?: { pause?: (milliseconds: number) => Promise<unknown>; isCurrent?: () => boolean },
 ): Promise<VerifiedExtensionResult> {
   const pause = options?.pause ?? wait;
-  await sdk.ToggleExtensionInstall({
-    input: {
-      id: pkgName,
-      patch: action === "install" ? { install: true } : action === "uninstall" ? { uninstall: true } : { update: true },
-    },
+  const check = () => {
+    if (options?.isCurrent?.() === false) throw new ExtensionVerificationError("The selected library changed. Reopen Extensions to review its installed packages.");
+  };
+  check();
+  const before = await readExtension(sdk, pkgName, action === "uninstall").catch(() => {
+    throw new ExtensionVerificationError("The installed state could not be read. Refresh the catalogue and retry.");
   });
-
-  let extension = await pollForState(sdk, pkgName, action, 6, pause);
-  if (actionCompleted(action, extension)) return { extension, recovered: false };
-
-  // Suwayomi versions before the extension-update transaction fix could remove
-  // the installed copy when an update failed. Attempt one reinstall so the
-  // source is not silently left unavailable, then report the recovery clearly.
-  if (action === "update" && extension && !extension.isInstalled) {
-    await sdk.ToggleExtensionInstall({ input: { id: pkgName, patch: { install: true } } });
-    extension = await pollForState(sdk, pkgName, "install", 6, pause);
-    if (extension?.isInstalled) return { extension, recovered: true };
+  check();
+  if (action === "update" && !before?.isInstalled) throw new ExtensionVerificationError("This extension is unavailable. Review its store before installing it.");
+  if (action === "update" && !before?.hasUpdate || action === "install" && before?.isInstalled || action === "uninstall" && !before?.isInstalled) {
+    return { extension: before, outcome: "unchanged" };
   }
+  const originalVersion = before ? versionCode(before) : undefined;
+  if (action === "update" && originalVersion === undefined) {
+    throw new ExtensionVerificationError("Suwayomi did not provide the installed version. Refresh the catalogue before updating.");
+  }
+  const store = before?.extensionStore?.indexUrl;
+  const sameStore = (extension: ExtensionSnapshot) => !store || extension.extensionStore?.indexUrl === store;
+  const toggle = async (operation: Action) => {
+    check();
+    await sdk.ToggleExtensionInstall({ input: { id: pkgName, patch: { [operation]: true } } }, undefined, AbortSignal.timeout(60000))
+      .catch(() => undefined); // A failed response still needs an installed-state check.
+  };
+  const verify = async (matches: (extension: ExtensionSnapshot | null) => boolean) => {
+    let last: ExtensionSnapshot | null | undefined;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      check();
+      last = await readExtension(sdk, pkgName, action === "uninstall").catch(() => undefined);
+      check();
+      if (last !== undefined && matches(last)) return { confirmed: true, last };
+      if (attempt < 5) await pause(650 * (attempt + 1));
+    }
+    return { confirmed: false, last };
+  };
+  const installed = (extension: ExtensionSnapshot | null) => !!extension?.isInstalled && sameStore(extension);
+  await toggle(action);
+  const { confirmed, last } = await verify((extension) => {
+    if (action === "uninstall") return !extension?.isInstalled;
+    if (!extension || !installed(extension)) return false;
+    if (action === "install") return true;
+    const currentVersion = versionCode(extension);
+    return currentVersion !== undefined && originalVersion !== undefined && currentVersion > originalVersion;
+  });
+  if (confirmed) return { extension: last ?? null, outcome: "changed" };
 
-  throw new Error(
-    action === "update"
-      ? "Suwayomi did not confirm the extension update. The existing installation may need recovery; refresh the catalogue and retry the individual extension."
-      : `Suwayomi did not confirm the extension ${action}. Refresh the catalogue and retry.`,
-  );
+  // Older Suwayomi can remove the installed copy during a failed update. Only
+  // try recovery when the latest read still identifies the original store.
+  if (action === "update" && last && !last.isInstalled && store && sameStore(last)) {
+    await toggle("install");
+    const recovery = await verify(installed);
+    if (recovery.confirmed) return { extension: recovery.last ?? null, outcome: "recovered" };
+  }
+  if (last?.isInstalled && sameStore(last) && action === "update") {
+    throw new ExtensionVerificationError(`Update could not be verified. Installed version ${last.versionName} is still available.`);
+  }
+  throw new ExtensionVerificationError("Suwayomi did not confirm the requested package state. Refresh Extensions to review it before retrying.");
 }

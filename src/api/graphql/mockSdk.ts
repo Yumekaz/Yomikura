@@ -11,7 +11,7 @@ const demoMembership = new Map<number, boolean>();
 const demoCategoryMembership = new Map<number, number[]>();
 const demoCategoryNodes = (id: number) => (demoCategoryMembership.get(id) ?? [1]).map((id) => ({ id }));
 const demoBookmarks = new Map<number, boolean>();
-const demoNotes = new Map<number, string>();
+const demoNotes = new Map<number, Map<string, string>>();
 const demoSignedOut = new Set<number>();
 const demoLibraryPolicy = { globalUpdateInterval: 12, excludeUnreadChapters: false, excludeNotStarted: false, excludeCompleted: false, updateMangas: false };
 const demoCollections = [{ id: 1, name: "Default", order: 1, default: false, includeInUpdate: "UNSET", includeInDownload: "UNSET" }, { id: 2, name: "Favorites", order: 2, default: false, includeInUpdate: "UNSET", includeInDownload: "UNSET" }];
@@ -197,6 +197,7 @@ const mockImpl: any = {
             isInstalled: true,
             iconUrl: "",
             versionName: "1.0.0",
+            versionCodeLong: "1",
           },
           {
             pkgName: "mock.playground.nsfw",
@@ -206,6 +207,7 @@ const mockImpl: any = {
             isInstalled: true,
             iconUrl: "",
             versionName: "1.0.0",
+            versionCodeLong: "1",
           },
         ],
       },
@@ -425,9 +427,19 @@ const mockImpl: any = {
     const nodes = [...demoBookmarks].filter(([, marked]) => marked).map(([id]) => ({ id, mangaId: id === 20001 ? 10001 : 10002 }));
     return { chapters: { nodes, totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null } } };
   },
-  async GetMangaNotes({ id }: any) { return { manga: { id, meta: [{ key: "yomikura.notes.v1", value: demoNotes.get(id) ?? "" }] } }; },
+  async GetMangaNotes({ id }: any) {
+    return { manga: { id, meta: [...(demoNotes.get(id) ?? [])].map(([key, value]) => ({ key, value })) } };
+  },
   async GetCleanupChapterContext({ id }: any) { const { chapter } = await mockImpl.GetChapter({ id }); return { chapter: { ...chapter, isDownloaded: false, isBookmarked: demoBookmarks.get(id) ?? false, manga: { ...chapter.manga, categories: { nodes: [] } } } }; },
-  async SaveMangaNote({ input }: any) { demoNotes.set(input.meta.mangaId, input.meta.value); return { setMangaMeta: { meta: input.meta } }; },
+  async SaveBookNoteRevision({ input }: { input: { items: { mangaIds: number[]; metas: { key: string; value: string }[] }[] } }) {
+    const saved = input.items.flatMap(({ mangaIds, metas }) => mangaIds.flatMap((mangaId) => {
+      const metadata = demoNotes.get(mangaId) ?? new Map<string, string>();
+      for (const { key, value } of metas) metadata.set(key, value);
+      demoNotes.set(mangaId, metadata);
+      return metas.map((meta) => ({ mangaId, ...meta }));
+    }));
+    return { setMangaMetas: { metas: saved } };
+  },
   async GetDownloadStatus() {
     return { downloadStatus: { state: "STOPPED", queue: [] } };
   },

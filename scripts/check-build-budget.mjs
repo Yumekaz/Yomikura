@@ -8,16 +8,17 @@ const repairStorageAllowance = 4 * 1024;
 const historyAndDownloadsAllowance = 23 * 1024;
 const startupLifecycleAllowance = 3 * 1024;
 const libraryRoutesAllowance = 88 * 1024;
+const extensionRoutesAllowance = 27 * 1024;
 // Writes must check the address-change journal even before Connection settings opens.
 const remoteLibraryJournalAllowance = 3 * 1024;
 const limits = {
   // Original palette-aware branding and self-hosted display type ship offline.
   // Preserve beta.5's measured application allowance, plus bounded legal text.
-  totalBytes: 3 * 1024 * 1024 + 80 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance + remoteLibraryJournalAllowance,
+  totalBytes: 3 * 1024 * 1024 + 80 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance,
   licenseNoticeBytes: 128 * 1024,
   identityBytes: 768 * 1024,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
-  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance + remoteLibraryJournalAllowance,
+  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance,
   readerPageBytes: 82 * 1024,
   settingsPageBytes: 140 * 1024,
   historyAndDownloadsBytes: 29 * 1024,
@@ -32,6 +33,8 @@ const limits = {
   libraryIdentityBytes: 5 * 1024,
   remoteRelinkBytes: 7 * 1024,
   supportReportBytes: 5 * 1024,
+  notesToolsBytes: 8 * 1024,
+  extensionRoutesBytes: 33 * 1024,
   readerChapterActionsBytes: 4 * 1024,
   largestJavaScriptBytes: 350 * 1024,
 };
@@ -65,6 +68,8 @@ try {
   const libraryIdentityBytes = javascript.filter(({ file }) => /^LibraryIdentityPanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const remoteRelinkBytes = javascript.filter(({ file }) => /^RemoteLibraryRelink-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const supportReportBytes = javascript.filter(({ file }) => /^SupportReport-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const notesToolsBytes = javascript.filter(({ file }) => /^(NotesEditor|bookNoteSync)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const extensionRoutesBytes = javascript.filter(({ file }) => /^(ExtensionsPage|ReposPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerChapterActionsBytes = javascript.filter(({ file }) => /^ReaderChapterActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerPageBytes = javascript.filter(({ file }) => /^ReaderPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const settingsPageBytes = javascript.filter(({ file }) => /^SettingsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
@@ -73,7 +78,7 @@ try {
   const startupAttemptsBytes = javascript.filter(({ file }) => /^StartupAttempts-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const portableStorageBytes = javascript.filter(({ file }) => /^PortableStoragePanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const conditionalProgressBytes = javascript.filter(({ file }) => /^progressGuard-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + readerChapterActionsBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes;
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -88,6 +93,8 @@ try {
   if (libraryIdentityBytes > limits.libraryIdentityBytes) failures.push(`Library identity tools are ${libraryIdentityBytes} bytes`);
   if (remoteRelinkBytes > limits.remoteRelinkBytes) failures.push(`Remote library address tools are ${remoteRelinkBytes} bytes`);
   if (supportReportBytes > limits.supportReportBytes) failures.push(`Support report tools are ${supportReportBytes} bytes`);
+  if (notesToolsBytes > limits.notesToolsBytes) failures.push(`Book note tools are ${notesToolsBytes} bytes`);
+  if (extensionRoutesBytes > limits.extensionRoutesBytes) failures.push(`Extensions and Stores routes are ${extensionRoutesBytes} bytes`);
   if (readerChapterActionsBytes > limits.readerChapterActionsBytes) failures.push(`Reader chapter actions are ${readerChapterActionsBytes} bytes`);
   if (readerPageBytes > limits.readerPageBytes) failures.push(`Reader route is ${readerPageBytes} bytes`);
   if (settingsPageBytes > limits.settingsPageBytes) failures.push(`Settings route is ${settingsPageBytes} bytes`);
@@ -110,6 +117,8 @@ try {
   console.log(`Library identity tools: ${libraryIdentityBytes} bytes (loaded in Connection settings)`);
   console.log(`Remote library address tools: ${remoteRelinkBytes} bytes (loaded in Connection settings)`);
   console.log(`Support report tools: ${supportReportBytes} bytes (loaded with diagnostics)`);
+  console.log(`Book note tools: ${notesToolsBytes} bytes (loaded with notes and migration review)`);
+  console.log(`Extensions and Stores routes: ${extensionRoutesBytes} bytes (loaded on demand)`);
   console.log(`Reader chapter actions: ${readerChapterActionsBytes} bytes (loaded with reader controls)`);
   console.log(`Reader route: ${readerPageBytes} bytes (separate allowance for the lazy route)`);
   console.log(`Settings route: ${settingsPageBytes} bytes (separate allowance for the lazy route)`);

@@ -4,7 +4,7 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { compareSuwayomiVersions } from "../../api/suwayomi/version";
-import { APP_VERSION } from "../../utils/appVersion";
+import { APP_RELEASE_CHANNEL, APP_VERSION } from "../../utils/appVersion";
 import { readRuntimeInfo } from "../../api/suwayomi/runtimeInfo";
 import { UPDATE_BLOCK_MESSAGES } from "../../utils/desktopUpdate";
 import { useDesktopAppUpdate } from "../../hooks/useDesktopAppUpdate";
@@ -29,7 +29,7 @@ export function TauriUpdaterRow() {
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-sm font-semibold text-slate-200">Application Updates</h3>
-          <p className="text-xs text-slate-500 mt-1">Automatic checks follow stable releases.{APP_VERSION.includes("-") && <> You’re using a preview. <a className="text-yomi-jade underline" href="https://github.com/Yumekaz/Yomikura/releases" target="_blank" rel="noreferrer">View newer previews</a>.</>}</p>
+          <p className="text-xs text-slate-500 mt-1">Automatic checks follow stable releases.{APP_RELEASE_CHANNEL === "preview" && <> <a className="text-yomi-jade underline" href="https://github.com/Yumekaz/Yomikura/releases" target="_blank" rel="noreferrer">Download previews manually</a>.</>}</p>
         </div>
         <button onClick={() => void refresh()} disabled={checking || installing} className="flex items-center gap-1.5 rounded-lg bg-yomi-jade/10 border border-yomi-jade/20 hover:bg-yomi-jade/20 px-3 py-1.5 text-xs font-semibold text-yomi-jade transition disabled:opacity-50">
           {checking ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /><span>Checking...</span></> : <span>Check for Updates</span>}

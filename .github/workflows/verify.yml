@@ -80,6 +80,9 @@ on:
         options: ['off', control, restore, verify, feed-control, feed]
         default: 'off'
 
+env:
+  VITE_YOMIKURA_RELEASE_CHANNEL: preview
+
 permissions:
   contents: read
 

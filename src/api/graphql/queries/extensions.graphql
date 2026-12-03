@@ -26,6 +26,7 @@ query GetExtensions($first: Int = 2000, $after: Cursor) {
       isInstalled
       iconUrl
       versionName
+      versionCodeLong
       hasUpdate
       isObsolete
       contentWarning
@@ -35,5 +36,5 @@ query GetExtensions($first: Int = 2000, $after: Cursor) {
 }
 
 query GetExtensionState($pkgName: String!) {
-  extension(pkgName: $pkgName) { pkgName isInstalled hasUpdate versionName }
+  extension(pkgName: $pkgName) { pkgName isInstalled hasUpdate versionName versionCodeLong isObsolete extensionStore { indexUrl } }
 }

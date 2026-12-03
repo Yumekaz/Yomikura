@@ -323,12 +323,6 @@ export type MangaFilterInput = {
   url?: StringFilterInput | null | undefined;
 };
 
-export type MangaMetaTypeInput = {
-  key: string;
-  mangaId: number;
-  value: string;
-};
-
 export enum MangaStatus {
   Cancelled = 'CANCELLED',
   Completed = 'COMPLETED',
@@ -355,6 +349,11 @@ export type MangaStatusFilterInput = {
   notEqualToAll?: Array<MangaStatus> | null | undefined;
   notEqualToAny?: Array<MangaStatus> | null | undefined;
   notIn?: Array<MangaStatus> | null | undefined;
+};
+
+export type MetaInput = {
+  key: string;
+  value: string;
 };
 
 export type PartialBackupFlagsInput = {
@@ -471,9 +470,14 @@ export type SearchTrackerInput = {
   trackerId: number;
 };
 
-export type SetMangaMetaInput = {
+export type SetMangaMetasInput = {
   clientMutationId?: string | null | undefined;
-  meta: MangaMetaTypeInput;
+  items: Array<SetMangaMetasItemInput>;
+};
+
+export type SetMangaMetasItemInput = {
+  mangaIds: Array<number>;
+  metas: Array<MetaInput>;
 };
 
 export type SetSettingsInput = {
@@ -868,12 +872,12 @@ export type FetchMangaDetailsMutationVariables = Exact<{
 
 export type FetchMangaDetailsMutation = { fetchManga: { manga: { id: number, initialized: boolean } } | null };
 
-export type SaveMangaNoteMutationVariables = Exact<{
-  input: SetMangaMetaInput;
+export type SaveBookNoteRevisionMutationVariables = Exact<{
+  input: SetMangaMetasInput;
 }>;
 
 
-export type SaveMangaNoteMutation = { setMangaMeta: { meta: { mangaId: number, key: string, value: string } } | null };
+export type SaveBookNoteRevisionMutation = { setMangaMetas: { metas: Array<{ mangaId: number, key: string, value: string }> } | null };
 
 export type FetchChapterPagesMutationVariables = Exact<{
   input: FetchChapterPagesInput;
@@ -979,14 +983,14 @@ export type GetExtensionsQueryVariables = Exact<{
 }>;
 
 
-export type GetExtensionsQuery = { extensions: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ pkgName: string, name: string, lang: string, isNsfw: boolean, isInstalled: boolean, iconUrl: string, versionName: string, hasUpdate: boolean, isObsolete: boolean, contentWarning: ContentWarning, extensionStore: { name: string, indexUrl: string } | null }> } };
+export type GetExtensionsQuery = { extensions: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ pkgName: string, name: string, lang: string, isNsfw: boolean, isInstalled: boolean, iconUrl: string, versionName: string, versionCodeLong: unknown, hasUpdate: boolean, isObsolete: boolean, contentWarning: ContentWarning, extensionStore: { name: string, indexUrl: string } | null }> } };
 
 export type GetExtensionStateQueryVariables = Exact<{
   pkgName: string;
 }>;
 
 
-export type GetExtensionStateQuery = { extension: { pkgName: string, isInstalled: boolean, hasUpdate: boolean, versionName: string } };
+export type GetExtensionStateQuery = { extension: { pkgName: string, isInstalled: boolean, hasUpdate: boolean, versionName: string, versionCodeLong: unknown, isObsolete: boolean, extensionStore: { indexUrl: string } | null } };
 
 export type GetCategoriesQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1639,10 +1643,10 @@ export const FetchMangaDetailsDocument = gql`
   }
 }
     `;
-export const SaveMangaNoteDocument = gql`
-    mutation SaveMangaNote($input: SetMangaMetaInput!) {
-  setMangaMeta(input: $input) {
-    meta {
+export const SaveBookNoteRevisionDocument = gql`
+    mutation SaveBookNoteRevision($input: SetMangaMetasInput!) {
+  setMangaMetas(input: $input) {
+    metas {
       mangaId
       key
       value
@@ -1864,6 +1868,7 @@ export const GetExtensionsDocument = gql`
       isInstalled
       iconUrl
       versionName
+      versionCodeLong
       hasUpdate
       isObsolete
       contentWarning
@@ -1882,6 +1887,11 @@ export const GetExtensionStateDocument = gql`
     isInstalled
     hasUpdate
     versionName
+    versionCodeLong
+    isObsolete
+    extensionStore {
+      indexUrl
+    }
   }
 }
     `;
@@ -2723,8 +2733,8 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     FetchMangaDetails(variables: FetchMangaDetailsMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<FetchMangaDetailsMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<FetchMangaDetailsMutation>({ document: FetchMangaDetailsDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'FetchMangaDetails', 'mutation', variables);
     },
-    SaveMangaNote(variables: SaveMangaNoteMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<SaveMangaNoteMutation> {
-      return withWrapper((wrappedRequestHeaders) => client.request<SaveMangaNoteMutation>({ document: SaveMangaNoteDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'SaveMangaNote', 'mutation', variables);
+    SaveBookNoteRevision(variables: SaveBookNoteRevisionMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<SaveBookNoteRevisionMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<SaveBookNoteRevisionMutation>({ document: SaveBookNoteRevisionDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'SaveBookNoteRevision', 'mutation', variables);
     },
     FetchChapterPages(variables: FetchChapterPagesMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<FetchChapterPagesMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<FetchChapterPagesMutation>({ document: FetchChapterPagesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'FetchChapterPages', 'mutation', variables);

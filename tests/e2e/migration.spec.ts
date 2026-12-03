@@ -14,6 +14,7 @@ async function fixture(page: Page, options: { empty?: boolean; ambiguous?: boole
   if (options.ambiguous) titles.get(2)!.chapters.push(chapter(203, 2, 1, { name: "Release B" }));
   const events: string[] = [];
   const notes = new Map<number, string>(options.notes ? [[1, "Original thought"], [2, "Destination thought"]] : []);
+  const revisions = new Map<number, { key: string; value: string }[]>();
   const pagination: { mangaId: number; after?: string }[] = [];
   let failing = !!options.fail;
   await page.addInitScript(({ backend }) => {
@@ -25,8 +26,15 @@ async function fixture(page: Page, options: { empty?: boolean; ambiguous?: boole
     const name = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1] || "ConnectionTest";
     const id = variables.id ?? variables.input?.id ?? variables.input?.mangaId;
     let data: unknown;
-    if (name === "GetMangaNotes") data = { manga: { id, meta: [{ key: "yomikura.notes.v1", value: notes.get(id) ?? "" }] } };
-    else if (name === "SaveMangaNote") { const meta = variables.input.meta; notes.set(meta.mangaId, meta.value); events.push(`notes:${meta.mangaId}`); data = { setMangaMeta: { meta } }; }
+    if (name === "GetMangaNotes") {
+      data = { manga: { id, meta: [...(options.notes ? [{ key: "yomikura.notes.v1", value: id === 1 ? "Original thought" : "Destination thought" }] : []), ...(revisions.get(id) ?? [])] } };
+    } else if (name === "SaveBookNoteRevision") {
+      const { mangaIds: [mangaId], metas } = variables.input.items[0];
+      revisions.set(mangaId, [...(revisions.get(mangaId) ?? []), ...metas]);
+      notes.set(mangaId, JSON.parse(metas[0].value).text);
+      events.push(`notes:${mangaId}`);
+      data = { setMangaMetas: { metas: metas.map((row: { key: string; value: string }) => ({ mangaId, ...row })) } };
+    }
     else if (name === "GetMangaDetails") {
       const base = await mockSdk.GetMangaDetails({ id }); const value = titles.get(id)!;
       data = { manga: { ...base.manga, id, title: value.title, inLibrary: value.inLibrary, source: { name: "Fixture source" }, categories: { nodes: value.categories.map((id) => ({ id })) }, chapters: { nodes: value.chapters } } };
