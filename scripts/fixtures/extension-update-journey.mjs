@@ -72,8 +72,12 @@ async function startStore(artifacts) {
   return { server, state, url: origin + '/repo.json' };
 }
 
-export async function verifyExtensionUpdates({ page, appOrigin, backend, fixtureArtifacts, ...build }) {
-  const { server, state, url } = await startStore(fixtureArtifacts ?? await compileExtensionUpdateFixtures(build));
+export async function startFixtureExtensionStore({ fixtureArtifacts, ...build }) {
+  return startStore(fixtureArtifacts ?? await compileExtensionUpdateFixtures(build));
+}
+
+export async function verifyExtensionUpdates({ page, appOrigin, backend, ...build }) {
+  const { server, state, url } = await startFixtureExtensionStore(build);
   const api = backend + '/api/graphql';
   const query = (document, variables) => fixtureGraphql(backend, document, variables);
   const stores = async () => (await query('{extensionStores{nodes{indexUrl}}}')).extensionStores.nodes.map((store) => store.indexUrl);

@@ -13,6 +13,7 @@ mod desktop_lock;
 mod desktop_preferences;
 mod external_links;
 mod local_import;
+mod managed_storage;
 #[cfg(target_os = "windows")]
 mod native_folders;
 mod reader_exports;
@@ -292,46 +293,14 @@ fn has_valid_storage_marker(data_dir: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
-fn is_legacy_yomikura_storage(data_dir: &std::path::Path) -> bool {
-    data_dir.join("server.conf").is_file()
-        && (data_dir.join("database.mv.db").is_file()
-            || data_dir.join("database.mv.db.mv.db").is_file())
-}
-
 fn prepare_managed_storage(
     app_handle: &tauri::AppHandle,
     data_dir: &std::path::Path,
 ) -> Result<(), String> {
-    if data_dir.exists() && !data_dir.is_dir() {
-        return Err(format!(
-            "Selected storage path is not a directory: {}",
-            data_dir.display()
-        ));
-    }
-
-    if data_dir.exists()
-        && !has_valid_storage_marker(data_dir)
-        && !is_legacy_yomikura_storage(data_dir)
-    {
-        let has_entries = std::fs::read_dir(data_dir)
-            .map_err(|e| format!("Failed to inspect selected storage folder: {}", e))?
-            .next()
-            .is_some();
-        if has_entries {
-            return Err(
-                "Selected storage folder is not empty. Choose an empty folder or an existing Yomikura storage folder."
-                    .to_string(),
-            );
-        }
-    }
-
-    std::fs::create_dir_all(data_dir)
-        .map_err(|e| format!("Failed to create storage directory: {}", e))?;
-
-    let marker = storage_marker_path(data_dir);
-    std::fs::write(&marker, MANAGED_STORAGE_MARKER_CONTENT)
-        .map_err(|e| format!("Failed to mark Yomikura storage directory: {}", e))?;
-
+    use std::io::Write;
+    static STORAGE_SETUP: Mutex<()> = Mutex::new(());
+    let _setup = STORAGE_SETUP.lock().map_err(|error| error.to_string())?;
+    let marked = managed_storage::validate(data_dir)?;
     let config_dir = app_handle
         .path()
         .app_config_dir()
@@ -339,16 +308,44 @@ fn prepare_managed_storage(
     std::fs::create_dir_all(&config_dir)
         .map_err(|e| format!("Failed to create app config directory: {}", e))?;
     let record_path = config_dir.join(MANAGED_STORAGE_RECORD);
-    let existing_records = std::fs::read_to_string(&record_path).unwrap_or_default();
+    let existing_records = if managed_storage::ordinary_path(&record_path, false)? {
+        std::fs::read_to_string(&record_path)
+            .map_err(|error| format!("Could not read the registered library folders: {error}"))?
+    } else {
+        String::new()
+    };
     let current_record = data_dir.to_string_lossy();
-    if !existing_records.lines().any(|line| line == current_record) {
-        let mut records = existing_records.trim_end().to_string();
-        if !records.is_empty() {
-            records.push('\n');
+    let register = !existing_records.lines().any(|line| line == current_record);
+    std::fs::create_dir_all(data_dir)
+        .map_err(|error| format!("Failed to create the library folder: {error}"))?;
+    let marker = storage_marker_path(data_dir);
+    if !marked {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&marker)
+            .map_err(|error| format!("Failed to mark the library folder: {error}"))?;
+        let written = file.write_all(MANAGED_STORAGE_MARKER_CONTENT.as_bytes());
+        drop(file);
+        if let Err(error) = written {
+            let _ = std::fs::remove_file(&marker);
+            return Err(format!("Failed to mark the library folder: {error}"));
         }
-        records.push_str(&current_record);
-        std::fs::write(&record_path, records)
-            .map_err(|e| format!("Failed to record Yomikura storage directory: {}", e))?;
+    }
+    if register {
+        let temporary = config_dir.join(format!("managed-storage-{}.pending", uuid::Uuid::new_v4()));
+        let previous = existing_records.trim_end();
+        let separator = if previous.is_empty() { "" } else { "\n" };
+        let records = format!("{previous}{separator}{current_record}");
+        if let Err(error) = std::fs::write(&temporary, records)
+            .and_then(|_| std::fs::rename(&temporary, &record_path))
+        {
+            let _ = std::fs::remove_file(temporary);
+            if !marked {
+                let _ = std::fs::remove_file(marker);
+            }
+            return Err(format!("Failed to register the library folder: {error}"));
+        }
     }
 
     Ok(())
@@ -501,6 +498,15 @@ async fn select_directory(app_handle: tauri::AppHandle) -> Result<Option<String>
     .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+async fn validate_library_folder(data_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        managed_storage::validate(std::path::Path::new(&data_path)).map(|_| ())
+    })
+    .await
+    .map_err(|error| format!("The library folder could not be checked: {error}"))?
+}
+
 fn folder_dialog_owner(_app: &tauri::AppHandle) -> isize {
     #[cfg(target_os = "windows")]
     {
@@ -622,10 +628,14 @@ fn find_java_binary(dir: &std::path::Path) -> Option<std::path::PathBuf> {
 #[tauri::command]
 async fn check_java_installed(data_path: Option<String>) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        supported_backend_java(data_path.as_deref().map(std::path::Path::new)).is_some()
+        let data_dir = data_path.as_deref().map(std::path::Path::new);
+        if let Some(path) = data_dir {
+            managed_storage::validate(path)?;
+        }
+        Ok(supported_backend_java(data_dir).is_some())
     })
     .await
-    .map_err(|error| format!("Java check could not finish: {error}"))
+    .map_err(|error| format!("Java check could not finish: {error}"))?
 }
 
 fn supported_backend_java(
@@ -1298,6 +1308,7 @@ pub fn run() {
             reader_exports::save_reader_export,
             wipe_all_data,
             select_directory,
+            validate_library_folder,
             check_java_installed,
             begin_backend_start,
             start_backend,

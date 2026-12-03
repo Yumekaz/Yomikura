@@ -18,14 +18,15 @@ import { buildSourceBrowsePath, readSourceBrowseQuery } from "./sourceBrowseRout
 import { fetchAllSources } from "../../api/library/fetchAllSources";
 import { BookLink } from "../../app/BookNavigation";
 import { savedSearchLibraryKey, verifySavedSearchLibrary } from "./savedSourceSearch";
+import { SearchLibraryAction, SearchSourcePreferences, updateSearchMembership } from "./SearchResultActions";
 
 type Manga = NonNullable<FetchSourceMangaMutation["fetchSourceManga"]>["mangas"][number];
-function MangaCard({ manga, serverBaseUrl }: { manga: Manga; serverBaseUrl: string }) {
+function MangaCard({ manga, serverBaseUrl, onSaved }: { manga: Manga; serverBaseUrl: string; onSaved: (added: number, removed?: number) => void }) {
   const thumbnail = manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl) : undefined;
-  return <BookLink bookId={manga.id} aria-label={manga.title} className="group relative flex flex-col gap-2">
+  return <div className="flex min-w-0 flex-col"><BookLink bookId={manga.id} aria-label={manga.title} className="group relative flex flex-col gap-2">
     <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-ink-900 shadow-md"><LibraryCover cache={false} src={thumbnail || "placeholder-cover.svg"} alt={manga.title} loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" /><div className="absolute inset-0 bg-black/10 transition duration-200 group-hover:bg-black/0" /></div>
     <span className="line-clamp-2 text-xs font-semibold leading-snug text-slate-200 transition-colors group-hover:text-yomi-mint">{manga.title}</span>
-  </BookLink>;
+  </BookLink><SearchLibraryAction book={manga} onSaved={onSaved} /></div>;
 }
 
 export default function SourceBrowsePage() {
@@ -81,8 +82,9 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
   const requestedPage = Number(params.get("page"));
   const page = Number.isInteger(requestedPage) && requestedPage > 0 && requestedPage <= 2147483647 ? requestedPage : 1;
   const ready = !!sourceId && (listing !== "latest" || sources.isSuccess) && (!hasEnvelope || !!model && !!restored.values && !restored.error);
+  const catalogKey = ["source-browse", scope, page] as const;
   const catalog = useQuery({
-    queryKey: ["source-browse", scope, page], enabled: ready, retry: false,
+    queryKey: catalogKey, enabled: ready, retry: false,
     queryFn: async ({ signal }) => {
       const requestSdk = createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { signal, libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live");
       let filters;
@@ -121,6 +123,13 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
   const mangas = (payload?.mangas ?? []).filter((manga) => !experience.hideLibraryEntries || !manga.inLibrary);
   const onlyLibraryMatches = experience.hideLibraryEntries && !!payload?.mangas.length && !mangas.length;
   const problem = catalog.isError ? classifySourceProblem(catalog.error) : null;
+  const savedFromResults = (added: number, removed?: number) => {
+    void client.invalidateQueries({ queryKey: ["global-search-batch"] });
+    void client.invalidateQueries({ queryKey: ["source-browse"], refetchType: "none" });
+    client.setQueryData<FetchSourceMangaMutation>(catalogKey, (current) => current?.fetchSourceManga ? {
+      fetchSourceManga: { ...current.fetchSourceManga, mangas: updateSearchMembership(current.fetchSourceManga.mangas, added, removed) },
+    } : current);
+  };
   const changePage = (pageNumber: number) => {
     const next = new URLSearchParams(params);
     if (pageNumber > 1) next.set("page", String(pageNumber)); else next.delete("page");
@@ -141,6 +150,7 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
           navigate(buildSourceBrowsePath(sourceId, input, nextFilters));
         }}><label className="relative min-w-0 flex-1"><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input aria-label="Search manga in source" placeholder="Search manga in source..." className="yomi-field w-full !pl-10" value={input} onChange={(event) => setInput(event.target.value)} /></label><button type="submit" className="yomi-button yomi-button-secondary">Search</button></form>
         <div className="flex flex-wrap items-center gap-2">
+          {source?.isConfigurable && <SearchSourcePreferences source={source} />}
           <button type="button" disabled={metadata.isLoading || !!model && !model.nodes.length} aria-expanded={!!editor} onClick={() => editor ? setEditor(undefined) : openFilters()} className="yomi-button yomi-button-secondary"><SlidersHorizontal />{metadata.isError ? "Retry filters" : hasEnvelope ? `Filters applied${activeCount ? ` (${activeCount})` : ""}` : "Filters"}</button>
           {hasEnvelope && <button type="button" onClick={clear} className="text-xs text-yomi-jade underline">Clear filters</button>}
           {model && !model.nodes.length && <span className="text-xs text-slate-400">This source has no catalog filters.</span>}
@@ -155,7 +165,7 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
         : catalog.isError ? <SourceRecoveryPanel problem={problem} sourceName={sourceName} searchedTitle={query || null} onRetry={() => void catalog.refetch()} />
         : onlyLibraryMatches ? <div className="yomi-route-empty"><h2>These books are already in your library</h2><p>You can show them again or continue to another page.</p><button className="yomi-button yomi-button-secondary" onClick={() => updateExperience({ hideLibraryEntries: false })}>Show library books</button></div>
         : !mangas.length ? <SourceRecoveryPanel title="No results from this source." detail="The source returned no titles for this query and its applied filters. Adjust the search or try another installed source." sourceName={sourceName} searchedTitle={query || null} onRetry={() => void catalog.refetch()} />
-        : <div className="space-y-8"><div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{mangas.map((manga) => <MangaCard key={manga.id} manga={manga} serverBaseUrl={backend.serverBaseUrl} />)}</div>
+        : <div className="space-y-8"><div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{mangas.map((manga) => <MangaCard key={manga.id} manga={manga} serverBaseUrl={backend.serverBaseUrl} onSaved={savedFromResults} />)}</div>
         </div>}
       {ready && payload && !catalog.isError && <div className="mt-6 flex items-center justify-center gap-4 border-t border-white/5 pt-6">{page > 1 && <button type="button" onClick={() => changePage(page - 1)} className="yomi-button yomi-button-secondary">Previous Page</button>}{payload.hasNextPage && <button type="button" onClick={() => changePage(page + 1)} className="yomi-button yomi-button-primary">Next Page</button>}</div>}
     </div>

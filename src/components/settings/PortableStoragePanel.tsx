@@ -39,6 +39,7 @@ export default function PortableStoragePanel() {
         : portablePath;
       if (!destination) return;
       if (sameLibraryFolder(serverDataPath, destination)) throw new Error("Choose a different library folder.");
+      await invoke("validate_library_folder", { dataPath: destination });
       const label = returning ? "Return to library folder" : "Use portable folder";
       if (!await confirm({
         title: returning ? "Return to this library folder?" : "Use this portable library folder?",

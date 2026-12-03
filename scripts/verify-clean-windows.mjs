@@ -548,6 +548,27 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'storage-search-calendar') {
+    const { verifyInstalledLibraryFolders } = await import('./fixtures/windows-library-folders.mjs');
+    const { verifySearchLibraryActions, verifyUpcomingCalendar } = await import('./fixtures/search-calendar-journey.mjs');
+    const source = process.cwd();
+    const storage = await verifyInstalledLibraryFolders({ page, appOrigin: desktopOrigin, backend: origin, serverData, source, ps,
+      hashes: savedPageHashes, restart: async (whileClosed) => {
+        await closeWindow();
+        await whileClosed();
+        await launch();
+        return page;
+      } });
+    report.libraryFolders = storage.evidence;
+    console.log('Library folders ' + JSON.stringify(report.libraryFolders));
+    const fixture = { page, appOrigin: desktopOrigin, backend: storage.backend, rootDir: serverData,
+      source, jar, javaHome: process.env.JAVA_HOME, evidenceDir: root };
+    report.searchLibraryActions = await verifySearchLibraryActions(fixture);
+    console.log('Search actions ' + JSON.stringify(report.searchLibraryActions));
+    report.upcomingCalendar = await verifyUpcomingCalendar(fixture);
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'library-search-reader') {
     const { verifyLibraryMetadata, verifyReaderRecovery } = await import('./fixtures/search-and-reader-journey.mjs');
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd() };

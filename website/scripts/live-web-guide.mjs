@@ -141,11 +141,18 @@ try {
     console.log(JSON.stringify(report));
     return;
   }
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore", "library-search-reader", "updates-pins-page-tools", "schedule-reader-inventory"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore", "library-search-reader", "updates-pins-page-tools", "schedule-reader-inventory", "storage-search-calendar"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
       result.localImport = await verifyLocalImport({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false });
+    } else if (libraryJourney === "storage-search-calendar") {
+      const { verifySearchLibraryActions, verifyUpcomingCalendar } = await import("../../scripts/fixtures/search-calendar-journey.mjs");
+      const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source,
+        jar, javaHome: process.env.JAVA_HOME, evidenceDir: root };
+      result.searchLibraryActions = await verifySearchLibraryActions(fixture);
+      console.log("Search actions " + JSON.stringify(result.searchLibraryActions));
+      result.upcomingCalendar = await verifyUpcomingCalendar(fixture);
     } else if (libraryJourney === "large-local" || libraryJourney === "patched-local-covers") {
       const { benchmarkLargeLocal } = await import("../../scripts/fixtures/large-local-journey.mjs");
       const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };

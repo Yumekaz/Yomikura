@@ -12,6 +12,7 @@ import { buildSourceBrowsePath } from "./sourceBrowseRoute";
 import { fetchAllSources } from "../../api/library/fetchAllSources";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { BookLink, useBookListView } from "../../app/BookNavigation";
+import { SearchLibraryAction, SearchSourcePreferences, updateSearchMembership } from "./SearchResultActions";
 
 const GLOBAL_SEARCH_CONCURRENCY = 6;
 const SOURCE_SEARCH_TIMEOUT_MS = 20_000;
@@ -30,6 +31,7 @@ type SearchSource = {
   lang: string;
   iconUrl?: string | null;
   supportsLatest: boolean;
+  isConfigurable?: boolean;
   isNsfw?: boolean;
 };
 
@@ -40,11 +42,12 @@ type SourceSearchOutcome = {
 };
 
 // Compact MangaCard for horizontal scrolling lists
-function MangaCard({ manga, serverBaseUrl }: { manga: MangaSearchResult; serverBaseUrl: string }) {
+function MangaCard({ manga, serverBaseUrl, onSaved }: { manga: MangaSearchResult; serverBaseUrl: string; onSaved: (added: number, removed?: number) => void }) {
   const thumbnailUrl = manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl) : undefined;
 
   return (
-    <BookLink bookId={manga.id} className="group flex-shrink-0 w-28 sm:w-32 flex flex-col gap-1.5">
+    <div className="flex w-28 flex-shrink-0 flex-col sm:w-32">
+    <BookLink bookId={manga.id} className="group flex flex-col gap-1.5">
       <div className="aspect-[2/3] w-full overflow-hidden rounded-lg bg-ink-900 shadow-md border border-white/5 relative">
         {thumbnailUrl ? (
           <LibraryCover cache={false}
@@ -67,13 +70,10 @@ function MangaCard({ manga, serverBaseUrl }: { manga: MangaSearchResult; serverB
         <span className="line-clamp-2 text-xs font-semibold text-slate-200 group-hover:text-yomi-jade transition-colors leading-tight">
           {manga.title}
         </span>
-        {manga.inLibrary && (
-          <span className="mt-1 inline-flex w-fit items-center rounded bg-yomi-jade/10 border border-yomi-jade/20 px-1 py-0.5 text-xs font-bold text-yomi-jade">
-            In Library
-          </span>
-        )}
       </div>
     </BookLink>
+    <SearchLibraryAction book={manga} onSaved={onSaved} />
+    </div>
   );
 }
 
@@ -125,10 +125,12 @@ function GlobalSourceSearchResults({
   outcome,
   query,
   serverBaseUrl,
+  onSaved,
 }: {
   outcome: SourceSearchOutcome;
   query: string;
   serverBaseUrl: string;
+  onSaved: (added: number, removed?: number) => void;
 }) {
   if (outcome.mangas.length === 0) return null;
 
@@ -136,23 +138,26 @@ function GlobalSourceSearchResults({
 
   return (
     <div className="space-y-3 py-4 border-b border-white/5 last:border-0">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-sm font-bold text-slate-200">{source.name}</span>
           <span className="text-xs text-yomi-mint font-bold uppercase px-1.5 py-0.5 rounded bg-white/5">
             {source.lang === "localsourcelang" ? "Local" : source.lang.toUpperCase()}
           </span>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
+        {source.isConfigurable && <SearchSourcePreferences source={source} />}
         <Link
           to={buildSourceBrowsePath(source.id, query)}
           className="text-xs text-yomi-jade hover:underline font-semibold"
         >
           Show all
         </Link>
+        </div>
       </div>
       <div className="flex gap-4 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-white/10">
         {outcome.mangas.map((manga) => (
-          <MangaCard key={manga.id} manga={manga} serverBaseUrl={serverBaseUrl} />
+          <MangaCard key={manga.id} manga={manga} serverBaseUrl={serverBaseUrl} onSaved={onSaved} />
         ))}
       </div>
     </div>
@@ -200,24 +205,35 @@ export default function GlobalSearchPage() {
     if (!sdk || !activeQuery || !scopedSources.length) return;
     const cacheKey = ["global-search-batch", searchKey];
     const cached = queryClient.getQueryState<SourceSearchOutcome[]>(cacheKey);
-    if (cached?.data && Date.now() - cached.dataUpdatedAt < SEARCH_CACHE_MS) {
+    if (cached?.data && !cached.isInvalidated && Date.now() - cached.dataUpdatedAt < SEARCH_CACHE_MS) {
       setSearch({ key: searchKey, outcomes: cached.data });
       return;
     }
     const controller = new AbortController();
-    const completed: SourceSearchOutcome[] = [];
     setSearch({ key: searchKey, outcomes: [] });
     void searchSourcesWithLimit({
       query: activeQuery, sdk, sources: scopedSources, signal: controller.signal,
       onResult: (outcome) => {
-        completed.push(outcome);
-        setSearch({ key: searchKey, outcomes: [...completed] });
+        setSearch((current) => current?.key === searchKey ? { key: searchKey, outcomes: [...current.outcomes, outcome] } : current);
       },
-    }).then(() => {
-      if (!controller.signal.aborted) queryClient.setQueryData(cacheKey, completed);
     });
     return () => controller.abort();
   }, [activeQuery, queryClient, scopedSources, sdk, searchKey]);
+
+  useEffect(() => {
+    if (search?.key === searchKey && search.outcomes.length && search.outcomes.length === scopedSources.length) {
+      const cacheKey = ["global-search-batch", searchKey];
+      if (queryClient.getQueryData(cacheKey) !== search.outcomes) queryClient.setQueryData(cacheKey, search.outcomes);
+    }
+  }, [queryClient, scopedSources.length, search, searchKey]);
+
+  const savedFromResults = (added: number, removed?: number) => {
+    void queryClient.invalidateQueries({ queryKey: ["global-search-batch"] });
+    void queryClient.invalidateQueries({ queryKey: ["source-browse"] });
+    setSearch((current) => current?.key === searchKey ? {
+      key: searchKey, outcomes: current.outcomes.map((outcome) => ({ ...outcome, mangas: updateSearchMembership(outcome.mangas, added, removed) })),
+    } : current);
+  };
 
   const outcomes = search?.key === searchKey ? search.outcomes : [];
   const searchingSources = outcomes.length < scopedSources.length;
@@ -522,10 +538,11 @@ export default function GlobalSearchPage() {
               <div className="divide-y divide-white/5">
                 {resultOutcomes.map((outcome) => (
                   <GlobalSourceSearchResults
-                    key={outcome.source.id}
+                    key={JSON.stringify([searchKey, outcome.source.id])}
                     outcome={outcome}
                     query={activeQuery}
                     serverBaseUrl={serverBaseUrl}
+                    onSaved={savedFromResults}
                   />
                 ))}
               </div>

@@ -16,7 +16,7 @@ import { MigrationReviewPanel } from "./MigrationReviewPanel";
 
 type Target = { id: number; title: string };
 export interface SourceMigrationModalProps {
-  isOpen: boolean; onClose: () => void; mangaId: number; mangaTitle: string; sourceName: string;
+  isOpen: boolean; onClose: (result?: MigrationResult) => void; mangaId: number; mangaTitle: string; sourceName: string;
   initialTarget?: Target;
   initialMode?: "copy" | "replace";
   initialTargetSource?: string;
@@ -47,7 +47,7 @@ export default function SourceMigrationDialog({ isOpen, onClose, mangaId, mangaT
   const titleId = useId();
   const detailId = useId();
   const busy = phase === "executing";
-  const close = useCallback(() => { if (!busy) { generation.current += 1; onClose(); } }, [busy, onClose]);
+  const close = useCallback(() => { if (!busy) { generation.current += 1; onClose(result ?? undefined); } }, [busy, onClose, result]);
 
   const { data: sources, isLoading: loadingSources, isError: sourcesError, refetch: retrySources } = useQuery({
     queryKey: ["sources", backend.key], queryFn: ({ signal }) => fetchAllSources(sdk, signal), enabled: isOpen,

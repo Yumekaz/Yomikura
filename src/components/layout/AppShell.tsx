@@ -354,6 +354,7 @@ export function WelcomeOnboarding({
   const [serverStatus, setServerStatus] = useState<"idle" | "preparing" | "starting" | "running" | "cancelled" | "error">("idle");
   const [stopping, setStopping] = useState(false);
   const [localError, setLocalError] = useState("");
+  const [checkingFolder, setCheckingFolder] = useState(false);
   const [inputUrl, setInputUrl] = useState(serverBaseUrl === DEFAULT_SERVER_BASE_URL ? "" : serverBaseUrl);
   const [testStatus, setTestStatus] = useState<"idle" | "testing" | "success" | "error">("idle");
   const [retryEpoch, setRetryEpoch] = useState(0);
@@ -364,6 +365,7 @@ export function WelcomeOnboarding({
   const friendlyStartupError = (error: string) => {
     const normalized = error.toLowerCase();
     if (normalized.startsWith("local library continuity: ")) return error.slice("Local library continuity: ".length);
+    if (normalized.startsWith("choose a ") || normalized.startsWith("this folder ")) return error;
     if (normalized.includes("access is denied") || normalized.includes("permission denied") || normalized.includes("not writable")) {
       return "Yomikura cannot write to the selected storage folder. Choose a different folder that belongs to your Windows account, then try again.";
     }
@@ -578,51 +580,41 @@ export function WelcomeOnboarding({
     }
   };
 
-  const handleSelectCustomFolder = async () => {
+  const prepareLibraryFolder = async (resolveFolder: () => Promise<string | null>, portableMode = false) => {
+    setCheckingFolder(true);
+    setLocalError("");
     try {
-      setLocalError("");
+      const path = await resolveFolder();
+      if (!path) return;
       const { invoke } = await import("@tauri-apps/api/core");
-      const path = await invoke<string | null>("select_directory");
-      if (path) {
-        onBeginSetup();
-        chooseLocalProfile();
-        setServerDataPath(path, { portableMode: false, portableReturnPath: null });
-        setCurrentStep("backend");
-      }
-    } catch (err) {
-      console.error("Failed to select directory:", err);
+      await invoke("validate_library_folder", { dataPath: path });
+      onBeginSetup();
+      chooseLocalProfile();
+      setServerDataPath(path, { portableMode, portableReturnPath: null });
+      setCurrentStep("backend");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      setLocalError(detail || "We couldn’t open this library location. Choose another folder and try again.");
+    } finally {
+      setCheckingFolder(false);
     }
   };
 
-  const handleSelectDefaultFolder = async () => {
-    try {
-      setLocalError("");
-      onBeginSetup();
-      const { appLocalDataDir } = await import("@tauri-apps/api/path");
-      const localData = await appLocalDataDir();
-      const defaultPath = `${localData.replace(/[\\/]+$/, "")}/server-data`.replace(/\\/g, "/");
-      chooseLocalProfile();
-      setServerDataPath(defaultPath, { portableMode: false, portableReturnPath: null });
-      setCurrentStep("backend");
-    } catch (err) {
-      console.error("Failed to get local data dir:", err);
-      setLocalError("We couldn’t open your usual library location. Choose another folder and try again.");
-    }
-  };
+  const handleSelectCustomFolder = () => prepareLibraryFolder(async () => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<string | null>("select_directory");
+  });
 
-  const handleSelectPortableFolder = async () => {
-    try {
-      setLocalError("");
-      const { invoke } = await import("@tauri-apps/api/core");
-      const path = await invoke<string>("get_portable_data_path");
-      onBeginSetup();
-      chooseLocalProfile();
-      setServerDataPath(path, { portableMode: true, portableReturnPath: null });
-      setCurrentStep("backend");
-    } catch (err) {
-      console.error("Failed to get portable data path:", err);
-    }
-  };
+  const handleSelectDefaultFolder = () => prepareLibraryFolder(async () => {
+    const { appLocalDataDir } = await import("@tauri-apps/api/path");
+    const localData = await appLocalDataDir();
+    return `${localData.replace(/[\\/]+$/, "")}/server-data`.replace(/\\/g, "/");
+  });
+
+  const handleSelectPortableFolder = () => prepareLibraryFolder(async () => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<string>("get_portable_data_path");
+  }, true);
 
   const handleTestAndSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -720,9 +712,9 @@ export function WelcomeOnboarding({
             <h2>Your next story starts here.</h2>
             <p>{inTauri ? "We’ll prepare your private library and everything it needs. Choose your books and start reading." : "The desktop app prepares your private library for you. Pick your sources, find a story, and make yourself at home."}</p>
             {inTauri ? <>
-              <button type="button" onClick={() => void handleSelectDefaultFolder()} className="yomi-button yomi-button-primary yomi-welcome-primary">Set up my library<ArrowRight aria-hidden="true" /></button>
+              <button type="button" disabled={checkingFolder} onClick={() => void handleSelectDefaultFolder()} className="yomi-button yomi-button-primary yomi-welcome-primary">Set up my library<ArrowRight aria-hidden="true" /></button>
               <span className="yomi-welcome-hint">A one-time download. We’ll take care of the setup.</span>
-              <details className="yomi-setup-options"><summary>Choose where to keep my library</summary><p>The recommended location works for most readers. You can also use another drive or keep your library beside the app.</p><div><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void handleSelectCustomFolder()}><FolderOpen aria-hidden="true" />Choose a folder</button><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void handleSelectPortableFolder()}><HardDrive aria-hidden="true" />Portable mode</button></div></details>
+              <details className="yomi-setup-options"><summary>Choose where to keep my library</summary><p>Choose an empty folder or an existing Yomikura library. You can use another drive or keep your library beside the app.</p><div><button type="button" disabled={checkingFolder} className="yomi-button yomi-button-secondary" onClick={() => void handleSelectCustomFolder()}><FolderOpen aria-hidden="true" />Choose a folder</button><button type="button" disabled={checkingFolder} className="yomi-button yomi-button-secondary" onClick={() => void handleSelectPortableFolder()}><HardDrive aria-hidden="true" />Portable mode</button></div></details>
               {localError && <p className="yomi-setup-error" role="alert">{localError}</p>}
             </> : <><DesktopDownloadLink /><span className="yomi-welcome-hint">Install once. Your library opens right in the app.</span></>}
             <details className="yomi-connect-details">

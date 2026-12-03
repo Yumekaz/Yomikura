@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
@@ -15,6 +15,8 @@ export default function SourcePrefsPage() {
   return backend && sourceId ? <SourcePreferences key={`${backend.key}:${sourceId}`} backend={backend} sourceId={sourceId} /> : <p>Connect a library to open source settings.</p>;
 }
 function SourcePreferences({ backend, sourceId }: { backend: ProgressBackend; sourceId: string }) {
+  const fromResults = useLocation().state?.fromSourceResults === true;
+  const navigate = useNavigate();
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
   const client = useQueryClient(), key = ["source-preferences", sourceId, backend.key];
   const [drafts, setDrafts] = useState<Record<number, string>>({}), [revealed, setRevealed] = useState<Record<number, boolean>>({});
@@ -31,9 +33,17 @@ function SourcePreferences({ backend, sourceId }: { backend: ProgressBackend; so
     const confirmed = saved.preferences[index] as Field;
     if (String(saved.source.id) !== sourceId || confirmed?.__typename !== field.__typename || confirmed.key !== field.key || !equal(valueOf(confirmed), value)) throw new Error("Unconfirmed source preference");
     return index;
-  }, onSuccess: (index) => { setDrafts((previous) => { const next = { ...previous }; delete next[index]; return next; }); void client.invalidateQueries({ queryKey: key }); } });
+  }, onSuccess: (index) => {
+    setDrafts((previous) => { const next = { ...previous }; delete next[index]; return next; });
+    void client.invalidateQueries({ queryKey: key });
+    void client.invalidateQueries({ queryKey: ["global-search-batch"] });
+    void client.invalidateQueries({ queryKey: ["source-browse"] });
+  } });
   const fields = query.data?.source.preferences as Field[] | undefined;
-  return <div className="yomi-workspace max-w-4xl"><div className="yomi-workspace-head"><div><Link className="yomi-text-link text-xs" to="/browse/sources">Back to sources</Link><h1>{query.data?.source.name ?? "Source settings"}</h1><p>Preferences supplied by this source.</p></div></div>
+  return <div className="yomi-workspace max-w-4xl"><div className="yomi-workspace-head"><div>{fromResults
+    ? <button type="button" className="yomi-text-link text-xs" onClick={() => navigate(-1)}>Back to results</button>
+    : <Link className="yomi-text-link text-xs" to="/browse/sources">Back to sources</Link>}
+    <h1>{query.data?.source.name ?? "Source settings"}</h1><p>Preferences supplied by this source.</p></div></div>
     {query.isPending ? <p role="status">Opening source settings…</p> : query.isError ? <p role="alert">Source preferences couldn’t be loaded. <button className="yomi-text-link" onClick={() => void query.refetch()}>Retry</button></p> : <section className="yomi-surface p-5 sm:p-6" aria-label="Source preferences">
       {fields?.map((field, index) => {
         if (!field.visible) return null; const title = field.title || field.key || `Setting ${index + 1}`, value = valueOf(field), disabled = !field.enabled || update.isPending;

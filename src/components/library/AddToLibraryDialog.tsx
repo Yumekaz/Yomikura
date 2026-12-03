@@ -14,7 +14,9 @@ import { useFeedback } from "../ui/FeedbackProvider";
 import { SourceMigrationModal } from "../source/SourceMigrationModal";
 import { addLibraryEntry, assertLibraryEntryBackend, duplicateFingerprint, libraryInventoryKey, loadLibraryInventory, possibleLibraryDuplicates, type LibraryEntry } from "./libraryEntry";
 
-export function AddToLibraryDialog({ mangaId, mangaTitle, onClose }: { mangaId: number; mangaTitle: string; onClose: () => void }) {
+export function AddToLibraryDialog({ mangaId, mangaTitle, onClose, onSaved }: {
+  mangaId: number; mangaTitle: string; onClose: () => void; onSaved?: (added: number, removed?: number) => void;
+}) {
   const { mockMode, connectionStatus } = useSettingsStore();
   const backend = useProgressBackend()!;
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
@@ -55,13 +57,17 @@ export function AddToLibraryDialog({ mangaId, mangaTitle, onClose }: { mangaId: 
     void client.invalidateQueries({ queryKey: ["library"] }); void client.invalidateQueries({ queryKey: ["manga"] });
     void client.invalidateQueries({ queryKey: ["library-duplicates"] }); void client.invalidateQueries({ queryKey: libraryInventoryKey(backend) });
     void client.invalidateQueries({ queryKey: ["library-entry-review"] });
+    onSaved?.(mangaId);
     notify("Added to your library.", "success"); onClose();
   }, onError: (value) => setError(value instanceof Error ? value.message : getErrorMessage(value)) });
   const close = () => { if (!saving.isPending) onClose(); };
   const modal = useModalFocus(!migration, close);
   const sourceName = (id: unknown) => query.data?.sources.find((source) => String(source.id) === String(id))?.name ?? "Source unavailable";
 
-  if (migration) return <SourceMigrationModal isOpen mangaId={migration.original.id} mangaTitle={migration.original.title} sourceName={sourceName(migration.original.sourceId)} initialTarget={{ id: mangaId, title: mangaTitle }} initialMode={migration.mode} onClose={onClose} />;
+  if (migration) return <SourceMigrationModal isOpen mangaId={migration.original.id} mangaTitle={migration.original.title} sourceName={sourceName(migration.original.sourceId)} initialTarget={{ id: mangaId, title: mangaTitle }} initialMode={migration.mode} onClose={(result) => {
+    if (result) onSaved?.(result.targetId, result.mode === "replace" ? result.originalId : undefined);
+    onClose();
+  }} />;
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"><div {...modal} role="dialog" aria-modal="true" aria-labelledby={titleId} className="flex max-h-[85vh] w-full max-w-xl flex-col rounded-2xl border border-white/10 bg-ink-900 p-6 shadow-panel text-slate-200">
     <header className="flex shrink-0 items-start justify-between gap-4 border-b border-white/10 pb-4"><div><h2 id={titleId} className="text-xl font-semibold text-white">{showDuplicates ? "Possible duplicates" : "Add to library"}</h2><p className="mt-2 text-sm text-slate-400">{mangaTitle}</p></div><button type="button" className="yomi-icon-button" onClick={close} disabled={saving.isPending} aria-label="Close add to library"><X /></button></header>
     <div className="min-h-0 space-y-4 overflow-auto py-5">

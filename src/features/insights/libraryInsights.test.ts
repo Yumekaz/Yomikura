@@ -5,7 +5,7 @@ const now = new Date(2026, 9, 29, 12).getTime();
 const sample = (days: number[]) => days.map((day, i) => ({ chapterNumber: i + 1, uploadDate: String(new Date(2026, 9, day, 12).getTime()) }));
 describe("release estimates", () => {
   it("uses distinct release days and labels overdue patterns without inventing a new date", () => {
-    const estimate = releaseEstimate(sample([4, 11, 18, 25]), now)!; expect(estimate.interval).toBe(7); expect(estimate.date).toBe(new Date(2026, 10, 1).getTime()); expect(estimate.overdue).toBe(false);
+    const estimate = releaseEstimate(sample([4, 11, 18, 25]), now)!; expect(estimate.interval).toBe(7); expect(estimate.date).toBe(Date.UTC(2026, 10, 1)); expect(estimate.overdue).toBe(false);
     expect(releaseEstimate(sample([1, 8, 15]), now)?.overdue).toBe(true);
   });
   it("ignores duplicate scanlations, future dates and unknown numbering", () => {

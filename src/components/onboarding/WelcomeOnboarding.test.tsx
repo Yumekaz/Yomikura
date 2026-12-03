@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WelcomeOnboarding } from "../layout/AppShell";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { render, waitForRender } from "../../test/render";
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), complete: vi.fn(), hasJava: true, failStart: false,
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), complete: vi.fn(), hasJava: true, failStart: false, blockedFolder: false,
   jar: undefined as Promise<unknown> | undefined, startup: undefined as Promise<number> | undefined, nextAttempt: 0 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/api/path", () => ({ appLocalDataDir: async () => "C:/OwnedPreview/app.yomikura.firstlaunch/" }));
@@ -25,7 +25,7 @@ function Harness() {
 }
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); mocks.hasJava = true; mocks.failStart = false; mocks.jar = undefined;
-  mocks.startup = undefined; mocks.nextAttempt = 0;
+  mocks.startup = undefined; mocks.nextAttempt = 0; mocks.blockedFolder = false;
   Object.defineProperty(window, "isTauri", { value: true, configurable: true });
   useSettingsStore.setState({ ...useSettingsStore.getInitialState(), hasHydrated: true });
   mocks.invoke.mockImplementation(async (command: string) => {
@@ -35,6 +35,10 @@ beforeEach(() => {
     if (command === "begin_backend_start") return "attempt-" + ++mocks.nextAttempt;
     if (command === "start_backend") { if (mocks.failStart) throw new Error("Local engine could not start"); return mocks.startup ?? 4568; }
     if (command === "managed_backend_location") return ["C:/OwnedPreview/app.yomikura.firstlaunch/server-data", true];
+    if (command === "validate_library_folder") {
+      if (mocks.blockedFolder) throw new Error("This folder contains files from another app or an unrecognized library.");
+      return;
+    }
     if (command === "stop_backend" || command === "complete_backend_start") return;
     throw new Error(`Unexpected native command: ${command}`);
   });
@@ -57,6 +61,14 @@ it("installs missing reading essentials and hands the verified native engine to 
   expect(useSettingsStore.getState().serverBaseUrl).toBe("http://127.0.0.1:4568");
   expect(useSettingsStore.getState().serverDataPath).toBe("C:/OwnedPreview/app.yomikura.firstlaunch/server-data");
   expect(useSettingsStore.getState().managedLibraryProfileId).toBe(useSettingsStore.getState().activeProfileId);
+});
+it("keeps a rejected storage location out of settings and startup", async () => {
+  mocks.blockedFolder = true;
+  await setup();
+  await waitForRender(() => expect(view!.container.querySelector('[role="alert"]')?.textContent).toContain("unrecognized library"));
+  expect(useSettingsStore.getState().serverDataPath).toBe("");
+  expect(calls("check_java_installed")).toHaveLength(0);
+  expect(calls("download_suwayomi_jar")).toHaveLength(0);
 });
 it("never starts an abandoned engine when a download finishes after leaving setup", async () => {
   let release!: () => void; mocks.jar = new Promise<void>((resolve) => { release = resolve; });

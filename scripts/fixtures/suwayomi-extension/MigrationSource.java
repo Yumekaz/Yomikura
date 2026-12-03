@@ -1,5 +1,10 @@
 package app.yomikura.fixture;
 
+import android.content.SharedPreferences;
+import androidx.preference.CheckBoxPreference;
+import androidx.preference.PreferenceScreen;
+import eu.kanade.tachiyomi.source.ConfigurableSource;
+import eu.kanade.tachiyomi.source.ConfigurableSourceKt;
 import eu.kanade.tachiyomi.source.model.FilterList;
 import eu.kanade.tachiyomi.source.model.MangasPage;
 import eu.kanade.tachiyomi.source.model.Page;
@@ -10,10 +15,21 @@ import java.util.List;
 import rx.Observable;
 
 /** Original test source. Only the disposable runner's loopback server serves images. */
-public final class MigrationSource extends HttpSource {
+public final class MigrationSource extends HttpSource implements ConfigurableSource {
     @Override public String getName() { return "Yomikura migration source"; }
     @Override public String getLang() { return "en"; }
     @Override public boolean getSupportsLatest() { return false; }
+    @Override public SharedPreferences getSourcePreferences() {
+        return ConfigurableSourceKt.sourcePreferences(this);
+    }
+
+    @Override public void setupPreferenceScreen(PreferenceScreen screen) {
+        CheckBoxPreference option = new CheckBoxPreference(screen.getContext());
+        option.setKey("fixture_reader_preference");
+        option.setTitle("Fixture reader preference");
+        option.setDefaultValue(false);
+        screen.addPreference(option);
+    }
 
     @Override public String getBaseUrl() {
         String origin = System.getProperty("yomikura.fixture.origin", "");

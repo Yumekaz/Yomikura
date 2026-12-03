@@ -14,7 +14,12 @@ export function libraryStatistics(books: InsightBook[]) {
   }
   return result;
 }
-export const localDay = (time: number) => { const date = new Date(time); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
+// Encode the reader's local calendar date at UTC midnight. Calendar math and
+// display then use the same day even where the local clock skips or repeats hours.
+export function localCalendarDay(time: number) {
+  const date = new Date(time);
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+}
 export function releaseEstimate(chapters: { chapterNumber: number; uploadDate: unknown }[], now = Date.now()) {
   const numbers = new Map<number, number>();
   for (const chapter of chapters) {
@@ -23,16 +28,38 @@ export function releaseEstimate(chapters: { chapterNumber: number; uploadDate: u
     if (!time || time <= 0 || time > now || chapter.chapterNumber <= 0) continue;
     numbers.set(chapter.chapterNumber, Math.min(numbers.get(chapter.chapterNumber) ?? time, time));
   }
-  const days = [...new Set([...numbers.values()].map(localDay))].sort((a, b) => b - a).slice(0, 10);
+  const days = [...new Set([...numbers.values()].map(localCalendarDay))].sort((a, b) => b - a).slice(0, 10);
   if (days.length < 3) return null;
-  const ordinal = (time: number) => { const d = new Date(time); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; };
-  const gaps = days.slice(1).map((day, index) => ordinal(days[index]) - ordinal(day)).sort((a, b) => a - b);
+  const gaps = days.slice(1).map((day, index) => (days[index] - day) / DAY).sort((a, b) => a - b);
   const interval = gaps[Math.floor((gaps.length - 1) / 2)];
   if (interval < 1 || interval > 90 || gaps.filter((gap) => Math.abs(gap - interval) <= Math.max(1, interval * 0.4)).length / gaps.length < 0.7) return null;
-  const date = new Date(days[0]); date.setDate(date.getDate() + interval);
-  return { date: date.getTime(), interval, samples: days.length, overdue: date.getTime() < localDay(now) };
+  const date = days[0] + interval * DAY;
+  return { date, interval, samples: days.length, overdue: date < localCalendarDay(now) };
 }
 export function calendarDays(year: number, month: number) {
-  const leading = (new Date(year, month, 1).getDay() + 6) % 7, count = new Date(year, month + 1, 0).getDate();
-  return Array.from({ length: Math.ceil((leading + count) / 7) * 7 }, (_, index) => index < leading || index >= leading + count ? null : new Date(year, month, index - leading + 1).getTime());
+  const leading = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
+  const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return Array.from({ length: Math.ceil((leading + count) / 7) * 7 }, (_, index) => index < leading || index >= leading + count ? null : Date.UTC(year, month, index - leading + 1));
+}
+
+export function shiftCalendarMonth(day: number, offset: number) {
+  const date = new Date(day);
+  const year = date.getUTCFullYear(), month = date.getUTCMonth() + offset;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return Date.UTC(year, month, Math.min(date.getUTCDate(), lastDay));
+}
+
+export function calendarKeyboardDay(day: number, key: string) {
+  const weekday = (new Date(day).getUTCDay() + 6) % 7;
+  switch (key) {
+    case "ArrowLeft": return day - DAY;
+    case "ArrowRight": return day + DAY;
+    case "ArrowUp": return day - 7 * DAY;
+    case "ArrowDown": return day + 7 * DAY;
+    case "Home": return day - weekday * DAY;
+    case "End": return day + (6 - weekday) * DAY;
+    case "PageUp": return shiftCalendarMonth(day, -1);
+    case "PageDown": return shiftCalendarMonth(day, 1);
+    default: return undefined;
+  }
 }
