@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { createServer as createHttpServer, request } from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { expect } from '@playwright/test';
-import { sha256, startSuwayomi, stopSuwayomi, waitForFixture } from './hosted-suwayomi.mjs';
+import { sha256, startSuwayomi, stopFixtureServer, stopSuwayomi, waitForFixture } from './hosted-suwayomi.mjs';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 
 const markerKey = 'yomikura.library.identity.v1';
@@ -16,6 +17,24 @@ async function availablePort() {
   const { port } = holder.address();
   await new Promise((resolve, reject) => holder.close((error) => error ? reject(error) : resolve()));
   return port;
+}
+
+async function exposeLibrary(backend) {
+  const server = createHttpServer((incoming, outgoing) => {
+    const upstream = request(backend + incoming.url, { method: incoming.method, headers: incoming.headers }, (reply) => {
+      outgoing.writeHead(reply.statusCode, reply.headers);
+      reply.pipe(outgoing);
+    });
+    upstream.on('error', () => {
+      if (outgoing.headersSent) outgoing.destroy();
+      else outgoing.writeHead(502).end();
+    });
+    outgoing.on('close', () => upstream.destroy());
+    incoming.pipe(upstream);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return { server, address: 'http://127.0.0.1:' + server.address().port };
 }
 
 async function addRemoteProfile(page, appOrigin, name, address) {
@@ -103,7 +122,7 @@ async function importSavedChapter({ page, appOrigin, server, marker, title, book
   await page.goto(appOrigin + '/settings/backup');
   await page.getByLabel('Open recovery file').setInputFiles({ name: 'saved-chapter-fixture.yomirecovery', mimeType: 'application/octet-stream', buffer });
   await page.getByRole('button', { name: 'Restore notes and saved chapters', exact: true }).click({ timeout: 30000 });
-  await page.getByRole('dialog').getByRole('button', { name: 'Restore device records', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Restore device records', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Device records restored', exact: true })).toBeDisabled({ timeout: 30000 });
 }
 
@@ -174,18 +193,31 @@ export async function verifyAddressAndSupport(fixture) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   const { page, appOrigin, source, java, jar, desktop, evidenceDir } = fixture;
   const support = await verifySupportReport(fixture);
+  console.log('Support report checks ' + JSON.stringify(support));
   const originalRoot = await mkdtemp(path.join(evidenceDir, 'moved-library-'));
   const unrelatedRoot = await mkdtemp(path.join(evidenceDir, 'unrelated-library-'));
-  let original, moved, unrelated;
+  let library, original, moved, unrelated;
   const start = async (root, port) => {
     const temp = path.join(root, 'java-temp');
     await mkdir(temp, { recursive: true });
+    if (process.platform === 'win32') {
+      // A fresh throwaway server should not read any legacy Windows preferences.
+      const settings = path.join(root, 'settings');
+      await mkdir(settings, { recursive: true });
+      const migrations = '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd"><properties><entry key="version">3</entry></properties>';
+      await writeFile(path.join(settings, 'migrations.xml'), migrations, { flag: 'wx' }).catch((error) => {
+        if (error.code !== 'EEXIST') throw error;
+      });
+    }
     const child = startSuwayomi(jar, { rootDir: root, port, java, webUIEnabled: false, systemTrayEnabled: false },
       ['-Djava.io.tmpdir=' + temp]);
     const address = 'http://127.0.0.1:' + port;
     try {
-      await waitForFixture('disposable server on its new address', async () =>
-        (await fixtureGraphql(address, '{aboutServer{version}}')).aboutServer.version, 90000);
+      await Promise.race([
+        waitForFixture('disposable server on its new address', async () =>
+          (await fixtureGraphql(address, '{aboutServer{version}}')).aboutServer.version, 90000),
+        once(child, 'exit').then(([code]) => { throw new Error(`The disposable server exited during startup (${code}).`); }),
+      ]);
       return { child, address };
     } catch (error) { await stopSuwayomi(child); throw error; }
   };
@@ -196,7 +228,8 @@ export async function verifyAddressAndSupport(fixture) {
   const blockApi = (route) => route.abort('connectionrefused');
   const holdProgress = (route) => route.request().postDataJSON()?.operationName === 'UpdateChapterProgress' ? blockApi(route) : route.continue();
   try {
-    original = await start(originalRoot, await availablePort());
+    library = await start(originalRoot, await availablePort());
+    original = await exposeLibrary(library.address);
     const { book, chapters: [first] } = await seedBook(original.address, source, originalRoot, title);
     await addRemoteProfile(page, appOrigin, 'Original fixture library', original.address);
     const identity = await serverMarker(original.address);
@@ -249,21 +282,36 @@ export async function verifyAddressAndSupport(fixture) {
     assert.equal(await savedRecord(page, unrelated.address, first.id), undefined);
     assert.equal(await readPosition(unrelated.address, first.id), 0);
     await stopSuwayomi(unrelated.child);
-    await stopSuwayomi(original.child);
+    // Change the address other clients can reach without testing forced database
+    // shutdown and recovery as part of the address move.
+    await stopFixtureServer(original.server);
     await page.unroute(original.address + '/api/graphql', holdProgress);
-
-    moved = await start(originalRoot, await availablePort());
-    assert.equal(await serverMarker(moved.address), identity, 'The original Suwayomi database moved to a new port');
+    moved = await exposeLibrary(library.address);
+    assert.notEqual(moved.address, original.address);
+    assert.equal(await serverMarker(moved.address), identity, 'The original Suwayomi library is now served at a different address');
     await addRemoteProfile(page, appOrigin, 'Moved fixture library', moved.address);
     await expect(page.getByLabel('Previous server address')).toHaveValue(original.address);
     assert.equal(await savedRecord(page, moved.address, first.id), undefined, 'Connecting alone must not relink data');
     await move.click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(await savedRecord(page, moved.address, first.id), undefined, 'Cancelling leaves the old ownership intact');
     await move.click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Move saved reading data', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Move saved reading data', exact: true }).click();
     await expect(page.getByText('Saved reading data is now linked to the current address.', { exact: true })).toBeVisible({ timeout: 45000 });
-    await expect.poll(() => readPosition(moved.address, first.id), { timeout: 30000 }).toBe(1);
+    try {
+      await expect.poll(() => readPosition(moved.address, first.id), { timeout: 30000 }).toBe(1);
+    } catch (error) {
+      const operations = (await pageRows(page, 'yomikura-progress', 'operations')).map((operation) => ({
+        atPreviousAddress: operation.backend.serverBaseUrl === original.address,
+        atNewAddress: operation.backend.serverBaseUrl === moved.address,
+        verifiedLibrary: operation.libraryId === identity,
+        state: operation.status, error: operation.error, baseline: operation.baseline, patch: operation.patch,
+      }));
+      const serverChapter = await fixtureGraphql(moved.address,
+        'query($id:Int!){chapter(id:$id){name chapterNumber id sourceOrder pageCount lastPageRead isRead}}', { id: first.id });
+      console.log('Fixture progress diagnostic ' + JSON.stringify({ operations, serverChapter }));
+      throw error;
+    }
     const migrated = await savedRecord(page, moved.address, first.id);
     assert.equal(migrated.libraryId, identity);
     assert.deepEqual(await offlineHashes(page, migrated), originalHashes);
@@ -292,6 +340,7 @@ export async function verifyAddressAndSupport(fixture) {
       support,
     };
   } finally {
-    await Promise.all([original, moved, unrelated].map((server) => stopSuwayomi(server?.child)));
+    await Promise.all([original, moved].map((proxy) => stopFixtureServer(proxy?.server)));
+    await Promise.all([library, unrelated].map((server) => stopSuwayomi(server?.child)));
   }
 }
