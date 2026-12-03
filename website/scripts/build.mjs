@@ -36,7 +36,14 @@ if (metadata.primary.webPackage) {
   Object.assign(metadata.web, await copyReleasedWebReader({ webPackage: metadata.primary.webPackage, webRoot, destination, reader: metadata.reader }));
 } else {
   process.chdir(source);
-  try { await build({ configFile: path.join(source, "vite.config.ts"), configLoader: "native", build: { outDir: webRoot, emptyOutDir: false } }); }
+  try {
+    await build({
+      configFile: path.join(source, "vite.config.ts"),
+      configLoader: "native",
+      define: { "import.meta.env.VITE_YOMIKURA_RELEASE_CHANNEL": JSON.stringify(metadata.primary.prerelease ? "preview" : "stable") },
+      build: { outDir: webRoot, emptyOutDir: false },
+    });
+  }
   finally { process.chdir(originalCwd); }
   Object.assign(metadata.web, await packageWebReader({ source, webRoot, destination, version: metadata.primary.version, reader: metadata.reader }));
 }
