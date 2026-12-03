@@ -45,10 +45,16 @@ export async function verifyWindowsCopyRecovery({ page, appOrigin, ps, ...fixtur
   const item = 'Export chapter as CBZ';
   const actions = page.getByRole('button', { name: 'Page actions', exact: true });
   const menu = page.getByRole('menuitem', { name: item, exact: true });
-  const exportChapter = async () => {
+  const exportChapter = async (outcome) => {
+    const dismiss = page.getByRole('button', { name: 'Dismiss notification', exact: true });
+    if (await dismiss.isVisible()) await dismiss.click();
     if (!await menu.isVisible()) await actions.click();
     await menu.click();
+    const toast = page.locator('.yomi-toast');
+    await expect(toast).toBeVisible({ timeout: 20000 });
+    assert.match(await toast.locator('span').first().textContent(), outcome);
   };
+  const success = /Export saved and verified in your chosen folder\./;
   try {
     await ps(String.raw`
       $ErrorActionPreference = 'Stop'
@@ -56,27 +62,27 @@ export async function verifyWindowsCopyRecovery({ page, appOrigin, ps, ...fixtur
       New-SmbShare -Name $env:YOMIKURA_COPY_SHARE -Path $env:YOMIKURA_COPY_FIXTURE -FullAccess $account -Temporary -CachingMode None | Out-Null
     `, { YOMIKURA_COPY_SHARE: name, YOMIKURA_COPY_FIXTURE: networkRoot });
     shared = true;
-    await writeFile(exportSettings, JSON.stringify(share));
     const series = path.join(networkRoot, title);
     await mkdir(series);
     const first = `${title} - Chapter 1.cbz`;
     const saved = path.join(series, first);
-    await exportChapter();
-    await expect(page.getByText('Export saved and verified in your chosen folder.', { exact: true })).toBeVisible({ timeout: 30000 });
+    await writeFile(exportSettings, JSON.stringify(networkRoot));
+    await exportChapter(success);
     const archive = await readFile(saved);
     await writeFile(input, archive, { flag: 'wx' });
 
+    await writeFile(exportSettings, JSON.stringify(share));
+    const nativeDirectory = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('get_reader_export_directory'));
+    assert.ok(nativeDirectory.endsWith(name), 'The installed exporter accepted the loopback UNC destination');
     await denyPublish(series, true);
     try {
-      await exportChapter();
-      await expect(page.getByText(/The export could not be written:/)).toBeVisible({ timeout: 30000 });
+      await exportChapter(/The export could not be written:/);
       const files = await readdir(series);
       assert.deepEqual(files.filter((file) => !pending(file)), [first]);
       assert.ok(files.some(pending), 'The real copy reached the publication boundary');
       assert.deepEqual(await readFile(saved), archive);
     } finally { await denyPublish(series, false); }
-    await exportChapter();
-    await expect(page.getByText('Export saved and verified in your chosen folder.', { exact: true })).toBeVisible({ timeout: 30000 });
+    await exportChapter(success);
     const retry = path.join(series, first.replace('.cbz', ' (1).cbz'));
     assert.deepEqual(await readFile(retry), archive);
 
