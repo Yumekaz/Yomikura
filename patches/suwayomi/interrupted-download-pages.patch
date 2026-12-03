@@ -192,3 +192,80 @@ diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt b/s
 
              MangaTable.update({ MangaTable.id eq mangaEntry[MangaTable.id].value }) {
                  it[chaptersLastFetchedAt] = Instant.now().epochSecond
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/DownloadMutation.kt b/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/DownloadMutation.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/DownloadMutation.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/DownloadMutation.kt
+@@ -4,13 +4,13 @@ package suwayomi.tachidesk.graphql.mutations
+
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.withTimeout
+-import org.jetbrains.exposed.v1.core.eq
+ import org.jetbrains.exposed.v1.core.inList
+ import org.jetbrains.exposed.v1.jdbc.selectAll
+ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+ import suwayomi.tachidesk.graphql.directives.RequireAuth
+ import suwayomi.tachidesk.graphql.types.ChapterDownloadReorder
+ import suwayomi.tachidesk.graphql.types.ChapterType
++import suwayomi.tachidesk.graphql.types.DatabaseType
+ import suwayomi.tachidesk.graphql.types.DownloadStatus
+ import suwayomi.tachidesk.manga.impl.Chapter
+ import suwayomi.tachidesk.manga.impl.download.DownloadManager
+@@ -18,6 +18,7 @@ import suwayomi.tachidesk.manga.impl.download.model.DownloadUpdateType.DEQUEUED
+ import suwayomi.tachidesk.manga.impl.download.model.Status
+ import suwayomi.tachidesk.manga.model.table.ChapterTable
+ import suwayomi.tachidesk.server.JavalinSetup.future
++import suwayomi.tachidesk.server.serverConfig
+ import java.util.concurrent.CompletableFuture
+ import kotlin.time.Duration.Companion.seconds
+
+@@ -37,18 +38,7 @@ class DownloadMutation {
+         val (clientMutationId, chapters) = input
+
+         return future {
+-            Chapter.deleteChapters(chapters)
+-
+-            DeleteDownloadedChaptersPayload(
+-                clientMutationId = clientMutationId,
+-                chapters =
+-                    transaction {
+-                        ChapterTable
+-                            .selectAll()
+-                            .where { ChapterTable.id inList chapters }
+-                            .map { ChapterType(it) }
+-                    },
+-            )
++            DeleteDownloadedChaptersPayload(clientMutationId, deleteAndReadChapters(chapters))
+         }
+     }
+
+@@ -67,14 +57,22 @@
+         val (clientMutationId, chapter) = input
+
+         return future {
+-            Chapter.deleteChapters(listOf(chapter))
++            DeleteDownloadedChapterPayload(clientMutationId, deleteAndReadChapters(listOf(chapter)).first())
++        }
++    }
+
+-            DeleteDownloadedChapterPayload(
+-                clientMutationId = clientMutationId,
+-                chapters =
+-                    transaction {
+-                        ChapterType(ChapterTable.selectAll().where { ChapterTable.id eq chapter }.first())
+-                    },
+-            )
++    private suspend fun deleteAndReadChapters(ids: List<Int>): List<ChapterType> {
++        if (ids.isEmpty()) return emptyList()
++        Chapter.deleteChapters(ids)
++        return transaction {
++            // Files are gone when the request returns. Flush the committed H2
++            // flags before acknowledging removal to a client that may quit.
++            if (serverConfig.databaseType.value == DatabaseType.H2) {
++                exec("CHECKPOINT SYNC")
++            }
++            ChapterTable
++                .selectAll()
++                .where { ChapterTable.id inList ids }
++                .map { ChapterType(it) }
+         }
+     }

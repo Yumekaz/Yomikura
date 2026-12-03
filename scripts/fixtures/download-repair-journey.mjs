@@ -13,7 +13,7 @@ export async function savedChapter(page, { id, backend }) {
     try {
       const marker = JSON.parse(localStorage.getItem('yomikura-library-sessions-v1'))[backend].marker;
       const rows = await read(db.transaction('chapters').objectStore('chapters').getAll());
-      const row = rows.find((chapter) => chapter.id === id && chapter.libraryId === marker);
+      const row = rows.find((chapter) => chapter.serverBaseUrl === backend && chapter.id === id && chapter.libraryId === marker && !chapter.isDemo);
       if (!row) return null;
       const cache = await caches.open('yomikura-page-cache');
       const hashes = await Promise.all(row.cachedUrls.map(async (url) => {

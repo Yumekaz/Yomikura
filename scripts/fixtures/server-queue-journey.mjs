@@ -286,7 +286,11 @@ export async function verifyServerQueue({ page, appOrigin, source, java, desktop
           book, chapters: activeQueue.map(({ chapter }) => chapter), desktop, reloadDuringCleanup: true,
         }));
         await check('patchedConcurrentRefresh', () => checkConcurrentRefresh(patchedBackend, book.id, before.at(-1), false));
-        await stopSuwayomi(worker);
+        // Windows can terminate its owned Java child without a shutdown hook.
+        // Exercise the same immediate stop on both runners after confirmation.
+        const stopped = once(worker, 'exit');
+        assert.ok(worker.kill('SIGKILL'), 'Failed to stop the disposable server');
+        await stopped;
         await start(runtime.jar, patchedRoot, patchedPort);
         await check('patchedAfterRestart', async () => {
           assert.equal((await readDownloadState(patchedBackend, before.at(-1))).isDownloaded, false);
