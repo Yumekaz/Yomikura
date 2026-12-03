@@ -6,8 +6,9 @@ import { isTauri } from "../../stores/useSettingsStore";
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { validateImportSelection } from "./importValidation";
+import { ChapterFolderImport } from "./ChapterFolderImport";
 
-export function LocalImportSection() {
+export default function LocalImportSection() {
   const backend = useProgressBackend();
   return backend ? <LocalImport backend={backend} /> : <section className="yomi-surface p-6">
     <h2 className="text-lg font-semibold text-white">Local archive import</h2>
@@ -66,6 +67,7 @@ function LocalImport({ backend }: { backend: ProgressBackend }) {
       {selectedFiles.length > 0 && <p className="text-xs text-slate-400">{selectedFiles.map((file) => file.name).join(", ")}</p>}
       <button type="submit" className="yomi-button yomi-button-primary" disabled={status === "importing" || !selectedFiles.length || !mangaTitle.trim()}>{status === "importing" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{status === "importing" ? "Copying archives…" : "Import to Local source"}</button>
     </form> : <p className="mt-5 text-sm text-slate-300">Copy files on the computer running Suwayomi using the steps below.</p>}
+    {destination.data && <ChapterFolderImport key={JSON.stringify([backend.key, backend.libraryId, localSourcePath])} backend={backend} reportedPath={localSourcePath} />}
     <section className="mt-5 space-y-2 text-sm text-slate-300" aria-label="Server folder instructions">
       <h3 className="font-semibold">Copy chapter files on the server</h3>
       <ol className="list-decimal space-y-2 pl-5">

@@ -1,5 +1,6 @@
 import { DEFAULT_READER_EXPERIENCE, normalizeReaderExperience, type ReaderExperience } from "./readerExperience";
 import { DEFAULT_DOWNLOAD_EXPERIENCE, normalizeDownloadExperience, type DownloadExperience } from "./downloadExperience";
+import { DEFAULT_CHAPTER_NOTICES, normalizeChapterNotices, type ChapterNoticePreferences } from "./chapterNoticePreferences";
 export type FilterChoice = "any" | "include" | "exclude";
 export type LibraryFilterName = "downloaded" | "unread" | "started" | "bookmarked" | "completed";
 export type LibraryFilterSet = Record<LibraryFilterName, FilterChoice>;
@@ -7,6 +8,7 @@ export const EMPTY_LIBRARY_FILTERS: LibraryFilterSet = { downloaded: "any", unre
 export interface ExperiencePreferences {
   reader: ReaderExperience;
   downloads: DownloadExperience;
+  chapterNotices: ChapterNoticePreferences;
   incognito: boolean;
   downloadedOnly: boolean;
   privacyCurtain: boolean;
@@ -22,7 +24,7 @@ export interface ExperiencePreferences {
   perCategorySort: boolean;
   categorySorts: Record<string, { mode: string; descending: boolean }>;
 }
-export const DEFAULT_EXPERIENCE: ExperiencePreferences = { reader: DEFAULT_READER_EXPERIENCE, downloads: DEFAULT_DOWNLOAD_EXPERIENCE, incognito: false, downloadedOnly: false, privacyCurtain: false, pureBlack: false, chapterDateFormat: "locale", duplicateReadLibraries: {}, trackingPolicies: {}, sourcePins: {}, recentSources: {}, hideLibraryEntries: false, applyContentFilterToInstalled: false, libraryFilters: {}, perCategorySort: false, categorySorts: {} };
+export const DEFAULT_EXPERIENCE: ExperiencePreferences = { reader: DEFAULT_READER_EXPERIENCE, downloads: DEFAULT_DOWNLOAD_EXPERIENCE, chapterNotices: DEFAULT_CHAPTER_NOTICES, incognito: false, downloadedOnly: false, privacyCurtain: false, pureBlack: false, chapterDateFormat: "locale", duplicateReadLibraries: {}, trackingPolicies: {}, sourcePins: {}, recentSources: {}, hideLibraryEntries: false, applyContentFilterToInstalled: false, libraryFilters: {}, perCategorySort: false, categorySorts: {} };
 
 export function normalizeLibraryFilters(value?: Partial<LibraryFilterSet>): LibraryFilterSet {
   return Object.fromEntries(Object.keys(EMPTY_LIBRARY_FILTERS).map((key) => {
@@ -40,6 +42,7 @@ export function normalizeExperience(value: unknown): ExperiencePreferences {
   return { ...DEFAULT_EXPERIENCE, ...input,
     reader: normalizeReaderExperience(input.reader),
     downloads: normalizeDownloadExperience(input.downloads),
+    chapterNotices: normalizeChapterNotices(input.chapterNotices),
     incognito: input.incognito === true, downloadedOnly: input.downloadedOnly === true, privacyCurtain: input.privacyCurtain === true, pureBlack: input.pureBlack === true,
     chapterDateFormat: input.chapterDateFormat === "iso" || input.chapterDateFormat === "long" ? input.chapterDateFormat : "locale",
     duplicateReadLibraries: input.duplicateReadLibraries && typeof input.duplicateReadLibraries === "object" ? Object.fromEntries(Object.entries(input.duplicateReadLibraries).filter(([, value]) => typeof value === "boolean")) : {},

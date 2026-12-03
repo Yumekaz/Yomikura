@@ -1328,7 +1328,8 @@ pub fn run() {
             remote_auth::clear_suwayomi_session,
             remote_auth::request_suwayomi,
             local_import::get_local_import_target,
-            local_import::import_local_archives
+            local_import::import_local_archives,
+            local_import::import_local_image_chapter
         ])
         .setup(|app| {
             #[cfg(windows)]

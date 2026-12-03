@@ -308,7 +308,7 @@ async function setCloseToTray(desktopOrigin, enabled) {
   await expect(toggle).toBeEnabled();
 }
 
-async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false } = {}) {
+async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, showOnly = false } = {}) {
   const managedPid = await backendPid();
   assert.ok(Number.isSafeInteger(managedPid) && managedPid > 0);
   const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -319,6 +319,7 @@ async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false } 
   if (restore) args.push('-RestoreOrigin', restore.origin, '-RestoreId', restore.id);
   if (hiddenWindowHandle) args.push('-HiddenWindowHandle', hiddenWindowHandle);
   if (hideOnly) args.push('-HideOnly');
+  if (showOnly) args.push('-ShowOnly');
   const result = await exec(windowsPowerShell, args, { timeout: 45000, windowsHide: true }).catch((error) => {
     throw new Error([String(error), error.stdout, error.stderr].filter(Boolean).join('\n'));
   });
@@ -573,6 +574,39 @@ async function verifyInstalledJourney() {
     report.searchLibraryActions = await verifySearchLibraryActions(fixture);
     console.log('Search actions ' + JSON.stringify(report.searchLibraryActions));
     report.upcomingCalendar = await verifyUpcomingCalendar(fixture);
+    await closeWindow();
+    return;
+  }
+  if (libraryJourney === 'local-power-notices') {
+    const { verifyReaderPower } = await import('./fixtures/reader-power-journey.mjs');
+    const { verifyNewChapterNotices } = await import('./fixtures/new-chapter-notices-journey.mjs');
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
+    const hideReader = async () => {
+      const { hiddenWindowHandle } = await runTrayFixture(undefined, { hideOnly: true });
+      assert.ok(hiddenWindowHandle);
+      return hiddenWindowHandle;
+    };
+    const showReader = (hiddenWindowHandle) => runTrayFixture(undefined, { hiddenWindowHandle, showOnly: true });
+    const nativeWake = async () => {
+      const requests = await ps(String.raw`$output = & powercfg.exe /requests
+        if ($LASTEXITCODE) { throw 'Could not read the runner power requests' }
+        $output`);
+      const display = /^DISPLAY:[^\S\r\n]*\r?\n([\s\S]*?)^SYSTEM:/m.exec(requests)?.[1];
+      assert.ok(display !== undefined, 'Windows reports display power requests');
+      return display.split(/\r?\n/).some((line) => line.trim().toLowerCase().endsWith('\\' + path.basename(executable).toLowerCase()));
+    };
+    report.localFolder = await verifyLocalImport({ ...fixture, imageFolders: true });
+    console.log('Local folder ' + JSON.stringify(report.localFolder.chapterFolder));
+    await setCloseToTray(desktopOrigin, true);
+    report.readerPower = await verifyReaderPower({ ...fixture, hideReader, showReader, nativeWake });
+    console.log('Reader power ' + JSON.stringify(report.readerPower));
+    report.chapterNotices = (await verifyNewChapterNotices({ ...fixture, away: async (reader, work) => {
+      const handle = await hideReader();
+      try { await work(); }
+      finally { await showReader(handle); }
+      return reader;
+    } })).evidence;
+    await setCloseToTray(desktopOrigin, false);
     await closeWindow();
     return;
   }

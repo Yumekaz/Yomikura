@@ -3,7 +3,6 @@ import { lazy, Suspense, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ExtensionHealthPanel } from "../ExtensionHealthPanel";
 import { DuplicateScanner } from "../library/DuplicateScanner";
-import { LocalImportSection } from "../library/LocalImportSection";
 import { useFeedback } from "../ui/FeedbackProvider";
 import { useTranslation } from "../../hooks/useTranslation";
 import { isTauri, pauseSettingsWrites, useSettingsStore } from "../../stores/useSettingsStore";
@@ -15,6 +14,7 @@ import { TrackerSettingsPanel } from "./TrackerSettingsPanel";
 import { ImageMaintenancePanel } from "./ImageMaintenancePanel";
 const PortableStoragePanel = lazy(() => import("./PortableStoragePanel"));
 const StartupAttempts = lazy(() => import("./StartupAttempts"));
+const LocalImportSection = lazy(() => import("../library/LocalImportSection"));
 
 function Switch({ checked, label, onChange }: { checked: boolean; label: string; onChange: () => void }) {
   return (
@@ -110,7 +110,7 @@ export function AdvancedSettingsPanel() {
 
   return (
     <div className="space-y-6">
-      <LocalImportSection />
+      <Suspense fallback={<p role="status">Opening Local import…</p>}><LocalImportSection /></Suspense>
       <ImageMaintenancePanel />
 
       <section className="rounded-2xl border border-white/10 bg-ink-900 p-6 shadow-panel" aria-labelledby="integrations-title">

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, stat } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { expect } from '@playwright/test';
 import { sha256 } from './hosted-suwayomi.mjs';
 
-export async function verifyLocalImport({ page, appOrigin, backend, rootDir, source, desktop }) {
+export async function verifyLocalImport({ page, appOrigin, backend, rootDir, source, desktop, imageFolders = false }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   const artwork = path.join(source, 'public', 'demo');
   const fixtures = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'local-import-fixtures-'));
@@ -72,6 +72,7 @@ export async function verifyLocalImport({ page, appOrigin, backend, rootDir, sou
     }
   }
   const expectedPage = sha256(await readFile(firstPage));
+  const chapterFolder = imageFolders ? await verifyImageFolder({ page, appOrigin, backend, title, fixtures, folder, destination, desktop, artwork }) : undefined;
 
   const book = await openLocalTitle(page, appOrigin, title);
   const pageHashes = {};
@@ -83,10 +84,82 @@ export async function verifyLocalImport({ page, appOrigin, backend, rootDir, sou
   }
   return {
     archiveHashes, pageHashes,
+    chapterFolder,
     rarFallback: desktop ? 'RAR4 and RAR5 batches rejected before writing' : 'Server folder instructions explained unpacking RAR',
     epub: desktop ? 'The picker directed EPUB to an image folder. The extracted page displayed.' : 'The image EPUB opened directly on the Linux server.',
     input: desktop ? 'Verified managed importer and server image folder' : 'Verified server folder instructions and reader',
   };
+}
+
+async function verifyImageFolder({ page, appOrigin, backend, title, fixtures, folder, destination, desktop, artwork }) {
+  const target = path.join(destination, 'Chapter 05.cbz');
+  const source = path.join(fixtures, 'Chapter 05');
+  const first = path.join(artwork, 'paper-garden-page.webp'), second = path.join(artwork, 'moonlit-courier-page.webp');
+  await mkdir(source);
+  await copyFile(first, path.join(source, '1.webp'));
+  await copyFile(second, path.join(source, '2.webp'));
+  await copyFile(first, path.join(source, '10.webp'));
+  const damaged = path.join(destination, 'Chapter 00.cbz');
+  const badBytes = Buffer.from('Incomplete comic archive fixture');
+  await writeFile(damaged, badBytes, { flag: 'wx' });
+  await page.goto(appOrigin + '/settings/advanced');
+  const panel = page.getByRole('region', { name: 'Local archive import', exact: true });
+  const disclosure = panel.getByText('Import an image folder', { exact: true });
+  if (desktop) {
+    await disclosure.click();
+    const form = panel.getByRole('form', { name: 'Import an image folder', exact: true });
+    const picker = form.getByLabel('Image chapter folder', { exact: true });
+    const submit = form.getByRole('button', { name: 'Import image chapter', exact: true });
+    await expect(picker).toHaveAttribute('webkitdirectory', '');
+    await expect(submit).toBeDisabled();
+    await picker.setInputFiles(source);
+    await expect(form.getByRole('status')).toContainText('3 images');
+    await form.getByLabel('Manga title for this folder', { exact: true }).fill(title);
+
+    // Hold the first decoder call so the cancellation happens before native copy begins.
+    await page.evaluate(() => {
+      const original = window.createImageBitmap;
+      window.createImageBitmap = async (...args) => {
+        window.createImageBitmap = original;
+        await new Promise((resolve) => { window.releaseFixtureImage = resolve; });
+        return original(...args);
+      };
+    });
+    await submit.click();
+    await form.getByRole('button', { name: 'Cancel import', exact: true }).click();
+    await page.evaluate(() => window.releaseFixtureImage());
+    await expect(form.getByRole('status').filter({ hasText: 'Chapter import cancelled.' })).toBeVisible();
+    await assert.rejects(stat(target), { code: 'ENOENT' });
+    await submit.click();
+    await expect(form.getByRole('status').filter({ hasText: 'Chapter copied and verified.' })).toBeVisible({ timeout: 30000 });
+    const original = sha256(await readFile(target));
+    assert.equal(sha256(await readFile(path.join(source, '2.webp'))), sha256(await readFile(second)));
+    await picker.setInputFiles(source);
+    await submit.click();
+    await expect(form.getByRole('alert')).toContainText('already exists');
+    assert.equal(sha256(await readFile(target)), original);
+
+    await form.getByLabel('Chapter name', { exact: true }).fill(path.basename(folder));
+    await submit.click();
+    await expect(form.getByRole('alert')).toContainText('already exists');
+    await assert.rejects(stat(folder + '.cbz'), { code: 'ENOENT' });
+    assert.ok(!(await readdir(destination)).some((name) => name.startsWith('.yomikura-import-')));
+  } else {
+    await expect(disclosure).toHaveCount(0);
+    await expect(panel.getByRole('region', { name: 'Server folder instructions' })).toBeVisible();
+    const hostChapter = path.join(destination, path.basename(source));
+    await mkdir(hostChapter);
+    for (const name of await readdir(source)) await copyFile(path.join(source, name), path.join(hostChapter, name));
+  }
+
+  const book = await openLocalTitle(page, appOrigin, title);
+  await page.locator('a.yomi-chapter-content').filter({ has: page.getByText('Chapter 05', { exact: true }) }).click();
+  assert.equal(await hashDisplayedPage(page, backend, 1), sha256(await readFile(first)));
+  await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+  assert.equal(await hashDisplayedPage(page, backend, 2), sha256(await readFile(second)));
+  assert.deepEqual(await readFile(damaged), badBytes);
+  return { selectedFolder: desktop, hostFolder: !desktop, cancelledWithoutCopy: desktop,
+    existingArchiveAndFolderPreserved: desktop, naturalPageOrder: true, damagedArchiveKeptSeparate: true, book: new URL(book).pathname };
 }
 
 export async function openLocalTitle(page, appOrigin, title) {

@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][int] $BackendPid,
     [long] $HiddenWindowHandle,
     [switch] $HideOnly,
+    [switch] $ShowOnly,
     [ValidatePattern('^http://127\.0\.0\.1:\d+$')][string] $RestoreOrigin,
     [ValidatePattern('^\d+$')][string] $RestoreId
 )
@@ -12,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Use the installed tray fixture only on a disposable Windows runner.'
 }
+if ($ShowOnly -and (!$HiddenWindowHandle -or $HideOnly -or $RestoreId)) { throw 'Showing requires the recorded hidden window.' }
 $app = Get-Process -Id $AppPid
 if ($app.Path -ne $Executable -or (!$HiddenWindowHandle -and $app.MainWindowHandle -eq [IntPtr]::Zero)) {
     throw 'The installed test window could not be identified.'
@@ -131,7 +133,8 @@ do {
 } while ([DateTime]::UtcNow -lt $deadline)
 if ($popup -eq [IntPtr]::Zero) { throw 'The test process did not open a visible native menu.' }
 
-$quitItem = [TrayFixture]::FindItem($popup, 'Quit Yomikura')
+$label = if ($ShowOnly) { 'Show Yomikura' } else { 'Quit Yomikura' }
+$item = [TrayFixture]::FindItem($popup, $label)
 if ($RestoreId) {
     $body = @{
         query = 'query($id:String!){restoreStatus(id:$id){state mangaProgress totalManga}}'
@@ -141,5 +144,12 @@ if ($RestoreId) {
     if ($status.state -ne 'RESTORING_MANGA' -or $status.mangaProgress -ge $status.totalManga) { throw 'The backend restore must still be running immediately before Quit.' }
     Write-Output ($status | ConvertTo-Json -Compress)
 }
-[TrayFixture]::Click($popup, $quitItem)
-Write-Output 'Clicked the Quit Yomikura item in the native menu.'
+[TrayFixture]::Click($popup, $item)
+Write-Output "Clicked the $label item in the native menu."
+if ($ShowOnly) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(8)
+    while (![TrayFixture]::IsWindowVisible([IntPtr]$HiddenWindowHandle) -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 100
+    }
+    if (![TrayFixture]::IsWindowVisible([IntPtr]$HiddenWindowHandle) -or $app.HasExited) { throw 'The native menu did not show the original app window.' }
+}

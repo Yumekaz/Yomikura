@@ -79,6 +79,8 @@ export function useLibraryUpdate() {
   }, [backend, scope, isRunning, startedAt, finishedJobs, skipped, queryClient, statusData]);
 
   return {
+    backend,
+    completedCheck: connected && !isStatusError && !isRunning && totalJobs > 0 && finishedJobs === totalJobs ? startedAt : undefined,
     isRunning,
     isStarting: start.isPending,
     isStopping: stop.isPending,

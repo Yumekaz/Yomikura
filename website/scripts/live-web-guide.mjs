@@ -80,6 +80,7 @@ const reliabilityJourney = libraryJourney === "offline-migration-restore";
 const searchReaderJourney = libraryJourney === "library-search-reader";
 const pageToolsJourney = libraryJourney === "updates-pins-page-tools";
 const resetJourney = libraryJourney === "reset-navigation";
+const localPowerJourney = libraryJourney === "local-power-notices";
 let profile;
 function startServer(selectedJar = jar) {
 exited = false; spawnError = undefined;
@@ -113,7 +114,7 @@ async function openPersistentReader() {
   return page;
 }
 async function openReader(libraryExists = false) {
-  if (reliabilityJourney || searchReaderJourney || pageToolsJourney) await openPersistentReader();
+  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney) await openPersistentReader();
   else {
     browser = await chromium.launch();
     const context = await browser.newContext(viewportOptions);
@@ -131,6 +132,25 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
+  if (localPowerJourney) {
+    const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
+    const { verifyReaderPower } = await import("../../scripts/fixtures/reader-power-journey.mjs");
+    const { verifyNewChapterNotices } = await import("../../scripts/fixtures/new-chapter-notices-journey.mjs");
+    const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };
+    const localFolder = await verifyLocalImport({ ...fixture, imageFolders: true });
+    console.log("Local folder " + JSON.stringify(localFolder.chapterFolder));
+    const readerPower = await verifyReaderPower(fixture);
+    console.log("Reader power " + JSON.stringify(readerPower));
+    const { evidence: chapterNotices } = await verifyNewChapterNotices({ ...fixture, away: async (_reader, work) => {
+      await browser.close();
+      await work();
+      return openPersistentReader();
+    } });
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, localFolder, readerPower, chapterNotices, result: "PASS" };
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (resetJourney) {
     const { verifyCompactNavigation, verifyPreservingResets } = await import("../../scripts/fixtures/reset-navigation-journey.mjs");
     const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };

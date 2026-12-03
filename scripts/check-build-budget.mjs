@@ -40,6 +40,9 @@ const limits = {
   readerImagePreviewBytes: 3 * 1024,
   libraryUpdateResultsBytes: 4 * 1024,
   insightsPageBytes: 14 * 1024,
+  localImportBytes: 14 * 1024,
+  chapterNoticeBytes: 7 * 1024,
+  readerWakeBytes: 2 * 1024,
   largestJavaScriptBytes: 350 * 1024,
 };
 
@@ -86,7 +89,10 @@ try {
   const startupAttemptsBytes = javascript.filter(({ file }) => /^StartupAttempts-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const portableStorageBytes = javascript.filter(({ file }) => /^PortableStoragePanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const conditionalProgressBytes = javascript.filter(({ file }) => /^progressGuard-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + libraryUpdateResultsBytes + insightsPageBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes;
+  const localImportBytes = javascript.filter(({ file }) => /^LocalImportSection-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const chapterNoticeBytes = javascript.filter(({ file }) => /^(NewChapterNotice|ChapterNoticeSettings)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const readerWakeBytes = javascript.filter(({ file }) => /^readerWake-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + libraryUpdateResultsBytes + insightsPageBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -108,6 +114,9 @@ try {
   if (readerImagePreviewBytes > limits.readerImagePreviewBytes) failures.push(`Reader image preview is ${readerImagePreviewBytes} bytes`);
   if (libraryUpdateResultsBytes > limits.libraryUpdateResultsBytes) failures.push(`Library update results are ${libraryUpdateResultsBytes} bytes`);
   if (insightsPageBytes > limits.insightsPageBytes) failures.push(`Upcoming and Statistics routes are ${insightsPageBytes} bytes`);
+  if (localImportBytes > limits.localImportBytes) failures.push(`Local import is ${localImportBytes} bytes`);
+  if (chapterNoticeBytes > limits.chapterNoticeBytes) failures.push(`Chapter notice tools are ${chapterNoticeBytes} bytes`);
+  if (readerWakeBytes > limits.readerWakeBytes) failures.push(`Reader wake support is ${readerWakeBytes} bytes`);
   if (readerPageBytes > limits.readerPageBytes) failures.push(`Reader route is ${readerPageBytes} bytes`);
   if (settingsPageBytes > limits.settingsPageBytes) failures.push(`Settings route is ${settingsPageBytes} bytes`);
   if (historyAndDownloadsBytes > limits.historyAndDownloadsBytes) failures.push(`History and Downloads routes are ${historyAndDownloadsBytes} bytes`);
@@ -136,6 +145,9 @@ try {
   console.log(`Reader image preview: ${readerImagePreviewBytes} bytes (loaded when opening an image)`);
   console.log(`Library update results: ${libraryUpdateResultsBytes} bytes (loaded when showing results)`);
   console.log(`Upcoming and Statistics: ${insightsPageBytes} bytes (separate allowance for the lazy route)`);
+  console.log(`Local import: ${localImportBytes} bytes (loaded in Advanced settings)`);
+  console.log(`Chapter notices: ${chapterNoticeBytes} bytes (loaded with notice settings or when enabled)`);
+  console.log(`Reader wake: ${readerWakeBytes} bytes (loaded when enabled)`);
   console.log(`Reader route: ${readerPageBytes} bytes (separate allowance for the lazy route)`);
   console.log(`Settings route: ${settingsPageBytes} bytes (separate allowance for the lazy route)`);
   console.log(`History and Downloads routes: ${historyAndDownloadsBytes} bytes`);

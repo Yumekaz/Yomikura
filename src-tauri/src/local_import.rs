@@ -290,6 +290,121 @@ pub(crate) async fn import_local_archives(
     }).await.map_err(|error| format!("Import worker failed: {error}"))?
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImageChapterImport {
+    server_base_url: String,
+    reported_path: String,
+    title: String,
+    chapter: String,
+}
+
+#[cfg(windows)]
+fn publish_chapter(temporary: &Path, target: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileW(temporary: *const u16, target: *const u16) -> i32;
+    }
+    let temporary: Vec<_> = temporary.as_os_str().encode_wide().chain([0]).collect();
+    let target: Vec<_> = target.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: both names are owned, NUL-terminated buffers. MoveFileW refuses
+    // an existing target and works on Windows volumes without hard links.
+    if unsafe { MoveFileW(temporary.as_ptr(), target.as_ptr()) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn publish_chapter(temporary: &Path, target: &Path) -> std::io::Result<()> {
+    fs::hard_link(temporary, target)
+}
+
+fn copy_image_chapter(
+    directory: &Path,
+    title: &str,
+    chapter: &str,
+    archive: ImportArchive,
+) -> Result<ImportResult, String> {
+    let manga = validate_archives(directory, title, std::slice::from_ref(&archive))?;
+    if manga.is_dir() {
+        let chapter_key = chapter.to_lowercase();
+        for entry in fs::read_dir(&manga).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let name = entry.file_name();
+            let kind = entry.file_type().map_err(|error| error.to_string())?;
+            let current = if kind.is_dir() {
+                name.to_str()
+            } else {
+                Path::new(&name).file_stem().and_then(|name| name.to_str())
+            };
+            if current.is_some_and(|name| name.to_lowercase() == chapter_key) {
+                return Err("This chapter already exists. Choose a different chapter name.".into());
+            }
+        }
+    } else {
+        fs::create_dir(&manga)
+            .map_err(|error| format!("Could not create the title folder: {error}"))?;
+    }
+    reject_link(&manga)?;
+    let staged = manga.join(format!(".yomikura-import-{}.pending", uuid::Uuid::new_v4()));
+    let destination = manga.join(&archive.name);
+    let result = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staged)?;
+        file.write_all(&archive.bytes)?;
+        file.sync_all()?;
+        drop(file);
+        if fs::read(&staged)? != archive.bytes {
+            return Err(std::io::Error::other("Chapter copy could not be verified."));
+        }
+        publish_chapter(&staged, &destination)
+    })();
+    let _ = fs::remove_file(&staged);
+    result.map_err(|error| format!("The chapter could not be saved: {error}"))?;
+    Ok(ImportResult {
+        imported: vec![archive.name],
+        error: None,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn import_local_image_chapter(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ImportResult, String> {
+    let description = request
+        .headers()
+        .get("x-yomikura-import-chapter")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| value.len() <= 8192)
+        .ok_or("The chapter import description is invalid.")?;
+    let metadata: ImageChapterImport =
+        serde_json::from_str(description).map_err(|error| error.to_string())?;
+    if !valid_component(&metadata.chapter) {
+        return Err("Choose a valid chapter name without path separators.".into());
+    }
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) if bytes.len() <= MAX_FILE_BYTES => bytes.clone(),
+        _ => return Err("The packed chapter is invalid or larger than 128 MiB.".into()),
+    };
+    let archive = ImportArchive {
+        name: format!("{}.cbz", metadata.chapter),
+        bytes,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        let mut lock = state.backend.lock().map_err(|_| "Local engine state is unavailable.")?;
+        let running = lock.running.as_mut().ok_or("Start the managed local engine before importing.")?;
+        let target = verified_target(running, &metadata.server_base_url, &metadata.reported_path)?
+            .ok_or("Choose the managed Local source on this device before importing.")?;
+        copy_image_chapter(&target, &metadata.title, &metadata.chapter, archive)
+    }).await.map_err(|error| format!("Import worker failed: {error}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
