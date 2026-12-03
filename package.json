@@ -43,7 +43,7 @@
     "@graphql-codegen/cli": "^7.0.0",
     "@graphql-codegen/typescript-graphql-request": "^7.0.1",
     "@graphql-codegen/typescript-operations": "^6.0.2",
-    "@playwright/test": "^1.60.0",
+    "@playwright/test": "^1.62.0",
     "@tauri-apps/api": "~2.12.4",
     "@tauri-apps/cli": "~2.12.4",
     "@types/react": "^18.3.12",
