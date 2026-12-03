@@ -55,7 +55,7 @@ on:
       library_journey:
         description: Verify a library or reader workflow on packages from clean_windows_run
         type: choice
-        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support]
+        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel]
         default: 'off'
       patched_runtime_run:
         description: Verify using a previously tested Suwayomi patch artifact from this workflow
@@ -623,7 +623,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - uses: actions/setup-java@v5
-        if: inputs.windows_stale_shell || inputs.windows_rollback || (inputs.clean_windows_run && inputs.hosting_journey)
+        if: inputs.windows_stale_shell || inputs.windows_rollback || (inputs.clean_windows_run && inputs.hosting_journey) || inputs.library_journey == 'notes-extensions-channel'
         with:
           distribution: temurin
           java-version: '21'
@@ -657,14 +657,14 @@ jobs:
           run-id: ${{ inputs.patched_runtime_run || github.run_id }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
-        if: inputs.library_journey == 'retention-and-progress'
+        if: inputs.library_journey == 'retention-and-progress' || inputs.library_journey == 'notes-extensions-channel'
         with:
           name: candidate-web-evidence
           path: ${{ runner.temp }}/companion-web
           run-id: ${{ inputs.clean_windows_run }}
           github-token: ${{ github.token }}
       - name: Verify the companion web ZIP
-        if: inputs.library_journey == 'retention-and-progress'
+        if: inputs.library_journey == 'retention-and-progress' || inputs.library_journey == 'notes-extensions-channel'
         shell: pwsh
         env:
           TESTED_COMMIT: ${{ steps.installer-source.outputs.commit }}
@@ -680,7 +680,7 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath $extracted
           "YOMIKURA_COMPANION_WEB_ROOT=$extracted" >> $env:GITHUB_ENV
           "YOMIKURA_COMPANION_WEB_SHA256=$($build.sha256)" >> $env:GITHUB_ENV
-      - if: inputs.library_journey == 'retention-and-progress'
+      - if: inputs.library_journey == 'retention-and-progress' || inputs.library_journey == 'notes-extensions-channel'
         run: pnpm exec playwright install chromium
       - uses: dtolnay/rust-toolchain@stable
         if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption"]'), inputs.library_journey)

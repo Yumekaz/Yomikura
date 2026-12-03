@@ -518,6 +518,16 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'notes-extensions-channel') {
+    const { verifyInstalledNotesExtensionsAndChannel } = await import('./fixtures/notes-release-journey.mjs');
+    report.companionWebSha256 = process.env.YOMIKURA_COMPANION_WEB_SHA256;
+    report.notesExtensionsAndChannel = await verifyInstalledNotesExtensionsAndChannel({
+      page, appOrigin: desktopOrigin, webRoot: process.env.YOMIKURA_COMPANION_WEB_ROOT, java: liveJava,
+      javaHome: process.env.JAVA_HOME, jar, source: process.cwd(), evidenceDir: root,
+    });
+    await closeWindow();
+    return;
+  }
   if (startupJourney) {
     await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
     await closeWindow();
