@@ -8,7 +8,8 @@ import { useFeedback } from "../ui/FeedbackProvider";
 import { useTranslation } from "../../hooks/useTranslation";
 import { isTauri, pauseSettingsWrites, useSettingsStore } from "../../stores/useSettingsStore";
 import { useDownloadStore } from "../../stores/useDownloadStore";
-import { pendingLibraryRestore } from "../../api/suwayomi/restoreIdentity";
+import { pendingLibraryRestore, tryBeginDesktopMaintenance } from "../../api/suwayomi/restoreIdentity";
+import { validateServerBaseUrl } from "../../config/server";
 import { OpdsPanel } from "./OpdsPanel";
 import { TrackerSettingsPanel } from "./TrackerSettingsPanel";
 import { ImageMaintenancePanel } from "./ImageMaintenancePanel";
@@ -57,16 +58,23 @@ export function AdvancedSettingsPanel() {
   };
 
   const runReset = async (reset: () => Promise<void>) => {
+    const release = tryBeginDesktopMaintenance("reset");
+    if (!release) {
+      notify("Let the current maintenance action finish before resetting Yomikura.", "info");
+      return;
+    }
     setResetting(true);
     try {
-      const { serverBaseUrl } = useSettingsStore.getState();
-      if (serverBaseUrl && pendingLibraryRestore(serverBaseUrl)) {
+      const { serverBaseUrl, managedLibraryProfileId, profiles } = useSettingsStore.getState();
+      const managed = profiles.find(({ id }) => id === managedLibraryProfileId)?.url ?? "";
+      if ([serverBaseUrl, managed].some((url) => validateServerBaseUrl(url).valid && pendingLibraryRestore(url))) {
         throw new Error("Finish reviewing the restore in Backups before running a reset.");
       }
       await reset();
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), "error");
     } finally {
+      release();
       setResetting(false);
     }
   };

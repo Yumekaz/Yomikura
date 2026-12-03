@@ -54,6 +54,9 @@ export async function verifyCompactNavigation({ page, appOrigin, desktop }) {
     assert.ok(previous);
     await menu.getByRole("option", { name: previous.name, exact: true }).click();
     await expect.poll(async () => (await settings(page)).activeProfileId).toBe(previous.id);
+    await expect(menu).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await more.press("Enter");
     await expect(switcher).toHaveText(previous.name);
     await page.keyboard.press("Escape");
     await expect(more).toBeFocused();
@@ -106,6 +109,8 @@ export async function verifyPreservingResets({ page, appOrigin, backend, rootDir
   await page.goto(appOrigin + "/settings/appearance");
   await page.getByRole("button", { name: "Light", exact: true }).click();
   const before = await settings(page);
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
 
   for (const [action, confirmations, theme] of [
     ["Reset onboarding", [["Run setup again?", "Reset setup"]], "light"],
@@ -127,6 +132,7 @@ export async function verifyPreservingResets({ page, appOrigin, backend, rootDir
     await expect(artwork).toHaveAttribute("src", /^blob:/, { timeout: 25000 });
     await expect.poll(() => artwork.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
   }
+  assert.deepEqual(pageErrors, [], "Resetting must keep the setup interface usable without a server address");
   return { backend, chapterId: chapter.id, evidence: { setupRetainedProfiles: true, settingsReturnedToDefaults: true,
     serverProgressAndBookmarkRetained: true, offlineChapterReopened: true, savedPageHashes: original.hashes } };
 }

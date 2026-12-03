@@ -28,7 +28,10 @@ fn ordinary_path(path: &Path, directory: bool) -> Result<bool, String> {
     #[cfg(not(windows))]
     let reparse = metadata.is_symlink();
     if reparse || directory && !metadata.is_dir() || !directory && !metadata.is_file() {
-        return Err(format!("Reset could not confirm what owns {}.", path.display()));
+        return Err(format!(
+            "Reset could not confirm what owns {}.",
+            path.display()
+        ));
     }
     Ok(true)
 }
@@ -71,7 +74,10 @@ fn check_library_overlap(config: &Path, target: &Path, is_default: bool) -> Resu
     }
     let target = target.canonicalize().map_err(|error| error.to_string())?;
     let registrations = fs::read_to_string(registrations).map_err(|error| error.to_string())?;
-    for path in registrations.lines().filter_map(|path| Path::new(path).canonicalize().ok()) {
+    for path in registrations
+        .lines()
+        .filter_map(|path| Path::new(path).canonicalize().ok())
+    {
         if is_default && path == target {
             continue;
         }
@@ -91,7 +97,10 @@ impl StagedWipe {
         for (index, target) in targets.iter().enumerate() {
             let moved = target.with_file_name(format!(".yomikura-wipe-{suffix}-{index}"));
             if let Err(error) = fs::rename(target, &moved) {
-                let blocked = format!("Close anything using {} and try the wipe again. {error}", target.display());
+                let blocked = format!(
+                    "Close anything using {} and try the wipe again. {error}",
+                    target.display()
+                );
                 return Err(stage.restore_after(blocked));
             }
             stage.0.push((target.clone(), moved));
@@ -139,29 +148,33 @@ pub(crate) fn clear_webview(window: &tauri::WebviewWindow) -> Result<(), String>
     };
     use windows_core::Interface;
     let (sender, finished) = std::sync::mpsc::sync_channel(1);
-    window.with_webview(move |webview| {
-        let completed = sender.clone();
-        let clear = unsafe {
-            (|| {
-                let engine: ICoreWebView2_13 = webview.controller().CoreWebView2()?.cast()?;
-                let profile: ICoreWebView2Profile2 = engine.Profile()?.cast()?;
-                profile.ClearBrowsingDataAll(&ClearBrowsingDataCompletedHandler::create(Box::new(
-                    move |status| {
-                        let _ = completed.send(status.map_err(|error| error.to_string()));
-                        Ok(())
-                    },
-                )))
-            })()
-        };
-        if let Err(error) = clear {
-            let _ = sender.send(Err(error.to_string()));
-        }
-    }).map_err(|error| error.to_string())?;
+    window
+        .with_webview(move |webview| {
+            let completed = sender.clone();
+            let clear = unsafe {
+                (|| {
+                    let engine: ICoreWebView2_13 = webview.controller().CoreWebView2()?.cast()?;
+                    let profile: ICoreWebView2Profile2 = engine.Profile()?.cast()?;
+                    profile.ClearBrowsingDataAll(&ClearBrowsingDataCompletedHandler::create(
+                        Box::new(move |status| {
+                            let _ = completed.send(status.map_err(|error| error.to_string()));
+                            Ok(())
+                        }),
+                    ))
+                })()
+            };
+            if let Err(error) = clear {
+                let _ = sender.send(Err(error.to_string()));
+            }
+        })
+        .map_err(|error| error.to_string())?;
     finished.recv_timeout(std::time::Duration::from_secs(15))
         .map_err(|_| "Windows could not confirm the reading window was cleared. Restart Yomikura and try again.".to_string())?
 }
 
 #[cfg(not(windows))]
 pub(crate) fn clear_webview(window: &tauri::WebviewWindow) -> Result<(), String> {
-    window.clear_all_browsing_data().map_err(|error| error.to_string())
+    window
+        .clear_all_browsing_data()
+        .map_err(|error| error.to_string())
 }

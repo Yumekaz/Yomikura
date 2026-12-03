@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { isTauri, useSettingsStore, ServerProfile } from "../stores/useSettingsStore";
 import { createGraphqlClient } from "../api/graphql/client";
+import { validateServerBaseUrl } from "../config/server";
 import { getErrorMessage } from "../api/suwayomi/errors";
 import { useDownloadStore } from "../stores/useDownloadStore";
 import { AboutSettingsPanel } from "../components/settings/AboutSettingsPanel";
@@ -128,11 +129,12 @@ function SettingsPage() {
   const queryClient = useQueryClient();
 
   const graphqlEndpoint = useMemo(() => {
-    const cleanUrl = serverBaseUrl.replace(/\/$/, "");
-    return `${cleanUrl}/api/graphql`;
+    const address = validateServerBaseUrl(serverBaseUrl);
+    return address.valid ? `${address.normalizedUrl}/api/graphql` : "";
   }, [serverBaseUrl]);
 
-  const sdk = useMemo(() => createGraphqlClient(graphqlEndpoint), [graphqlEndpoint]);
+  const sdk = useMemo(() => graphqlEndpoint || mockMode
+    ? createGraphqlClient(graphqlEndpoint, undefined, mockMode ? "demo" : "live") : undefined, [graphqlEndpoint, mockMode]);
 
   // Sync local state if store changes outside
   useEffect(() => {
@@ -190,7 +192,7 @@ function SettingsPage() {
   // Mutation: Create Backup
   const { mutate: createBackup, isPending: creatingBackup } = useMutation({
     mutationFn: async (scope: ManualBackupScope) => {
-      if (mockMode) throw new LibraryBackupError("Connect to Suwayomi before creating a backup.");
+      if (mockMode || !sdk) throw new LibraryBackupError("Connect to Suwayomi before creating a backup.");
       const backup = await createLibraryBackup(sdk, serverBaseUrl, "manual", { scope });
       try { await exportLibraryBackup(backup.serverBaseUrl, backup.id); }
       catch (error) { throw new LibraryBackupError(`The backup is retained in Saved backups, but export could not start. Export “${backup.fileName}” again from the list.`, { cause: error }); }
@@ -290,6 +292,10 @@ function SettingsPage() {
 
   const requestBackupRestore = async (file: File) => {
     if (restoreDraft || restoringBackup) return;
+    if (!sdk || mockMode) {
+      setBackupMessage({ kind: "error", text: "Connect to Suwayomi before restoring a backup." });
+      return;
+    }
     const server = serverBaseUrl;
     const validationError = await validateBackupFile(file);
     if (validationError) {
@@ -318,6 +324,7 @@ function SettingsPage() {
 
   const exportLibraryCsv = async () => {
     try {
+      if (!sdk) throw new Error("Connect to Suwayomi before exporting the library.");
       const mangas = await fetchAllLibrary(sdk, { inLibrary: { equalTo: true } });
       const escape = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
       const rows = [["Title", "Unread chapters", "Downloaded chapters"], ...mangas.filter(Boolean).map((manga) => [manga!.title, manga!.unreadCount, manga!.downloadCount])];

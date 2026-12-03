@@ -37,7 +37,7 @@ import { ExtensionUpdateNotice, ExtensionUpdatesBadge } from "../../features/ext
 
 const StartupAttempts = lazy(() => import("../settings/StartupAttempts"));
 
-function ProfileSwitcher() {
+function ProfileSwitcher({ onSwitch }: { onSwitch?: () => void }) {
   const { profiles, activeProfileId, setActiveProfileId } = useSettingsStore();
   const queryClient = useQueryClient();
 
@@ -45,13 +45,14 @@ function ProfileSwitcher() {
 
   return (
     <div className="flex items-center gap-2 rounded-lg bg-ink-950/60 border border-white/5 hover:border-yomi-jade/30 px-2.5 py-1.5 text-xs text-slate-400 transition-[border-color,background-color] duration-150 shadow-sm">
-      <Server className="h-3.5 w-3.5 text-yomi-jade shrink-0" />
+      <Server className="h-3.5 w-3.5 text-yomi-jade shrink-0" aria-hidden="true" />
       <ThemedSelect
         aria-label="Server profile"
         value={activeProfileId}
         onValueChange={(value) => {
           setActiveProfileId(value);
           queryClient.clear();
+          onSwitch?.();
         }}
         className="flex-1 bg-transparent text-slate-300 outline-none font-medium cursor-pointer"
       >
@@ -179,7 +180,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
     if (hasHydrated && !mockMode && !ownsLocalProfile) {
       void testConnection();
     }
-  }, [hasHydrated, mockMode, ownsLocalProfile, serverBaseUrl, testConnection]);
+  }, [activeProfileId, hasHydrated, mockMode, ownsLocalProfile, serverBaseUrl, testConnection]);
 
   useEffect(() => {
     if (!hasHydrated || (!mockMode && connectionStatus !== "connected")) return;
@@ -852,7 +853,7 @@ function MobileNav() {
           <h2 id="compact-destinations-title" className="font-semibold">More destinations</h2>
           <button type="button" className="yomi-button yomi-button-secondary" onClick={close}>Close</button>
         </div>
-        <ProfileSwitcher />
+        <ProfileSwitcher onSwitch={close} />
         <div>{utilityNav.map((item) => <ShellNavLink key={item.path} item={item} onNavigate={close} />)}</div>
       </div>
     </div>}

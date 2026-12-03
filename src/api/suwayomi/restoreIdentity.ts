@@ -17,9 +17,9 @@ function records(): Record<string, Restore> {
   return value;
 }
 const address = (server: string) => new URL(server).toString().replace(/\/+$/, "");
-let desktopMaintenance: "update" | "storage" | undefined;
+let desktopMaintenance: "update" | "storage" | "reset" | undefined;
 
-export function tryBeginDesktopMaintenance(action: "update" | "storage"): (() => void) | null {
+export function tryBeginDesktopMaintenance(action: "update" | "storage" | "reset"): (() => void) | null {
   if (desktopMaintenance) return null;
   desktopMaintenance = action;
   return () => { desktopMaintenance = undefined; };
@@ -28,6 +28,7 @@ export function tryBeginDesktopMaintenance(action: "update" | "storage"): (() =>
 export function checkRestoreCanStart() {
   if (desktopMaintenance === "update") throw new Error("Let the Yomikura update finish before starting a library restore.");
   if (desktopMaintenance === "storage") throw new Error("Let the storage switch finish before starting a library restore.");
+  if (desktopMaintenance === "reset") throw new Error("Let the reset finish before starting a library restore.");
 }
 
 export function pendingLibraryRestore(server: string) {

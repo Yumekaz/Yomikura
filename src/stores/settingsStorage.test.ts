@@ -93,6 +93,28 @@ it("serializes native mirrors while retaining the newest value immediately", asy
   const store = createSettingsStorage(() => true); const a = store.setItem("settings", old), b = store.setItem("settings", current);
   expect(localStorage.getItem("settings")).toBe(current); await vi.waitFor(() => expect(fs.write).toHaveBeenCalledTimes(1)); release(); await Promise.all([a, b]); expect(fs.files.get("settings.json")).toBe(current);
 });
+
+it("drains the native settings mirror and holds further writes during a wipe", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  fs.write.mockImplementationOnce(async (name: string, value: string) => {
+    await held;
+    fs.files.set(name, value);
+  });
+  const store = createSettingsStorage(() => true);
+  const first = store.setItem("settings", old);
+  const pause = store.pauseWrites();
+  await store.setItem("settings", current);
+  expect(localStorage.getItem("settings")).toBe(old);
+  expect(fs.files.has("settings.json")).toBe(false);
+  release();
+  const resume = await pause;
+  await first;
+  expect(fs.files.get("settings.json")).toBe(old);
+  resume();
+  await store.setItem("settings", current);
+  expect(fs.files.get("settings.json")).toBe(current);
+});
 it("keeps local settings and the last committed mirror after a partial staged write", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   fs.files.set("settings.json", old);

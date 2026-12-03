@@ -8,6 +8,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::Emitter;
 use tauri::WindowEvent;
 use tauri::{Manager, State};
+mod data_reset;
 mod desktop_lock;
 mod desktop_preferences;
 mod external_links;
@@ -18,7 +19,6 @@ mod reader_exports;
 mod reader_platform;
 mod remote_auth;
 mod runtime_setup;
-mod data_reset;
 mod startup_diagnostics;
 mod window_layout;
 
@@ -1135,7 +1135,10 @@ async fn wipe_all_data(app_handle: tauri::AppHandle) -> Result<(), String> {
         let state = worker.state::<BackendState>();
         let _gate = state.startup_gate.lock().unwrap();
         let config = worker.path().app_config_dir().map_err(|e| e.to_string())?;
-        let data = worker.path().app_local_data_dir().map_err(|e| e.to_string())?;
+        let data = worker
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?;
         let targets = data_reset::wipe_targets(&config, &data)?;
         let window = worker
             .get_webview_window("main")

@@ -10,7 +10,7 @@ pnpm run test:e2e
 ```
 
 The release verification command runs TypeScript checks, unit tests, a production build, and a bundle-size budget check. CI additionally runs the production dependency audit and the Windows installer lifecycle test.
-Tag-triggered builds repeat the release verification and browser interaction suite, and reject tags that do not match the synchronized application version. They create a draft release for review. Publish that draft only after all release jobs succeed, the notes reflect actual platform coverage, and the installed candidate has been checked.
+Tag-triggered builds repeat release verification and the browser interaction suite. The release workflow creates a draft and verifies the uploaded Windows installer and the extracted web ZIP against the tag's commit. Review the notes and platform evidence before promoting the draft through the workflow.
 
 Pushes to `codex/reading-room` also run Verify and upload the Windows installer as the `yomikura-windows-installer` workflow artifact after the installer smoke test. This test build does not create a GitHub release. Verify can also be manually dispatched against the branch. Artifacts expire after seven days.
 
@@ -66,7 +66,7 @@ Record the result and the exact user-facing recovery message. A passing build is
 - Checksum entries use the flat filenames downloaded from GitHub. The final job downloads the attached assets and verifies every checksum before review.
 - The scanner includes final packager outputs, not nested staging contents. Recovery from older manifests excludes only the two known Debian intermediates (`control.tar.gz` and `data.tar.gz`), refuses to treat those files as release downloads, and still requires all actual packages and signatures.
 - Architecture suffixes added to updater archives are reconciled by their original build digest. Missing, changed or ambiguous uploaded files fail verification; hashes are not regenerated from unverified uploads.
-- A failed final artifact job can be resumed with the publish workflow's manual verification mode. It accepts an existing draft tag and original build run, verifies matching source commits and all build gates, then uses that run's original checksum artifacts. It does not rebuild the app or publish the draft. Published releases cannot use this recovery mode.
+- Run the publish workflow from `main` with the draft tag and original build run to retry verification or promote a reviewed draft. The workflow uses the original package reports and checksums. Enable **Publish the draft after verifying the exact Windows installer and web ZIP** when the release is approved. The promotion step checks both asset digests on GitHub before publishing.
 - The final job checks updater versions and repository/tag URLs, compares embedded and attached signatures, and verifies the payload signatures against the configured public key with Minisign. See the [Tauri updater contract](https://v2.tauri.app/plugin/updater/) and [Minisign verification instructions](https://jedisct1.github.io/minisign/).
 - The security workflow runs CodeQL, dependency review, secret scanning, and produces an SPDX JSON SBOM artifact. Dependabot tracks npm, Cargo, and workflow-action updates.
 - Mark artifacts as unsigned until platform signing and notarization are configured.
