@@ -46,10 +46,9 @@ async function configure(context: BrowserContext, servers: Record<string, Server
       state.read = patch.isRead ?? state.read;
       if (state.pause) { const pending = state.pause; state.pause = undefined; await pending; }
       data = { updateChapter: { chapter: { id: 12, lastPageRead: state.page, isRead: state.read } } };
-    } else if (name === "FetchChapters") data = { fetchChapters: { chapters: [chapter()] } };
-    else if (name === "GetMangaDetails") {
+    } else if (name === "GetMangaDetails") {
       const result = await mockSdk.GetMangaDetails({ id: 42 });
-      data = { manga: { ...result.manga, id: 42, title: state.title, thumbnailUrl: null, chapters: { edges: [{ node: chapter() }] } } };
+      data = { manga: { ...result.manga, id: 42, title: state.title, thumbnailUrl: null, chapters: { nodes: [chapter()] } } };
     } else {
       const method = (mockSdk as unknown as Record<string, (variables: unknown) => Promise<unknown>>)[name];
       if (!method) throw new Error(`Unhandled progress fixture operation: ${name}`);

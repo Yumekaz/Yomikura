@@ -32,9 +32,8 @@ export async function installTrackerFixture(page: Page, states: TrackerFixture[]
     const highest = state.chapter.isRead && state.chapter.chapterNumber > 0 ? state.chapter.chapterNumber : 0;
     let data: unknown;
     if (name === "GetMangaDetails") {
-      const base = await mockSdk.GetMangaDetails({ id: 42 }); data = { manga: { ...base.manga, id: 42, title: state.title, inLibrary: true, categories: { edges: [] }, source: { name: "Fixture source" }, chapters: { edges: [{ node: state.chapter }] } } };
-    } else if (name === "FetchChapters") data = { fetchChapters: { chapters: [state.chapter] } };
-    else if (name === "GetMangaTrackers") data = { manga: { id: 42, title: state.title, trackRecords: { nodes: state.records } }, trackers: { nodes: state.providers }, chapters: { nodes: highest ? [{ chapterNumber: highest }] : [] } };
+      const base = await mockSdk.GetMangaDetails({ id: 42 }); data = { manga: { ...base.manga, id: 42, title: state.title, inLibrary: true, categories: { nodes: [] }, source: { name: "Fixture source" }, chapters: { nodes: [state.chapter] } } };
+    } else if (name === "GetMangaTrackers") data = { manga: { id: 42, title: state.title, trackRecords: { nodes: state.records } }, trackers: { nodes: state.providers }, chapters: { nodes: highest ? [{ chapterNumber: highest }] : [] } };
     else if (name === "SearchTracker") {
       state.searches.push(variables.input);
       data = { searchTracker: { trackSearches: [
