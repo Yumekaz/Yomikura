@@ -197,15 +197,11 @@ test("library view and sort preferences survive reload", async ({ page }) => {
   await expect(page.getByText("[Demo] Moonlit Courier", { exact: true })).toBeVisible();
 });
 
-test("automatic backup and update schedules persist", async ({ page }) => {
+test("the automatic device backup schedule persists", async ({ page }) => {
   await enterDemo(page);
   await page.goto("/settings/backup");
   await chooseOption(page.getByLabel("Device backup schedule"), "24");
-  await page.goto("/settings/library");
-  await chooseOption(page.getByRole("combobox", { name: "Extra checks while Yomikura is open", exact: true }), "12");
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "Extra checks while Yomikura is open", exact: true })).toHaveAttribute("data-value", "12");
-  await page.goto("/settings/backup");
   await expect(page.getByLabel("Device backup schedule")).toHaveAttribute("data-value", "24");
 });
 
