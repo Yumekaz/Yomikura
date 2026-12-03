@@ -1,6 +1,6 @@
 import { ThemedSelect } from "../ui/ThemedSelect";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { BookOpen, Server, ShieldCheck, ArrowRight, Loader2, Sparkles, FolderOpen, HardDrive, RefreshCw, AlertTriangle, CloudOff } from "lucide-react";
+import { BookOpen, Server, ShieldCheck, ArrowRight, Loader2, Sparkles, FolderOpen, HardDrive, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal } from "lucide-react";
 import { Link, NavLink, Outlet, useHref, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { primaryNav, utilityNav, type NavItem } from "../../app/navigation";
@@ -9,6 +9,7 @@ import { useDownloadStore } from "../../stores/useDownloadStore";
 import { PwaUpdateNotice } from "./PwaUpdateNotice";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { useTranslation } from "../../hooks/useTranslation";
+import { useModalFocus } from "../../hooks/useModalFocus";
 import { UpdateNotificationBanner } from "../UpdateNotificationBanner";
 import { useDeviceProfileBootstrap } from "../../hooks/useDeviceProfile";
 import { useScheduledBackup } from "../../hooks/useScheduledBackup";
@@ -767,7 +768,7 @@ export function WelcomeOnboarding({
   );
 }
 
-function ShellNavLink({ item }: { item: NavItem }) {
+function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
   const { pathname } = useLocation();
   const isDiscovery = item.path === "/browse/sources" && (/^\/browse(?:\/|$)/.test(pathname) || /^\/extensions(?:\/|$)/.test(pathname));
   const Icon = item.icon;
@@ -780,6 +781,7 @@ function ShellNavLink({ item }: { item: NavItem }) {
         `yomi-nav-link group ${isActive || isDiscovery ? "is-active" : ""}`
       }
       to={item.path}
+      onClick={onNavigate}
     >
       {({ isActive }) => (
         <>
@@ -794,35 +796,67 @@ function ShellNavLink({ item }: { item: NavItem }) {
 
 function MobileNav() {
   const { t } = useTranslation();
-  return (
+  const { pathname, key } = useLocation();
+  const [menuRoute, setMenuRoute] = useState<string>();
+  const open = menuRoute === key;
+  const close = () => setMenuRoute(undefined);
+  const modal = useModalFocus(open, close);
+  const moreActive = utilityNav.some(({ path }) => pathname === path || pathname.startsWith(path + "/"));
+  const destinationClass = "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[11px] font-medium leading-tight focus-visible:outline focus-visible:outline-2 focus-visible:outline-yomi-jade";
+  const activeClass = (active: boolean) => active ? "bg-yomi-jade/15 text-yomi-jade" : "text-slate-400 hover:text-slate-200";
+
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const changed = () => { if (wide.matches) setMenuRoute(undefined); };
+    wide.addEventListener("change", changed);
+    return () => wide.removeEventListener("change", changed);
+  }, []);
+
+  return <>
     <nav
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-white/5 bg-ink-900/60 backdrop-blur-xl px-2 py-2 lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-white/5 bg-ink-900/95 backdrop-blur-xl px-2 py-2 lg:hidden"
       aria-label="Mobile navigation"
     >
-      <div className="grid grid-cols-7 gap-1">
-        {[...primaryNav, ...utilityNav].map((item) => {
+      <div className="grid grid-cols-5 gap-1">
+        {primaryNav.map((item) => {
           const Icon = item.icon;
           const translationKey = item.label.toLowerCase().replace(" ", "_") as any;
           const label = t(translationKey) === translationKey ? item.label : t(translationKey);
+          const discovery = item.path === "/browse/sources" && /^\/(browse|extensions)(\/|$)/.test(pathname);
+          const active = discovery || pathname === item.path || pathname.startsWith(item.path + "/");
           return (
-            <NavLink
+            <Link
               key={item.path}
-              className={({ isActive }) =>
-                `group flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-md text-[10px] font-medium transition-[color,background-color,transform] duration-150 active:scale-[.97] sm:text-xs ${
-                  isActive ? "bg-yomi-jade/15 text-yomi-jade scale-[1.03]" : "text-slate-500 hover:text-slate-300"
-                }`
-              }
+              className={`${destinationClass} ${activeClass(active)}`}
               to={item.path}
               aria-label={label}
+              aria-current={active ? "page" : undefined}
             >
-              <Icon className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
-              <span className="max-w-full truncate px-0.5">{label}</span>
-            </NavLink>
+              <Icon className="h-4 w-4" aria-hidden="true" />
+              <span className="max-w-full break-words">{label}</span>
+            </Link>
           );
         })}
+        <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? "compact-destinations" : undefined}
+          className={`${destinationClass} ${activeClass(open || moreActive)}`} onClick={() => setMenuRoute(key)}>
+          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+          <span>More</span>
+        </button>
       </div>
     </nav>
-  );
+    {open && <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 lg:hidden"
+      onClick={(event) => { if (event.currentTarget === event.target) close(); }}>
+      <div {...modal} id="compact-destinations" role="dialog" aria-modal="true" aria-labelledby="compact-destinations-title"
+        className="yomi-surface max-h-[calc(100dvh-1.5rem)] w-full max-w-sm space-y-3 overflow-auto overscroll-contain p-4 shadow-panel">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="compact-destinations-title" className="font-semibold">More destinations</h2>
+          <button type="button" className="yomi-button yomi-button-secondary" onClick={close}>Close</button>
+        </div>
+        <ProfileSwitcher />
+        <div>{utilityNav.map((item) => <ShellNavLink key={item.path} item={item} onNavigate={close} />)}</div>
+      </div>
+    </div>}
+  </>;
 }
 
 function LibrarySessionBoundary() {

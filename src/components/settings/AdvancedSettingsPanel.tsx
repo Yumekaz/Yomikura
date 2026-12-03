@@ -1,11 +1,14 @@
 import { HardDrive, Sliders, Wrench } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { ExtensionHealthPanel } from "../ExtensionHealthPanel";
 import { DuplicateScanner } from "../library/DuplicateScanner";
 import { LocalImportSection } from "../library/LocalImportSection";
 import { useFeedback } from "../ui/FeedbackProvider";
 import { useTranslation } from "../../hooks/useTranslation";
-import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
+import { isTauri, pauseSettingsWrites, useSettingsStore } from "../../stores/useSettingsStore";
+import { useDownloadStore } from "../../stores/useDownloadStore";
+import { pendingLibraryRestore } from "../../api/suwayomi/restoreIdentity";
 import { OpdsPanel } from "./OpdsPanel";
 import { TrackerSettingsPanel } from "./TrackerSettingsPanel";
 import { ImageMaintenancePanel } from "./ImageMaintenancePanel";
@@ -31,6 +34,8 @@ export function AdvancedSettingsPanel() {
   const { t } = useTranslation();
   const { confirm, notify } = useFeedback();
   const { mockMode, setMockMode, serverDataPath, resetAllSettings } = useSettingsStore();
+  const navigate = useNavigate();
+  const [resetting, setResetting] = useState(false);
 
   const openStorage = async () => {
     try {
@@ -41,29 +46,58 @@ export function AdvancedSettingsPanel() {
     }
   };
 
+  const returnToSetup = async (reset: () => void) => {
+    await useDownloadStore.getState().pauseForShutdown();
+    if (isTauri()) {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("stop_backend");
+    }
+    reset();
+    navigate(isTauri() ? "/library" : "/setup", { replace: true });
+  };
+
+  const runReset = async (reset: () => Promise<void>) => {
+    setResetting(true);
+    try {
+      const { serverBaseUrl } = useSettingsStore.getState();
+      if (serverBaseUrl && pendingLibraryRestore(serverBaseUrl)) {
+        throw new Error("Finish reviewing the restore in Backups before running a reset.");
+      }
+      await reset();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error), "error");
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const resetOnboarding = async () => {
-    if (!(await confirm({ title: "Run setup again?", detail: "Yomikura will disconnect the active profile and show onboarding after reload. Your library and downloads are not deleted.", confirmLabel: "Reset setup", danger: true }))) return;
-    useSettingsStore.setState({ connectionStatus: "disconnected", serverBaseUrl: "", activeProfileId: "", serverDataPath: "", managedLibraryProfileId: null, portableMode: false, portableReturnPath: null });
-    notify("Setup was reset. Reloading Yomikura…", "success");
-    window.location.reload();
+    if (!(await confirm({ title: "Run setup again?", detail: "Disconnect the active library and open setup. Your library, profiles and saved chapters are kept.", confirmLabel: "Reset setup", danger: true }))) return;
+    await runReset(() => returnToSetup(() => useSettingsStore.setState({
+      connectionStatus: "disconnected", errorMessage: "", mockMode: false, serverBaseUrl: "", activeProfileId: "",
+      serverDataPath: "", managedLibraryProfileId: null, portableMode: false, portableReturnPath: null,
+    })));
   };
 
   const resetConfiguration = async () => {
     if (!(await confirm({ title: "Reset all settings?", detail: "Server profiles, appearance, reader preferences, and browse options will return to defaults.", confirmLabel: "Continue", danger: true }))) return;
-    if (!(await confirm({ title: "Final confirmation", detail: "This settings reset cannot be undone. Offline chapter files are not affected.", confirmLabel: "Reset settings", danger: true }))) return;
-    resetAllSettings();
-    notify("All settings were reset.", "success");
+    if (!(await confirm({ title: "Final confirmation", detail: "Your library and offline chapters will still be available when you reconnect to the same library.", confirmLabel: "Reset settings", danger: true }))) return;
+    await runReset(() => returnToSetup(() => {
+      resetAllSettings();
+      useSettingsStore.setState({ serverBaseUrl: "", activeProfileId: "" });
+    }));
   };
 
   const hardReset = async () => {
-    if (!(await confirm({ title: "Wipe Yomikura-managed data?", detail: "Settings and the default local cache will be deleted. A custom storage folder is deliberately left untouched.", confirmLabel: "Continue", danger: true }))) return;
-    if (!(await confirm({ title: "Wipe and restart?", detail: "This is the final confirmation. Yomikura-managed local data cannot be restored afterward.", confirmLabel: "Wipe and restart", danger: true }))) return;
-    try {
+    if (!(await confirm({ title: "Wipe Yomikura-managed data?", detail: "Delete the default local library, app settings, saved device chapters and app-stored backups. Custom library folders and exported backups are kept.", confirmLabel: "Continue", danger: true }))) return;
+    if (!(await confirm({ title: "Wipe and restart?", detail: "Data deleted by this wipe can only be recovered from a copy you saved elsewhere.", confirmLabel: "Wipe and restart", danger: true }))) return;
+    await runReset(async () => {
+      await useDownloadStore.getState().pauseForShutdown();
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("wipe_all_data");
-    } catch (error: any) {
-      notify(`Hard reset failed: ${error?.message || String(error)}`, "error");
-    }
+      const resumeWrites = await pauseSettingsWrites();
+      try { await invoke("wipe_all_data"); }
+      finally { resumeWrites(); }
+    });
   };
 
   return (
@@ -96,7 +130,7 @@ export function AdvancedSettingsPanel() {
         <p className="mt-2 text-sm text-slate-400">Simulation and destructive recovery controls. Most readers never need these.</p>
         <div className="mt-6 space-y-6">
           <div className="flex items-start justify-between gap-5"><div><h3 className="text-sm font-semibold text-slate-200">Demo Sandbox Mode</h3><p className="mt-1 max-w-lg text-xs leading-5 text-slate-400">Preview Yomikura using isolated sample data when no server is available.</p></div><Switch checked={mockMode} label="Demo Sandbox Mode" onChange={() => setMockMode(!mockMode)} /></div>
-          <div className="flex flex-wrap gap-3 border-t border-white/10 pt-6"><button type="button" onClick={() => void resetOnboarding()} className="yomi-button yomi-button-secondary">Reset onboarding</button><button type="button" onClick={() => void resetConfiguration()} className="yomi-button yomi-button-secondary text-red-200">Reset settings</button>{isTauri() && <button type="button" onClick={() => void hardReset()} className="yomi-button yomi-button-danger">Wipe and restart</button>}</div>
+          <div className="flex flex-wrap gap-3 border-t border-white/10 pt-6"><button type="button" disabled={resetting} onClick={() => void resetOnboarding()} className="yomi-button yomi-button-secondary">Reset onboarding</button><button type="button" disabled={resetting} onClick={() => void resetConfiguration()} className="yomi-button yomi-button-secondary text-red-200">Reset settings</button>{isTauri() && <button type="button" disabled={resetting} onClick={() => void hardReset()} className="yomi-button yomi-button-danger">Wipe and restart</button>}{resetting && <p role="status" className="w-full text-sm">Resetting Yomikura…</p>}</div>
         </div>
       </section>
     </div>

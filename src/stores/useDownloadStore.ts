@@ -29,7 +29,7 @@ interface DownloadState {
   retryDownload: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
   cancelDownload: (chapterId: number, backend?: ProgressBackend) => void;
   cancelAllDownloads: (backend?: ProgressBackend) => void;
-  pauseForShutdown: () => void;
+  pauseForShutdown: () => Promise<void>;
   deleteChapter: (chapterId: number, backend?: ProgressBackend) => Promise<void>;
   clearAll: (backend?: ProgressBackend) => Promise<void>;
 }
@@ -372,7 +372,7 @@ export function createDownloadStore() {
       retryDownload: (id, title, backend) => enqueueDeviceCopy(id, title, backend),
       cancelDownload: (id, provided) => { const backend = targetFor(provided); const entry = entries.get(jobKey(backend, id)); if (entry) void stop(entry, "cancel").catch(() => undefined); else void deleteDownloadJob(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "").catch(() => undefined); },
       cancelAllDownloads: (provided) => { void stopBackend(targetFor(provided)).catch(() => undefined); },
-      pauseForShutdown: () => { void pause(); },
+      pauseForShutdown: async () => { await pause(); },
       deleteChapter: async (id, provided) => { const backend = targetFor(provided); const entry = entries.get(jobKey(backend, id)); if (entry) await stop(entry, "cancel"); else await deleteDownloadJob(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? ""); await deleteCachedChapter(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? ""); await get().loadCachedChapters(); },
       clearAll: async (provided) => { const backend = targetFor(provided); await stopBackend(backend); await clearBackendCache(backend.serverBaseUrl, backend.isDemo, backend.libraryId ?? ""); await get().loadCachedChapters(); },
     };

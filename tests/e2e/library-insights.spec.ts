@@ -97,8 +97,11 @@ for (const light of [false, true]) test(`insights remain accessible in ${light ?
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]); await page.setViewportSize({ width: 430, height: 932 });
   expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   const navigation = page.getByRole("navigation", { name: "Mobile navigation", exact: true });
-  await expect(navigation.getByRole("link")).toHaveCount(7);
-  await navigation.getByRole("link", { name: "Statistics", exact: true }).click();
+  await expect(navigation.getByRole("link")).toHaveCount(4);
+  await navigation.getByRole("button", { name: "More", exact: true }).click();
+  const more = page.getByRole("dialog", { name: "More destinations", exact: true });
+  expect((await new AxeBuilder({ page }).include("#compact-destinations").analyze()).violations).toEqual([]);
+  await more.getByRole("link", { name: "Statistics", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your reading, in perspective.", exact: true })).toBeVisible();
   expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('[aria-label="Mobile navigation"]').analyze()).violations).toEqual([]);

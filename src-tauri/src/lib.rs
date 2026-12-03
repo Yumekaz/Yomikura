@@ -18,6 +18,7 @@ mod reader_exports;
 mod reader_platform;
 mod remote_auth;
 mod runtime_setup;
+mod data_reset;
 mod startup_diagnostics;
 mod window_layout;
 
@@ -1128,30 +1129,34 @@ fn owned_backend_port(state: State<'_, BackendState>) -> Result<Option<u16>, Str
 }
 
 #[tauri::command]
-fn wipe_all_data(
-    app_handle: tauri::AppHandle,
-    state: State<'_, BackendState>,
-) -> Result<(), String> {
-    let _gate = state.startup_gate.lock().unwrap();
-    state.backend.lock().unwrap().close();
-    clear_backend_pid(&app_handle);
+async fn wipe_all_data(app_handle: tauri::AppHandle) -> Result<(), String> {
+    let worker = app_handle.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = worker.state::<BackendState>();
+        let _gate = state.startup_gate.lock().unwrap();
+        let config = worker.path().app_config_dir().map_err(|e| e.to_string())?;
+        let data = worker.path().app_local_data_dir().map_err(|e| e.to_string())?;
+        let targets = data_reset::wipe_targets(&config, &data)?;
+        let window = worker
+            .get_webview_window("main")
+            .ok_or("The reading window was not available.")?;
 
-    let config_dir = app_handle
-        .path()
-        .app_config_dir()
-        .map_err(|e| e.to_string())?;
-    let data_dir = app_handle
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?;
-
-    if config_dir.exists() {
-        std::fs::remove_dir_all(&config_dir).map_err(|e| e.to_string())?;
-    }
-    if data_dir.exists() {
-        std::fs::remove_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    }
-
+        state.backend.lock().unwrap().close();
+        clear_backend_pid(&worker);
+        let result = (|| {
+            let staged = data_reset::StagedWipe::stage(&targets)?;
+            if let Err(error) = data_reset::clear_webview(&window) {
+                return Err(staged.restore_after(error));
+            }
+            staged.remove()
+        })();
+        if result.is_err() {
+            state.backend.lock().unwrap().closed = false;
+        }
+        result
+    })
+    .await
+    .map_err(|error| format!("Reset could not finish: {error}"))??;
     app_handle.restart()
 }
 

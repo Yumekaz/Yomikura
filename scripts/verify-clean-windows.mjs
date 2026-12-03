@@ -565,6 +565,62 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'reset-navigation') {
+    const { verifyCompactNavigation, verifyPreservingResets, verifyNativeWipe } = await import('./fixtures/reset-navigation-journey.mjs');
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
+    report.compactNavigation = await verifyCompactNavigation(fixture);
+    console.log('Compact navigation ' + JSON.stringify(report.compactNavigation));
+    const saved = await verifyPreservingResets({ ...fixture, backend: await currentServer() });
+    report.preservingResets = saved.evidence;
+    console.log('Preserving resets ' + JSON.stringify(report.preservingResets));
+    const config = path.join(process.env.APPDATA, 'app.yomikura');
+    const backups = path.join(data, 'library-backups');
+    const custom = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'retained-library-'));
+    const locked = path.join(config, 'reader-export-directory.json');
+    await mkdir(backups, { recursive: true });
+    const sentinels = {
+      deleted: [path.join(serverData, 'owned-library-sentinel.txt'), path.join(backups, 'owned-backup-sentinel.txt')],
+      retained: [path.join(custom, 'custom-library-sentinel.txt'), path.join(config, 'unrelated-config.txt'), path.join(data, 'unrelated-data.txt')],
+    };
+    for (const file of [...sentinels.deleted, ...sentinels.retained]) await writeFile(file, 'reset sentinel', { flag: 'wx' });
+    const registrations = path.join(config, 'managed-storage-path.txt');
+    await writeFile(registrations, (await readFile(registrations, 'utf8')).trimEnd() + '\n' + custom);
+    await writeFile(locked, JSON.stringify(custom), { flag: 'wx' });
+    let restartedPid;
+    const holdFile = async (work) => {
+      const holder = spawn('pwsh', ['-NoProfile', '-NonInteractive', '-Command', String.raw`
+        $ErrorActionPreference = 'Stop'
+        $handle = [IO.File]::Open($env:YOMIKURA_TEST_FILE, 'Open', 'Read', 'Read')
+        try { [Console]::WriteLine('LOCKED'); [void][Console]::ReadLine() }
+        finally { $handle.Dispose() }`], {
+        windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...process.env, YOMIKURA_TEST_FILE: locked },
+      });
+      let output = '';
+      holder.stdout.on('data', (chunk) => { output += chunk; });
+      try {
+        await waitFor('the disposable native file lock', () => output.includes('LOCKED'), 10000);
+        await work();
+      } finally {
+        holder.stdin.end('\n');
+        await waitFor('the disposable file lock to release', () => holder.exitCode !== null, 5000);
+      }
+    };
+    report.nativeWipe = await verifyNativeWipe({ page, appOrigin: desktopOrigin, saved, sentinels, holdFile, restartAfter: async (confirm) => {
+      await confirm();
+      await waitFor('Yomikura to exit for a reset', () => app.exitCode !== null);
+      await browser.close().catch(() => {});
+      await attach();
+      restartedPid = Number(await ps(String.raw`
+        $processes = @(Get-Process -Name Yomikura | Where-Object { $_.Path -eq $env:YOMIKURA_FIXTURE_EXE })
+        if ($processes.Count -ne 1) { throw 'Expected the restarted fixture app' }
+        $processes[0].Id`, { YOMIKURA_FIXTURE_EXE: executable }));
+      assert.ok(Number.isSafeInteger(restartedPid) && restartedPid > 0);
+      return page;
+    } });
+    await closeWindow(restartedPid);
+    return;
+  }
   if (libraryJourney === 'updates-pins-page-tools') {
     const { verifyUpdatesPinsPageTools } = await import('./fixtures/updates-pins-page-tools.mjs');
     const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'offline-page-exports-'));

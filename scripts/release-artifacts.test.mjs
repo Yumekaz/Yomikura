@@ -7,6 +7,7 @@ import path from "node:path";
 import { inspectUpdaterManifest } from "./verify-updater-manifest.mjs";
 import { reconcileChecksums } from "./reconcile-artifact-checksums.mjs";
 import { inspectReleaseOrigin, REQUIRED_RELEASE_BUILDS } from "./verify-release-origin.mjs";
+import { verifyReleasePackages } from "./verify-release-packages.mjs";
 import { resolveCargoRuntime, verifyReleaseSbom, windowsRuntimePins, writeReleaseSbom } from "./release-sbom.mjs";
 
 const run = promisify(execFile);
@@ -110,6 +111,33 @@ test("a failed or missing platform build cannot be substituted during finalizati
   const { run, release, jobs } = releaseOrigin();
   assert.throws(() => inspectReleaseOrigin(run, release, jobs.slice(0, -1), tag, repository), /build gate did not pass/);
   assert.throws(() => inspectReleaseOrigin(run, release, jobs.map((job) => ({ ...job, conclusion: "failure" })), tag, repository), /build gate did not pass/);
+});
+
+test("promotion requires a passing report for each exact package and source commit", async () => {
+  const { bundle } = await fixture();
+  const version = "1.2.3";
+  const commit = "a".repeat(40);
+  const sha256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+  const options = { version, commit, installer: path.join(bundle, "Yomikura_1.2.3_x64-setup.exe"), webZip: path.join(bundle, "Yomikura-web-1.2.3.zip"),
+    windowsReport: path.join(bundle, "windows.json"), webReport: path.join(bundle, "web.json") };
+  await writeFile(options.installer, "hello");
+  await writeFile(options.webZip, "hello");
+  const windows = { result: "PASS", commit, installerSha256: sha256 };
+  const web = { result: "PASS", commit, webZipSha256: sha256 };
+  await writeFile(options.windowsReport, JSON.stringify(windows));
+  await assert.rejects(verifyReleasePackages(options), /ENOENT/);
+  await writeFile(options.webReport, JSON.stringify(web));
+  const verified = await verifyReleasePackages(options);
+  assert.equal(verified.windows.sha256, sha256);
+  assert.equal(verified.web.sha256, sha256);
+  await writeFile(options.windowsReport, JSON.stringify({ ...windows, result: "FAIL" }));
+  await assert.rejects(verifyReleasePackages(options), /did not pass/);
+  await writeFile(options.windowsReport, JSON.stringify(windows));
+  await writeFile(options.webReport, JSON.stringify({ ...web, commit: "b".repeat(40) }));
+  await assert.rejects(verifyReleasePackages(options), /different source commit/);
+  await writeFile(options.webReport, JSON.stringify(web));
+  await writeFile(options.webZip, "different build");
+  await assert.rejects(verifyReleasePackages(options), /Verified bytes differ/);
 });
 test("an unrelated repository or workflow cannot provide the release checksums", () => {
   const { run, release, jobs } = releaseOrigin();

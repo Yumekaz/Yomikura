@@ -13,12 +13,21 @@ function isSettingsSnapshot(value: string): boolean {
 }
 
 /** The synchronous local copy is authoritative; the native file is an ordered recovery mirror. */
-export function createSettingsStorage(native: () => boolean): StateStorage & { needsConnectionSetup: () => boolean } {
+export function createSettingsStorage(native: () => boolean): StateStorage & {
+  needsConnectionSetup: () => boolean;
+  pauseWrites: () => Promise<() => void>;
+} {
   let writes: Promise<void> = Promise.resolve();
   let unreadable = false;
+  let paused = false;
   const enqueue = (work: () => Promise<void>) => { const operation = writes.catch(() => undefined).then(work); writes = operation.catch(() => undefined); return operation; };
   return {
     needsConnectionSetup: () => unreadable,
+    pauseWrites: async () => {
+      paused = true;
+      await writes;
+      return () => { paused = false; };
+    },
     getItem: async (name) => {
       unreadable = false;
       const local = localStorage.getItem(name)?.replace(/^\uFEFF/, "") ?? null;
@@ -48,6 +57,7 @@ export function createSettingsStorage(native: () => boolean): StateStorage & { n
       return null;
     },
     setItem: async (name, value) => {
+      if (paused) return;
       localStorage.setItem(name, value);
       if (native()) await enqueue(async () => {
         const { writeTextFile, readTextFile, rename, mkdir, exists, BaseDirectory } = await import("@tauri-apps/plugin-fs");

@@ -26,6 +26,7 @@ export const isTauri = () => {
 };
 
 const customTauriStorage = createSettingsStorage(isTauri);
+export const pauseSettingsWrites = () => customTauriStorage.pauseWrites();
 
 export type ConnectionStatus = "disconnected" | "connected" | "error" | "testing";
 export type PageSpread = "SINGLE" | "DOUBLE" | "DOUBLE_COVER";

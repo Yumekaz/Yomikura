@@ -73,6 +73,7 @@ let child, exit, exited = false, spawnError, browser, page;
 const reliabilityJourney = libraryJourney === "offline-migration-restore";
 const searchReaderJourney = libraryJourney === "library-search-reader";
 const pageToolsJourney = libraryJourney === "updates-pins-page-tools";
+const resetJourney = libraryJourney === "reset-navigation";
 let profile;
 function startServer(selectedJar = jar) {
 exited = false; spawnError = undefined;
@@ -124,6 +125,16 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
+  if (resetJourney) {
+    const { verifyCompactNavigation, verifyPreservingResets } = await import("../../scripts/fixtures/reset-navigation-journey.mjs");
+    const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };
+    const compactNavigation = await verifyCompactNavigation(fixture);
+    const preservingResets = (await verifyPreservingResets(fixture)).evidence;
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, compactNavigation, preservingResets, result: "PASS" };
+    await writeFile(path.join(root, "result.json"), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore", "library-search-reader", "updates-pins-page-tools", "schedule-reader-inventory"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
@@ -314,7 +325,11 @@ try {
   await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
   await expect(page.getByText("2 of 4 pages", { exact: true })).toBeVisible();
   await expect.poll(async () => { const response = await fetch(origin + "/api/v1/manga/1/chapters"); return (await response.json())[0]?.lastPageRead; }).toBe(1);
-  await writeFile(path.join(root, "result.json"), JSON.stringify({ runtime: `Suwayomi v${version} / Java 21`, customWebUI: "PASS: unpacked ordinary web build served at root", guideConnectionForm: "PASS", sourceDiscovery: "PASS: built-in Local, original-art pages only", categoryAwareLibraryAdd: "PASS", reading: "PASS: decoded original-art pages", progress: "PASS: acknowledged middle-page position, reload, graceful server restart and fresh-browser resume at page3; intentional backward reading saved at page2", firstInstallUpdateNotice: "PASS: no waiting-update notice in a fresh browser", normalDeepLinkRefresh: "PASS: /setup, /reader/1 and /library", boundaries: ["isolated empty backend", "no user library modified", "third-party extensions and interactive OS bundle launcher not exercised"] }, null, 2));
+  const report = { result: "PASS", commit: build.commit ?? build.reader?.commit, webZipSha256: build.sha256,
+    runtime: `Suwayomi v${version} / Java 21`, customWebUI: "PASS: unpacked ordinary web build served at root", guideConnectionForm: "PASS", sourceDiscovery: "PASS: built-in Local, original-art pages only", categoryAwareLibraryAdd: "PASS", reading: "PASS: decoded original-art pages", progress: "PASS: acknowledged middle-page position, reload, graceful server restart and fresh-browser resume at page3; intentional backward reading saved at page2", firstInstallUpdateNotice: "PASS: no waiting-update notice in a fresh browser", normalDeepLinkRefresh: "PASS: /setup, /reader/1 and /library", boundaries: ["isolated empty backend", "no user library modified", "third-party extensions and interactive OS bundle launcher not exercised"] };
+  const contents = JSON.stringify(report, null, 2);
+  await writeFile(path.join(root, "result.json"), contents);
+  if (candidate && process.env.YOMIKURA_WEB_REPORT) await writeFile(process.env.YOMIKURA_WEB_REPORT, contents);
   console.log(`Verified the downloadable web build on real pinned Suwayomi v${version} CUSTOM WebUI: guide connect, Local discovery, library add, decoded pages, middle-page resume across a graceful server restart, fresh-browser service-worker installation and deep-link refresh.`);
 } catch (error) {
   if (page && !page.isClosed()) { await page.screenshot({ path: path.join(root, "failed-page.jpg"), fullPage: true, type: "jpeg", quality: 85 }).catch(() => {}); await writeFile(path.join(root, "failed-dom.txt"), await page.locator("body").innerText().catch(() => "Unavailable")); }
