@@ -175,9 +175,9 @@ export async function verifyExpiredRestore({ page, backend, appOrigin, closeClie
   await waitForFixture('Suwayomi actually expiring the restore result', async () => (await statusFor(checkpoint.id)) === null, 80000);
   page = await openClient();
   await page.goto(appOrigin + '/settings/backup');
+  assert.deepEqual(await restoreCheckpoint(page, backend), checkpoint, 'The unapplied receipt must survive client shutdown.');
   const recovery = page.getByRole('region', { name: 'Restore recovery', exact: true }).first();
   await expect(recovery).toContainText('Suwayomi no longer has a result for this restore.', { timeout: 30000 });
-  assert.deepEqual(await restoreCheckpoint(page, backend), checkpoint);
   assert.equal(await safetyDump(page), safetyHash);
   const resume = recovery.getByRole('button', { name: 'Keep current library and resume', exact: true });
   await resume.click();

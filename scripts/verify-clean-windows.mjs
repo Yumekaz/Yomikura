@@ -289,9 +289,10 @@ async function verifyProgressiveSearch(desktopOrigin) {
   }
 }
 
-async function closeWindow(pid = app.pid) {
-  await browser.close().catch(() => {});
+async function closeWindow(pid = app.pid, { detachBeforeClosing = true } = {}) {
+  if (detachBeforeClosing) await browser.close().catch(() => {});
   await ps(String.raw`$p=Get-Process -Id $env:YOMIKURA_PID; if (!$p.CloseMainWindow()) { throw 'The app window could not be closed' }; if (!$p.WaitForExit(15000)) { throw 'The app did not exit' }`, { YOMIKURA_PID: String(pid) });
+  if (!detachBeforeClosing) await browser.close().catch(() => {});
   await waitFor('backend shutdown recorded', async () => !(await stat(path.join(data, 'backend.pid')).catch(() => null)));
 }
 
@@ -532,7 +533,11 @@ async function verifyInstalledJourney() {
     const { verifyInstalledLibraryReliability } = await import('./fixtures/library-recovery-journey.mjs');
     report.libraryReliability = await verifyInstalledLibraryReliability({
       page, appOrigin: desktopOrigin, java: liveJava, javaHome: process.env.JAVA_HOME, jar, source: process.cwd(),
-      evidenceDir: root, closeClient: closeWindow, openClient: async () => { await launch(); return page; },
+      evidenceDir: root,
+      // Keep the paused restore-status request intercepted until the native
+      // window exits. Detaching CDP first can release it during shutdown.
+      closeClient: () => closeWindow(app.pid, { detachBeforeClosing: false }),
+      openClient: async () => { await launch(); return page; },
     });
     await closeWindow();
     return;
