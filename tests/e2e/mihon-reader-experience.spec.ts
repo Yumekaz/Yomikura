@@ -183,7 +183,7 @@ test("a displayed cross-origin page can be cropped when the anonymous image retr
     const request = route.request();
     const headers = await request.allHeaders();
     if (request.resourceType() === "image" && headers.origin) return route.abort("failed");
-    if (request.resourceType() === "fetch" && headers["cache-control"] === "no-cache") analysisRequest = true;
+    if (request.resourceType() === "fetch" && headers.origin) analysisRequest = true;
     await route.fallback();
   });
   await page.goto("/reader/12");
