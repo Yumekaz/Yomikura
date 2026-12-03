@@ -147,6 +147,26 @@ async function verifySavedPageExports(fixture, record, first) {
   const oldPosition = page.getByRole('button', { name: 'Go to page 1', exact: true });
   await expect(oldPosition).toHaveAttribute('aria-current', 'page');
   const actions = page.getByRole('button', { name: 'Page actions', exact: true });
+  // WebView2 can display these URLs under img-src, while connect-src blocks
+  // fetching them in script. Observe the Blob given to the real image URL.
+  await page.evaluate(() => {
+    const blobs = new Map(), revoked = new Set();
+    const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+    URL.createObjectURL = (blob) => {
+      const url = create.call(URL, blob);
+      blobs.set(url, blob);
+      return url;
+    };
+    URL.revokeObjectURL = (url) => {
+      if (blobs.delete(url)) revoked.add(url);
+      revoke.call(URL, url);
+    };
+    window.fixturePreview = { blobs, revoked, restore() {
+      URL.createObjectURL = create;
+      URL.revokeObjectURL = revoke;
+      delete window.fixturePreview;
+    } };
+  });
   await actions.click();
   await page.getByRole('menuitem', { name: 'Open image', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Page 1 image', exact: true });
@@ -154,12 +174,13 @@ async function verifySavedPageExports(fixture, record, first) {
   await expect(image).toHaveAttribute('src', /^blob:/);
   await expect.poll(() => image.evaluate((node) => node.naturalWidth)).toBeGreaterThan(0);
   const url = await image.getAttribute('src');
-  const displayed = await page.evaluate(async (source) => Array.from(new Uint8Array(await (await fetch(source)).arrayBuffer())), url);
+  const displayed = await page.evaluate(async (source) => Array.from(new Uint8Array(await window.fixturePreview.blobs.get(source).arrayBuffer())), url);
   assert.equal(sha256(Buffer.from(displayed)), first);
   await page.keyboard.press('Escape');
   await expect(preview).toHaveCount(0);
   await expect(actions).toBeFocused();
-  assert.equal(await page.evaluate((address) => fetch(address).then(() => false, () => true), url), true);
+  await expect.poll(() => page.evaluate((address) => window.fixturePreview.revoked.has(address), url)).toBe(true);
+  await page.evaluate(() => window.fixturePreview.restore());
   const placed = await fileExport(page, 'Save page', (desktop ? 'Chapter 1' : 'Audit story') + ' - Page 1.webp', fixture);
   const archive = await fileExport(page, 'Export chapter as CBZ', 'Audit story - Chapter 1.cbz', fixture);
   assert.equal(sha256(placed), first);
