@@ -50,6 +50,7 @@ import { hasDesktopAuth } from "../api/suwayomi/desktopAuth";
 const DesktopSignIn = lazy(() => import("../components/settings/DesktopSignIn"));
 const RestoreBackupDialog = lazy(() => import("../components/settings/RestoreBackupDialog"));
 const LibraryIdentityPanel = lazy(() => import("../components/settings/LibraryIdentityPanel"));
+const SupportReport = lazy(() => import("../components/settings/SupportReport"));
 
 type RestoreDraft = { file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string; libraryName: string };
 
@@ -652,6 +653,7 @@ function SettingsPage() {
                       </div>
                     </div>
                   )}
+                  {connectionStatus === "error" && <Suspense fallback={null}><SupportReport stage="connection" /></Suspense>}
 
                   {connectionStatus === "connected" && (
                     <div className="mt-2 flex items-start gap-3 rounded-md border border-yomi-jade/20 bg-yomi-jade/10 p-3 text-xs text-yomi-jade">

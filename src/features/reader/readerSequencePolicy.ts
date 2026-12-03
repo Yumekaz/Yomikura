@@ -1,4 +1,4 @@
-import { readingPolicy, selectChapters, type ChapterPolicy, type PolicyChapter } from "../manga/chapterPolicy";
+import { chapterSection, readingPolicy, selectChapters, type ChapterPolicy, type PolicyChapter } from "../manga/chapterPolicy";
 export interface ReaderSequenceChoices { skipRead: boolean; skipFiltered: boolean; skipDuplicates: boolean }
 export const DEFAULT_SEQUENCE_CHOICES: ReaderSequenceChoices = { skipRead: false, skipFiltered: true, skipDuplicates: false };
 
@@ -15,8 +15,7 @@ export function readerChapterOrder<T extends PolicyChapter>(chapters: T[], polic
   let editionId: T["id"] | undefined;
   for (const chapter of sourceOrder) {
     const number = Number.isFinite(chapter.chapterNumber) && chapter.chapterNumber >= 0 ? chapter.chapterNumber : undefined;
-    const section = chapter.name?.match(/\b(season|volume|vol\.?)\s*(\d+)\b/i);
-    const volume = section ? `${section[1].toLowerCase() === "season" ? "season" : "volume"}:${Number(section[2])}` : undefined;
+    const volume = chapterSection(chapter.name);
     // Work from the full source sequence, so filtering cannot merge distant releases.
     if (editionId === undefined || number === undefined || number !== previousNumber || previousVolume && volume && previousVolume !== volume) {
       editionId = chapter.id;

@@ -14,7 +14,7 @@ import { getProgressHeads } from "../../api/suwayomi/progressStorage";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { rangeKey, useRangeSelection } from "../../hooks/useRangeSelection";
 import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
-import { normalizeChapterPolicy, selectChapters, type ChapterFilter } from "./chapterPolicy";
+import { countPossibleMissingChapters, normalizeChapterPolicy, selectChapters, type ChapterFilter } from "./chapterPolicy";
 import { ChapterRowFrame } from "./ChapterRowFrame";
 import { chapterProgressLabel } from "./chapterProgressLabel";
 
@@ -64,12 +64,8 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
       ...(saved.patch.isBookmarked !== undefined ? { isBookmarked: saved.patch.isBookmarked } : {}) } : chapter;
   }), [chapters, localProgress.data, mangaId, mangaTitle, offline, backend]);
   const scanlators = useMemo(() => [...new Set(chapters.map((chapter) => chapter.scanlator).filter((value): value is string => !!value))].sort(), [chapters]);
-  const missingCount = useMemo(() => {
-    const wholeNumbers = [...new Set(chapters.map((chapter) => chapter.chapterNumber).filter(Number.isInteger))].sort((a, b) => a - b);
-    let missing = 0;
-    for (let index = 1; index < wholeNumbers.length; index += 1) missing += Math.max(0, wholeNumbers[index] - wholeNumbers[index - 1] - 1);
-    return missing;
-  }, [chapters]);
+  // Device-only and retained listings may cover only part of the source list.
+  const missingCount = useMemo(() => offline ? 0 : countPossibleMissingChapters(chapters), [chapters, offline]);
   const visibleChapters = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return selectChapters(sortedChapters, policy, cachedChapterIds).filter((chapter) => {

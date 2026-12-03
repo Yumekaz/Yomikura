@@ -1,6 +1,6 @@
 import { chapterIdentityMatches, type ChapterProgressIdentity, type ProgressBackend } from "./backendIdentity";
 import { rememberedLibrary } from "./librarySession";
-import { assertManagedDeviceDataAddress } from "./managedLibraryLocations";
+import { assertDeviceDataAddress } from "./managedLibraryLocations";
 import { openDeviceDatabase } from "./deviceDatabase";
 
 export const PROGRESS_CHANGED_EVENT = "yomikura-progress-changed";
@@ -126,7 +126,7 @@ export function progressHeadVersion(head: ProgressHead | undefined) {
 /** Only a fresh response with no pending local edits may replace an observed server baseline. */
 export async function observeChapterProgress(backend: ProgressBackend, chapter: ChapterProgressIdentity, state: ProgressIntent["baseline"], expectedVersion?: string, serverReadAt?: number) {
   return transaction(["heads"], "readwrite", async (tx) => {
-    if (!backend.isDemo) assertManagedDeviceDataAddress(backend.serverBaseUrl, backend.libraryId);
+    if (!backend.isDemo) assertDeviceDataAddress(backend.serverBaseUrl, backend.libraryId);
     const store = tx.objectStore("heads");
     const head = await read<ProgressHead | undefined>(store.get(entityKey(backend, chapter.chapterId)));
     if (head && !backend.isDemo && head.libraryId !== rememberedLibrary(backend.serverBaseUrl)?.marker) return { head, stale: false };
@@ -155,7 +155,7 @@ export async function observeChapterProgress(backend: ProgressBackend, chapter: 
 
 export async function setProgressHistoryHidden(backend: ProgressBackend, chapterId: number) {
   await transaction(["heads"], "readwrite", async (tx) => {
-    if (!backend.isDemo) assertManagedDeviceDataAddress(backend.serverBaseUrl, backend.libraryId);
+    if (!backend.isDemo) assertDeviceDataAddress(backend.serverBaseUrl, backend.libraryId);
     const store = tx.objectStore("heads");
     const head = await read<ProgressHead | undefined>(store.get(entityKey(backend, chapterId)));
     if (head) store.put({ ...head, hideHistory: true });
@@ -191,7 +191,7 @@ export async function bindLegacyLocalProgress(backend: ProgressBackend, snapshot
     if (!queued.some((operation) => operation.sequence === head.sequence)
       || queued.some((operation) => operation.libraryId !== libraryId || operation.backend.key !== backend.key || operation.status === "sending" || !matches(operation.chapter))
       || !stillSelected()) return false;
-    assertManagedDeviceDataAddress(backend.serverBaseUrl, libraryId);
+    assertDeviceDataAddress(backend.serverBaseUrl, libraryId);
 
     heads.put({ ...head, chapter: { ...head.chapter, localPath } });
     for (const operation of queued) operations.put({ ...operation, chapter: { ...operation.chapter, localPath } });
@@ -203,7 +203,7 @@ export async function enqueueProgress(backend: ProgressBackend, intent: Progress
   const libraryId = backend.isDemo ? undefined : Object.prototype.hasOwnProperty.call(intent, "libraryId") ? intent.libraryId : rememberedLibrary(backend.serverBaseUrl)?.marker;
   const storeNames = ["heads", "operations", ...(intent.recoveryKey ? ["recovered"] : [])];
   const result = await transaction(storeNames, "readwrite", async (tx) => {
-    if (!backend.isDemo) assertManagedDeviceDataAddress(backend.serverBaseUrl, libraryId);
+    if (!backend.isDemo) assertDeviceDataAddress(backend.serverBaseUrl, libraryId);
     const heads = tx.objectStore("heads");
     const operations = tx.objectStore("operations");
     const key = entityKey(backend, intent.chapter.chapterId);

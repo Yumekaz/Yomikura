@@ -31,6 +31,7 @@ import { RestoreRecoveryPanel } from "../settings/RestoreRecoveryPanel";
 import { hasLibraryMetadata } from "../../api/suwayomi/libraryMetadata";
 import { rememberedLibrary } from "../../api/suwayomi/librarySession";
 import { readLibraryIdentity } from "../../api/suwayomi/libraryIdentity";
+import { REMOTE_LIBRARY_MOVES_KEY } from "../../api/suwayomi/remoteLibraryLocations";
 import { allowManagedEngineSession, managedLibraryPortHints } from "../../api/suwayomi/managedLibraryLocations";
 import { ExtensionUpdateNotice, ExtensionUpdatesBadge } from "../../features/extensions/ExtensionUpdateNotice";
 
@@ -696,7 +697,7 @@ export function WelcomeOnboarding({
     const cancelled = serverStatus === "cancelled";
     return <div className="fixed bottom-24 right-4 z-40 max-w-sm rounded-xl border border-white/10 bg-ink-900 p-4 text-sm text-slate-300 shadow-lg lg:bottom-5" role="status">
       <p className="font-medium text-slate-100">{cancelled ? "Local startup paused." : failed ? "Your saved library is still available." : "Opening your library in the background…"}</p>
-      {(failed || cancelled) && <><div className="mt-3 flex gap-2"><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void triggerRetry()}>Retry connection</button><Link to="/settings/connection" className="yomi-button yomi-button-quiet">Connection settings</Link></div><Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} /></Suspense></>}
+      {(failed || cancelled) && <><div className="mt-3 flex gap-2"><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void triggerRetry()}>Retry connection</button><Link to="/settings/connection" className="yomi-button yomi-button-quiet">Connection settings</Link></div><Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} stage={javaStatus === "missing" ? "java" : "startup"} /></Suspense></>}
       {serverStatus === "starting" && <button type="button" disabled={stopping} className="yomi-button yomi-button-quiet" onClick={() => void cancelStartup()}>Cancel startup</button>}
     </div>;
   }
@@ -752,7 +753,7 @@ export function WelcomeOnboarding({
             </> : <>
               <span className="yomi-setup-emblem"><AlertTriangle aria-hidden="true" /></span><h2>{serverStatus === "cancelled" ? "Library startup paused." : "Your library couldn’t start."}</h2><p>{serverStatus === "cancelled" ? "Try again when you’re ready to open your local library." : friendlyStartupError(localError)}</p>
               <div className="yomi-setup-actions"><button type="button" className="yomi-button yomi-button-primary" onClick={() => void triggerRetry()}><RefreshCw aria-hidden="true" />Try again</button><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void chooseAnotherStorage()}>Choose another folder</button></div>
-              <Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} /></Suspense>
+              <Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} stage={javaStatus === "missing" ? "java" : "startup"} /></Suspense>
               <details className="yomi-error-details"><summary>Help with setup</summary><p>Retry when your connection is available. For a managed or work computer, a different folder may help.</p><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void openDiagnosticLogs()}>Open setup logs</button><pre>{localError}</pre><a href="https://adoptium.net/temurin/releases/?version=21&package=jre" target="_blank" rel="noreferrer">Manual runtime download</a></details>
               <button type="button" className="yomi-quiet-button" onClick={() => setMockMode(true)}>Explore the demo while you wait</button>
             </>}
@@ -839,7 +840,10 @@ function LibrarySessionBoundary() {
     window.addEventListener(LIBRARY_SESSION_EVENT, changed);
     const restoreChanged = () => { useDownloadStore.getState().pauseForShutdown(); setRestoreRevision((value) => value + 1); };
     window.addEventListener(LIBRARY_RESTORE_EVENT, restoreChanged);
-    const storageChanged = (event: StorageEvent) => { if (event.key === "yomikura-library-sessions-v1") changed(); if (event.key === "yomikura-library-restores-v1") restoreChanged(); };
+    const storageChanged = (event: StorageEvent) => {
+      if (event.key === "yomikura-library-sessions-v1" || event.key === REMOTE_LIBRARY_MOVES_KEY) changed();
+      if (event.key === "yomikura-library-restores-v1") restoreChanged();
+    };
     window.addEventListener("storage", storageChanged);
     return () => { window.removeEventListener(LIBRARY_SESSION_EVENT, changed); window.removeEventListener(LIBRARY_RESTORE_EVENT, restoreChanged); window.removeEventListener("storage", storageChanged); };
   }, [client]);

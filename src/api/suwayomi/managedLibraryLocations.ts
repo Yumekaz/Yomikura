@@ -1,5 +1,6 @@
 import { validLibraryMarker } from "./libraryIdentity";
 import { validateServerBaseUrl } from "../../config/server";
+import { assertRemoteDeviceDataAddress } from "./remoteLibraryLocations";
 
 const KEY = "yomikura-managed-library-locations-v1";
 const localAddress = /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/;
@@ -94,8 +95,9 @@ export async function assertManagedEngineSession(server: string) {
   }
 }
 
-export function assertManagedDeviceDataAddress(server: string, marker?: string | null) {
+export function assertDeviceDataAddress(server: string, marker?: string | null) {
   if (movingManagedLibrary(server) || retiredManagedLibrary(server, marker ?? undefined)) {
     throw new Error("The local library address is changing. Open the managed library again before saving changes.");
   }
+  assertRemoteDeviceDataAddress(server, marker);
 }

@@ -1,6 +1,6 @@
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { rememberedLibrary } from "../../api/suwayomi/librarySession";
-import { assertManagedDeviceDataAddress } from "../../api/suwayomi/managedLibraryLocations";
+import { assertDeviceDataAddress } from "../../api/suwayomi/managedLibraryLocations";
 import { openDeviceDatabase } from "../../api/suwayomi/deviceDatabase";
 export const BOOK_NOTE_KEY = "yomikura.notes.v1";
 export interface BookNoteDraft { key: string; value: string; base: string | null; revision: string; pending: boolean }
@@ -33,7 +33,7 @@ function noteOrigin(key: string) {
 
 function assertNoteAddress(key: string) {
   const origin = noteOrigin(key);
-  if (origin) assertManagedDeviceDataAddress(origin.server, origin.libraryId);
+  if (origin) assertDeviceDataAddress(origin.server, origin.libraryId);
 }
 
 export const getBookNoteDraft = (key: string) => noteTransaction("readonly", (store) => read<BookNoteDraft | undefined>(store.get(key)));

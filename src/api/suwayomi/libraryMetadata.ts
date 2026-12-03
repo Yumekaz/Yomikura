@@ -2,6 +2,7 @@ import { rememberedLibrary } from "./librarySession";
 import { normalizeCacheServerUrl } from "./offlineCache";
 import { pendingLibraryRestore } from "./restoreIdentity";
 import { openDeviceDatabase } from "./deviceDatabase";
+import { assertDeviceDataAddress } from "./managedLibraryLocations";
 
 // Metadata is independent of downloaded page bytes. A listing never grants
 // permission to open an unsaved chapter, replay a mutation or trust another DB.
@@ -28,9 +29,12 @@ async function read<T>(store: string, key: string): Promise<T | undefined> {
     request.onsuccess = () => resolve(request.result?.value); request.onerror = () => reject(request.error);
   }); } finally { db.close(); }
 }
-async function write(store: string, key: string, value: unknown) {
+async function write(store: string, scope: string, suffix: string, value: unknown) {
+  const [server, marker] = JSON.parse(scope) as [string, string];
+  const key = JSON.stringify([scope, suffix]);
   const db = await openLibraryMetadata();
   try { await new Promise<void>((resolve, reject) => {
+    assertDeviceDataAddress(server, marker);
     const tx = db.transaction(store, "readwrite");
     tx.objectStore(store).put({ key, value, savedAt: Date.now() });
     tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
@@ -41,7 +45,7 @@ export async function readMetadata<T>(scope: string | undefined, key: string) {
   return read<T>("snapshots", JSON.stringify([scope, key]));
 }
 export async function saveMetadata(scope: string | undefined, key: string, value: unknown) {
-  if (scope && typeof indexedDB !== "undefined") await write("snapshots", JSON.stringify([scope, key]), value);
+  if (scope && typeof indexedDB !== "undefined") await write("snapshots", scope, key, value);
 }
 export async function hasLibraryMetadata(server: string) {
   try { return !!await readMetadata(metadataScope(server), "library"); } catch { return false; }
@@ -52,7 +56,7 @@ export async function readCover(scope: string | undefined, url: string) {
 }
 export async function saveCover(scope: string | undefined, url: string, blob: Blob) {
   if (!scope || typeof indexedDB === "undefined" || !blob.type.startsWith("image/") || blob.size > 2 * 1024 * 1024) return;
-  try { await write("covers", JSON.stringify([scope, url]), blob); } catch { /* Reading remains usable if storage is full. */ }
+  try { await write("covers", scope, url, blob); } catch { /* Reading remains usable if storage is full. */ }
 }
 
 export async function moveManagedLibraryMetadata(from: string, to: string, marker: string) {

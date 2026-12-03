@@ -23,14 +23,14 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-async function fixture() {
+async function fixture(offline = false) {
   const chapters: Chapter[] = ["Courier", "Garden"].map((name, index) => ({
-    id: index + 1, name, chapterNumber: index + 1, isRead: true, isBookmarked: false,
+    id: index + 1, name, chapterNumber: index * 2 + 1, sourceOrder: index, isRead: true, isBookmarked: false,
     isDownloaded: false, uploadDate: "2026-11-26", lastPageRead: 2, pageCount: 3,
   }));
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   view = await render(<QueryClientProvider client={client}><MemoryRouter>
-    <ChapterList mangaTitle="Story" mangaId={22} chapters={chapters} />
+    <ChapterList mangaTitle="Story" mangaId={22} chapters={chapters} offline={offline} />
   </MemoryRouter></QueryClientProvider>);
   const container = view.container;
   const button = (text: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent === text);
@@ -74,4 +74,17 @@ it("scopes chapter mutations and downloads to visible selected IDs", async () =>
   await search("");
   expect(container.querySelector<HTMLInputElement>('[aria-label="Select Courier"]')!.checked).toBe(true);
   expect(container.querySelector<HTMLInputElement>('[aria-label="Select Garden"]')!.checked).toBe(false);
+});
+
+it("checks the full source list even when search hides a chapter", async () => {
+  const { container, search } = await fixture();
+  expect(container.textContent).toContain("1 possible missing chapter detected");
+  await search("Garden");
+  expect(container.textContent).toContain("1 possible missing chapter detected");
+});
+
+it("does not call gaps in a partial offline list missing", async () => {
+  const { container } = await fixture(true);
+  expect(container.querySelectorAll("a.yomi-chapter-content")).toHaveLength(2);
+  expect(container.textContent).not.toContain("possible missing chapter");
 });

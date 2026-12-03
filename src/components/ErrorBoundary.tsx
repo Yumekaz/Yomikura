@@ -1,6 +1,7 @@
 import React, { Component, ErrorInfo, ReactNode } from "react";
 import { Link } from "react-router-dom";
 
+const SupportReport = React.lazy(() => import("./settings/SupportReport"));
 interface Props {
   children: ReactNode;
   resetKey: string;
@@ -40,11 +41,9 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-8 max-w-md w-full">
             <h2 className="text-xl font-semibold text-slate-100">We couldn’t open this screen</h2>
             <p className="mt-2 text-sm text-slate-400">
-              Try reloading. If the problem continues, you can include the details below when reporting it.
+              Try reloading. If the problem continues, you can preview a support report here.
             </p>
-            {this.state.error && (
-              <details className="yomi-error-details mt-4"><summary>Technical details</summary><pre>{this.state.error.message || this.state.error.toString()}</pre></details>
-            )}
+            <div className="mt-4"><React.Suspense fallback={null}><SupportReport stage="screen" /></React.Suspense></div>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <button onClick={this.handleReload} className="yomi-button yomi-button-primary">Reload page</button>
               <Link to="/library" replace className="yomi-button yomi-button-secondary">Open library</Link>

@@ -1,5 +1,5 @@
 import { rememberedLibrary } from "./librarySession";
-import { assertManagedDeviceDataAddress } from "./managedLibraryLocations";
+import { assertDeviceDataAddress } from "./managedLibraryLocations";
 import { openDeviceDatabase } from "./deviceDatabase";
 export type CachedPageTiles = { index: number; width: number; height: number; tiles: { url: string; height: number }[] };
 export const cachedPageUrls = (chapter: CachedChapter) => [...chapter.cachedUrls, ...(chapter.pageTiles ?? []).flatMap((page) => page.tiles.map((tile) => tile.url))];
@@ -164,7 +164,7 @@ export async function cleanupUnreferencedCachedPages(urls: string[]) {
 async function requireDownloadAttempt(store: IDBObjectStore, key: string, token: string) {
   const job = await offlineRead<DownloadJob | undefined>(store.get(key));
   if (job?.attempt !== token) throw new DownloadJobChangedError();
-  if (!isDemoCacheRecord(job)) assertManagedDeviceDataAddress(job.serverBaseUrl, job.libraryId);
+  if (!isDemoCacheRecord(job)) assertDeviceDataAddress(job.serverBaseUrl, job.libraryId);
   return job;
 }
 
@@ -186,7 +186,7 @@ export async function saveDownloadJob(job: DownloadJobState, write?: JobWrite): 
   const libraryId = recordLibrary(job, serverBaseUrl, isDemo);
   const record: DownloadJob = { ...job, serverBaseUrl, isDemo, libraryId, jobKey: storedKey(serverBaseUrl, job.chapterId, isDemo, libraryId) };
   const abandoned = await offlineTransaction([DOWNLOAD_JOB_STORE_NAME], "readwrite", async (tx) => {
-    if (!isDemo) assertManagedDeviceDataAddress(serverBaseUrl, libraryId);
+    if (!isDemo) assertDeviceDataAddress(serverBaseUrl, libraryId);
     const store = tx.objectStore(DOWNLOAD_JOB_STORE_NAME);
     const previous = await offlineRead<DownloadJob | undefined>(store.get(record.jobKey));
     let owned = previous && isDemoCacheRecord(previous) === isDemo ? previous : undefined;
@@ -271,7 +271,7 @@ async function removeDownloadJobs(store: IDBObjectStore, server: string, chapter
 export async function deleteDownloadJob(serverBaseUrl: string, chapterId: number, isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker): Promise<void> {
   const server = normalizeCacheServerUrl(serverBaseUrl);
   const removed = await offlineTransaction([DOWNLOAD_JOB_STORE_NAME], "readwrite", async (tx) => {
-    if (!isDemo) assertManagedDeviceDataAddress(server, libraryId);
+    if (!isDemo) assertDeviceDataAddress(server, libraryId);
     return removeDownloadJobs(tx.objectStore(DOWNLOAD_JOB_STORE_NAME), server, chapterId, isDemo, libraryId);
   });
   await cleanupDownloadAttempts(removed.attempts, removed.urls).catch(() => cleanupUnreferencedCachedPages(removed.urls).catch(() => undefined));
@@ -298,7 +298,7 @@ export async function recordReadingActivity(
 
 async function saveReadingHistoryEvent(event: ReadingHistoryEvent): Promise<void> {
   await offlineTransaction([HISTORY_STORE_NAME], "readwrite", async (tx) => {
-    if (!isDemoCacheRecord(event)) assertManagedDeviceDataAddress(event.serverBaseUrl, event.libraryId);
+    if (!isDemoCacheRecord(event)) assertDeviceDataAddress(event.serverBaseUrl, event.libraryId);
     await offlineRead(tx.objectStore(HISTORY_STORE_NAME).put(event));
   });
 }
@@ -326,7 +326,7 @@ export async function getReadingHistory(serverBaseUrl?: string, libraryId = serv
 }
 
 export async function deleteReadingHistoryItem(serverBaseUrl: string, chapterId: number, libraryId = rememberedLibrary(serverBaseUrl)?.marker): Promise<void> {
-  assertManagedDeviceDataAddress(normalizeCacheServerUrl(serverBaseUrl), libraryId);
+  assertDeviceDataAddress(normalizeCacheServerUrl(serverBaseUrl), libraryId);
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(HISTORY_STORE_NAME, "readwrite");
@@ -391,7 +391,7 @@ export async function saveCachedChapter(chapter: CachedChapter, signal?: AbortSi
   const record = { ...chapter, serverBaseUrl, isDemo, libraryId, cacheKey: storedKey(serverBaseUrl, chapter.id, isDemo, libraryId) };
   const stores = downloadToken ? [STORE_NAME, DOWNLOAD_JOB_STORE_NAME] : [STORE_NAME];
   const { changed, retired } = await offlineTransaction(stores, "readwrite", async (tx) => {
-    if (!isDemo) assertManagedDeviceDataAddress(serverBaseUrl, libraryId);
+    if (!isDemo) assertDeviceDataAddress(serverBaseUrl, libraryId);
     const jobs = downloadToken ? tx.objectStore(DOWNLOAD_JOB_STORE_NAME) : undefined;
     if (jobs && downloadToken) await requireDownloadAttempt(jobs, record.cacheKey, downloadToken);
     const store = tx.objectStore(STORE_NAME);
@@ -430,7 +430,7 @@ export async function saveCachedChapter(chapter: CachedChapter, signal?: AbortSi
 export async function addMissingCachedChapter(chapter: CachedChapter) {
   const key = storedKey(chapter.serverBaseUrl, chapter.id, isDemoCacheRecord(chapter), chapter.libraryId);
   const added = await offlineTransaction([STORE_NAME], "readwrite", async (tx) => {
-    if (!isDemoCacheRecord(chapter)) assertManagedDeviceDataAddress(normalizeCacheServerUrl(chapter.serverBaseUrl), chapter.libraryId);
+    if (!isDemoCacheRecord(chapter)) assertDeviceDataAddress(normalizeCacheServerUrl(chapter.serverBaseUrl), chapter.libraryId);
     const store = tx.objectStore(STORE_NAME);
     if (await offlineRead(store.getKey(key))) return false;
     await offlineRead(store.add({ ...chapter, cacheKey: key }));
@@ -489,7 +489,7 @@ export async function patchCachedChapterProgress(
   const saved = await getCachedChapter(serverBaseUrl, chapterId, isDemo, libraryId ?? "");
   if (!saved) return;
   await offlineTransaction([STORE_NAME], "readwrite", async (tx) => {
-    if (!isDemo) assertManagedDeviceDataAddress(normalizeCacheServerUrl(serverBaseUrl), libraryId);
+    if (!isDemo) assertDeviceDataAddress(normalizeCacheServerUrl(serverBaseUrl), libraryId);
     const store = tx.objectStore(STORE_NAME);
     const key = storedKey(serverBaseUrl, chapterId, isDemo, libraryId);
     const chapter = await offlineRead<CachedChapter | undefined>(store.get(key))
@@ -504,7 +504,7 @@ export async function patchCachedChapterProgress(
 
 export async function deleteCachedChapter(serverBaseUrl: string, chapterId: number, isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker): Promise<void> {
   const urls = await offlineTransaction([STORE_NAME], "readwrite", async (tx) => {
-    if (!isDemo) assertManagedDeviceDataAddress(normalizeCacheServerUrl(serverBaseUrl), libraryId);
+    if (!isDemo) assertDeviceDataAddress(normalizeCacheServerUrl(serverBaseUrl), libraryId);
     const store = tx.objectStore(STORE_NAME); const removed: string[] = [];
     for (const chapter of await offlineRead<CachedChapter[]>(store.getAll())) {
       if (chapter.id === chapterId && normalizeCacheServerUrl(chapter.serverBaseUrl) === normalizeCacheServerUrl(serverBaseUrl) && isDemoCacheRecord(chapter) === isDemo && (chapter.libraryId ?? "") === (libraryId ?? "")) { removed.push(...cachedPageUrls(chapter)); store.delete(chapter.cacheKey); }

@@ -1,9 +1,11 @@
 import { AlertCircle, Bug, CircleHelp, FlaskConical, ShieldCheck } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { isTauri } from "../../stores/useSettingsStore";
 import { APP_VERSION } from "../../utils/appVersion";
 import { SuwayomiServerUpdaterRow, TauriUpdaterRow } from "./UpdatePanels";
 import { BrandLogo } from "../Brand";
 
+const SupportReport = lazy(() => import("./SupportReport"));
 const projectUrl = "https://github.com/Yumekaz/Yomikura/";
 const helpLinks = [
   [FlaskConical, "Beta feedback", "issues/new?template=beta_feedback.yml"],
@@ -44,6 +46,7 @@ export function AboutSettingsPanel() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Help and project information">
             {helpLinks.map(([Icon, label, path]) => <a key={path} className="yomi-button yomi-button-secondary justify-center" href={projectUrl + path} target="_blank" rel="noreferrer"><Icon />{label}</a>)}
           </div>
+          <Suspense fallback={null}><SupportReport /></Suspense>
 
           <p className="text-xs text-slate-500 leading-relaxed">Third-party components are documented in <a href={projectUrl + "blob/main/THIRD_PARTY_NOTICES.md"} target="_blank" rel="noreferrer" className="text-yomi-jade hover:underline">THIRD_PARTY_NOTICES.md</a>.</p>
           <p className="text-xs text-slate-500 leading-relaxed">Set in Playfair Display and Inter. Both typefaces are included under the SIL Open Font License.</p>

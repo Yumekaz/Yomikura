@@ -1,6 +1,7 @@
 import { establishLibraryIdentity, replaceLibraryIdentity, verifyLibraryIdentity, validLibraryMarker } from "./libraryIdentity";
 import { rememberLibrary } from "./librarySession";
 import { assertManagedEngineSession, movingManagedLibrary } from "./managedLibraryLocations";
+import { assertRemoteDeviceDataAddress } from "./remoteLibraryLocations";
 const KEY = "yomikura-library-restores-v1";
 type Restore = { token: string; id?: string; completedMarker?: string; retainedMarker?: string };
 export const LIBRARY_RESTORE_EVENT = "yomikura-library-restore-changed";
@@ -38,6 +39,7 @@ export function beginLibraryRestore(server: string, retainedMarker?: string) {
   checkRestoreCanStart();
   const values = records(), key = address(server);
   if (movingManagedLibrary(key)) throw new Error("Let the local library finish moving to its new address before starting a restore.");
+  assertRemoteDeviceDataAddress(key, retainedMarker);
   if (values[key] && !values[key].completedMarker) throw new Error("A previous restore still needs confirmation. Open Backups to check its status.");
   const checkpoint = { token: crypto.randomUUID(), retainedMarker }; values[key] = checkpoint;
   localStorage.setItem(KEY, JSON.stringify(values)); changed(); return checkpoint.token;

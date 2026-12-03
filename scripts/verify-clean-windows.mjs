@@ -511,6 +511,13 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'address-and-support') {
+    const { verifyAddressAndSupport } = await import('./fixtures/address-and-support-journey.mjs');
+    report.addressAndSupport = await verifyAddressAndSupport({ page, appOrigin: desktopOrigin, backend: origin,
+      rootDir: serverData, source: process.cwd(), desktop: true, java: liveJava, jar, evidenceDir: root });
+    await closeWindow();
+    return;
+  }
   if (startupJourney) {
     await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
     await closeWindow();
