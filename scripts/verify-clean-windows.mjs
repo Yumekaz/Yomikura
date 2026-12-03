@@ -559,6 +559,7 @@ async function verifyInstalledJourney() {
     report.updateAndPageTools = await verifyUpdatesPinsPageTools({
       page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(),
       desktop: true, jar, java: liveJava, evidenceDir: root, exportDirectory,
+      restart: async () => { await closeWindow(); await launch(); return page; },
     });
     await closeWindow();
     return;

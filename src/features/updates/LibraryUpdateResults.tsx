@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { SuwayomiSdk } from "../../api/graphql/client";
 import { MangaJobStatus } from "../../api/graphql/generated/graphql";
@@ -15,25 +14,21 @@ const labels: Record<MangaJobStatus, string> = {
 };
 const priority = [MangaJobStatus.Failed, MangaJobStatus.Running, MangaJobStatus.Pending, MangaJobStatus.Complete, MangaJobStatus.Skipped];
 
-export function LibraryUpdateResults({ backend, sdk }: { backend: ProgressBackend; sdk: SuwayomiSdk }) {
-  const [open, setOpen] = useState(false);
+export default function LibraryUpdateResults({ backend, sdk }: { backend: ProgressBackend; sdk: SuwayomiSdk }) {
   const results = useQuery({
     queryKey: ["library-update-results", backend.key, backend.libraryId],
-    enabled: open && !backend.isDemo,
     queryFn: async ({ signal }) => {
       const response = await sdk.GetLibraryUpdateResults(undefined, undefined, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
       if (backend.libraryId) await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
       return response.libraryUpdateStatus;
     },
     retry: false,
-    refetchInterval: (query) => open ? (query.state.data?.jobsInfo.isRunning ? 2_000 : 10_000) : false,
+    refetchInterval: (query) => query.state.data?.jobsInfo.isRunning ? 2_000 : 10_000,
   });
   const skipped = results.data?.jobsInfo.skippedMangasCount ?? 0;
   const titles = [...(results.data?.mangaUpdates ?? [])].sort((a, b) =>
     priority.indexOf(a.status) - priority.indexOf(b.status) || a.manga.title.localeCompare(b.manga.title));
-  if (backend.isDemo) return null;
-  return <details className="yomi-surface mb-5 p-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer font-semibold">Library check results</summary>
+  return <>
     {results.isLoading && <p className="mt-3 text-sm text-slate-400" role="status">Loading results…</p>}
     {results.isError && <div className="mt-3 text-sm" role="alert">
       <p>Couldn’t get results from Suwayomi.</p>
@@ -47,5 +42,5 @@ export function LibraryUpdateResults({ backend, sdk }: { backend: ProgressBacken
         <span className={status === MangaJobStatus.Failed ? "font-semibold text-amber-300" : "text-slate-400"}>{labels[status]}</span>
       </li>)}
     </ul>}
-  </details>;
+  </>;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Bookmark, Play, RefreshCw } from "lucide-react";
@@ -24,12 +24,12 @@ import { canSaveBrowserChapters, useDownloadStore } from "../../stores/useDownlo
 import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import { formatChapterDate } from "../manga/chapterDate";
 import { chapterProgressLabel } from "../manga/chapterProgressLabel";
-import { LibraryUpdateResults } from "./LibraryUpdateResults";
 import { isLibraryDiscovery, nextUpdatePage, updateDayBoundaries, updateGroup, updateGroups, updateTimestamp, type UpdateCursor, type UpdateDateMode } from "./updateFeed";
 
 type ReadingFilter = "all" | "unread" | "read";
 type DownloadFilter = "all" | "device" | "server" | "none";
 type ChapterAction = "read" | "unread" | "bookmark" | "device" | "server";
+const LibraryUpdateResults = lazy(() => import("./LibraryUpdateResults"));
 
 function useUpdateDays() {
   const [today, setToday] = useState(() => updateDayBoundaries(new Date()).today);
@@ -60,6 +60,7 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
   const [download, setDownload] = useState<DownloadFilter>("all");
   const [selecting, setSelecting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [showResults, setShowResults] = useState(false);
   const connected = useSettingsStore((state) => state.connectionStatus === "connected");
   const { cachedChapters, loadCachedChapters, downloadChapter, saveChapterToDevice } = useDownloadStore();
   const { notify } = useFeedback();
@@ -170,7 +171,12 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
       <Link className="yomi-button yomi-button-secondary" to="/upcoming">Release calendar</Link>
       <button type="button" className="yomi-button yomi-button-secondary" onClick={() => void feed.refetch()} disabled={feed.isFetching || busy}><RefreshCw />Refresh feed</button>
     </div>
-    <LibraryUpdateResults backend={backend} sdk={sdk} />
+    {!backend.isDemo && <details className="yomi-surface mb-5 p-4" onToggle={(event) => setShowResults(event.currentTarget.open)}>
+      <summary className="cursor-pointer font-semibold">Library check results</summary>
+      {showResults && <Suspense fallback={<p role="status" className="mt-3 text-sm">Loading results…</p>}>
+        <LibraryUpdateResults backend={backend} sdk={sdk} />
+      </Suspense>}
+    </details>}
     <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Update filters">
       <ThemedSelect aria-label="Update date" disabled={busy} value={mode} onValueChange={(value) => { selection.clear(); setMode(value as UpdateDateMode); }}>
         <option value="discovered">Discovery date</option><option value="published">Publication date</option>

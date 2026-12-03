@@ -38,6 +38,7 @@ const limits = {
   extensionRoutesBytes: 33 * 1024,
   readerChapterActionsBytes: 4 * 1024,
   readerImagePreviewBytes: 3 * 1024,
+  libraryUpdateResultsBytes: 4 * 1024,
   largestJavaScriptBytes: 350 * 1024,
 };
 
@@ -75,6 +76,7 @@ try {
   const extensionRoutesBytes = javascript.filter(({ file }) => /^(ExtensionsPage|ReposPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerChapterActionsBytes = javascript.filter(({ file }) => /^ReaderChapterActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerImagePreviewBytes = javascript.filter(({ file }) => /^ReaderImagePreview-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const libraryUpdateResultsBytes = javascript.filter(({ file }) => /^LibraryUpdateResults-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerPageBytes = javascript.filter(({ file }) => /^ReaderPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const settingsPageBytes = javascript.filter(({ file }) => /^SettingsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const historyAndDownloadsBytes = javascript.filter(({ file }) => /^(HistoryPage|DownloadsPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
@@ -82,7 +84,7 @@ try {
   const startupAttemptsBytes = javascript.filter(({ file }) => /^StartupAttempts-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const portableStorageBytes = javascript.filter(({ file }) => /^PortableStoragePanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const conditionalProgressBytes = javascript.filter(({ file }) => /^progressGuard-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes;
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + libraryUpdateResultsBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -102,6 +104,7 @@ try {
   if (extensionRoutesBytes > limits.extensionRoutesBytes) failures.push(`Extensions and Stores routes are ${extensionRoutesBytes} bytes`);
   if (readerChapterActionsBytes > limits.readerChapterActionsBytes) failures.push(`Reader chapter actions are ${readerChapterActionsBytes} bytes`);
   if (readerImagePreviewBytes > limits.readerImagePreviewBytes) failures.push(`Reader image preview is ${readerImagePreviewBytes} bytes`);
+  if (libraryUpdateResultsBytes > limits.libraryUpdateResultsBytes) failures.push(`Library update results are ${libraryUpdateResultsBytes} bytes`);
   if (readerPageBytes > limits.readerPageBytes) failures.push(`Reader route is ${readerPageBytes} bytes`);
   if (settingsPageBytes > limits.settingsPageBytes) failures.push(`Settings route is ${settingsPageBytes} bytes`);
   if (historyAndDownloadsBytes > limits.historyAndDownloadsBytes) failures.push(`History and Downloads routes are ${historyAndDownloadsBytes} bytes`);
@@ -128,6 +131,7 @@ try {
   console.log(`Extensions and Stores routes: ${extensionRoutesBytes} bytes (loaded on demand)`);
   console.log(`Reader chapter actions: ${readerChapterActionsBytes} bytes (loaded with reader controls)`);
   console.log(`Reader image preview: ${readerImagePreviewBytes} bytes (loaded when opening an image)`);
+  console.log(`Library update results: ${libraryUpdateResultsBytes} bytes (loaded when showing results)`);
   console.log(`Reader route: ${readerPageBytes} bytes (separate allowance for the lazy route)`);
   console.log(`Settings route: ${settingsPageBytes} bytes (separate allowance for the lazy route)`);
   console.log(`History and Downloads routes: ${historyAndDownloadsBytes} bytes`);

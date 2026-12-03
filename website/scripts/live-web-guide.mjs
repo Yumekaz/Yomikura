@@ -69,6 +69,7 @@ const origin = "http://127.0.0.1:4599";
 let child, exit, exited = false, spawnError, browser, page;
 const reliabilityJourney = libraryJourney === "offline-migration-restore";
 const searchReaderJourney = libraryJourney === "library-search-reader";
+const pageToolsJourney = libraryJourney === "updates-pins-page-tools";
 let profile;
 function startServer(selectedJar = jar) {
 exited = false; spawnError = undefined;
@@ -102,7 +103,7 @@ async function openPersistentReader() {
   return page;
 }
 async function openReader(libraryExists = false) {
-  if (reliabilityJourney || searchReaderJourney) await openPersistentReader();
+  if (reliabilityJourney || searchReaderJourney || pageToolsJourney) await openPersistentReader();
   else {
     browser = await chromium.launch();
     const context = await browser.newContext(viewportOptions);
@@ -158,11 +159,12 @@ try {
         page, appOrigin: origin, backend: origin, desktop: false, jar,
         javaHome: process.env.JAVA_HOME, source: build.source, rootDir: root, evidenceDir: root,
       });
-    } else if (libraryJourney === "updates-pins-page-tools") {
+    } else if (pageToolsJourney) {
       const { verifyUpdatesPinsPageTools } = await import("../../scripts/fixtures/updates-pins-page-tools.mjs");
       result.updateAndPageTools = await verifyUpdatesPinsPageTools({
         page, appOrigin: origin, backend: origin, rootDir: root, source: build.source,
         desktop: false, jar, java, evidenceDir: root,
+        restart: async () => { await browser.close(); browser = undefined; return openPersistentReader(); },
       });
     } else if (searchReaderJourney) {
       const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };

@@ -133,9 +133,19 @@ async function verifyOfflineTools(fixture, book, stop) {
   const [first, second] = await Promise.all(['paper-garden-page.webp', 'moonlit-courier-page.webp'].map(async (name) => sha256(await readFile(path.join(fixture.source, 'public/demo', name)))));
   assert.deepEqual(record.hashes, [first, second, first]);
   await stop();
-  await page.goto(appOrigin + '/reader/' + chapter.id);
-  const oldPosition = page.getByLabel('Reading position', { exact: true });
-  await expect(oldPosition).toHaveText('1 / 3');
+  if (!desktop) await page.context().setOffline(true);
+  try {
+    await page.goto(appOrigin + '/reader/' + chapter.id);
+    return await verifySavedPageExports(fixture, record, first);
+  } finally {
+    if (!desktop) await page.context().setOffline(false);
+  }
+}
+
+async function verifySavedPageExports(fixture, record, first) {
+  const { page, backend, desktop } = fixture;
+  const oldPosition = page.getByRole('button', { name: 'Go to page 1', exact: true });
+  await expect(oldPosition).toHaveAttribute('aria-current', 'page');
   const actions = page.getByRole('button', { name: 'Page actions', exact: true });
   await actions.click();
   await page.getByRole('menuitem', { name: 'Open image', exact: true }).click();
@@ -154,20 +164,22 @@ async function verifyOfflineTools(fixture, book, stop) {
   const archive = await fileExport(page, 'Export chapter as CBZ', 'Audit story - Chapter 1.cbz', fixture);
   assert.equal(sha256(placed), first);
   assert.deepEqual(cbzPageHashes(archive), record.hashes);
-  await expect(oldPosition).toHaveText('1 / 3');
-  assert.equal((await savedChapter(page, { id: chapter.id, backend })).isBookmarked, record.isBookmarked);
-  return { savedImageSha256: first, archivedPageHashes: record.hashes, openedWithServerStopped: true, objectUrlReleased: true, positionPreserved: true };
+  await expect(oldPosition).toHaveAttribute('aria-current', 'page');
+  const after = await savedChapter(page, { id: record.id, backend });
+  assert.deepEqual([after.lastPageRead, after.isBookmarked, after.isRead], [record.lastPageRead, record.isBookmarked, record.isRead]);
+  return { savedImageSha256: first, archivedPageHashes: record.hashes, openedWithServerStopped: true, browserNetworkDisabled: !desktop, objectUrlReleased: true, positionPreserved: true };
 }
 
 export async function verifyUpdatesPinsPageTools(fixture) {
-  const { page, backend, appOrigin, source, evidenceDir, java, jar } = fixture;
+  const { backend, appOrigin, source, evidenceDir, java, jar, restart } = fixture;
+  let { page } = fixture;
   const [primary] = (await fixtureLocalBooks(fixture, { 'Audit story': ['Chapter 1', 'Chapter 2'] })).values();
   const settings = () => page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings')).state);
   const selected = await settings();
   const profile = selected.profiles.find(({ id }) => selected.activeProfileId === id).name;
   await pinLocalSearch(page, appOrigin, 'First library pin');
-  const pins = page.getByRole('region', { name: 'Pinned searches', exact: true });
-  await expect(pins.getByRole('link', { name: /First library pin/ })).toBeVisible();
+  const pins = () => page.getByRole('region', { name: 'Pinned searches', exact: true });
+  await expect(pins().getByRole('link', { name: /First library pin/ })).toBeVisible();
   const updates = await verifyUpdates(fixture, primary);
   console.log('Updates checks ' + JSON.stringify(updates));
 
@@ -194,18 +206,22 @@ export async function verifyUpdatesPinsPageTools(fixture) {
     await expect(page.getByText('Connected Successfully', { exact: true })).toBeVisible({ timeout: 30000 });
     await expect.poll(async () => (await settings()).serverBaseUrl).toBe(address);
     await pinLocalSearch(page, appOrigin, 'Second library pin');
-    await expect(pins.getByRole('link', { name: /First library pin/ })).toHaveCount(0);
-    await page.reload();
-    await expect(pins.getByRole('link', { name: /Second library pin/ })).toBeVisible();
+    await expect(pins().getByRole('link', { name: /First library pin/ })).toHaveCount(0);
+    if (restart) {
+      page = await restart();
+      await page.goto(appOrigin + '/browse');
+    } else await page.reload();
+    await expect(pins().getByRole('link', { name: /Second library pin/ })).toBeVisible({ timeout: 30000 });
+    await expect(pins().getByRole('link', { name: /First library pin/ })).toHaveCount(0);
     await choose(page, 'Server profile', profile);
-    await expect(pins.getByRole('link', { name: /First library pin/ })).toBeVisible({ timeout: 60000 });
-    await expect(pins.getByRole('link', { name: /Second library pin/ })).toHaveCount(0);
+    await expect(pins().getByRole('link', { name: /First library pin/ })).toBeVisible({ timeout: 60000 });
+    await expect(pins().getByRole('link', { name: /Second library pin/ })).toHaveCount(0);
     await choose(page, 'Server profile', 'Other audit library');
-    await expect(pins.getByRole('link', { name: /Second library pin/ })).toBeVisible();
+    await expect(pins().getByRole('link', { name: /Second library pin/ })).toBeVisible();
     const scopes = (await settings()).savedSearches.map(({ libraryKey }) => libraryKey);
     assert.ok(scopes.every((owner) => owner?.startsWith('library:')) && new Set(scopes).size === 2);
     console.log('Saved searches passed with a shared Local source ID and two real libraries.');
-    const pageTools = await verifyOfflineTools(second, other, () => stopSuwayomi(server));
-    return { updates, searchPins: { separateLibraryMarkers: true, sameSource: '0', verifiedAfterReloadAndProfileSwitch: true }, pageTools };
+    const pageTools = await verifyOfflineTools({ ...second, page }, other, () => stopSuwayomi(server));
+    return { updates, searchPins: { separateLibraryMarkers: true, sameSource: '0', profileSwitch: true, clientRestart: !!restart }, pageTools };
   } finally { await stopSuwayomi(server); }
 }
