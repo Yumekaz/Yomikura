@@ -55,7 +55,7 @@ function showAllLink() {
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
-  useSettingsStore.setState({ ...useSettingsStore.getInitialState(), serverBaseUrl: "http://server.example" });
+  useSettingsStore.setState({ ...useSettingsStore.getInitialState(), serverBaseUrl: "http://server.example", connectionStatus: "connected" });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   sdk.GetInstalledExtensionLangs.mockResolvedValue({ extensions: { nodes: [{ lang: "en" }] } });
   sdk.GetSourcesByCondition.mockImplementation(async ({ lang }) => ({ sources: { nodes: lang === "en" ? [source] : [] } }));
@@ -71,6 +71,16 @@ afterEach(async () => {
 });
 
 describe("global-to-source search navigation", () => {
+  it.each(["/browse/search?q=Moonlit", "/browse/100?query=Moonlit"])("waits for the library connection at %s", async (path) => {
+    useSettingsStore.setState({ connectionStatus: "testing" });
+    await open(path);
+    await waitForRender(() => expect(view!.container.querySelector('[role="status"]')?.textContent).toContain("Waiting for your library to connect"));
+    expect(sdk.FetchSourceManga).not.toHaveBeenCalled();
+    await act(async () => useSettingsStore.setState({ connectionStatus: "connected" }));
+    await waitForRender(() => expect(sdk.FetchSourceManga).toHaveBeenCalledTimes(1));
+    expect(sdk.FetchSourceManga.mock.calls[0]?.[0]).toMatchObject({ input: { query: "Moonlit" } });
+  });
+
   it.each(["Moonlit Courier", "海賊 / #1? +100%"])("keeps %s through Show all and history navigation", async (query) => {
     await open(`/browse/search?q=${encodeURIComponent(query)}`);
     await waitForRender(() => expect(showAllLink()).toBeDefined());
