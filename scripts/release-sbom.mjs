@@ -31,15 +31,23 @@ export function windowsRuntimePins(source) {
   ];
 }
 
-export function parseCargoTree(tree) {
+export function resolveCargoRuntime({ version, packages, resolve }) {
+  assert.equal(version, 1, "Expected Cargo metadata version 1");
+  assert.ok(resolve?.root, "Expected a resolved Windows application");
+  const packagesById = new Map(packages.map((pkg) => [pkg.id, pkg]));
+  const nodes = new Map(resolve.nodes.map((node) => [node.id, node]));
   const components = [];
-  for (const line of tree.trim().split(/\r?\n/)) {
-    const match = line.trim().match(/^(\S+) v(\S+)(?: \((.*?)\))?(?: \(\*\))?$/);
-    assert.ok(match, "Unexpected Cargo dependency inventory entry");
-    const [, name, version, location] = match;
-    if (name === "app" && location && location !== "*") continue;
-    assert.ok(!location || location === "*", "Record the source of this non-registry Cargo package");
-    components.push({ name, version });
+  const reachable = new Set([resolve.root]);
+  for (const id of reachable) {
+    const node = nodes.get(id), pkg = packagesById.get(id);
+    assert.ok(node && pkg, "Cargo metadata is missing a resolved dependency");
+    for (const dependency of node.deps) {
+      if (dependency.dep_kinds.some(({ kind }) => kind === null)) reachable.add(dependency.pkg);
+    }
+    if (id !== resolve.root) {
+      assert.ok(/^(registry|sparse)\+/.test(pkg.source ?? ""), `Record the source of Cargo package ${pkg.name}`);
+      components.push({ name: pkg.name, version: pkg.version });
+    }
   }
   assert.ok(components.length, "Expected resolved Windows Rust dependencies");
   return components;
@@ -77,10 +85,10 @@ export async function writeReleaseSbom({ source, artifact, kind, commit }) {
   const relationships = frontend.map(({ SPDXID }) => relationship(SPDXID, "DEPENDS_ON", "Resolved production input to the frontend build."));
 
   if (kind === "windows") {
-    const { stdout } = await run("cargo", ["tree", "--color", "never", "--locked", "--target", "x86_64-pc-windows-msvc",
-      "--features", "tauri/custom-protocol", "--edges", "normal", "--prefix", "none", "--format", "{p}"],
-      { cwd: path.join(source, "src-tauri"), windowsHide: true, timeout: 120000 });
-    const native = resolvedComponents(parseCargoTree(stdout), "cargo");
+    const { stdout } = await run("cargo", ["metadata", "--color", "never", "--locked", "--format-version", "1",
+      "--filter-platform", "x86_64-pc-windows-msvc", "--features", "tauri/custom-protocol"],
+      { cwd: path.join(source, "src-tauri"), windowsHide: true, timeout: 120000, maxBuffer: 32 * 1024 * 1024 });
+    const native = resolvedComponents(resolveCargoRuntime(JSON.parse(stdout)), "cargo");
     packages.push(...native);
     relationships.push(...native.map(({ SPDXID }) => relationship(SPDXID, "DEPENDS_ON", "Resolved Windows Rust dependency.")));
     const pins = windowsRuntimePins(await readFile(path.join(source, "src-tauri", "src", "lib.rs"), "utf8"));

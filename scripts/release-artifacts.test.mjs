@@ -7,7 +7,7 @@ import path from "node:path";
 import { inspectUpdaterManifest } from "./verify-updater-manifest.mjs";
 import { reconcileChecksums } from "./reconcile-artifact-checksums.mjs";
 import { inspectReleaseOrigin, REQUIRED_RELEASE_BUILDS } from "./verify-release-origin.mjs";
-import { parseCargoTree, verifyReleaseSbom, windowsRuntimePins, writeReleaseSbom } from "./release-sbom.mjs";
+import { resolveCargoRuntime, verifyReleaseSbom, windowsRuntimePins, writeReleaseSbom } from "./release-sbom.mjs";
 
 const run = promisify(execFile);
 const script = path.resolve("scripts/write-artifact-checksums.mjs");
@@ -156,7 +156,19 @@ test("release inventory reads the production setup pins and Windows dependency g
     assert.match(pin.digest, /^[a-f0-9]{64}$/);
     assert.ok(decodeURIComponent(pin.url).includes(pin.version));
   }
-  assert.deepEqual(parseCargoTree("app v1.0.26 (D:/repo/src-tauri)\nsha2 v0.10.9\nserde v1.0.0 (*)"), [
+  const source = "registry+https://github.com/rust-lang/crates.io-index";
+  const cargoPackage = (name, version) => ({ id: name, name, version, source });
+  const dep = (pkg, kind = null) => ({ pkg, dep_kinds: [{ kind }] });
+  assert.deepEqual(resolveCargoRuntime({
+    version: 1,
+    packages: [cargoPackage("app", "1.0.26"), cargoPackage("sha2", "0.10.9"), cargoPackage("serde", "1.0.0"),
+      cargoPackage("builder", "2.0.0"), cargoPackage("test-only", "3.0.0")],
+    resolve: { root: "app", nodes: [
+      { id: "app", deps: [dep("sha2"), dep("builder", "build"), dep("test-only", "dev")] },
+      { id: "sha2", deps: [dep("serde")] },
+      { id: "serde", deps: [] },
+    ] },
+  }), [
     { name: "sha2", version: "0.10.9" }, { name: "serde", version: "1.0.0" },
   ]);
 });
