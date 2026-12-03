@@ -920,6 +920,7 @@ jobs:
           YOMIKURA_TEST_BROWSER: ${{ matrix.engine }}
           YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && format('{0}/mihon-backup', runner.temp) || '' }}
           YOMIKURA_LIBRARY_JOURNEY: ${{ inputs.library_journey || 'off' }}
+          YOMIKURA_WEB_REPORT: .cache/candidate-web/web-verification.json
         run: node website/scripts/live-web-guide.mjs
       - name: Preserve the matching web candidate and setup evidence
         if: always()
@@ -931,6 +932,7 @@ jobs:
             .cache/candidate-web/*.sha256
             .cache/candidate-web/*.spdx.json
             .cache/candidate-web/build.json
+            .cache/candidate-web/web-verification.json
             .cache/web-guide-live/**/*.json
             .cache/web-guide-live/**/*.jpg
             .cache/web-guide-live/**/failure.txt
@@ -981,11 +983,9 @@ jobs:
           [[ "$ARTIFACT_RUN" =~ ^[0-9]+$ ]]
           commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN" --jq .head_sha)
           version=$(node -p 'require("./package.json").version')
-          mapfile -t web_reports < <(find release-rehearsal/web/web-guide-live -name result.json -type f)
-          test "${#web_reports[@]}" -eq 1
           node scripts/verify-release-packages.mjs "$version" "$commit" \
             "release-rehearsal/windows/Yomikura_${version}_x64-setup.exe" release-rehearsal/windows/result.json \
-            "release-rehearsal/web/candidate-web/Yomikura-web-$version.zip" "${web_reports[0]}"
+            "release-rehearsal/web/candidate-web/Yomikura-web-$version.zip" release-rehearsal/web/candidate-web/web-verification.json
           node --test scripts/release-artifacts.test.mjs
 
   hosted-web:

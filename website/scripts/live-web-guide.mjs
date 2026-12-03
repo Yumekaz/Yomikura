@@ -34,6 +34,12 @@ for (const runtime of runtimes) {
   if (mihon) await verifyRuntime(runtime, mihon);
 }
 
+async function writePassReport(root, report) {
+  const contents = JSON.stringify(report, null, 2);
+  await writeFile(path.join(root, "result.json"), contents);
+  if (candidate && process.env.YOMIKURA_WEB_REPORT) await writeFile(process.env.YOMIKURA_WEB_REPORT, contents);
+}
+
 async function verifyRuntime(runtime, migration) {
 const { version, sha256 } = runtime;
 const cache = process.env.SUWAYOMI_CACHE || path.join(checkoutRoot, ".cache/site-server-deps"); await mkdir(cache, { recursive: true });
@@ -131,7 +137,7 @@ try {
     const compactNavigation = await verifyCompactNavigation(fixture);
     const preservingResets = (await verifyPreservingResets(fixture)).evidence;
     const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, compactNavigation, preservingResets, result: "PASS" };
-    await writeFile(path.join(root, "result.json"), JSON.stringify(report, null, 2));
+    await writePassReport(root, report);
     console.log(JSON.stringify(report));
     return;
   }
@@ -327,9 +333,7 @@ try {
   await expect.poll(async () => { const response = await fetch(origin + "/api/v1/manga/1/chapters"); return (await response.json())[0]?.lastPageRead; }).toBe(1);
   const report = { result: "PASS", commit: build.commit ?? build.reader?.commit, webZipSha256: build.sha256,
     runtime: `Suwayomi v${version} / Java 21`, customWebUI: "PASS: unpacked ordinary web build served at root", guideConnectionForm: "PASS", sourceDiscovery: "PASS: built-in Local, original-art pages only", categoryAwareLibraryAdd: "PASS", reading: "PASS: decoded original-art pages", progress: "PASS: acknowledged middle-page position, reload, graceful server restart and fresh-browser resume at page3; intentional backward reading saved at page2", firstInstallUpdateNotice: "PASS: no waiting-update notice in a fresh browser", normalDeepLinkRefresh: "PASS: /setup, /reader/1 and /library", boundaries: ["isolated empty backend", "no user library modified", "third-party extensions and interactive OS bundle launcher not exercised"] };
-  const contents = JSON.stringify(report, null, 2);
-  await writeFile(path.join(root, "result.json"), contents);
-  if (candidate && process.env.YOMIKURA_WEB_REPORT) await writeFile(process.env.YOMIKURA_WEB_REPORT, contents);
+  await writePassReport(root, report);
   console.log(`Verified the downloadable web build on real pinned Suwayomi v${version} CUSTOM WebUI: guide connect, Local discovery, library add, decoded pages, middle-page resume across a graceful server restart, fresh-browser service-worker installation and deep-link refresh.`);
 } catch (error) {
   if (page && !page.isClosed()) { await page.screenshot({ path: path.join(root, "failed-page.jpg"), fullPage: true, type: "jpeg", quality: 85 }).catch(() => {}); await writeFile(path.join(root, "failed-dom.txt"), await page.locator("body").innerText().catch(() => "Unavailable")); }
