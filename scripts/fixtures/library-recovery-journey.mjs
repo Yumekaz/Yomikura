@@ -217,6 +217,18 @@ export async function verifyDeviceSaveAfterRestart({ page, backend, appOrigin, c
   const record = await savedChapter(page, { id: chapter.id, backend });
   assert.equal(record.lastPageRead, 1);
   const [first, second] = await Promise.all(['paper-garden-page.webp', 'moonlit-courier-page.webp'].map(async (image) => sha256(await readFile(path.join(source, 'public/demo', image)))));
+  if (record.hashes.some((hash) => !hash)) {
+    const cacheEvidence = await page.evaluate(async (urls) => {
+      const cache = await caches.open('yomikura-page-cache');
+      const keys = await cache.keys();
+      const pages = await Promise.all(urls.map(async (url) => {
+        const response = await cache.match(url, { ignoreVary: true });
+        return { keyPresent: keys.some((request) => request.url === url), foundIgnoringVary: !!response, vary: response?.headers.get('vary') };
+      }));
+      return { storedKeys: keys.length, pages };
+    }, record.cachedUrls);
+    console.log('Device page cache evidence ' + JSON.stringify(cacheEvidence));
+  }
   assert.deepEqual(record.hashes, [first, second, first]);
   assert.equal((await fixtureChapter(backend, chapter.id)).isDownloaded, false, 'Saving on a device must not mark the server copy downloaded');
   await closeClient();
