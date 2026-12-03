@@ -24,6 +24,7 @@ interface DownloadState {
   storageUsage: number; storageQuota: number; recoveryError: string;
   loadCachedChapters: () => Promise<void>; restoreDownloadJobs: () => Promise<void>;
   downloadChapter: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
+  saveChapterToDevice: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
   repairChapter: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
   retryDownload: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
   cancelDownload: (chapterId: number, backend?: ProgressBackend) => void;
@@ -43,6 +44,11 @@ const backendScope = (target: ProgressBackend) => JSON.stringify([target.key, ta
 const currentKey = () => { try { return backendScope(targetFor()); } catch { return ""; } };
 const jobKey = (target: ProgressBackend, id: number) => JSON.stringify([backendScope(target), id]);
 let nativeCore: Promise<typeof import("@tauri-apps/api/core")> | undefined;
+
+export function canSaveBrowserChapters() {
+  return globalThis.isSecureContext === true && !!globalThis.crypto?.subtle &&
+    typeof caches !== "undefined" && typeof indexedDB !== "undefined";
+}
 
 async function fetchCachedPage(url: string, entry: Entry): Promise<Response> {
   if (entry.controller.signal.aborted) throw new DOMException("Download cancelled", "AbortError");
@@ -277,15 +283,16 @@ export function createDownloadStore() {
       void stopping.catch(() => { entry.stopping = undefined; entry.reason = undefined; update(entry, { status: "error", error: "Download stopped, but its saved queue state could not be updated. Check storage and retry." }); });
       return stopping;
     };
-    const enqueue = async (id: number, title?: string, provided?: ProgressBackend, restoredJob?: DownloadJob, expectedLifecycle?: number, repair = false) => {
+    const enqueueDeviceCopy = async (id: number, title?: string, provided?: ProgressBackend, restoredJob?: DownloadJob, expectedLifecycle?: number, repair = false) => {
       if (!Number.isSafeInteger(id) || id < 0) throw new Error("Choose a valid chapter to download.");
       const backend = targetFor(provided); const native = isTauri();
       const key = jobKey(backend, id); const existing = entries.get(key);
       repair ||= !!(existing?.progress.repair || restoredJob?.repair);
-      if (repair && !backend.isDemo && !backend.libraryId) throw new Error("Reconnect to your library before repairing this download.");
-      if (!repair && !native && !backend.isDemo) {
-        await createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, "live").EnqueueChapterDownload({ input: { id } }); return;
+      if (!native && !backend.isDemo) {
+        if (!canSaveBrowserChapters()) throw new Error("Open Yomikura over HTTPS or localhost in a browser that supports offline storage.");
+        if (!backend.libraryId) throw new Error("Reconnect to verify this library before saving pages on this device.");
       }
+      if (repair && !backend.isDemo && !backend.libraryId) throw new Error("Reconnect to your library before repairing this download.");
       let attempts = restoredJob?.attempts ?? 0, chapterName = restoredJob?.chapterName;
       if (existing) {
         if (existing.stopping) await existing.stopping;
@@ -336,7 +343,7 @@ export function createDownloadStore() {
         const restore = (async () => {
           try {
             for (const job of await getDownloadJobs(backend.serverBaseUrl, backend.isDemo, backend.libraryId ?? "")) {
-              if (!isTauri() && !backend.isDemo && !job.repair) continue;
+              if (!isTauri() && !backend.isDemo && (!canSaveBrowserChapters() || !backend.libraryId)) continue;
               if (currentKey() !== scope || lifecycle !== lifecycleRevision) return;
               if (entries.has(jobKey(backend, job.chapterId))) {
                 const existing = entries.get(jobKey(backend, job.chapterId))!;
@@ -347,16 +354,22 @@ export function createDownloadStore() {
                 let settle!: () => void; const done = new Promise<void>((resolve) => { settle = resolve; }); settle();
                 entries.set(jobKey(backend, job.chapterId), { key: jobKey(backend, job.chapterId), storageKey: job.jobKey, token: job.attempt ?? "restored-error", backend, chapterId: job.chapterId, mangaTitle: job.mangaTitle, native: isTauri(), controller: new AbortController(),
                   progress: { progress: job.progress, total: job.total, attempts: job.attempts, mangaTitle: job.mangaTitle, chapterName: job.chapterName, repair: job.repair, status: "error", error: job.error || "Download was interrupted." }, running: false, persist: Promise.resolve(), done, settle }); publish();
-              } else await enqueue(job.chapterId, job.mangaTitle, backend, job, lifecycle);
+              } else await enqueueDeviceCopy(job.chapterId, job.mangaTitle, backend, job, lifecycle);
             }
             if (currentKey() === scope && lifecycle === lifecycleRevision && !paused) { restored.add(scope); set({ recoveryError: "" }); }
           } catch { if (currentKey() === scope && lifecycle === lifecycleRevision) set({ recoveryError: "Saved download jobs could not be restored. Check device storage and retry." }); }
         })();
         restoring.set(scope, restore); try { await restore; } finally { if (restoring.get(scope) === restore) restoring.delete(scope); }
       },
-      downloadChapter: (id, title, backend) => enqueue(id, title, backend),
-      repairChapter: (id, title, backend) => enqueue(id, title, backend, undefined, undefined, true),
-      retryDownload: (id, title, backend) => enqueue(id, title, backend),
+      downloadChapter: async (id, title, provided) => {
+        const backend = targetFor(provided);
+        if (isTauri() || backend.isDemo) return enqueueDeviceCopy(id, title, backend);
+        if (!Number.isSafeInteger(id) || id < 0) throw new Error("Choose a valid chapter to download.");
+        await createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, "live").EnqueueChapterDownload({ input: { id } });
+      },
+      saveChapterToDevice: (id, title, backend) => enqueueDeviceCopy(id, title, backend),
+      repairChapter: (id, title, backend) => enqueueDeviceCopy(id, title, backend, undefined, undefined, true),
+      retryDownload: (id, title, backend) => enqueueDeviceCopy(id, title, backend),
       cancelDownload: (id, provided) => { const backend = targetFor(provided); const entry = entries.get(jobKey(backend, id)); if (entry) void stop(entry, "cancel").catch(() => undefined); else void deleteDownloadJob(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "").catch(() => undefined); },
       cancelAllDownloads: (provided) => { void stopBackend(targetFor(provided)).catch(() => undefined); },
       pauseForShutdown: () => { void pause(); },

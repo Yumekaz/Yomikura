@@ -34,6 +34,7 @@ const limits = {
   remoteRelinkBytes: 7 * 1024,
   supportReportBytes: 5 * 1024,
   notesToolsBytes: 8 * 1024,
+  migrationToolsBytes: 23 * 1024,
   extensionRoutesBytes: 33 * 1024,
   readerChapterActionsBytes: 4 * 1024,
   largestJavaScriptBytes: 350 * 1024,
@@ -69,6 +70,7 @@ try {
   const remoteRelinkBytes = javascript.filter(({ file }) => /^RemoteLibraryRelink-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const supportReportBytes = javascript.filter(({ file }) => /^SupportReport-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const notesToolsBytes = javascript.filter(({ file }) => /^(NotesEditor|bookNoteSync)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const migrationToolsBytes = javascript.filter(({ file }) => /^(BatchMigrationPanel|SourceMigrationDialog)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const extensionRoutesBytes = javascript.filter(({ file }) => /^(ExtensionsPage|ReposPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerChapterActionsBytes = javascript.filter(({ file }) => /^ReaderChapterActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerPageBytes = javascript.filter(({ file }) => /^ReaderPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
@@ -78,7 +80,7 @@ try {
   const startupAttemptsBytes = javascript.filter(({ file }) => /^StartupAttempts-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const portableStorageBytes = javascript.filter(({ file }) => /^PortableStoragePanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const conditionalProgressBytes = javascript.filter(({ file }) => /^progressGuard-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes;
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -94,6 +96,7 @@ try {
   if (remoteRelinkBytes > limits.remoteRelinkBytes) failures.push(`Remote library address tools are ${remoteRelinkBytes} bytes`);
   if (supportReportBytes > limits.supportReportBytes) failures.push(`Support report tools are ${supportReportBytes} bytes`);
   if (notesToolsBytes > limits.notesToolsBytes) failures.push(`Book note tools are ${notesToolsBytes} bytes`);
+  if (migrationToolsBytes > limits.migrationToolsBytes) failures.push(`Source migration tools are ${migrationToolsBytes} bytes`);
   if (extensionRoutesBytes > limits.extensionRoutesBytes) failures.push(`Extensions and Stores routes are ${extensionRoutesBytes} bytes`);
   if (readerChapterActionsBytes > limits.readerChapterActionsBytes) failures.push(`Reader chapter actions are ${readerChapterActionsBytes} bytes`);
   if (readerPageBytes > limits.readerPageBytes) failures.push(`Reader route is ${readerPageBytes} bytes`);
@@ -118,6 +121,7 @@ try {
   console.log(`Remote library address tools: ${remoteRelinkBytes} bytes (loaded in Connection settings)`);
   console.log(`Support report tools: ${supportReportBytes} bytes (loaded with diagnostics)`);
   console.log(`Book note tools: ${notesToolsBytes} bytes (loaded with notes and migration review)`);
+  console.log(`Source migration tools: ${migrationToolsBytes} bytes (loaded on demand)`);
   console.log(`Extensions and Stores routes: ${extensionRoutesBytes} bytes (loaded on demand)`);
   console.log(`Reader chapter actions: ${readerChapterActionsBytes} bytes (loaded with reader controls)`);
   console.log(`Reader route: ${readerPageBytes} bytes (separate allowance for the lazy route)`);

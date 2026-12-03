@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bookmark, Check, Download, HardDriveDownload, Loader2, Search, X } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useDownloadStore } from "../../stores/useDownloadStore";
+import { canSaveBrowserChapters, useDownloadStore } from "../../stores/useDownloadStore";
 import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { formatChapterDate } from "./chapterDate";
@@ -44,12 +44,13 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
   const queryClient = useQueryClient();
   const { serverBaseUrl, mockMode, chapterPolicies, setChapterPolicy, experience, updateExperience } = useSettingsStore();
   const keepsLocalCopy = isTauri() || mockMode;
-  const { activeDownloads, cachedChapterIds, downloadChapter, retryDownload, cancelDownload, deleteChapter } = useDownloadStore();
+  const { activeDownloads, cachedChapterIds, downloadChapter, saveChapterToDevice, retryDownload, cancelDownload, deleteChapter } = useDownloadStore();
   const [query, setQuery] = useState("");
   const [selecting, setSelecting] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const backend = useProgressBackend();
+  const browserDeviceCopies = !keepsLocalCopy && !!backend?.libraryId && canSaveBrowserChapters();
   const policy = normalizeChapterPolicy(backend && mangaId !== undefined ? chapterPolicies[mangaReaderSettingsKey(backend, mangaId)] : undefined);
   if (experience.downloadedOnly) policy.filter = "downloaded";
   const { filter, scanlator } = policy;
@@ -112,23 +113,24 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
     }
   };
 
-  const downloadSelected = async () => {
-    if (bulkBusy || !visibleSelection.length) return;
+  const queueChapters = async (ids: readonly number[], onDevice: boolean, bulk = false) => {
+    if (bulkBusy || !ids.length) return;
     if (offline && !mockMode) { notify("Reconnect before downloading new chapters. Your saved chapters are ready to read.", "info"); return; }
-    setBulkBusy(true);
+    if (bulk) setBulkBusy(true);
     const queued: number[] = [];
     try {
       const target = progressBackend(serverBaseUrl, mockMode);
-      for (const id of visibleSelection) {
-        await downloadChapter(id, mangaTitle, target);
+      const enqueue = onDevice && browserDeviceCopies ? saveChapterToDevice : downloadChapter;
+      for (const id of ids) {
+        await enqueue(id, mangaTitle, target);
         queued.push(id);
       }
-      notify(`${queued.length} chapters added to the persistent download queue.`, "success");
+      if (bulk || !onDevice) notify(`${queued.length} ${queued.length === 1 ? "chapter" : "chapters"} added to the ${onDevice ? "device queue" : "Suwayomi download queue"}.`, "success");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Chapter download could not be started.", "error");
     } finally {
-      clearApplied(queued);
-      setBulkBusy(false);
+      if (!onDevice && queued.length) void queryClient.invalidateQueries({ queryKey: ["downloads"] });
+      if (bulk) { clearApplied(queued); setBulkBusy(false); }
     }
   };
 
@@ -154,7 +156,9 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
           <button type="button" disabled={bulkBusy || !visibleSelection.length} className="yomi-button yomi-button-secondary" onClick={() => void updateSelected({ isRead: true })}>Mark read</button>
           <button type="button" disabled={bulkBusy || !visibleSelection.length} className="yomi-button yomi-button-secondary" onClick={() => void updateSelected({ isRead: false, lastPageRead: 0 })}>Mark unread</button>
           <button type="button" disabled={bulkBusy || !visibleSelection.length} className="yomi-button yomi-button-secondary" onClick={() => void updateSelected({ isBookmarked: true })}><Bookmark />Bookmark</button>
-          <button type="button" disabled={bulkBusy || !visibleSelection.length} className="yomi-button yomi-button-primary" onClick={() => void downloadSelected()}><Download />Download</button>
+          <button type="button" disabled={bulkBusy || !visibleSelection.length} className="yomi-button yomi-button-primary" onClick={() => void queueChapters(visibleSelection, keepsLocalCopy, true)}><Download />{browserDeviceCopies ? "Download on server" : "Download"}</button>
+          {browserDeviceCopies && <button type="button" disabled={bulkBusy || !visibleSelection.some((id) => !cachedChapterIds.has(id))}
+            className="yomi-button yomi-button-secondary" onClick={() => void queueChapters(visibleSelection.filter((id) => !cachedChapterIds.has(id)), true, true)}><HardDriveDownload />Save on this device</button>}
         </div>}
       </div>
 
@@ -174,8 +178,13 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
                 {chapter.isDownloaded && <span className="grid h-8 w-8 place-items-center rounded-full bg-white/5 text-slate-400" title="Downloaded on server"><Download className="h-4 w-4" /></span>}
                 {isCached ? <button onClick={async () => { if (await confirm({ title: "Remove offline chapter?", detail: `Delete the saved pages for “${chapter.name}” from this device?`, confirmLabel: "Remove download", danger: true })) await deleteChapter(chapterId, backend ?? undefined); }} className="yomi-icon-button" title="Saved on this device" aria-label={`Remove offline download of ${chapter.name}`}><HardDriveDownload /></button>
                   : download?.status === "downloading" || download?.status === "queued" ? <button onClick={() => cancelDownload(chapterId, backend ?? undefined)} className="yomi-icon-button" aria-label={`Cancel download of ${chapter.name}`}>{download.status === "downloading" ? <Loader2 className="animate-spin" /> : <X />}</button>
-                  : download?.status === "error" ? <button onClick={() => offline && !mockMode ? notify("Reconnect to retry this download.", "info") : void retryDownload(chapterId, mangaTitle, backend ?? undefined)} className="yomi-icon-button danger" aria-label={`Retry download of ${chapter.name}`}><Download /></button>
-                  : <button onClick={async () => { if (offline && !mockMode) { notify("This chapter needs a connection before it can be downloaded. Your saved chapters are still available.", "info"); return; } try { await downloadChapter(chapterId, mangaTitle, backend ?? undefined); if (!keepsLocalCopy) { notify("Chapter added to Suwayomi's download queue.", "success"); queryClient.invalidateQueries({ queryKey: ["downloads"] }); } } catch (error) { notify(error instanceof Error ? error.message : "Download could not be started.", "error"); } }} className="yomi-icon-button" aria-label={keepsLocalCopy ? `Save ${chapter.name} for offline reading` : `Download ${chapter.name} through Suwayomi`}><Download /></button>}
+                  : download?.status === "error" ? <button onClick={() => offline && !mockMode ? notify("Reconnect to retry this download.", "info") : void retryDownload(chapterId, mangaTitle, backend ?? undefined).catch((error) => notify(error.message, "error"))} className="yomi-icon-button danger" aria-label={`Retry download of ${chapter.name}`}><Download /></button>
+                  : (keepsLocalCopy || browserDeviceCopies) && <button type="button" onClick={() => void queueChapters([chapterId], true)}
+                    className="yomi-icon-button" title="Save on this device" aria-label={keepsLocalCopy ? `Save ${chapter.name} for offline reading` : `Save ${chapter.name} on this device`}>
+                    {browserDeviceCopies ? <HardDriveDownload /> : <Download />}
+                  </button>}
+                {!keepsLocalCopy && !chapter.isDownloaded && <button type="button" onClick={() => void queueChapters([chapterId], false)}
+                  className="yomi-icon-button" title="Download on server" aria-label={`Download ${chapter.name} through Suwayomi`}><Download /></button>}
               </div>}
             </ChapterRowFrame>
           );

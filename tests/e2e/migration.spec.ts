@@ -6,6 +6,29 @@ const backend = "http://127.0.0.1:45677";
 const chapter = (id: number, mangaId: number, number: number, state = {}) => ({ id, mangaId, name: number === 1 ? "Chapter One" : "Chapter Two", chapterNumber: number, sourceOrder: number, pageCount: 10,
   isRead: false, isBookmarked: false, lastPageRead: 0, isDownloaded: false, uploadDate: "2026-10-23T10:00:00Z", scanlator: "Fixture", ...state });
 
+test("duplicate scans reach titles beyond the first thousand library entries", async ({ page }) => {
+  await fixture(page);
+  const items = Array.from({ length: 1002 }, (_, index) => ({
+    id: index + 1, title: index < 1000 ? `Ordinary fixture ${index + 1}` : "Late duplicate",
+    thumbnailUrl: null, sourceId: String(index % 2), categories: { nodes: [] },
+  }));
+  const pages = new Set<number>();
+  await page.route(backend + "/api/graphql", async (route) => {
+    const { operationName, variables } = route.request().postDataJSON();
+    if (operationName !== "GetLibrary") return route.fallback();
+    const start = Number(variables.after ?? 0);
+    const end = Math.min(start + variables.first, items.length);
+    pages.add(start);
+    await route.fulfill({ json: { data: { mangas: {
+      totalCount: items.length, nodes: items.slice(start, end),
+      pageInfo: { hasNextPage: end < items.length, endCursor: String(end) },
+    } } } });
+  });
+  await page.goto("/settings/advanced");
+  await expect(page.getByRole("heading", { name: "Title: “Late duplicate”", exact: true })).toBeVisible();
+  expect([...pages]).toEqual([0, 250, 500, 750, 1000]);
+});
+
 async function fixture(page: Page, options: { empty?: boolean; ambiguous?: boolean; changedPages?: boolean; fail?: boolean; duplicates?: boolean; notes?: boolean } = {}) {
   const titles = new Map([
     [1, { id: 1, title: "Migration fixture", inLibrary: true, sourceId: "fixture-source", categories: [5], chapters: [chapter(101, 1, 1, { isRead: true }), chapter(102, 1, 2, { isBookmarked: true, lastPageRead: 3 })] }],

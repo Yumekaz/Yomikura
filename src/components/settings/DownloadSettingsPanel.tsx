@@ -8,6 +8,7 @@ import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import type { DownloadExperience } from "../../stores/downloadExperience";
 import { isUnmetered } from "../../api/suwayomi/networkPolicy";
 import { useConnectionInformation } from "../../hooks/useConnectionInformation";
+import { canSaveBrowserChapters } from "../../stores/useDownloadStore";
 import { ThemedSelect } from "../ui/ThemedSelect";
 import { CleanupSettingsPanel } from "./CleanupSettingsPanel";
 
@@ -15,12 +16,12 @@ type LibraryDownloadPatch = Pick<PartialSettingsTypeInput, "downloadAsCbz" | "ma
 const stillSelected = (backend: ProgressBackend) => { try { const state = useSettingsStore.getState(); return progressBackend(state.serverBaseUrl, state.mockMode).key === backend.key; } catch { return false; } };
 export function DownloadSettingsPanel() {
   const store = useSettingsStore(); const preferences = store.experience.downloads;
-  const deviceCopies = isTauri() || store.mockMode;
+  const deviceCopies = isTauri() || store.mockMode || canSaveBrowserChapters();
   const network = useConnectionInformation();
   const patch = (value: Partial<DownloadExperience>) => store.updateExperience((current) => ({ downloads: { ...current.downloads, ...value } }));
   return <div className="space-y-6">
     <section className="yomi-reader-preferences" aria-labelledby="download-data-title"><h2 id="download-data-title">Downloads and data use</h2><p>Keep chapters close, with control over background loading.</p>
-      <label className="yomi-preference-toggle"><span><strong>Save device copies on unmetered connections only</strong><small>{deviceCopies ? "Wait before starting or fetching more pages. An in-flight page may finish." : "Device copies are available in the desktop app. Browser downloads are saved by your library."}</small></span><input id="storage-unmetered-device" type="checkbox" aria-label="Save device copies on unmetered connections only" disabled={!deviceCopies} checked={preferences.unmeteredOnly} onChange={(event) => patch({ unmeteredOnly: event.target.checked })} /></label>
+      <label className="yomi-preference-toggle"><span><strong>Save device copies on unmetered connections only</strong><small>{deviceCopies ? "Wait before starting or fetching more pages. An in-flight page may finish." : "Open Yomikura over HTTPS or localhost to save device copies in a supported browser."}</small></span><input id="storage-unmetered-device" type="checkbox" aria-label="Save device copies on unmetered connections only" disabled={!deviceCopies} checked={preferences.unmeteredOnly} onChange={(event) => patch({ unmeteredOnly: event.target.checked })} /></label>
       <label className="yomi-preference-toggle"><span><strong>Load ahead on unmetered connections only</strong><small>On other connections, vertical reading loads only the pages in view.</small></span><input type="checkbox" aria-label="Load ahead on unmetered connections only" checked={preferences.preloadUnmeteredOnly} onChange={(event) => patch({ preloadUnmeteredOnly: event.target.checked })} /></label>
       <label className="yomi-preference-toggle"><span><strong>Optimize tall images in device downloads</strong><small>Save lossless tiles for vertical reading, alongside the original image. Uses extra device space. Animations stay intact.</small></span><input id="storage-tall-images" type="checkbox" aria-label="Optimize tall images in device downloads" disabled={!deviceCopies} checked={preferences.splitTallImages} onChange={(event) => patch({ splitTallImages: event.target.checked })} /></label>
       <div className="yomi-preference-grid"><label className="yomi-preference-choice">Connection cost<ThemedSelect aria-label="Connection cost" value={preferences.connectionCost} onValueChange={(value) => patch({ connectionCost: value as DownloadExperience["connectionCost"] })}><option value="automatic">Detect automatically</option><option value="metered">Treat as metered</option><option value="unmetered">Treat as unmetered</option></ThemedSelect></label><label className="yomi-preference-choice">Pages to load ahead<ThemedSelect id="storage-preload-pages" aria-label="Pages to load ahead" value={preferences.preloadPages} onValueChange={(value) => patch({ preloadPages: Number(value) })}>{Array.from({ length: 11 }, (_, index) => index).map((count) => <option key={count} value={count}>{count === 0 ? "None" : count}</option>)}</ThemedSelect></label></div>
