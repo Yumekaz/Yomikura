@@ -1,5 +1,6 @@
-import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
-import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backendIdentity";
+import { isTauri } from "../../stores/useSettingsStore";
+import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
+import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
 import { getOwnedCachedPage } from "../../api/suwayomi/offlineCache";
 import { validatePageBlob } from "../../api/suwayomi/validatePageBlob";
 import { protectedImage } from "../../api/suwayomi/desktopAuth";
@@ -12,8 +13,7 @@ export function safeExportName(value: string, maxBytes = 100) {
 }
 export function assertExportBackend(backend: ProgressBackend, signal: AbortSignal) {
   if (signal.aborted) throw new DOMException("Export cancelled", "AbortError");
-  const settings = useSettingsStore.getState();
-  if (progressBackend(settings.serverBaseUrl, settings.mockMode).key !== backend.key) throw new Error("Your selected library changed. Open the export again.");
+  if (!isSelectedLibrary(backend)) throw new Error("Your selected library changed. Open page actions again.");
 }
 export async function readExportPage(source: string, backend: ProgressBackend, signal: AbortSignal): Promise<Blob> {
   assertExportBackend(backend, signal);

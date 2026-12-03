@@ -36,18 +36,25 @@ export function useLibraryUpdate() {
       if (!result.updateLibrary?.updateStatus?.jobsInfo) throw new Error("The library did not confirm the update request.");
       return result;
     },
-    onSuccess: (_result, { backend }) => { void queryClient.invalidateQueries({ queryKey: ["library-update-status", backend.key] }); },
+    onSuccess: (_result, { backend }) => {
+      void queryClient.invalidateQueries({ queryKey: ["library-update-status", backend.key] });
+      void queryClient.invalidateQueries({ queryKey: ["library-update-results", backend.key] });
+    },
   });
   const stop = useMutation({ mutationFn: async (backend: ProgressBackend) => {
     if (!isSelectedLibrary(backend)) throw new Error("The selected library changed. Open its update screen again.");
     const id = crypto.randomUUID(), result = await createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live").StopLibraryUpdate({ input: { clientMutationId: id } }, undefined, AbortSignal.timeout(15000));
     if (result.updateStop?.clientMutationId !== id) throw new Error("The library did not confirm the stop request.");
-  }, onSuccess: (_result, backend) => { void queryClient.invalidateQueries({ queryKey: ["library-update-status", backend.key] }); } });
+  }, onSuccess: (_result, backend) => {
+    void queryClient.invalidateQueries({ queryKey: ["library-update-status", backend.key] });
+    void queryClient.invalidateQueries({ queryKey: ["library-update-results", backend.key] });
+  } });
 
   useEffect(() => {
     if (wasRunningRef.current.key === backend?.key && wasRunningRef.current.running && !isRunning && statusData?.libraryUpdateStatus) {
       queryClient.invalidateQueries({ queryKey: ["library"] });
       queryClient.invalidateQueries({ queryKey: ["updates"] });
+      queryClient.invalidateQueries({ queryKey: ["library-update-results", backend.key] });
       queryClient.invalidateQueries({ queryKey: ["library-insights", backend?.key] });
       queryClient.invalidateQueries({ queryKey: ["release-sample", backend?.key] });
       queryClient.invalidateQueries({ queryKey: ["release-estimates", backend?.key] });

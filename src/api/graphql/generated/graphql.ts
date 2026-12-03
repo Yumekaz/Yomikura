@@ -323,6 +323,14 @@ export type MangaFilterInput = {
   url?: StringFilterInput | null | undefined;
 };
 
+export enum MangaJobStatus {
+  Complete = 'COMPLETE',
+  Failed = 'FAILED',
+  Pending = 'PENDING',
+  Running = 'RUNNING',
+  Skipped = 'SKIPPED'
+}
+
 export enum MangaStatus {
   Cancelled = 'CANCELLED',
   Completed = 'COMPLETED',
@@ -1069,6 +1077,11 @@ export type GetLibraryUpdateStatusQueryVariables = Exact<{ [key: string]: never;
 
 
 export type GetLibraryUpdateStatusQuery = { libraryUpdateStatus: { jobsInfo: { isRunning: boolean, finishedJobs: number, totalJobs: number, skippedMangasCount: number } } };
+
+export type GetLibraryUpdateResultsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type GetLibraryUpdateResultsQuery = { libraryUpdateStatus: { jobsInfo: { isRunning: boolean }, mangaUpdates: Array<{ status: MangaJobStatus, manga: { id: number, title: string } }> } };
 
 export type GetMangaDetailsQueryVariables = Exact<{
   id: number;
@@ -2116,6 +2129,22 @@ export const GetLibraryUpdateStatusDocument = gql`
   }
 }
     `;
+export const GetLibraryUpdateResultsDocument = gql`
+    query GetLibraryUpdateResults {
+  libraryUpdateStatus {
+    jobsInfo {
+      isRunning
+    }
+    mangaUpdates {
+      status
+      manga {
+        id
+        title
+      }
+    }
+  }
+}
+    `;
 export const GetMangaDetailsDocument = gql`
     query GetMangaDetails($id: Int!) {
   manga(id: $id) {
@@ -2837,6 +2866,9 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     GetLibraryUpdateStatus(variables?: GetLibraryUpdateStatusQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetLibraryUpdateStatusQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetLibraryUpdateStatusQuery>({ document: GetLibraryUpdateStatusDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetLibraryUpdateStatus', 'query', variables);
+    },
+    GetLibraryUpdateResults(variables?: GetLibraryUpdateResultsQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetLibraryUpdateResultsQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<GetLibraryUpdateResultsQuery>({ document: GetLibraryUpdateResultsDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetLibraryUpdateResults', 'query', variables);
     },
     GetMangaDetails(variables: GetMangaDetailsQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetMangaDetailsQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetMangaDetailsQuery>({ document: GetMangaDetailsDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetMangaDetails', 'query', variables);

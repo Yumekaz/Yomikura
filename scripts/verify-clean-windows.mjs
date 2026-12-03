@@ -550,6 +550,19 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'updates-pins-page-tools') {
+    const { verifyUpdatesPinsPageTools } = await import('./fixtures/updates-pins-page-tools.mjs');
+    const exportDirectory = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'offline-page-exports-'));
+    const config = path.join(process.env.APPDATA, 'app.yomikura');
+    await mkdir(config, { recursive: true });
+    await writeFile(path.join(config, 'reader-export-directory.json'), JSON.stringify(exportDirectory));
+    report.updateAndPageTools = await verifyUpdatesPinsPageTools({
+      page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(),
+      desktop: true, jar, java: liveJava, evidenceDir: root, exportDirectory,
+    });
+    await closeWindow();
+    return;
+  }
   if (startupJourney) {
     await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });
     await closeWindow();

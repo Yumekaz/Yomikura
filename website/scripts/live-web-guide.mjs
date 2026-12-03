@@ -120,7 +120,7 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore", "library-search-reader"].includes(libraryJourney)) {
+  if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore", "library-search-reader", "updates-pins-page-tools"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {
       const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
@@ -157,6 +157,12 @@ try {
       result.notesExtensionsAndChannel = await verifyNotesExtensionsAndChannel({
         page, appOrigin: origin, backend: origin, desktop: false, jar,
         javaHome: process.env.JAVA_HOME, source: build.source, rootDir: root, evidenceDir: root,
+      });
+    } else if (libraryJourney === "updates-pins-page-tools") {
+      const { verifyUpdatesPinsPageTools } = await import("../../scripts/fixtures/updates-pins-page-tools.mjs");
+      result.updateAndPageTools = await verifyUpdatesPinsPageTools({
+        page, appOrigin: origin, backend: origin, rootDir: root, source: build.source,
+        desktop: false, jar, java, evidenceDir: root,
       });
     } else if (searchReaderJourney) {
       const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };

@@ -8,3 +8,13 @@ query GetLibraryUpdateStatus {
     }
   }
 }
+
+query GetLibraryUpdateResults {
+  libraryUpdateStatus {
+    jobsInfo { isRunning }
+    mangaUpdates {
+      status
+      manga { id title }
+    }
+  }
+}

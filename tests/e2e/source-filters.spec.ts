@@ -4,6 +4,9 @@ import { mockSdk } from "../../src/api/graphql/mockSdk";
 import AxeBuilder from "@axe-core/playwright";
 
 const backend = "http://127.0.0.1:45677";
+const secondBackend = "http://127.0.0.1:45678";
+const markerA = "11111111-1111-4111-8111-111111111111";
+const markerB = "22222222-2222-4222-8222-222222222222";
 function definitions(): any[] {
   return [
     { __typename: "HeaderFilter", name: "Catalog choices" },
@@ -24,17 +27,24 @@ function definitions(): any[] {
     ] },
   ];
 }
-async function fixture(page: Page, options: { none?: boolean; hold?: string; longCatalog?: boolean } = {}) {
+async function fixture(page: Page, options: { none?: boolean; hold?: string; longCatalog?: boolean; secondLibrary?: boolean } = {}) {
   const state = { definitions: options.none ? [] : definitions(), calls: [] as any[], held: false, release: undefined as (() => void) | undefined };
-  await page.addInitScript(({ backend }) => {
-    if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, connectionStatus: "connected" } }));
-  }, { backend });
+  await page.addInitScript(({ backend, secondBackend, secondLibrary }) => {
+    if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: {
+      serverBaseUrl: backend, mockMode: false, connectionStatus: "connected", ...(secondLibrary ? {
+        activeProfileId: "a", profiles: [{ id: "a", url: backend, name: "First library" }, { id: "b", url: secondBackend, name: "Second library" }],
+        savedSearches: [{ id: "old", name: "Earlier pin", sourceId: "100", query: "night", filters: "{}" }],
+      } : {}),
+    } }));
+  }, { backend, secondBackend, secondLibrary: options.secondLibrary });
   await page.route("**/api/graphql", async (route) => {
-    if (new URL(route.request().url()).origin !== backend) return route.abort("connectionrefused");
+    const origin = new URL(route.request().url()).origin;
+    if (origin !== backend && (!options.secondLibrary || origin !== secondBackend)) return route.abort("connectionrefused");
     const { query, variables = {}, operationName } = route.request().postDataJSON();
     const name = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1] || "ConnectionTest";
     let data: unknown;
-    if (name === "GetSources") data = { sources: { totalCount: 1, nodes: [{ id: "100", name: "Filter source", lang: "en", supportsLatest: true, isNsfw: false, isConfigurable: false, extension: { isInstalled: true, pkgName: "fixture" } }] } };
+    if (name === "YomikuraLibraryIdentity") data = { metas: { nodes: [{ key: "yomikura.library.identity.v1", value: origin === backend ? markerA : markerB }] } };
+    else if (name === "GetSources") data = { sources: { totalCount: 1, nodes: [{ id: "100", name: "Filter source", lang: "en", supportsLatest: true, isNsfw: false, isConfigurable: false, extension: { isInstalled: true, pkgName: "fixture" } }] } };
     else if (name === "GetSourceFilters") data = { source: { id: variables.id, name: "Filter source", filters: state.definitions } };
     else if (name === "FetchSourceManga") {
       const input = variables.input; state.calls.push(structuredClone(input));
@@ -142,6 +152,40 @@ test("pinned filter-only searches retain choices through catalog navigation and 
   await expect(page.getByRole("link", { name: "Result SEARCH all page 1", exact: true })).toBeVisible(); await page.reload();
   const restored = await openFilters(page); await expect(restored.getByRole("checkbox", { name: "Fantasy", exact: true })).toBeChecked();
   expect(last(state.calls).filters).toEqual(applied);
+});
+
+test("saved searches belong to one library and older searches need explicit assignment", async ({ page }) => {
+  await fixture(page, { secondLibrary: true });
+  const pin = async (name: string) => {
+    await page.goto("/browse/100?query=night");
+    await expect(page.getByRole("link", { name: "Result SEARCH night page 1", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Pin Search", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Save this search", exact: true });
+    await dialog.getByRole("textbox").fill(name);
+    await dialog.getByRole("button", { name: "Save search", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Pinned", exact: true })).toBeDisabled();
+    await page.getByRole("link", { name: "Back to sources", exact: true }).click();
+  };
+  const switchTo = async (name: string) => {
+    await page.getByRole("combobox", { name: "Server profile", exact: true }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  const pins = page.getByRole("region", { name: "Pinned searches", exact: true });
+  await pin("First library pin");
+  await expect(pins.getByRole("link", { name: /First library pin/ })).toBeVisible();
+  await expect(pins.getByRole("link", { name: /Earlier pin/ })).toHaveCount(0);
+  await switchTo("Second library");
+  await pin("Second library pin");
+  await expect(pins.getByRole("link", { name: /First library pin/ })).toHaveCount(0);
+  await page.getByText("Review older pinned searches", { exact: true }).click();
+  await page.getByRole("button", { name: "Assign Earlier pin to this library", exact: true }).click();
+  await expect(pins.getByRole("link", { name: /Earlier pin/ })).toBeVisible();
+  await page.reload();
+  await expect(pins.getByRole("link", { name: /Second library pin/ })).toBeVisible();
+  await expect(pins.getByRole("link", { name: /Earlier pin/ })).toBeVisible();
+  await switchTo("First library");
+  await expect(pins.getByRole("link", { name: /First library pin/ })).toBeVisible();
+  await expect(pins.getByRole("link", { name: /Earlier pin|Second library pin/ })).toHaveCount(0);
 });
 
 test("applying provided defaults is a search and clearing filters restores the ordinary catalog", async ({ page }) => {

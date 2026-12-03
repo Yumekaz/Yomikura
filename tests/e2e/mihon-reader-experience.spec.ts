@@ -115,6 +115,33 @@ test("cancelling a chapter export leaves no download and preserves the reader po
     expect(downloads).toBe(0); expect(state.chapter.isRead).toBe(false); expect(state.chapter.lastPageRead).toBe(0);
   } finally { release(); }
 });
+
+test("the original image can be shared where supported and closing it restores reader focus", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", { value: ({ files }: ShareData) => files?.length === 1 });
+    Object.defineProperty(navigator, "share", { value: async ({ files }: ShareData) => {
+      sessionStorage.setItem("shared-page", await files![0].text());
+    } });
+  });
+  const state = await fixture(page);
+  await page.goto("/reader/12");
+  await expect(images(page).getByRole("img", { name: "Page 1", exact: true })).toHaveCSS("opacity", "1");
+  const actions = page.getByRole("button", { name: "Page actions", exact: true });
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Open image", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Page 1 image", exact: true });
+  const image = dialog.getByRole("img", { name: "Original page 1", exact: true });
+  await expect(image).toHaveAttribute("src", /^blob:/);
+  const url = await image.getAttribute("src");
+  await dialog.getByRole("button", { name: "Share page", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("shared-page"))).toContain('fill="#264653"');
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(actions).toBeFocused();
+  expect(await page.evaluate(async (address) => fetch(address!).then(() => false, () => true), url)).toBe(true);
+  expect(state.chapter.isRead).toBe(false);
+  expect(state.chapter.lastPageRead).toBe(0);
+});
 test("paper background and persistent page numbers follow actual navigation", async ({ page }) => {
   await fixture(page, { reader: { background: "paper", showPageNumber: true, doubleTapZoom: false } }); await page.goto("/reader/12");
   await expect(images(page).getByRole("img", { name: "Page 1", exact: true })).toBeVisible();

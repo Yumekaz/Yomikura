@@ -1,5 +1,24 @@
 import { parseChapterTimestamp } from "../manga/chapterDate";
 export type UpdateDateMode = "discovered" | "published";
+export const updateGroups = ["Today", "Yesterday", "Last 7 days", "Older", "Unknown date"] as const;
+
+export function updateDayBoundaries(now: Date) {
+  const year = now.getFullYear(), month = now.getMonth(), date = now.getDate();
+  return {
+    today: new Date(year, month, date).getTime(),
+    yesterday: new Date(year, month, date - 1).getTime(),
+    week: new Date(year, month, date - 6).getTime(),
+    next: new Date(year, month, date + 1).getTime(),
+  };
+}
+
+export function updateGroup(time: number | null, days: ReturnType<typeof updateDayBoundaries>): typeof updateGroups[number] {
+  if (time === null || time <= 0 || !Number.isFinite(time)) return "Unknown date";
+  if (time >= days.today) return "Today";
+  if (time >= days.yesterday) return "Yesterday";
+  return time >= days.week ? "Last 7 days" : "Older";
+}
+
 export interface UpdateCursor { after: string | undefined; seen: string[] }
 export function nextUpdatePage(info: { hasNextPage: boolean; endCursor?: unknown }, current: UpdateCursor): UpdateCursor | undefined {
   if (!info.hasNextPage) return undefined;

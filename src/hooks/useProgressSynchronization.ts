@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSettingsStore } from "../stores/useSettingsStore";
 import { progressBackend } from "../api/suwayomi/backendIdentity";
@@ -7,12 +7,22 @@ import { synchronizeProgress } from "../api/suwayomi/progressSync";
 import { invalidateChapterState } from "../api/suwayomi/chapterState";
 import { useDownloadStore } from "../stores/useDownloadStore";
 import { synchronizeTracking } from "../api/suwayomi/trackingSync";
-import { rememberedLibrary } from "../api/suwayomi/librarySession";
+import { LIBRARY_SESSION_EVENT, rememberedLibrary } from "../api/suwayomi/librarySession";
+
+function subscribeToLibrarySession(listener: () => void) {
+  window.addEventListener(LIBRARY_SESSION_EVENT, listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener(LIBRARY_SESSION_EVENT, listener);
+    window.removeEventListener("storage", listener);
+  };
+}
 
 export function useProgressBackend() {
   const { serverBaseUrl, mockMode } = useSettingsStore();
-  let libraryId: string | undefined;
-  try { libraryId = mockMode ? undefined : rememberedLibrary(serverBaseUrl)?.marker; } catch { /* Invalid connection input remains editable. */ }
+  const libraryId = useSyncExternalStore(subscribeToLibrarySession, () => {
+    try { return mockMode ? undefined : rememberedLibrary(serverBaseUrl)?.marker; } catch { return undefined; }
+  });
   return useMemo(() => {
     try { return progressBackend(serverBaseUrl, mockMode); } catch { return null; }
   }, [serverBaseUrl, mockMode, libraryId]);

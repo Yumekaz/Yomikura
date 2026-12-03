@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Download, MoreHorizontal, RotateCw } from "lucide-react";
-import { useReaderImageSource } from "./useReaderImageSource";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Download, Image, MoreHorizontal, RotateCw } from "lucide-react";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
@@ -9,6 +8,8 @@ import { buildSuwayomiPageUrl, resolveBackendUrl } from "../../api/suwayomi/page
 import { assertExportBackend, downloadExport, nativeExport, rasterizeNativeSvg, readExportPage, safeExportName } from "./readerExport";
 import type { ArchivePage } from "./pageArchive";
 
+const ReaderImagePreview = lazy(() => import("./ReaderImagePreview"));
+
 export function pageImageFilename(title: string, page: number, mime: string) {
   const clean = safeExportName(title);
   const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "image/svg+xml": "svg" } as Record<string, string>)[mime.split(";")[0]] ?? "img";
@@ -16,11 +17,30 @@ export function pageImageFilename(title: string, page: number, mime: string) {
 }
 export function ReaderPageTools({ open, onToggle, onClose, url, title, page, onRotate, chapter, backend }: { open: boolean; onToggle: () => void; onClose: () => void; url: string; title: string; page: number; onRotate: () => void; chapter: ReaderChapter; backend: ProgressBackend }) {
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
-  const { url: resolved } = useReaderImageSource(open ? url : "");
   const { notify } = useFeedback(); const [busy, setBusy] = useState(false), [progress, setProgress] = useState("");
+  const [preview, setPreview] = useState<{ file: File; page: number }>();
   const folders = useSettingsStore((state) => state.experience.reader.exportTitleFolders), controller = useRef<AbortController>();
-  useEffect(() => { if (!open) controller.current?.abort(); return () => controller.current?.abort(); }, [open]);
+  useEffect(() => { if (!open) controller.current?.abort(); return () => controller.current?.abort(); }, [open, backend.key, backend.libraryId]);
+  useEffect(() => setPreview(undefined), [backend.key, backend.libraryId]);
   useEffect(() => { if (!open) return; menu.current?.querySelector<HTMLButtonElement>("button")?.focus(); const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) onClose(); }; document.addEventListener("pointerdown", outside); return () => document.removeEventListener("pointerdown", outside); }, [open, onClose]);
+  const openImage = async () => {
+    const abort = new AbortController();
+    controller.current?.abort();
+    controller.current = abort;
+    setBusy(true);
+    setProgress("Opening page…");
+    try {
+      const blob = await readExportPage(url, backend, abort.signal);
+      assertExportBackend(backend, abort.signal);
+      setPreview({ file: new File([blob], pageImageFilename(title, page, blob.type), { type: blob.type }), page });
+      onClose();
+    } catch (error) {
+      if (!abort.signal.aborted) notify(error instanceof Error ? error.message : "This page couldn’t be opened.", "error");
+    } finally {
+      setBusy(false);
+      setProgress("");
+    }
+  };
   const save = async (archive: boolean, includeDetails = false) => {
     const abort = new AbortController(); controller.current?.abort(); controller.current = abort; setBusy(true);
     try {
@@ -64,12 +84,18 @@ export function ReaderPageTools({ open, onToggle, onClose, url, title, page, onR
       }
     }}>
       <span className="yomi-reader-menu-label">Page {page}</span>
-      <button role="menuitem" type="button" disabled={!resolved || busy} onClick={() => void save(false)}><Download />Save page</button>
+      <button role="menuitem" type="button" disabled={!url || busy} onClick={() => void save(false)}><Download />Save page</button>
       <button role="menuitem" type="button" disabled={!chapter.pages.length || busy} onClick={() => void save(true)}><Download />Export chapter as CBZ</button>
       <button role="menuitem" type="button" disabled={!chapter.pages.length || busy} onClick={() => void save(true, true)}><Download />Export CBZ with chapter details</button>
-      {busy && <><span role="status" className="yomi-reader-menu-label">{progress}</span><button role="menuitem" type="button" onClick={() => controller.current?.abort()}>Cancel export</button></>}
+      {busy && <><span role="status" className="yomi-reader-menu-label">{progress}</span><button role="menuitem" type="button" onClick={() => controller.current?.abort()}>{progress === "Opening page…" ? "Cancel opening" : "Cancel export"}</button></>}
       <button role="menuitem" type="button" disabled={busy} onClick={() => { onRotate(); onClose(); }}><RotateCw />Rotate clockwise</button>
-      <a role="menuitem" href={url} target="_blank" rel="noopener noreferrer" onClick={onClose}>Open image</a>
+      <button role="menuitem" type="button" disabled={!url || busy} onClick={() => void openImage()}><Image />Open image</button>
     </div>}
+    {preview && <Suspense fallback={null}>
+      <ReaderImagePreview file={preview.file} page={preview.page} onClose={() => {
+        setPreview(undefined);
+        requestAnimationFrame(() => trigger.current?.focus());
+      }} />
+    </Suspense>}
   </div>;
 }

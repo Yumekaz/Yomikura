@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Pin, Search, SlidersHorizontal } from "lucide-react";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { FetchSourceMangaType, type FetchSourceMangaMutation } from "../../api/graphql/generated/graphql";
-import { progressBackend } from "../../api/suwayomi/backendIdentity";
+import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
+import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { classifySourceProblem } from "../../api/suwayomi/errors";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { SourceRecoveryPanel } from "../../components/source/SourceRecoveryPanel";
@@ -16,6 +17,7 @@ import { CatalogFilterForm } from "./CatalogFilterForm";
 import { buildSourceBrowsePath, readSourceBrowseQuery } from "./sourceBrowseRoute";
 import { fetchAllSources } from "../../api/library/fetchAllSources";
 import { BookLink } from "../../app/BookNavigation";
+import { savedSearchLibraryKey, verifySavedSearchLibrary } from "./savedSourceSearch";
 
 type Manga = NonNullable<FetchSourceMangaMutation["fetchSourceManga"]>["mangas"][number];
 function MangaCard({ manga, serverBaseUrl }: { manga: Manga; serverBaseUrl: string }) {
@@ -27,11 +29,17 @@ function MangaCard({ manga, serverBaseUrl }: { manga: Manga; serverBaseUrl: stri
 }
 
 export default function SourceBrowsePage() {
+  const backend = useProgressBackend();
+  if (!backend) return <Link className="yomi-text-link" to="/settings/connection">Open connection settings</Link>;
+  return <SourceCatalog key={JSON.stringify([backend.key, backend.libraryId])} backend={backend} />;
+}
+
+function SourceCatalog({ backend }: { backend: ProgressBackend }) {
   const { sourceId = "" } = useParams<{ sourceId: string }>();
   const [params, setParams] = useSearchParams(); const navigate = useNavigate();
   const query = readSourceBrowseQuery(params); const rawFilters = params.get("filters");
-  const { serverBaseUrl, mockMode, savedSearches, addSavedSearch, experience, updateExperience, recordSourceVisit } = useSettingsStore();
-  const backend = useMemo(() => progressBackend(serverBaseUrl, mockMode), [serverBaseUrl, mockMode]);
+  const { savedSearches, addSavedSearch, experience, updateExperience, recordSourceVisit } = useSettingsStore();
+  const libraryKey = savedSearchLibraryKey(backend);
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
   const { notify, requestText } = useFeedback();
   const [input, setInput] = useState(query);
@@ -46,8 +54,8 @@ export default function SourceBrowsePage() {
   const client = useQueryClient();
   useEffect(() => { setInput(query); }, [query, sourceId]);
   useEffect(() => { setEditor(undefined); }, [sourceId, rawFilters]);
-  const sources = useQuery({ queryKey: ["sources", backend.key], queryFn: ({ signal }) => fetchAllSources(sdk, signal), enabled: !!sourceId });
-  const metadataKey = ["source-filters", backend.key, sourceId];
+  const sources = useQuery({ queryKey: ["sources", backend.key, backend.libraryId], queryFn: ({ signal }) => fetchAllSources(sdk, signal), enabled: !!sourceId });
+  const metadataKey = ["source-filters", backend.key, sourceId, backend.libraryId];
   const metadata = useQuery({ queryKey: metadataKey, queryFn: async () => {
     const data = await sdk.GetSourceFilters({ id: sourceId });
     if (String(data.source.id) !== sourceId) throw new CatalogFilterError("The filter definitions belong to another source. Reload this source before applying filters.");
@@ -69,7 +77,7 @@ export default function SourceBrowsePage() {
   }, [hasEnvelope, rawFilters, model, metadata.isError]);
   const activeCount = model && restored.values ? activeCatalogFilterCount(model, restored.values) : 0;
   const type = query.trim() || hasEnvelope ? FetchSourceMangaType.Search : listing === "latest" && source?.supportsLatest ? FetchSourceMangaType.Latest : FetchSourceMangaType.Popular;
-  const scope = JSON.stringify([backend.key, sourceId, query, rawFilters, type]);
+  const scope = JSON.stringify([backend.key, backend.libraryId, sourceId, query, rawFilters, type]);
   const requestedPage = Number(params.get("page"));
   const page = Number.isInteger(requestedPage) && requestedPage > 0 && requestedPage <= 2147483647 ? requestedPage : 1;
   const ready = !!sourceId && (listing !== "latest" || sources.isSuccess) && (!hasEnvelope || !!model && !!restored.values && !restored.error);
@@ -95,10 +103,18 @@ export default function SourceBrowsePage() {
   };
   const apply = (serialized: string) => { setEditor(undefined); if (page === 1 && input === query && serialized === rawFilters && ready) void catalog.refetch(); navigate(buildSourceBrowsePath(sourceId, input, serialized)); };
   const clear = () => { setEditor(undefined); navigate(buildSourceBrowsePath(sourceId, query)); };
-  const isPinned = savedSearches.some((saved) => saved.sourceId === sourceId && saved.query === query && (saved.filters || "{}") === restored.serialized);
+  const isPinned = !!libraryKey && savedSearches.some((saved) => saved.libraryKey === libraryKey &&
+    saved.sourceId === sourceId && saved.query === query && (saved.filters || "{}") === restored.serialized);
   const pin = async () => {
     const name = await requestText({ title: "Save this search", detail: "Give this source search a short, recognizable name.", initialValue: `${sourceName} — ${query || "Filtered search"}`, confirmLabel: "Save search" });
-    if (name?.trim()) { addSavedSearch(name, sourceId, query, restored.serialized); notify("Search pinned to Browse.", "success"); }
+    if (!name?.trim()) return;
+    try {
+      const owner = await verifySavedSearchLibrary(backend);
+      addSavedSearch({ name, sourceId, query, filters: restored.serialized, libraryKey: owner });
+      notify("Search pinned in Discover.", "success");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "The library could not be verified.", "error");
+    }
   };
   const payload = catalog.data?.fetchSourceManga;
   const filterError = restored.error || (catalog.error instanceof CatalogFilterError ? catalog.error.message : "");
@@ -114,7 +130,9 @@ export default function SourceBrowsePage() {
     <div className="z-20 mb-6 border-b border-white/5 bg-ink-950/40 px-4 py-4 backdrop-blur-xl sm:px-6 lg:sticky lg:top-0">
       <div className="mx-auto flex max-w-7xl flex-col gap-4">
         <div className="flex items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><Link to="/browse" aria-label="Back to sources" className="rounded-full p-2 text-slate-300 hover:bg-white/10"><ArrowLeft className="h-5 w-5" /></Link><h1 className="truncate text-xl font-bold text-white">{sourceName}</h1></div>
-          {(query.trim() || hasEnvelope) && <button type="button" disabled={isPinned || !ready} onClick={() => void pin()} className="yomi-button yomi-button-secondary shrink-0"><Pin />{isPinned ? "Pinned" : "Pin Search"}</button>}
+          {(query.trim() || hasEnvelope) && (libraryKey
+            ? <button type="button" disabled={isPinned || !ready} onClick={() => void pin()} className="yomi-button yomi-button-secondary shrink-0"><Pin />{isPinned ? "Pinned" : "Pin Search"}</button>
+            : <Link to="/settings/connection" className="yomi-text-link shrink-0 text-sm">Connect to pin searches</Link>)}
         </div>
         <form className="flex gap-2" onSubmit={(event) => {
           event.preventDefault();

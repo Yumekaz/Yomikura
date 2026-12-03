@@ -45,6 +45,7 @@ export function effectiveReaderKeys(bindings: Record<string, string[]>, mode?: R
 
 export function readerShortcutAllowed(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.key === "Process" || event.ctrlKey || event.altKey || event.metaKey) return false;
+  if (typeof document !== "undefined" && document.querySelector("dialog[open]")) return false;
   const target = event.target;
   if (!(target instanceof Element)) return true;
   if (target.closest('input, textarea, select, button, a, [role="button"], [role="slider"], [role="switch"], [role="combobox"], [role="textbox"], [role="listbox"], [role="option"], [role="tab"], [role="dialog"], [role="alertdialog"]')) return false;

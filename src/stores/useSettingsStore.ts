@@ -63,6 +63,7 @@ export interface SavedSearch {
   sourceId: string;
   query: string;
   filters: string;
+  libraryKey?: string;
 }
 
 export interface SettingsProfile {
@@ -174,7 +175,8 @@ interface SettingsState {
   setLibrarySortMode: (mode: LibrarySortMode) => void;
   setLibrarySortDescending: (descending: boolean) => void;
   setCustomKeybinds: (keybinds: Record<string, string[]>) => void;
-  addSavedSearch: (name: string, sourceId: string, query: string, filters: string) => void;
+  addSavedSearch: (search: Omit<SavedSearch, "id"> & { libraryKey: string }) => void;
+  assignSavedSearch: (id: string, libraryKey: string) => void;
   deleteSavedSearch: (id: string) => void;
 
   // Phase 3 actions
@@ -443,18 +445,19 @@ export const useSettingsStore = create<SettingsState>()(
       setLibrarySortMode: (mode) => set({ librarySortMode: mode }),
       setLibrarySortDescending: (descending) => set({ librarySortDescending: descending }),
       setCustomKeybinds: (keybinds) => set({ customKeybinds: keybinds }),
-      addSavedSearch: (name, sourceId, query, filters) => {
+      addSavedSearch: (search) => {
         const newSearch: SavedSearch = {
+          ...search,
           id: Math.random().toString(36).substring(2, 9),
-          name: name.trim(),
-          sourceId,
-          query,
-          filters
+          name: search.name.trim(),
         };
-        set((state) => ({
-          savedSearches: [...state.savedSearches, newSearch]
-        }));
+        set((state) => state.savedSearches.some((saved) => saved.libraryKey === search.libraryKey &&
+          saved.sourceId === search.sourceId && saved.query === search.query && saved.filters === search.filters)
+          ? state : { savedSearches: [...state.savedSearches, newSearch] });
       },
+      assignSavedSearch: (id, libraryKey) => set((state) => ({
+        savedSearches: state.savedSearches.map((search) => search.id === id && !search.libraryKey ? { ...search, libraryKey } : search),
+      })),
       deleteSavedSearch: (id) => set((state) => ({
         savedSearches: state.savedSearches.filter(s => s.id !== id)
       })),
