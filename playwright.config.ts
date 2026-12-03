@@ -11,6 +11,8 @@ export default defineConfig({
   workers: 1,
   use: {
     ...devices["Desktop Chrome"],
+    // The standalone Chromium headless shell crashed creating contexts during the Linux CI suite.
+    channel: process.env.CI && process.platform === "linux" ? "chromium" : undefined,
     baseURL: "http://127.0.0.1:4173",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
