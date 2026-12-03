@@ -141,6 +141,31 @@ try {
     console.log(JSON.stringify(report));
     return;
   }
+  if (libraryJourney === "reader-performance-about") {
+    const { benchmarkReading, prepareReadingBenchmark, sampleHostedReaderProcesses } = await import("../../scripts/fixtures/reader-benchmark.mjs");
+    const { verifyReaderDisplay } = await import("../../scripts/fixtures/reader-display-journey.mjs");
+    const { verifyAboutHelp } = await import("../../scripts/fixtures/about-help-journey.mjs");
+    const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false };
+    const benchmark = await prepareReadingBenchmark(fixture);
+    const reading = await benchmarkReading({ ...fixture, benchmark, prepareStart: async () => {
+      const old = page.context();
+      const storageState = await old.storageState();
+      await old.close();
+      const started = performance.now();
+      const context = await browser.newContext({ ...viewportOptions, storageState });
+      page = await context.newPage();
+      await page.goto(origin + "/library");
+      return { page, started };
+    }, sampleProcesses: (reader) => sampleHostedReaderProcesses(reader, child.pid) });
+    const readerDisplay = await verifyReaderDisplay({ ...fixture, page, benchmark });
+    console.log("Reader display " + JSON.stringify(readerDisplay));
+    const aboutHelp = await verifyAboutHelp({ ...fixture, page });
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, readingPerformance: reading.measurements,
+      readerDisplay, aboutHelp, result: "PASS" };
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (["local-import", "scheduled-backups", "local-chapter-metadata", "patched-chapter-metadata", "portable-cbz", "opds", "custom-covers", "runtime-transition", "runtime-direct", "runtime-compatibility", "large-local", "patched-local-covers", "reader-chapter-actions", "reading-care", "history-and-queue", "retention-and-progress", "address-and-support", "notes-extensions-channel", "offline-migration-restore", "library-search-reader", "updates-pins-page-tools", "schedule-reader-inventory", "storage-search-calendar"].includes(libraryJourney)) {
     const result = { commit: build.commit, runtime: version, webZipSha256: build.sha256 };
     if (libraryJourney === "local-import") {

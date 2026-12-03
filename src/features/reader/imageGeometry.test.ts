@@ -11,10 +11,11 @@ it("bounds cropping of a completely blank page and keeps tiny images intact", ()
   const bounds = blankBorderBounds(pixels, 100, 100); expect(bounds.width).toBeGreaterThanOrEqual(60); expect(bounds.height).toBeGreaterThanOrEqual(60);
   expect(blankBorderBounds(new Uint8ClampedArray(16), 2, 2)).toEqual(fullImageBounds(2, 2));
 });
-it("fits a cropped rotated image and preserves both halves of a landscape spread", () => {
+it("fits a cropped rotated image and keeps the original seam with unequal blank margins", () => {
   const bounds = { x: 20, y: 30, width: 1200, height: 800 };
-  const first = splitImageBounds(bounds, 0), second = splitImageBounds(bounds, 1);
-  expect(first.x + first.width).toBe(second.x); expect(second.x + second.width).toBe(bounds.x + bounds.width);
+  const first = splitImageBounds(bounds, 1300, 0), second = splitImageBounds(bounds, 1300, 1);
+  expect(first).toEqual({ x: 20, y: 30, width: 630, height: 800 });
+  expect(second).toEqual({ x: 650, y: 30, width: 570, height: 800 });
   const frame = imageFrame(bounds, 600, 800, "FIT_SCREEN", 90);
   expect(frame.width).toBeCloseTo(800 * 2 / 3); expect(frame.height).toBe(800); expect(frame.scale).toBeCloseTo(2 / 3);
   expect(clampPan(900, 600, 600, 2)).toBe(300); expect(clampPan(-900, 600, 600, 2)).toBe(-300);

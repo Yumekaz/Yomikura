@@ -8,8 +8,7 @@ const seriesCount = 12;
 const chaptersPerSeries = 80;
 const catalogName = /^Benchmark (Album|Series) \d+$/;
 
-export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, source, onDemand = false }) {
-  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+export async function seedLargeLocal({ rootDir, source }) {
   const local = path.join(rootDir, 'local');
   const artwork = path.join(source, 'public', 'demo', 'paper-garden-page.webp');
   // Keep the hard link target inside the disposable library, on the same volume.
@@ -30,6 +29,13 @@ export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, s
       }
     }
   }
+  return { titles, chapters: albumCount + seriesCount * chaptersPerSeries };
+}
+
+export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, source, onDemand = false }) {
+  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  const local = path.join(rootDir, 'local');
+  const { titles, chapters } = await seedLargeLocal({ rootDir, source });
 
   async function coversOnDisk() {
     const covers = await Promise.all(titles.map(async (title) => {
@@ -105,7 +111,7 @@ export async function benchmarkLargeLocal({ page, appOrigin, backend, rootDir, s
   for (let sample = 0; sample < 3; sample++) warmSearch.push(await measure(() => page.reload({ waitUntil: 'domcontentloaded' }), seriesCount));
 
   const result = {
-    library: { albums: albumCount, series: seriesCount, chaptersPerSeries, chapters: albumCount + seriesCount * chaptersPerSeries },
+    library: { albums: albumCount, series: seriesCount, chaptersPerSeries, chapters },
     covers: { beforeBrowse, atFirstTitle, afterBrowse, atEnd: await coversOnDisk() },
     initialBrowse, warmBrowse, firstSearch, warmSearch,
     conditions: 'Synthetic chapter folders and one shared original-art image. Initial Browse starts with no derived covers. The on-demand case releases thumbnail requests after checking the first title. Search runs after Browse. Warm samples reload the app and reissue the GraphQL request with the same running library.',

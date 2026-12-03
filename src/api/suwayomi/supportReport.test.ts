@@ -28,7 +28,7 @@ it("reports only allowlisted outcomes, version numbers and bounded measurements"
   });
   expect(JSON.parse(report)).toEqual({
     reportVersion: 1, yomikura: APP_VERSION, app: "Desktop", stage: "Start the local library", connection: "error",
-    suwayomi: "2.4.2373", startupAttempts: ["Suwayomi exited before the library was ready", "Library ready"].map((outcome) => ({
+    suwayomi: "Unavailable", startupAttempts: ["Suwayomi exited before the library was ready", "Library ready"].map((outcome) => ({
       outcome, suwayomi: "2.4.2373", java: "21.0.13.1", elapsedSeconds: 9,
     })),
   });

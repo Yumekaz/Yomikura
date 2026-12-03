@@ -11,17 +11,18 @@ export default function SupportReport({ stage, dataPath }: { stage?: SupportStag
   const preview = async () => {
     const { serverBaseUrl, serverDataPath, connectionStatus, mockMode, managedLibraryProfileId, activeProfileId } = useSettingsStore.getState();
     const desktop = isTauri();
-    const reportStage = stage ?? (connectionStatus === "error" ? "connection" : "about");
+    const probeRuntime = !mockMode && connectionStatus === "connected" && !dataPath;
     const ownsServer = managedLibraryProfileId ? activeProfileId === managedLibraryProfileId : activeProfileId === "default";
     const path = dataPath ?? (desktop && ownsServer ? serverDataPath : "");
     setBusy(true);
     try {
       const [runtime, attempts] = await Promise.all([
-        !mockMode && connectionStatus === "connected" && !dataPath
-          ? readRuntimeInfo(serverBaseUrl, AbortSignal.timeout(4000)).catch(() => undefined) : undefined,
+        probeRuntime ? readRuntimeInfo(serverBaseUrl, AbortSignal.timeout(4000)).catch(() => undefined) : undefined,
         desktop && path ? readStartupAttempts(path).catch(() => undefined) : undefined,
       ]);
-      setReport(makeSupportReport({ desktop, stage: reportStage, connection: connectionStatus, serverVersion: runtime?.version, attempts }));
+      const connection = probeRuntime && !runtime ? "error" : connectionStatus;
+      const reportStage = stage ?? (connection === "error" ? "connection" : "about");
+      setReport(makeSupportReport({ desktop, stage: reportStage, connection, serverVersion: runtime?.version, attempts }));
     } finally {
       setBusy(false);
     }

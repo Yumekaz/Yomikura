@@ -576,6 +576,46 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'reader-performance-about') {
+    const { benchmarkReading, prepareReadingBenchmark } = await import('./fixtures/reader-benchmark.mjs');
+    const { verifyReaderDisplay } = await import('./fixtures/reader-display-journey.mjs');
+    const { verifyAboutHelp } = await import('./fixtures/about-help-journey.mjs');
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
+    const benchmark = await prepareReadingBenchmark(fixture);
+    const reading = await benchmarkReading({ ...fixture, benchmark, prepareStart: async () => {
+      await closeWindow();
+      const started = performance.now();
+      await launch();
+      await expect.poll(currentServer, { timeout: 60000 }).toBe(origin);
+      return { page, started };
+    }, sampleProcesses: async () => {
+      const result = await ps(String.raw`
+        $ErrorActionPreference = 'Stop'
+        . ./scripts/smoke-process-ownership.ps1
+        $reader = Get-Process -Id ([int]$env:YOMIKURA_SAMPLE_APP)
+        $serverId = [int]$env:YOMIKURA_SAMPLE_SERVER
+        $owned = @(Get-SmokeOwnedProcesses -Root $reader | Where-Object { Test-SmokeProcessIdentity $_ })
+        $server = $owned | Where-Object Id -eq $serverId | Select-Object -ExpandProperty Process
+        if (!$server) { throw 'Expected the managed Java process in the installed app process tree' }
+        $client = @($reader) + @($owned | Where-Object Id -ne $serverId | Select-Object -ExpandProperty Process)
+        if ($client.Count -lt 2) { throw 'Expected the installed WebView process tree' }
+        @{
+          appResidentBytes = ($client | Measure-Object -Property WorkingSet64 -Sum).Sum
+          serverResidentBytes = $server.WorkingSet64
+          appCpuSeconds = ($client | Measure-Object -Property CPU -Sum).Sum
+          serverCpuSeconds = $server.CPU
+        } | ConvertTo-Json -Compress`, {
+        YOMIKURA_SAMPLE_APP: String(app.pid), YOMIKURA_SAMPLE_SERVER: String(await backendPid()),
+      });
+      return JSON.parse(result);
+    } });
+    report.readingPerformance = reading.measurements;
+    report.readerDisplay = await verifyReaderDisplay({ ...fixture, page, benchmark });
+    console.log('Reader display ' + JSON.stringify(report.readerDisplay));
+    report.aboutHelp = await verifyAboutHelp({ ...fixture, page });
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'library-search-reader') {
     const { verifyLibraryMetadata, verifyReaderRecovery } = await import('./fixtures/search-and-reader-journey.mjs');
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd() };

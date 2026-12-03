@@ -1088,7 +1088,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
                   key={`${activeChapter.id}:${idx}`}
                   className={`${isDouble ? "w-1/2" : "w-full"} min-w-0`}
                 >
-                  {renderArtwork(activeChapter, idx, "single", splitWide ? (readerMode === "RTL" ? splitHalf === 0 ? 1 : 0 : splitHalf) : undefined)}
+                  {renderArtwork(activeChapter, idx, "single", splitWide ? splitHalf : undefined)}
                 </div>
               );
             })}

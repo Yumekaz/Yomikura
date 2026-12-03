@@ -72,7 +72,7 @@ export function makeSupportReport(input: {
     app: input.desktop ? "Desktop" : "Web",
     stage: stages[input.stage],
     connection,
-    suwayomi: version(input.serverVersion) ?? attempts?.[0]?.suwayomi ?? "Unavailable",
+    suwayomi: version(input.serverVersion) ?? "Unavailable",
     startupAttempts: attempts?.length ? attempts : undefined,
   }, null, 2) + "\n";
 }

@@ -55,26 +55,27 @@ export function SuwayomiServerUpdaterRow() {
   });
   const release = useQuery({ queryKey: ["suwayomi-latest-release"], enabled: !mockMode, retry: false,
     queryFn: async ({ signal }) => {
-      const response = await fetch("https://api.github.com/repos/Suwayomi/Suwayomi-Server/releases/latest", { signal });
+      const response = await fetch("https://api.github.com/repos/Suwayomi/Suwayomi-Server/releases/latest", { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
       if (!response.ok) throw new Error("The latest Suwayomi release couldn’t be checked.");
       const { tag_name } = await response.json();
       return typeof tag_name === "string" ? tag_name.replace(/^v/, "") : null;
     },
   });
   const checking = runtime.isFetching || release.isFetching;
-  const latestVersion = release.data;
-  const versionComparison = compareSuwayomiVersions(latestVersion, runtime.data?.version);
+  const running = runtime.isError ? undefined : runtime.data;
+  const latestVersion = release.isError ? undefined : release.data;
+  const versionComparison = compareSuwayomiVersions(latestVersion, running?.version);
   const hasUpdate = versionComparison === 1;
   const runningPreview = versionComparison === -1;
 
   return <div className="flex flex-col gap-3 rounded-xl border border-white/5 bg-ink-950/30 p-5">
-    <div className="flex items-center justify-between gap-4"><div><span className="font-semibold text-sm text-slate-200">Suwayomi Server Engine</span><p className="text-xs text-slate-500 mt-1">{mockMode ? "No live server is contacted in Demo Sandbox." : `Running: ${runtime.data?.version ?? (runtime.isFetching ? "Checking…" : "Unavailable")} · Latest stable: ${latestVersion ?? (release.isFetching ? "Checking…" : "Unavailable")}`}</p></div>{!mockMode && <button onClick={() => { void runtime.refetch(); void release.refetch(); }} disabled={checking} className="rounded-lg bg-yomi-jade/10 border border-yomi-jade/20 hover:bg-yomi-jade/20 px-3 py-1.5 text-xs font-semibold text-yomi-jade transition disabled:opacity-50">{checking ? "Checking..." : "Check"}</button>}</div>
-    {!mockMode && runtime.data && <p className="text-xs text-slate-400" role="status">{runtime.data.platform
-      ? `Server platform · ${runtime.data.platform.os.name} · Java ${runtime.data.platform.jvm.javaVersion}`
+    <div className="flex items-center justify-between gap-4"><div><span className="font-semibold text-sm text-slate-200">Suwayomi Server Engine</span><p className="text-xs text-slate-500 mt-1">{mockMode ? "No live server is contacted in Demo Sandbox." : `Running: ${running?.version ?? (runtime.isFetching ? "Checking…" : "Unavailable")} · Latest stable: ${latestVersion ?? (release.isFetching ? "Checking…" : "Unavailable")}`}</p></div>{!mockMode && <button onClick={() => { if (serverBaseUrl) void runtime.refetch(); void release.refetch(); }} disabled={checking} className="rounded-lg bg-yomi-jade/10 border border-yomi-jade/20 hover:bg-yomi-jade/20 px-3 py-1.5 text-xs font-semibold text-yomi-jade transition disabled:opacity-50">{checking ? "Checking..." : "Check"}</button>}</div>
+    {!mockMode && running && <p className="text-xs text-slate-400" role="status">{running.platform
+      ? `Server platform · ${running.platform.os.name} · Java ${running.platform.jvm.javaVersion}`
       : "Server platform details require a newer Suwayomi version."}</p>}
     {hasUpdate && <div role="status" aria-label="Server update" className="rounded-lg border border-white/10 bg-ink-900 p-4 flex flex-wrap items-center justify-between gap-3"><div className="min-w-0 flex-1"><p className="text-sm text-slate-200 font-semibold">New Suwayomi release: v{latestVersion}</p><p className="mt-1 text-xs text-slate-400 leading-6">Yomikura’s local engine updates through app releases. For your own server, back up your library before upgrading.</p></div><a href="https://github.com/Suwayomi/Suwayomi-Server/releases/latest" target="_blank" rel="noopener noreferrer" className="yomi-button yomi-button-secondary shrink-0">View release</a></div>}
     {runningPreview && <p className="text-xs text-amber-300">This server is newer than the latest stable release. Treat it as a preview build and create a backup before upgrading again.</p>}
-    {!mockMode && runtime.isError && <p className="text-xs text-red-400" role="alert">The running server details couldn’t be checked.</p>}
+    {!mockMode && runtime.isError && <p className="text-xs text-red-400" role="alert">The running server details couldn’t be checked. <Link to="/settings/connection" className="yomi-text-link">Open connection settings</Link></p>}
     {!mockMode && release.isError && <p className="text-xs text-red-400" role="alert">The latest Suwayomi release couldn’t be checked.</p>}
   </div>;
 }

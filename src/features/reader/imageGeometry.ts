@@ -20,7 +20,13 @@ export function blankBorderBounds(pixels: Uint8ClampedArray, width: number, heig
   if (right - left < width * .5 || bottom - top < height * .5) return fullImageBounds(width, height);
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
-export function splitImageBounds(bounds: CropBounds, half: 0 | 1): CropBounds { return { ...bounds, x: bounds.x + bounds.width / 2 * half, width: bounds.width / 2 }; }
+/** Blank margins can be uneven. Keep the seam at the original spread's center. */
+export function splitImageBounds(bounds: CropBounds, sourceWidth: number, half: 0 | 1): CropBounds {
+  const seam = Math.floor(sourceWidth / 2);
+  return half === 0
+    ? { ...bounds, width: seam - bounds.x }
+    : { ...bounds, x: seam, width: bounds.x + bounds.width - seam };
+}
 export function imageFrame(bounds: CropBounds, availableWidth: number, availableHeight: number, fit: FitMode, rotation: number) {
   const rotated = Math.abs(rotation % 180) === 90;
   const width = rotated ? bounds.height : bounds.width, height = rotated ? bounds.width : bounds.height;

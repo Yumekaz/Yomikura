@@ -60,7 +60,7 @@ export function useImageLayout({ url, container, image, mode, fit, crop, prefere
     let visible = bounds ?? fullImageBounds(natural.width, natural.height);
     const wide = natural.width > natural.height;
     const treatment = mode === "webtoon" ? preferences.wideWebtoon : preferences.widePages;
-    if (wide && treatment === "split" && half !== undefined) visible = splitImageBounds(visible, half);
+    if (wide && treatment === "split" && half !== undefined) visible = splitImageBounds(visible, natural.width, half);
     const rotation = preferences.rotation || (wide && treatment === "rotate" ? 90 : 0);
     const frame = imageFrame(visible, Math.min(area.width, mode === "webtoon" ? 896 : area.width), area.height, mode === "webtoon" ? "FIT_WIDTH" : fit, rotation);
     const viewportWidth = Math.min(area.width, frame.width);
