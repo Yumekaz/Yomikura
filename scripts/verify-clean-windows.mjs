@@ -24,7 +24,7 @@ const exec = promisify(execFile);
 const root = path.resolve('.cache/clean-windows');
 await mkdir(root, { recursive: true });
 const data = path.join(process.env.LOCALAPPDATA, 'app.yomikura');
-const serverData = path.join(data, 'server-data');
+let serverData = path.join(data, 'server-data');
 const report = { commit: process.env.YOMIKURA_TESTED_COMMIT || process.env.GITHUB_SHA, verificationCommit: process.env.GITHUB_SHA, checks: [] };
 const bootstrap = process.env.YOMIKURA_STAGING_INSTALLER;
 const candidate = process.env.YOMIKURA_CANDIDATE_INSTALLER;
@@ -461,6 +461,10 @@ async function verifyInstalledJourney() {
   report.installerSha256 = createHash('sha256').update(await readFile(installer)).digest('hex');
   executable = await installCandidate(installer);
   assert.ok(path.isAbsolute(executable));
+  if (libraryJourney === 'storage-search-calendar') {
+    serverData = path.join(path.dirname(executable), 'YomikuraPortable');
+    assert.ok(!await stat(serverData).catch(() => null), 'The custom storage fixture must start empty');
+  }
   await launch();
   const desktopOrigin = new URL(page.url()).origin;
   const begin = Date.now();
@@ -489,7 +493,10 @@ async function verifyInstalledJourney() {
     const { verifyInterruptedRuntimeSetup } = await import('./fixtures/interrupted-runtime-setup.mjs');
     report.runtimeInterruption = await verifyInterruptedRuntimeSetup({ page, setup, rootDir: serverData, pidFile, runtime: patched });
   } else {
-    await setup.click();
+    if (libraryJourney === 'storage-search-calendar') {
+      await page.getByText('Choose where to keep my library', { exact: true }).click();
+      await page.getByRole('button', { name: 'Portable mode', exact: true }).click();
+    } else await setup.click();
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 480000 });
   }
   report.setupMs = Date.now() - begin;

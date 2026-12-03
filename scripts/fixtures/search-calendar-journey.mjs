@@ -105,14 +105,14 @@ export async function verifyUpcomingCalendar(fixture) {
     const stamp = new Date(stamps[index]);
     await utimes(path.join(folder, chapter), stamp, stamp);
   }
-  await fixtureGraphql(backend, 'mutation($id:Int!){fetchMangaAndChapters(input:{mangaId:$id}){manga{status} chapters{uploadDate}}}', { id: title.id })
+  await fixtureGraphql(backend, 'mutation($id:Int!){fetchMangaAndChapters(input:{id:$id,fetchManga:true,fetchChapters:true}){manga{status} chapters{uploadDate}}}', { id: title.id })
     .then(({ fetchMangaAndChapters }) => {
       assert.equal(fetchMangaAndChapters.manga.status, 'ONGOING');
       assert.deepEqual(fetchMangaAndChapters.chapters.map(({ uploadDate }) => Number(uploadDate)).sort(), stamps.map(Date.parse));
     });
   await addFixtureBooks(backend, [title.id]);
   const id = await createCollection(backend, 'Weekly releases');
-  await fixtureGraphql(backend, 'mutation($id:Int!,$category:Int!){updateManga(input:{id:$id,patch:{addToCategories:[$category]}}){manga{id}}}', { id: title.id, category: id });
+  await fixtureGraphql(backend, 'mutation($id:Int!,$category:Int!){updateMangaCategories(input:{id:$id,patch:{addToCategories:[$category]}}){manga{id}}}', { id: title.id, category: id });
 
   const session = await page.context().newCDPSession(page);
   const date = (label) => page.getByRole('group', { name: 'Calendar dates', exact: true }).getByRole('button', { name: new RegExp('^' + label) });

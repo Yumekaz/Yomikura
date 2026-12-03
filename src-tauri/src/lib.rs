@@ -333,7 +333,8 @@ fn prepare_managed_storage(
         }
     }
     if register {
-        let temporary = config_dir.join(format!("managed-storage-{}.pending", uuid::Uuid::new_v4()));
+        let temporary =
+            config_dir.join(format!("managed-storage-{}.pending", uuid::Uuid::new_v4()));
         let previous = existing_records.trim_end();
         let separator = if previous.is_empty() { "" } else { "\n" };
         let records = format!("{previous}{separator}{current_record}");

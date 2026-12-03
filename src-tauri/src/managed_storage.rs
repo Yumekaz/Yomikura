@@ -26,7 +26,12 @@ pub(crate) fn ordinary_path(path: &Path, directory: bool) -> Result<bool, String
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(format!("Could not inspect the library folder: {error}")),
     };
-    if is_link(&metadata) || if directory { !metadata.is_dir() } else { !metadata.is_file() } {
+    let expected_type = if directory {
+        metadata.is_dir()
+    } else {
+        metadata.is_file()
+    };
+    if is_link(&metadata) || !expected_type {
         return Err(format!(
             "Choose a regular library folder without redirected storage entries. Check {}.",
             path.display()
@@ -46,12 +51,18 @@ fn require_folder_write_access(path: &Path) -> Result<(), String> {
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)
         .map(drop)
-        .map_err(|error| format!("The library folder is not writable. Choose another folder. ({error})"))
+        .map_err(|error| {
+            format!("The library folder is not writable. Choose another folder. ({error})")
+        })
 }
 
 #[cfg(not(windows))]
 fn require_folder_write_access(path: &Path) -> Result<(), String> {
-    if fs::metadata(path).map_err(|error| error.to_string())?.permissions().readonly() {
+    if fs::metadata(path)
+        .map_err(|error| error.to_string())?
+        .permissions()
+        .readonly()
+    {
         return Err("The library folder is not writable. Choose another folder.".into());
     }
     Ok(())
@@ -71,12 +82,20 @@ fn has_mvstore_header(path: &Path) -> bool {
 }
 
 fn is_legacy_library(root: &Path) -> bool {
-    fs::read_to_string(root.join("server.conf")).is_ok_and(|config| {
+    let server_configuration = fs::read_to_string(root.join("server.conf")).is_ok_and(|config| {
         config.lines().any(|line| {
-            let line = line.trim_start();
-            line.starts_with("server.") || line.starts_with("server {")
+            line.split_once('=').is_some_and(|(key, _)| {
+                matches!(
+                    key.trim().trim_start_matches("server."),
+                    "webUIFlavor" | "initialOpenInBrowserEnabled" | "localSourcePath"
+                )
+            })
         })
-    }) && DATABASES.iter().any(|name| has_mvstore_header(&root.join(name)))
+    });
+    server_configuration
+        && DATABASES
+            .iter()
+            .any(|name| has_mvstore_header(&root.join(name)))
 }
 
 /// Check the selected folder without creating probe files or changing its contents.
@@ -87,7 +106,9 @@ pub(crate) fn validate(root: &Path) -> Result<bool, String> {
     }
     let mut existing = root;
     while !ordinary_path(existing, true)? {
-        existing = existing.parent().ok_or("Choose a library folder on an available drive.")?;
+        existing = existing
+            .parent()
+            .ok_or("Choose a library folder on an available drive.")?;
     }
     require_folder_write_access(existing)?;
     if existing != root {
@@ -98,12 +119,18 @@ pub(crate) fn validate(root: &Path) -> Result<bool, String> {
     if marked && !has_valid_storage_marker(root) {
         return Err("This folder has an unrecognized Yomikura storage marker. Choose a different library folder.".into());
     }
-    for name in ["server.conf", "suwayomi.log", SUWAYOMI_JAR_NAME].into_iter().chain(DATABASES) {
+    for name in ["server.conf", "suwayomi.log", SUWAYOMI_JAR_NAME]
+        .into_iter()
+        .chain(DATABASES)
+    {
         let path = root.join(name);
         if ordinary_path(&path, false)? && name != SUWAYOMI_JAR_NAME {
-            OpenOptions::new().write(true).open(&path).map_err(|error| {
-                format!("The library folder is not writable. Check {name}. ({error})")
-            })?;
+            OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .map_err(|error| {
+                    format!("The library folder is not writable. Check {name}. ({error})")
+                })?;
         }
     }
     let has_contents = fs::read_dir(root)
