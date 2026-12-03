@@ -28,6 +28,7 @@ export interface ReaderExperience {
   doubleTapZoom: boolean; disableZoomOut: boolean; autoZoomWide: boolean; zoomAnimationMs: number; zoomStart: "automatic" | "left" | "center" | "right";
   widePages: "fit" | "split" | "rotate"; wideWebtoon: "fit" | "split" | "rotate"; panWidePages: boolean; rotation: 0 | 90 | 180 | 270;
   reversePagedHalves: boolean; reverseStripHalves: boolean;
+  keyboardScope: "reader" | "focused";
   verticalNavigator: boolean; navigatorLeft: boolean; navigatorHeight: number;
   pageActions: boolean; eInkFlash: boolean;
   exportTitleFolders: boolean;
@@ -38,6 +39,7 @@ export const DEFAULT_READER_EXPERIENCE: ReaderExperience = {
   tapLayout: "horizontal", invertTapZones: "none", webtoonTapNavigation: false, sidePadding: 0, stripPageGap: 0, hideControlsOnScroll: "off", doubleTapZoom: true, disableZoomOut: false, autoZoomWide: false, zoomAnimationMs: 180, zoomStart: "automatic",
   widePages: "fit", wideWebtoon: "fit", panWidePages: true, rotation: 0, verticalNavigator: false, navigatorLeft: false, navigatorHeight: 65, pageActions: true, eInkFlash: false,
   reversePagedHalves: false, reverseStripHalves: false,
+  keyboardScope: "reader",
   exportTitleFolders: true,
 };
 const oneOf = <T>(value: unknown, options: readonly T[], fallback: T): T => options.includes(value as T) ? value as T : fallback;
@@ -50,6 +52,7 @@ export function normalizeReaderExperience(value: unknown): ReaderExperience {
     invertTapZones: oneOf(input.invertTapZones, ["none", "horizontal", "vertical", "both"], "none"), hideControlsOnScroll: oneOf(input.hideControlsOnScroll, ["off", "low", "medium", "high"], "off"),
     zoomStart: oneOf(input.zoomStart, ["automatic", "left", "center", "right"], "automatic"), widePages: oneOf(input.widePages, ["fit", "split", "rotate"], "fit"), rotation: oneOf(input.rotation, [0, 90, 180, 270], 0),
     wideWebtoon: oneOf(input.wideWebtoon, ["fit", "split", "rotate"], "fit"),
+    keyboardScope: oneOf(input.keyboardScope, ["reader", "focused"], "reader"),
     stripPageGap: bounded(input.stripPageGap, 0, 0, MAX_STRIP_PAGE_GAP),
     sidePadding: bounded(input.sidePadding, 0, 0, 25), navigatorHeight: bounded(input.navigatorHeight, 65, 25, 90), zoomAnimationMs: bounded(input.zoomAnimationMs, 180, 0, 500),
   };

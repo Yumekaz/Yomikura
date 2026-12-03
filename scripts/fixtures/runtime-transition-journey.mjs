@@ -7,6 +7,7 @@ import { hashDisplayedPage, openLocalTitle } from './local-import-journey.mjs';
 import { sha256, waitForFixture } from './hosted-suwayomi.mjs';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 import { digestFile } from './patched-suwayomi.mjs';
+import { prepareRuntimeExtensionLibrary } from './runtime-extension-library.mjs';
 
 const title = 'Local Metadata Story';
 const oldName = 'Chapter 02.5';
@@ -124,8 +125,17 @@ async function savedHashes(page, id, marker) {
   }, { id, marker });
 }
 
-export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDir, source, desktop, switchRuntime, prepareLegacy = true }) {
+export async function verifyRuntimeTransition(fixture) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  const extensionLibrary = fixture.stockJar ? await prepareRuntimeExtensionLibrary(fixture) : undefined;
+  try {
+    return await verifyLocalRuntimeTransition({ ...fixture, extensionLibrary });
+  } finally {
+    await extensionLibrary?.close();
+  }
+}
+
+async function verifyLocalRuntimeTransition({ page, appOrigin, backend, rootDir, source, desktop, switchRuntime, prepareLegacy = true, extensionLibrary }) {
   const demo = path.join(source, 'public', 'demo');
   const original = ['paper-garden-page.webp', 'moonlit-courier-page.webp', 'paper-garden-page.webp'];
   const expected = await Promise.all(original.map((name) => digestFile(path.join(demo, name))));
@@ -256,6 +266,7 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
     const replacement = await switchRuntime(transition.runtime, hold);
     page = replacement.page;
     assert.equal(replacement.backend, backend, 'Keep the installed library address and browser storage origin');
+    const extension = await extensionLibrary?.verify();
     await verifyBook();
     await page.getByRole('button', { name: 'Refresh book and chapters', exact: true }).click();
     await expect(page.getByText('Book details and chapters refreshed.', { exact: true })).toBeVisible();
@@ -306,9 +317,9 @@ export async function verifyRuntimeTransition({ page, appOrigin, backend, rootDi
       }, 30000);
     }
     results.push({ runtime: transition.runtime, title: refreshed.name, number: refreshed.chapterNumber,
-      sameChapterId: id, sourceOrder: refreshed.sourceOrder, bookmark: true, note: true, devicePageHashes: expected, acknowledgedPage: transition.nextPage });
+      sameChapterId: id, sourceOrder: refreshed.sourceOrder, bookmark: true, note: true, devicePageHashes: expected, acknowledgedPage: transition.nextPage, extension });
   }
-  return { before: { chapterId: id, number: initial.chapterNumber, sourceOrder: initial.sourceOrder }, transitions: results,
+  return { before: { chapterId: id, number: initial.chapterNumber, sourceOrder: initial.sourceOrder, extension: extensionLibrary?.baseline }, transitions: results,
     legacyProgress: { matchedOriginalFileOnStock: prepareLegacy, preparedEditSyncedAfterUpgrade: prepareLegacy,
       pathAwareEditSyncedAfterUpgrade: true, ambiguousPausedAfterRename: true,
       ambiguousReplayedOnRollback: true } };

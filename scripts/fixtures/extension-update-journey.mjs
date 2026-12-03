@@ -16,12 +16,17 @@ const packages = [
   { tag: 'beta', pkg: 'app.yomikura.fixture.beta', name: 'Fixture Beta', sourceId: 18002 },
 ];
 
-export async function compileExtensionUpdateFixtures({ evidenceDir, source, jar, javaHome }) {
+export async function compileExtensionUpdateFixtures({ evidenceDir, source, jar, javaHome, mediaOrigin }) {
   assert.ok(javaHome && path.isAbsolute(javaHome));
   const tool = (name) => path.join(javaHome, 'bin', process.platform === 'win32' ? name + '.exe' : name);
   const output = await mkdtemp(path.join(evidenceDir, 'extension-packages-'));
   const directory = path.join(source, 'scripts/fixtures/suwayomi-extension');
-  const classSource = await readFile(path.join(directory, 'MigrationSource.java'), 'utf8');
+  let classSource = await readFile(path.join(directory, 'MigrationSource.java'), 'utf8');
+  if (mediaOrigin) {
+    assert.match(mediaOrigin, /^http:\/\/127\.0\.0\.1:\d+$/);
+    classSource = classSource.replace('System.getProperty("yomikura.fixture.origin", "")',
+      `System.getProperty("yomikura.fixture.origin", "${mediaOrigin}")`);
+  }
   const manifest = await readFile(path.join(directory, 'AndroidManifest.xml'), 'utf8');
   for (const { tag, pkg, name } of packages) {
     const folder = path.join(output, tag), classes = path.join(folder, 'classes');

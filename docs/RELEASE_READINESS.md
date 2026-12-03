@@ -86,6 +86,17 @@ The [control run](https://github.com/Yumekaz/Yomikura/actions/runs/45619257996/j
 
 The [in-place upgrade](https://github.com/Yumekaz/Yomikura/actions/runs/45620000599/job/139228571450) started from the official v1.0.25 installer and preserved progress, bookmarks, an unsynced note, settings, and saved-page hashes. It then recorded 144 decoded page visits across 48 chapter visits in 10 minutes and 12 seconds, including a separate cancellation, simulated storage-quota failure, retry, and offline restart check. The candidate run also passed 565 unit, 264 browser, and 27 native tests.
 
+### Review a Suwayomi runtime change
+
+Keep the previous runtime and a verified library backup while reviewing a runtime change. Record the upstream revision, patch checksums, and JAR SHA-256 for the proposed runtime. Use the Windows installer and web ZIP built from the same candidate commit for these checks.
+
+1. Run **Verify** with `release_journey=true` to build the candidate installer and matching web ZIP.
+2. Run **Verify** with that build's `clean_windows_run` and `library_journey=runtime-transition`. It verifies the proposed JAR against the pinned source and patch checksums. If you supply `patched_runtime_run`, use the run that built the same JAR from those sources.
+3. Confirm both package reports pass and record the tested commit, installer checksum, web ZIP checksum, and both runtime checksums. The transition checks library identity, a Local bookmark and note, queued reading progress, device page hashes, the installed fixture extension and its catalog, and the bytes of a server download with its source unavailable. The same fixture checks these after returning to the original runtime. Windows also verifies the staged runtime download.
+4. Run `library_journey=runtime-compatibility` against the supported server versions and the proposed runtime. Use the migration and authenticated hosting journeys when the change affects the database, source loading, or sessions. For a schema change that prevents an in-place downgrade, verify recovery from the pre-upgrade data and record the restore procedure before changing the runtime pin.
+
+Use the runtime and package reports from the reviewed candidate when deciding whether the runtime is ready for distribution.
+
 ### Windows recovery after installing an older client
 
 An older installer can replace Yomikura even when reading progress uses a newer storage format. In the verified downgrade, v1.0.25 could open the app but its reader could not read the upgraded progress journal.

@@ -43,7 +43,8 @@ export function effectiveReaderKeys(bindings: Record<string, string[]>, mode?: R
   return active;
 }
 
-export function readerShortcutAllowed(event: KeyboardEvent) {
+export function readerShortcutAllowed(event: KeyboardEvent, focusScope?: HTMLElement | null) {
+  if (focusScope !== undefined && (!focusScope || event.target !== focusScope)) return false;
   if (event.defaultPrevented || event.isComposing || event.key === "Process" || event.ctrlKey || event.altKey || event.metaKey) return false;
   if (typeof document !== "undefined" && document.querySelector("dialog[open]")) return false;
   const target = event.target;

@@ -5,6 +5,7 @@ import { effectiveReaderKeys, readerActionLabels, readerKeyActions, readerKeyNam
 export function ReaderShortcutHelp({ mode, onClose }: { mode?: ReaderMode; onClose: () => void }) {
   const bindings = useSettingsStore((state) => state.customKeybinds);
   const pageActions = useSettingsStore((state) => state.experience.reader.pageActions);
+  const focused = useSettingsStore((state) => state.experience.reader.keyboardScope === "focused");
   const focus = useModalFocus(true, onClose);
   const active = [...effectiveReaderKeys(bindings, mode)];
   const rows: [string, string[]][] = readerKeyActions.filter((action) => mode !== "WEBTOON" || (action !== "cycleFit" && action !== "cycleSpread")).map((action) => {
@@ -22,7 +23,7 @@ export function ReaderShortcutHelp({ mode, onClose }: { mode?: ReaderMode; onClo
         <h2 id="reader-keyboard-dialog-title" className="text-lg font-semibold">Reader shortcuts</h2>
         <button type="button" className="yomi-button yomi-button-secondary" onClick={onClose}>Close</button>
       </div>
-      <p className="my-3 text-sm text-slate-400">Focus the reading surface to use these keys. Press Tab to reach controls.</p>
+      <p className="my-3 text-sm text-slate-400">{focused ? "Shortcuts are active when the reading surface has focus." : "Reader shortcuts are active throughout the reader. Focus the reading surface for zoom and page actions."} Press Tab to reach controls.</p>
       <dl className="divide-y divide-white/10 text-sm">
         {rows.map(([label, keys]) => (
           <div key={label} className="flex flex-wrap items-baseline justify-between gap-2 py-2">

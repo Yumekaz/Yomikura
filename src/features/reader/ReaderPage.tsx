@@ -783,9 +783,10 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
 
   // Keyboard binding listener
   const activeKeys = useMemo(() => effectiveReaderKeys(customKeybinds, readerMode), [customKeybinds, readerMode]);
+  const focusedShortcuts = readerPreferences.keyboardScope === "focused";
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (showShortcuts || !readerShortcutAllowed(e)) return;
+      if (showShortcuts || !readerShortcutAllowed(e, focusedShortcuts ? readingSurface.current : undefined)) return;
       const key = e.key.toLowerCase();
       if (key === "?") {
         e.preventDefault();
@@ -829,6 +830,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     openShortcuts,
     showOverlay,
     showShortcuts,
+    focusedShortcuts,
   ]);
 
   if (!serverBaseUrl) {

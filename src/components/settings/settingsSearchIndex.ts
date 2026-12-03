@@ -16,6 +16,7 @@ export const settingsControls: SearchEntry[] = [
   { section: "reader", id: "reader-reading-mode", label: "Reading mode", keywords: "webtoon long strip vertical rtl ltr direction" },
   { section: "reader", id: "reader-page-scaling", label: "Page scaling", keywords: "fit size width height original smart" },
   { section: "reader", id: "reader-navigation-zones", label: "Navigation zones", keywords: "tap click" },
+  { section: "reader", id: "reader-shortcut-scope", label: "Shortcut scope", keywords: "keyboard reader focus" },
   { section: "reader", id: "reader-page-transitions", label: "Page transitions" },
   { section: "reader", id: "reader-download-ahead", label: "Download ahead" },
   { section: "reader", id: "reader-long-strip-gap", label: "Gap between long-strip pages", keywords: "spacing" },

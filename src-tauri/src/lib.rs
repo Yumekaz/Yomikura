@@ -20,6 +20,7 @@ mod reader_exports;
 mod reader_platform;
 mod remote_auth;
 mod runtime_setup;
+mod staged_copy;
 mod startup_diagnostics;
 mod window_layout;
 

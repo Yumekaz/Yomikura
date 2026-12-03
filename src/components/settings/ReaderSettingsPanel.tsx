@@ -87,6 +87,12 @@ export function ReaderSettingsPanel() {
 
     <section className="rounded-2xl border border-white/10 bg-ink-900 p-6 shadow-panel" aria-labelledby="reader-shortcuts-title">
       <h2 id="reader-shortcuts-title" className="flex items-center gap-2 text-lg font-semibold text-white"><Sliders className="h-5 w-5 text-yomi-jade" />Keyboard shortcuts</h2>
+      <label className="yomi-preference-choice mt-4 max-w-sm">Shortcut scope
+        <ThemedSelect id="reader-shortcut-scope" aria-label="Shortcut scope" value={store.experience.reader.keyboardScope}
+          onValueChange={(value) => store.updateExperience((current) => ({ reader: { ...current.reader, keyboardScope: value === "focused" ? "focused" : "reader" } }))}>
+          <option value="reader">Throughout the reader</option><option value="focused">When the reading surface has focus</option>
+        </ThemedSelect>
+      </label>
       <p className="mt-2 text-sm text-slate-400">Choose Record, then press a key. Esc cancels. Page keys follow the reading direction.</p>
       <p role="status" className="mt-2 text-sm text-yomi-jade">{shortcutMessage}</p>
       <div className="mt-4 space-y-3">{readerKeyActions.map((action) => {

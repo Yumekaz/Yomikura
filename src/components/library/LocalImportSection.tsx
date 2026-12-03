@@ -51,7 +51,7 @@ function LocalImport({ backend }: { backend: ProgressBackend }) {
       if (current.current !== captured.key) return;
       setSelectedFiles(files.filter((file) => !result.imported.includes(file.name)));
       setStatus(result.error ? "error" : "success");
-      setMessage(result.error ? `${result.imported.length} archives copied and verified. ${result.error} Completed and partial copies are retained for inspection.` : `${result.imported.length} archives copied and verified. Open Browse → Sources → Local source to refresh the title.`);
+      setMessage(result.error ? `${result.imported.length} archives copied and verified. ${result.error} Retry to copy the remaining archives.` : `${result.imported.length} archives copied and verified. Open Browse → Sources → Local source to refresh the title.`);
       if (!result.error) setMangaTitle("");
     } catch (error) { if (current.current === captured.key) { setStatus("error"); setMessage(String(error instanceof Error ? error.message : error)); } }
   };

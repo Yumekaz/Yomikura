@@ -143,7 +143,7 @@ async function verifyImageFolder({ page, appOrigin, backend, title, fixtures, fo
     await submit.click();
     await expect(form.getByRole('alert')).toContainText('already exists');
     await assert.rejects(stat(folder + '.cbz'), { code: 'ENOENT' });
-    assert.ok(!(await readdir(destination)).some((name) => name.startsWith('.yomikura-import-')));
+    assert.ok(!(await readdir(destination)).some((name) => name.startsWith('.yomikura-copy-')));
   } else {
     await expect(disclosure).toHaveCount(0);
     await expect(panel.getByRole('region', { name: 'Server folder instructions' })).toBeVisible();

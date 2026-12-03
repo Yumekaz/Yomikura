@@ -577,6 +577,16 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'copy-shortcut-recovery') {
+    const { verifyWindowsCopyRecovery } = await import('./fixtures/windows-copy-recovery.mjs');
+    const { verifyShortcutScope } = await import('./fixtures/shortcut-scope-journey.mjs');
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), ps };
+    report.shortcutScope = await verifyShortcutScope(fixture);
+    console.log('Reader shortcut scope ' + JSON.stringify(report.shortcutScope));
+    report.copyRecovery = await verifyWindowsCopyRecovery(fixture);
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'local-power-notices') {
     const { verifyReaderPower } = await import('./fixtures/reader-power-journey.mjs');
     const { verifyNewChapterNotices } = await import('./fixtures/new-chapter-notices-journey.mjs');
@@ -801,7 +811,7 @@ async function verifyInstalledJourney() {
       };
       try {
         await noPublishedJar();
-        report.runtimeTransition.library = await verifyRuntimeTransition({ ...fixture, prepareLegacy: libraryJourney !== 'runtime-direct', switchRuntime: async (target, hold) => {
+        report.runtimeTransition.library = await verifyRuntimeTransition({ ...fixture, stockJar: libraryJourney === 'runtime-transition' ? jar : undefined, prepareLegacy: libraryJourney !== 'runtime-direct', switchRuntime: async (target, hold) => {
           await closeWindow();
           const usePatch = target === 'patched';
           executable = await installCandidate(usePatch ? staged : installer);

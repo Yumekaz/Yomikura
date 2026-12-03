@@ -1,5 +1,6 @@
+use crate::staged_copy::{verify_bytes, StagedCopy};
 use std::collections::HashSet;
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
@@ -167,7 +168,7 @@ fn validate(
     }
     Ok(())
 }
-fn create_file(folder: &Path, name: &str) -> Result<(PathBuf, File), String> {
+fn publish_export(folder: &Path, name: &str, staged: &StagedCopy) -> Result<PathBuf, String> {
     let original = Path::new(name);
     let stem = original
         .file_stem()
@@ -184,13 +185,11 @@ fn create_file(folder: &Path, name: &str) -> Result<(PathBuf, File), String> {
             format!("{stem} ({number}).{extension}")
         };
         let path = folder.join(filename);
-        match OpenOptions::new()
-            .write(true)
-            .read(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(file) => return Ok((path, file)),
+        if path.try_exists().map_err(|error| error.to_string())? {
+            continue;
+        }
+        match staged.publish(&path) {
+            Ok(()) => return Ok(path),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(format!("The export could not be written: {error}")),
         }
@@ -220,7 +219,7 @@ fn write_export(
     }
     let mut saved = Vec::new();
     if let Some(archive) = archive {
-        let (path, file) = create_file(&folder, archive)?;
+        let (staged, file) = StagedCopy::create(&folder).map_err(|error| error.to_string())?;
         let mut zip = zip::ZipWriter::new(file);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored);
@@ -235,35 +234,28 @@ fn write_export(
             .sync_all()
             .map_err(|error| error.to_string())?;
         let mut verified =
-            zip::ZipArchive::new(File::open(&path).map_err(|error| error.to_string())?)
+            zip::ZipArchive::new(staged.open().map_err(|error| error.to_string())?)
                 .map_err(|error| error.to_string())?;
         if verified.len() != pages.len() {
             return Err("The exported archive could not be verified.".into());
         }
         for (index, page) in pages.iter().enumerate() {
-            use std::io::Read;
-            let mut entry = verified
+            let entry = verified
                 .by_index(index)
                 .map_err(|error| error.to_string())?;
-            let mut bytes = Vec::new();
-            entry
-                .read_to_end(&mut bytes)
-                .map_err(|error| error.to_string())?;
-            if entry.name().map_err(|error| error.to_string())? != page.name || bytes != page.bytes
-            {
+            if entry.name().map_err(|error| error.to_string())? != page.name {
                 return Err("The exported archive did not match its contents.".into());
             }
+            verify_bytes(entry, &page.bytes).map_err(|error| error.to_string())?;
         }
+        drop(verified);
+        let path = publish_export(&folder, archive, &staged)?;
         saved.push(path.to_string_lossy().into_owned());
     } else {
         for page in pages {
-            let (path, mut file) = create_file(&folder, &page.name)?;
-            file.write_all(&page.bytes)
-                .and_then(|()| file.sync_all())
+            let staged = StagedCopy::from_bytes(&folder, &page.bytes)
                 .map_err(|error| error.to_string())?;
-            if fs::read(&path).map_err(|error| error.to_string())? != page.bytes {
-                return Err("The saved page did not match the original.".into());
-            }
+            let path = publish_export(&folder, &page.name, &staged)?;
             saved.push(path.to_string_lossy().into_owned());
         }
     }
@@ -343,6 +335,7 @@ pub(crate) async fn save_reader_export(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
     fn root() -> PathBuf {
         let folder = std::env::temp_dir().join(format!(
             "yomikura-export-check-{}-{}",

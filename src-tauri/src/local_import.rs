@@ -1,7 +1,7 @@
 use super::{has_valid_storage_marker, BackendState, RunningBackend};
+use crate::staged_copy::StagedCopy;
 use std::collections::HashSet;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
 
@@ -219,30 +219,12 @@ fn copy_archives(
     let mut imported = Vec::new();
     for archive in archives {
         let target = manga.join(&archive.name);
-        let result = (|| {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&target)
-                .map_err(|error| format!("Could not create {}: {error}", archive.name))?;
-            file.write_all(&archive.bytes)
-                .and_then(|_| file.sync_all())
-                .map_err(|error| format!("Could not finish {}: {error}", archive.name))?;
-            drop(file);
-            let retained = fs::read(&target)
-                .map_err(|error| format!("Could not verify {}: {error}", archive.name))?;
-            if retained != archive.bytes {
-                return Err(format!(
-                    "Readback failed for {}. The partial copy was retained for inspection.",
-                    archive.name
-                ));
-            }
-            Ok::<_, String>(())
-        })();
+        let result = StagedCopy::from_bytes(&manga, &archive.bytes)
+            .and_then(|staged| staged.publish(&target));
         if let Err(error) = result {
             return Ok(ImportResult {
                 imported,
-                error: Some(error),
+                error: Some(format!("Could not finish {}: {error}", archive.name)),
             });
         }
         imported.push(archive.name);
@@ -299,28 +281,6 @@ struct ImageChapterImport {
     chapter: String,
 }
 
-#[cfg(windows)]
-fn publish_chapter(temporary: &Path, target: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn MoveFileW(temporary: *const u16, target: *const u16) -> i32;
-    }
-    let temporary: Vec<_> = temporary.as_os_str().encode_wide().chain([0]).collect();
-    let target: Vec<_> = target.as_os_str().encode_wide().chain([0]).collect();
-    // SAFETY: both names are owned, NUL-terminated buffers. MoveFileW refuses
-    // an existing target and works on Windows volumes without hard links.
-    if unsafe { MoveFileW(temporary.as_ptr(), target.as_ptr()) } == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn publish_chapter(temporary: &Path, target: &Path) -> std::io::Result<()> {
-    fs::hard_link(temporary, target)
-}
-
 fn copy_image_chapter(
     directory: &Path,
     title: &str,
@@ -348,23 +308,10 @@ fn copy_image_chapter(
             .map_err(|error| format!("Could not create the title folder: {error}"))?;
     }
     reject_link(&manga)?;
-    let staged = manga.join(format!(".yomikura-import-{}.pending", uuid::Uuid::new_v4()));
     let destination = manga.join(&archive.name);
-    let result = (|| -> std::io::Result<()> {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&staged)?;
-        file.write_all(&archive.bytes)?;
-        file.sync_all()?;
-        drop(file);
-        if fs::read(&staged)? != archive.bytes {
-            return Err(std::io::Error::other("Chapter copy could not be verified."));
-        }
-        publish_chapter(&staged, &destination)
-    })();
-    let _ = fs::remove_file(&staged);
-    result.map_err(|error| format!("The chapter could not be saved: {error}"))?;
+    StagedCopy::from_bytes(&manga, &archive.bytes)
+        .and_then(|staged| staged.publish(&destination))
+        .map_err(|error| format!("The chapter could not be saved: {error}"))?;
     Ok(ImportResult {
         imported: vec![archive.name],
         error: None,

@@ -55,7 +55,7 @@ on:
       library_journey:
         description: Verify a library or reader workflow on packages from clean_windows_run
         type: choice
-        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel, offline-migration-restore, library-search-reader, updates-pins-page-tools, schedule-reader-inventory, reset-navigation, storage-search-calendar, reader-performance-about, local-power-notices]
+        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel, offline-migration-restore, library-search-reader, updates-pins-page-tools, schedule-reader-inventory, reset-navigation, storage-search-calendar, reader-performance-about, local-power-notices, copy-shortcut-recovery]
         default: 'off'
       patched_runtime_run:
         description: Verify using a previously tested Suwayomi patch artifact from this workflow
@@ -641,7 +641,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - uses: actions/setup-java@v5
-        if: inputs.windows_stale_shell || inputs.windows_rollback || (inputs.clean_windows_run && inputs.hosting_journey) || contains(fromJSON('["notes-extensions-channel","offline-migration-restore","storage-search-calendar"]'), inputs.library_journey)
+        if: inputs.windows_stale_shell || inputs.windows_rollback || (inputs.clean_windows_run && inputs.hosting_journey) || contains(fromJSON('["notes-extensions-channel","offline-migration-restore","storage-search-calendar","runtime-transition"]'), inputs.library_journey)
         with:
           distribution: temurin
           java-version: '21'

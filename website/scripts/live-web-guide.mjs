@@ -132,6 +132,14 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
+  if (libraryJourney === "copy-shortcut-recovery") {
+    const { verifyShortcutScope } = await import("../../scripts/fixtures/shortcut-scope-journey.mjs");
+    const shortcutScope = await verifyShortcutScope({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source });
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, shortcutScope, result: "PASS" };
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (localPowerJourney) {
     const { verifyLocalImport } = await import("../../scripts/fixtures/local-import-journey.mjs");
     const { verifyReaderPower } = await import("../../scripts/fixtures/reader-power-journey.mjs");
@@ -291,6 +299,7 @@ try {
       result.runtimeTransition = { patchedJarSha256: patched.sha256, stockJarSha256: expected };
       result.runtimeTransition.library = await verifyRuntimeTransition({
         page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false,
+        stockJar: libraryJourney === "runtime-transition" ? jar : undefined,
         prepareLegacy: libraryJourney !== "runtime-direct",
         switchRuntime: async (target) => {
           await stopServer(true);
