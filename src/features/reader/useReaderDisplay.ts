@@ -8,10 +8,14 @@ const restoreFullscreenIfUnused = () => { queueMicrotask(() => { if (fullscreenR
 
 export function useReaderDisplay(preferences: ReaderExperience, setControlsVisible: (visible: boolean) => void) {
   const [fullscreen, setFullscreen] = useState(false), [wakeState, setWakeState] = useState<ReaderWakeState>("off");
+  const [fullscreenFailed, setFullscreenFailed] = useState(false);
   const toggleFullscreen = useCallback(async () => {
-    if (isTauri()) { const window = (await import("@tauri-apps/api/window")).getCurrentWindow(); const previous = await window.isFullscreen(); await window.setFullscreen(!previous); enteredFullscreen = !previous; setFullscreen(!previous); restoreFullscreenIfUnused(); }
-    else if (document.fullscreenElement) { await document.exitFullscreen(); enteredFullscreen = false; }
-    else { await document.documentElement.requestFullscreen(); enteredFullscreen = true; }
+    setFullscreenFailed(false);
+    try {
+      if (isTauri()) { const window = (await import("@tauri-apps/api/window")).getCurrentWindow(); const previous = await window.isFullscreen(); await window.setFullscreen(!previous); enteredFullscreen = !previous; setFullscreen(!previous); restoreFullscreenIfUnused(); }
+      else if (document.fullscreenElement) { await document.exitFullscreen(); enteredFullscreen = false; }
+      else { await document.documentElement.requestFullscreen(); enteredFullscreen = true; }
+    } catch { setFullscreenFailed(true); }
   }, []);
   useEffect(() => {
     const owner = Symbol(); fullscreenReaders.add(owner);
@@ -23,7 +27,7 @@ export function useReaderDisplay(preferences: ReaderExperience, setControlsVisib
       if (!active) return;
       if (preferences.autoFullscreen && !previous) { await window.setFullscreen(true); enteredFullscreen = true; restoreFullscreenIfUnused(); }
       if (active) setFullscreen(previous || preferences.autoFullscreen);
-    })().catch(() => undefined);
+    })().catch(() => { if (active && preferences.autoFullscreen) setFullscreenFailed(true); });
     else changed();
     return () => { active = false; fullscreenReaders.delete(owner); document.removeEventListener("fullscreenchange", changed); restoreFullscreenIfUnused(); };
   }, [preferences.autoFullscreen]);
@@ -43,5 +47,5 @@ export function useReaderDisplay(preferences: ReaderExperience, setControlsVisib
     const scroll = () => { const current = window.scrollY; travelled += Math.abs(current - previous); previous = current; if (travelled >= threshold) { setControlsVisible(false); travelled = 0; } };
     window.addEventListener("scroll", scroll, { passive: true }); return () => window.removeEventListener("scroll", scroll);
   }, [preferences.hideControlsOnScroll, setControlsVisible]);
-  return { fullscreen, toggleFullscreen, wakeState };
+  return { fullscreen, fullscreenFailed, toggleFullscreen, wakeState };
 }

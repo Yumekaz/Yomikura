@@ -59,7 +59,19 @@ export async function verifyNewChapterNotices({ page, appOrigin, backend, rootDi
     assert.ok(manga.chapters.nodes.some(({ name, isRead }) => name === 'Chapter 2' && !isRead));
   });
   await localHour(page, 23);
+  if (!desktop) await page.addInitScript(() => {
+    const connection = Object.assign(new EventTarget(), { saveData: true });
+    Object.defineProperty(navigator, 'connection', { value: connection });
+  });
   await page.goto(settings);
+  if (!desktop) {
+    await expect(page.getByText(/Last check started/).locator('time')).toHaveAttribute('datetime', new Date(newCheck).toISOString(), { timeout: 30000 });
+    assert.equal((await observed(page)).checked, emptyCheck, 'Data Saver defers the notice lookup');
+    await page.evaluate(() => {
+      navigator.connection.saveData = false;
+      navigator.connection.dispatchEvent(new Event('change'));
+    });
+  }
   await expect.poll(async () => (await observed(page)).pending, { timeout: 45000 }).toBe(newCheck);
   await expect(notice(page)).toHaveCount(0);
   await localHour(page, 8);
@@ -87,5 +99,5 @@ export async function verifyNewChapterNotices({ page, appOrigin, backend, rootDi
   assert.equal((await observed(page)).pending, undefined);
   await page.clock.setFixedTime(new Date());
   return { page, evidence: { realCheckWithNoNewChapters: true, reportedUnreadChapter: true, caughtUpAfterReturn: true,
-    overnightQuietHours: true, durableDismissal: true, sharedDismissal } };
+    overnightQuietHours: true, durableDismissal: true, sharedDismissal, dataSaverDeferral: !desktop } };
 }

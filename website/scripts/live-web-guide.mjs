@@ -109,7 +109,7 @@ async function stopServer(requireGraceful = false) {
 const viewportOptions = { viewport: { width: 1440, height: 980 }, reducedMotion: "reduce" };
 async function openPersistentReader() {
   profile ??= await mkdtemp(path.join(process.env.RUNNER_TEMP, "yomikura-offline-browser-"));
-  browser = await browserType.launchPersistentContext(profile, viewportOptions);
+  browser = await browserType.launchPersistentContext(profile, { ...viewportOptions, headless: !localPowerJourney });
   page = browser.pages()[0] ?? await browser.newPage();
   return page;
 }

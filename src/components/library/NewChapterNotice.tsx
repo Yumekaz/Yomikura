@@ -28,12 +28,12 @@ export default function NewChapterNotice({ backend, completed }: { backend: Prog
   });
   const { checked, pending } = chapterNotice(snapshot);
   const savingData = useSyncExternalStore(subscribeToDataSaver, dataSaver);
-  const [now, setNow] = useState(() => new Date());
+  const [, setClock] = useState(0);
   const [dismissed, setDismissed] = useState<number>();
 
   useEffect(() => {
     if (!pending) return;
-    const refresh = () => setNow(new Date());
+    const refresh = () => setClock(Date.now());
     refresh();
     const timer = window.setInterval(refresh, 15_000);
     document.addEventListener("visibilitychange", refresh);
@@ -54,7 +54,7 @@ export default function NewChapterNotice({ backend, completed }: { backend: Prog
     retry: false,
   });
 
-  if (!pending || pending === dismissed || quietForChapterNotices(preferences, now)) return null;
+  if (!pending || pending === dismissed || quietForChapterNotices(preferences, new Date())) return null;
   const dismiss = () => {
     setDismissed(pending);
     void changeChapterNotice(key, (previous) => previous.pending === pending ? { checked: previous.checked } : previous).catch(() => undefined);

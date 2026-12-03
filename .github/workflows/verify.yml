@@ -921,7 +921,12 @@ jobs:
           YOMIKURA_MIHON_FIXTURE: ${{ inputs.mihon_migration == 'verify' && format('{0}/mihon-backup', runner.temp) || '' }}
           YOMIKURA_LIBRARY_JOURNEY: ${{ inputs.library_journey || 'off' }}
           YOMIKURA_WEB_REPORT: .cache/candidate-web/web-verification.json
-        run: node website/scripts/live-web-guide.mjs
+        run: |
+          if [[ "$YOMIKURA_LIBRARY_JOURNEY" == "local-power-notices" ]]; then
+            xvfb-run -a node website/scripts/live-web-guide.mjs
+          else
+            node website/scripts/live-web-guide.mjs
+          fi
       - name: Preserve the matching web candidate and setup evidence
         if: always()
         uses: actions/upload-artifact@v4

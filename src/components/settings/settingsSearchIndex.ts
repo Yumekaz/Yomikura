@@ -22,7 +22,6 @@ export const settingsControls: SearchEntry[] = [
   { section: "reader", id: "reader-infinite-reading", label: "Infinite chapter reading (webtoon)", translation: "infinite_reading" },
   { section: "reader", id: "reader-auto-delete", label: "Auto-delete read chapters", translation: "auto_delete_read" },
   { section: "library", id: "library-automatic-checks", label: "Library automatic checks", keywords: "library automatic update schedule" },
-  { section: "library", id: "library-chapter-notices", label: "New chapter notices", keywords: "update notification quiet hours data saver" },
   { section: "privacy", id: "privacy-incognito", label: "Incognito reading", keywords: "recording history" },
   { section: "privacy", id: "privacy-downloads-only", label: "Downloaded books only" },
   { section: "privacy", id: "privacy-curtain", label: "Hide books when you switch away", keywords: "privacy curtain" },

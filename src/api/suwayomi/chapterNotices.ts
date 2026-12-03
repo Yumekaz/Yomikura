@@ -45,7 +45,7 @@ export async function checkChapterNotice(backend: ProgressBackend, start: number
     do {
       const { chapters } = await sdk.GetUpdates({
         filter: { inLibrary: { equalTo: true }, isRead: { equalTo: false }, mangaId: { in: ids.slice(offset, offset + 100) },
-          fetchedAt: { greaterThanOrEqualTo: since } },
+          fetchedAt: { greaterThanOrEqualTo: String(since) } },
         order: [{ by: ChapterOrderBy.FetchedAt, byType: SortOrder.Desc }, { by: ChapterOrderBy.Id, byType: SortOrder.Desc }],
         first: 100, after,
       }, undefined, querySignal);

@@ -397,12 +397,20 @@ pub(crate) async fn import_local_image_chapter(
     };
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<BackendState>();
-        let mut lock = state.backend.lock().map_err(|_| "Local engine state is unavailable.")?;
-        let running = lock.running.as_mut().ok_or("Start the managed local engine before importing.")?;
+        let mut lock = state
+            .backend
+            .lock()
+            .map_err(|_| "Local engine state is unavailable.")?;
+        let running = lock
+            .running
+            .as_mut()
+            .ok_or("Start the managed local engine before importing.")?;
         let target = verified_target(running, &metadata.server_base_url, &metadata.reported_path)?
             .ok_or("Choose the managed Local source on this device before importing.")?;
         copy_image_chapter(&target, &metadata.title, &metadata.chapter, archive)
-    }).await.map_err(|error| format!("Import worker failed: {error}"))?
+    })
+    .await
+    .map_err(|error| format!("Import worker failed: {error}"))?
 }
 
 #[cfg(test)]
