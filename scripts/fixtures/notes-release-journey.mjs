@@ -92,6 +92,13 @@ async function verifyConcurrentNotes({ first, second, backend, rootDir, source }
 
 async function connectWeb(page, origin) {
   await page.goto(origin + '/setup');
+  const settings = () => page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings') ?? '{}').state ?? {});
+  await expect.poll(async () => (await settings()).connectionStatus, { timeout: 20000 }).toMatch(/^(connected|error)$/);
+  const current = await settings();
+  if (current.connectionStatus === 'connected') {
+    if (current.serverBaseUrl === origin) return;
+    await page.getByRole('button', { name: 'Connect another library', exact: true }).click();
+  }
   const address = page.getByLabel('Your Suwayomi address', { exact: true });
   await address.fill(origin);
   await page.getByRole('button', { name: 'Connect my library', exact: true }).click();

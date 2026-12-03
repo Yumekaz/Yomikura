@@ -3,16 +3,17 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ check: vi.fn(), invoke: vi.fn(), relaunch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ check: vi.fn(), invoke: vi.fn(), relaunch: vi.fn(), channel: "stable" }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: mocks.check }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mocks.relaunch }));
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: mocks.invoke }));
 vi.mock("../../stores/useSettingsStore", () => ({ useSettingsStore: vi.fn() }));
+vi.mock("../../utils/appVersion", () => ({ APP_VERSION: "1.0.26", get APP_RELEASE_CHANNEL() { return mocks.channel; } }));
 import { beginLibraryRestore } from "../../api/suwayomi/restoreIdentity";
 import { checkStableDesktopUpdate, installDesktopUpdate } from "../../utils/desktopUpdate";
 import { TauriUpdaterRow } from "./UpdatePanels";
 let cleanup = () => {};
-beforeEach(() => { mocks.invoke.mockResolvedValue(null); });
+beforeEach(() => { mocks.invoke.mockResolvedValue(null); mocks.channel = "stable"; });
 afterEach(() => { cleanup(); vi.resetAllMocks(); localStorage.clear(); });
 function mount() {
   const container = document.createElement("div"); document.body.append(container);
@@ -24,6 +25,15 @@ function mount() {
   };
   return { container, click };
 }
+
+it.each(["stable", "preview"])("uses the declared %s channel even with a numeric version", (channel) => {
+  mocks.channel = channel;
+  const { container } = mount();
+  expect(container.textContent).toContain("Automatic checks follow stable releases.");
+  const previewLink = container.querySelector('a[href="https://github.com/Yumekaz/Yomikura/releases"]');
+  expect(!!previewLink).toBe(channel === "preview");
+});
+
 it("failed checks expose a recovery action and can retry without false success", async () => {
   mocks.check.mockRejectedValueOnce(new Error("network unavailable")).mockResolvedValueOnce(null);
   const { container, click } = mount(); await click("Check for Updates");
