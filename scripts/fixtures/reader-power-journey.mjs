@@ -11,8 +11,9 @@ export async function verifyReaderPower({ page, appOrigin, desktop, hideReader, 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   if (!desktop) {
     const cdp = await page.context().newCDPSession(page);
-    const { targetInfo: { browserContextId } } = await cdp.send('Target.getTargetInfo');
-    await cdp.send('Browser.setPermission', { permission: { name: 'screen-wake-lock' }, setting: 'granted', origin: appOrigin, browserContextId });
+    // This journey launches a disposable persistent profile. CDP addresses its
+    // default browser context by omitting the optional incognito context ID.
+    await cdp.send('Browser.setPermission', { permission: { name: 'screen-wake-lock' }, setting: 'granted', origin: appOrigin });
     await cdp.detach();
     await page.addInitScript(() => {
       const enter = Element.prototype.requestFullscreen;
