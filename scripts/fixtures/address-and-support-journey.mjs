@@ -282,21 +282,30 @@ export async function verifyAddressAndSupport(fixture) {
     assert.equal(await savedRecord(page, unrelated.address, first.id), undefined);
     assert.equal(await readPosition(unrelated.address, first.id), 0);
     await stopSuwayomi(unrelated.child);
-    // Change the address other clients can reach without testing forced database
-    // shutdown and recovery as part of the address move.
-    await stopFixtureServer(original.server);
-    await page.unroute(original.address + '/api/graphql', holdProgress);
+
+    // Two live addresses with the same marker are ambiguous even when the
+    // database behind them is healthy. Eliminate that ambiguity before relinking.
     moved = await exposeLibrary(library.address);
     assert.notEqual(moved.address, original.address);
-    assert.equal(await serverMarker(moved.address), identity, 'The original Suwayomi library is now served at a different address');
+    assert.equal(await serverMarker(moved.address), identity);
     await addRemoteProfile(page, appOrigin, 'Moved fixture library', moved.address);
     await expect(page.getByLabel('Previous server address')).toHaveValue(original.address);
     assert.equal(await savedRecord(page, moved.address, first.id), undefined, 'Connecting alone must not relink data');
+    const confirmMove = page.getByRole('alertdialog').getByRole('button', { name: 'Move saved reading data', exact: true });
     await move.click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(await savedRecord(page, moved.address, first.id), undefined, 'Cancelling leaves the old ownership intact');
     await move.click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Move saved reading data', exact: true }).click();
+    await confirmMove.click();
+    await expect(page.getByRole('alert').filter({ hasText: 'same library marker is still served' })).toBeVisible();
+    assert.equal(await savedRecord(page, moved.address, first.id), undefined, 'A second live address must not acquire saved data');
+
+    // Change the address other clients can reach without testing forced database
+    // shutdown and recovery as part of the address move.
+    await stopFixtureServer(original.server);
+    await page.unroute(original.address + '/api/graphql', holdProgress);
+    await move.click();
+    await confirmMove.click();
     await expect(page.getByText('Saved reading data is now linked to the current address.', { exact: true })).toBeVisible({ timeout: 45000 });
     try {
       await expect.poll(() => readPosition(moved.address, first.id), { timeout: 30000 }).toBe(1);
@@ -334,7 +343,7 @@ export async function verifyAddressAndSupport(fixture) {
     } finally { await page.unroute(moved.address + '/api/**', blockApi); }
 
     return {
-      addressChange: { reusedChapterIdKeptSeparate: true, moveRequiredConfirmation: true, syncedPage: 2,
+      addressChange: { reusedChapterIdKeptSeparate: true, liveMatchingAddressRejected: true, moveRequiredConfirmation: true, syncedPage: 2,
         noteDraftRetained: true, preservedPageHashes: originalHashes, savedChapterOpenedOffline: true },
       missingChapters: { fractionalChapterNumber: 2.5, warnedForOneWholeGap: true, keptWarningDuringSearch: true, offlineWarningSuppressed: true },
       support,
