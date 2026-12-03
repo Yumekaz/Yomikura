@@ -167,7 +167,8 @@ function GlobalSourceSearchResults({
 export default function GlobalSearchPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { serverBaseUrl, experience, showNsfw } = useSettingsStore();
+  const { serverBaseUrl, experience, showNsfw, mockMode, connectionStatus } = useSettingsStore();
+  const canSearch = mockMode || connectionStatus === "connected";
   const backend = useProgressBackend();
   const queryClient = useQueryClient();
   const activeQuery = searchParams.get("q")?.trim() ?? "";
@@ -183,7 +184,7 @@ export default function GlobalSearchPage() {
       if (!sdk) throw new Error("Connect to a library before searching sources.");
       return fetchAllSources(sdk, signal);
     },
-    enabled: !!sdk,
+    enabled: !!sdk && canSearch,
   });
   const sources = useMemo(() => sourceList.data?.sources.nodes.filter((source) => source.extension?.isInstalled !== false && (!experience.applyContentFilterToInstalled || showNsfw || !source.isNsfw)).map((source) => ({ ...source, id: String(source.id) })), [sourceList.data, experience.applyContentFilterToInstalled, showNsfw]);
 
@@ -202,7 +203,7 @@ export default function GlobalSearchPage() {
   const searchKey = JSON.stringify([backend?.key, backend?.libraryId, activeQuery, scopedSources.map((source) => source.id)]);
   const [search, setSearch] = useState<{ key: string; outcomes: SourceSearchOutcome[] }>();
   useEffect(() => {
-    if (!sdk || !activeQuery || !scopedSources.length) return;
+    if (!sdk || !canSearch || !activeQuery || !scopedSources.length) return;
     const cacheKey = ["global-search-batch", searchKey];
     const cached = queryClient.getQueryState<SourceSearchOutcome[]>(cacheKey);
     if (cached?.data && !cached.isInvalidated && Date.now() - cached.dataUpdatedAt < SEARCH_CACHE_MS) {
@@ -218,7 +219,7 @@ export default function GlobalSearchPage() {
       },
     });
     return () => controller.abort();
-  }, [activeQuery, queryClient, scopedSources, sdk, searchKey]);
+  }, [activeQuery, canSearch, queryClient, scopedSources, sdk, searchKey]);
 
   useEffect(() => {
     if (search?.key === searchKey && search.outcomes.length && search.outcomes.length === scopedSources.length) {
@@ -452,14 +453,14 @@ export default function GlobalSearchPage() {
           <div className="yomi-route-empty"><div><Search /><h2>Search your installed sources</h2><p>Searches run in measured batches so one source does not overwhelm the rest.</p></div></div>
         )}
 
-        {activeQuery && sourceList.isLoading && (
+        {activeQuery && canSearch && sourceList.isLoading && (
           <div className="flex flex-col items-center justify-center py-20 text-slate-400">
             <Loader2 className="h-8 w-8 animate-spin text-yomi-jade mb-3" />
             <span className="text-sm">Discovering installed sources...</span>
           </div>
         )}
 
-        {activeQuery && sourceList.isError && !sources && (
+        {activeQuery && canSearch && sourceList.isError && !sources && (
           <div role="alert" className="yomi-route-empty"><div>
             <p>Couldn’t load your sources. {getErrorMessage(sourceList.error)}</p>
             <button type="button" className="yomi-button yomi-button-secondary" onClick={() => void sourceList.refetch()}>Retry</button>
@@ -470,7 +471,11 @@ export default function GlobalSearchPage() {
           <p>Connect to a library before searching sources. <Link to="/setup">Open setup</Link></p>
         )}
 
-        {activeQuery && sources?.length === 0 && (
+        {activeQuery && backend && !canSearch && (connectionStatus === "error"
+          ? <p role="alert" className="yomi-route-empty">Reconnect your library to search sources. <Link className="yomi-text-link" to="/settings/connection">Connection settings</Link></p>
+          : <p role="status" className="yomi-route-empty">Waiting for your library to connect…</p>)}
+
+        {activeQuery && canSearch && sources?.length === 0 && (
           <div className="flex flex-col items-center justify-center py-20 text-slate-500 text-center">
             <Globe className="h-12 w-12 text-slate-600 mb-4 opacity-50" />
             <p className="font-semibold">No Sources Installed</p>
@@ -480,11 +485,11 @@ export default function GlobalSearchPage() {
           </div>
         )}
 
-        {activeQuery && !!sources?.length && !scopedSources.length && (
+        {activeQuery && canSearch && !!sources?.length && !scopedSources.length && (
           <p role="status" className="yomi-route-empty">No sources match the current filters.</p>
         )}
 
-        {activeQuery && scopedSources.length > 0 && (
+        {activeQuery && canSearch && scopedSources.length > 0 && (
           <div className="space-y-6">
             <div className="flex flex-col gap-2 border-b border-white/5 pb-3 text-xs font-semibold uppercase tracking-wider text-slate-500 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2">

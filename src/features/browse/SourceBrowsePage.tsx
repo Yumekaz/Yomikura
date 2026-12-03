@@ -39,7 +39,8 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
   const { sourceId = "" } = useParams<{ sourceId: string }>();
   const [params, setParams] = useSearchParams(); const navigate = useNavigate();
   const query = readSourceBrowseQuery(params); const rawFilters = params.get("filters");
-  const { savedSearches, addSavedSearch, experience, updateExperience, recordSourceVisit } = useSettingsStore();
+  const { savedSearches, addSavedSearch, experience, updateExperience, recordSourceVisit, connectionStatus } = useSettingsStore();
+  const connected = backend.isDemo || connectionStatus === "connected";
   const libraryKey = savedSearchLibraryKey(backend);
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
   const { notify, requestText } = useFeedback();
@@ -81,7 +82,7 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
   const scope = JSON.stringify([backend.key, backend.libraryId, sourceId, query, rawFilters, type]);
   const requestedPage = Number(params.get("page"));
   const page = Number.isInteger(requestedPage) && requestedPage > 0 && requestedPage <= 2147483647 ? requestedPage : 1;
-  const ready = !!sourceId && (listing !== "latest" || sources.isSuccess) && (!hasEnvelope || !!model && !!restored.values && !restored.error);
+  const ready = connected && !!sourceId && (listing !== "latest" || sources.isSuccess) && (!hasEnvelope || !!model && !!restored.values && !restored.error);
   const catalogKey = ["source-browse", scope, page] as const;
   const catalog = useQuery({
     queryKey: catalogKey, enabled: ready, retry: false,
@@ -160,7 +161,10 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
       </div>
     </div>
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-      {filterError ? <div role="alert" className="space-y-3 rounded-xl border border-amber-200/20 bg-ink-900 p-5"><h2 className="font-semibold text-slate-200">Saved filters need review</h2><p className="text-sm text-slate-400">{filterError}</p><div className="flex flex-wrap gap-3"><button type="button" onClick={openFilters} className="yomi-button yomi-button-secondary">{model ? "Review filters" : "Retry filters"}</button><button type="button" onClick={clear} className="yomi-button yomi-button-secondary">Reset filters</button></div></div>
+      {!connected ? connectionStatus === "error"
+        ? <p role="alert" className="yomi-route-empty">Reconnect your library to browse this source. <Link className="yomi-text-link" to="/settings/connection">Connection settings</Link></p>
+        : <p role="status" className="yomi-route-empty">Waiting for your library to connect…</p>
+        : filterError ? <div role="alert" className="space-y-3 rounded-xl border border-amber-200/20 bg-ink-900 p-5"><h2 className="font-semibold text-slate-200">Saved filters need review</h2><p className="text-sm text-slate-400">{filterError}</p><div className="flex flex-wrap gap-3"><button type="button" onClick={openFilters} className="yomi-button yomi-button-secondary">{model ? "Review filters" : "Retry filters"}</button><button type="button" onClick={clear} className="yomi-button yomi-button-secondary">Reset filters</button></div></div>
         : !ready || catalog.isPending ? <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-yomi-jade" /></div>
         : catalog.isError ? <SourceRecoveryPanel problem={problem} sourceName={sourceName} searchedTitle={query || null} onRetry={() => void catalog.refetch()} />
         : onlyLibraryMatches ? <div className="yomi-route-empty"><h2>These books are already in your library</h2><p>You can show them again or continue to another page.</p><button className="yomi-button yomi-button-secondary" onClick={() => updateExperience({ hideLibraryEntries: false })}>Show library books</button></div>
