@@ -611,11 +611,17 @@ async function verifyInstalledJourney() {
       await waitFor('Yomikura to exit for a reset', () => app.exitCode !== null);
       await browser.close().catch(() => {});
       await attach();
-      restartedPid = Number(await ps(String.raw`
-        $processes = @(Get-Process -Name Yomikura | Where-Object { $_.Path -eq $env:YOMIKURA_FIXTURE_EXE })
-        if ($processes.Count -ne 1) { throw 'Expected the restarted fixture app' }
-        $processes[0].Id`, { YOMIKURA_FIXTURE_EXE: executable }));
-      assert.ok(Number.isSafeInteger(restartedPid) && restartedPid > 0);
+      restartedPid = await waitFor('the restarted fixture executable', async () => {
+        const pid = Number(await ps(String.raw`
+          $name = [IO.Path]::GetFileNameWithoutExtension($env:YOMIKURA_FIXTURE_EXE)
+          $processes = @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object {
+            $_.Path -eq $env:YOMIKURA_FIXTURE_EXE -and $_.Id -ne [int]$env:YOMIKURA_PRE_WIPE_PID
+          })
+          if ($processes.Count -eq 1) { $processes[0].Id }`, {
+          YOMIKURA_FIXTURE_EXE: executable, YOMIKURA_PRE_WIPE_PID: String(app.pid),
+        }));
+        return Number.isSafeInteger(pid) && pid > 0 ? pid : false;
+      });
       return page;
     } });
     await closeWindow(restartedPid);
