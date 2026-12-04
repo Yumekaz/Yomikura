@@ -60,6 +60,76 @@ function inside({ frame, work }) {
   return frame.Left >= work.Left && frame.Top >= work.Top && frame.Right <= work.Right && frame.Bottom <= work.Bottom;
 }
 
+const runnerDisplayMode = String.raw`
+  $ErrorActionPreference = 'Stop'
+  Add-Type -TypeDefinition @'
+  using System;
+  using System.Runtime.InteropServices;
+  public static class TestDisplayMode {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct Mode {
+      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+      public ushort SpecVersion, DriverVersion, Size, DriverExtra;
+      public uint Fields;
+      public int PositionX, PositionY;
+      public uint Orientation, FixedOutput;
+      public short Color, Duplex, YResolution, TTOption, Collate;
+      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
+      public ushort LogPixels;
+      public uint BitsPerPel, Width, Height, DisplayFlags, Frequency;
+      public uint ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2;
+      public uint PanningWidth, PanningHeight;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool EnumDisplaySettings(string device, int index, ref Mode mode);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int ChangeDisplaySettings(ref Mode mode, uint flags);
+  }
+'@
+  function Read-DisplayMode([int]$index) {
+    $mode = [TestDisplayMode+Mode]::new()
+    $mode.Size = [Runtime.InteropServices.Marshal]::SizeOf($mode)
+    if ([TestDisplayMode]::EnumDisplaySettings($null, $index, [ref]$mode)) { return $mode }
+  }
+  $current = Read-DisplayMode -1
+  if (!$current) { throw 'The runner did not report a display mode.' }
+  switch ($env:YOMIKURA_TEST_DISPLAY_ACTION) {
+    'read' { $next = $current }
+    'enlarge' {
+      $modes = @(for ($i = 0; $mode = Read-DisplayMode $i; $i++) { $mode })
+      $ordered = $modes | Where-Object {
+        $_.Width -ge 1440 -and $_.Height -ge 900 -and $_.Height -gt $current.Height -and
+          $_.Width -le 2560 -and $_.Height -le 1600 -and $_.BitsPerPel -eq $current.BitsPerPel -and
+          $_.Orientation -eq $current.Orientation
+      } | Sort-Object @{Expression={ [int]($_.Width -eq 1920 -and $_.Height -eq 1080) }; Descending=$true},
+        @{Expression='Height'; Descending=$true}, @{Expression='Width'; Descending=$true}, 'Frequency'
+      $next = $ordered | Where-Object { [TestDisplayMode]::ChangeDisplaySettings([ref]$_, 2) -eq 0 } | Select-Object -First 1
+      if (!$next) {
+        @{changed=$false; reason='No larger validated display mode.'; modes=@($modes | ForEach-Object { "$($_.Width)x$($_.Height)" } | Sort-Object -Unique)} | ConvertTo-Json -Compress
+        return
+      }
+    }
+    'restore' {
+      $original = $env:YOMIKURA_TEST_DISPLAY_ORIGINAL | ConvertFrom-Json
+      $next = for ($i = 0; $mode = Read-DisplayMode $i; $i++) {
+        if ($mode.Width -eq $original.width -and $mode.Height -eq $original.height -and
+          $mode.Frequency -eq $original.frequency -and $mode.BitsPerPel -eq $original.bitsPerPel -and
+          $mode.Orientation -eq $original.orientation) { $mode; break }
+      }
+      if (!$next) { throw 'The original display mode is unavailable.' }
+    }
+    default { throw 'Unknown test display action.' }
+  }
+  $changed = $env:YOMIKURA_TEST_DISPLAY_ACTION -ne 'read'
+  if ($changed) {
+    # Apply to the disposable session without saving the resolution to the registry.
+    $result = [TestDisplayMode]::ChangeDisplaySettings([ref]$next, 0)
+    if ($result -ne 0) { throw "Windows rejected the temporary display mode ($result)." }
+  }
+  @{changed=$changed; width=$next.Width; height=$next.Height; frequency=$next.Frequency;
+    bitsPerPel=$next.BitsPerPel; orientation=$next.Orientation} | ConvertTo-Json -Compress
+`;
+
 async function setRunnerDisplayScale(ps, percent) {
   return JSON.parse(await ps(String.raw`
     $ErrorActionPreference = 'Stop'
@@ -105,15 +175,30 @@ export async function verifyWindowsDisplayScales({ page, reader, pid, ps, restar
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.equal(process.env.RUNNER_OS, 'Windows');
   const actualDpi = async () => JSON.parse(await ps(probeWindow, { YOMIKURA_TEST_PID: String(pid()) })).dpi;
+  const display = async (action, original = null) => JSON.parse(await ps(runnerDisplayMode,
+    { YOMIKURA_TEST_DISPLAY_ACTION: action, YOMIKURA_TEST_DISPLAY_ORIGINAL: JSON.stringify(original) }));
+  const originalDisplay = await display('read');
   const originalPercent = Math.round(await actualDpi() / 96 * 100);
   const results = [];
-  let changed = false;
+  let changedScale = false, changedDisplay = false;
   try {
     for (const percent of [100, 125, 150]) {
       if (percent !== Math.round(await actualDpi() / 96 * 100)) {
-        const selection = await setRunnerDisplayScale(ps, percent);
+        let selection = await setRunnerDisplayScale(ps, percent);
+        if (!selection.applied && percent === 150) {
+          const bigger = await display('enlarge');
+          console.log('Larger Windows display mode ' + JSON.stringify(bigger));
+          changedDisplay = bigger.changed;
+          if (changedDisplay) {
+            await waitForFixture('Windows applies the larger resolution', async () => {
+              const active = await display('read');
+              return active.width === bigger.width && active.height === bigger.height;
+            }, 15000);
+            selection = await setRunnerDisplayScale(ps, percent);
+          }
+        }
         if (!selection.applied) { results.push({ percent, ...selection }); continue; }
-        changed = true;
+        changedScale = true;
         await waitForFixture(`installed window receives ${percent}% scale from Windows`, async () => (await actualDpi()) === 96 * percent / 100, 20000);
         page = await restart();
       }
@@ -123,7 +208,11 @@ export async function verifyWindowsDisplayScales({ page, reader, pid, ps, restar
       console.log('Installed display scale ' + JSON.stringify(results.at(-1)));
     }
   } finally {
-    if (changed) assert.equal((await setRunnerDisplayScale(ps, originalPercent)).applied, true, 'Restore the disposable session scale');
+    try {
+      if (changedScale) assert.equal((await setRunnerDisplayScale(ps, originalPercent)).applied, true, 'Restore the disposable session scale');
+    } finally {
+      if (changedDisplay) await display('restore', originalDisplay);
+    }
   }
   return results;
 }
