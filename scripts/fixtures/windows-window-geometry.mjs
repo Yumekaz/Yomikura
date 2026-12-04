@@ -19,12 +19,18 @@ const probeWindow = String.raw`
     [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr monitor, ref Monitor info);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int command);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
   }
 '@
-  $window = (Get-Process -Id ([int]$env:YOMIKURA_TEST_PID)).MainWindowHandle
+  $testProcess = [int]$env:YOMIKURA_TEST_PID
+  $window = if ($env:YOMIKURA_TEST_WINDOW_HANDLE) { [IntPtr]([long]$env:YOMIKURA_TEST_WINDOW_HANDLE) }
+    else { (Get-Process -Id $testProcess).MainWindowHandle }
   if ($window -eq [IntPtr]::Zero) { throw 'Installed test window was not found.' }
+  $owner = [uint32]0
+  [ReadingRoomWindow]::GetWindowThreadProcessId($window, [ref]$owner) | Out-Null
+  if ($owner -ne $testProcess) { throw 'The window handle no longer belongs to the installed test app.' }
   [ReadingRoomWindow]::SetThreadDpiAwarenessContext([IntPtr](-4)) | Out-Null
   if ($env:YOMIKURA_TEST_WINDOW_SHOW) {
     [ReadingRoomWindow]::ShowWindowAsync($window, [int]$env:YOMIKURA_TEST_WINDOW_SHOW) | Out-Null
@@ -41,6 +47,7 @@ const probeWindow = String.raw`
   $handle = [ReadingRoomWindow]::MonitorFromWindow($window, 2)
   if (![ReadingRoomWindow]::GetWindowRect($window, [ref]$frame) -or ![ReadingRoomWindow]::GetMonitorInfo($handle, [ref]$monitor)) { throw 'Could not measure the installed test window.' }
   @{
+    handle = $window.ToInt64()
     dpi = [ReadingRoomWindow]::GetDpiForWindow($window)
     frame = $frame
     work = $monitor.Work
@@ -56,8 +63,17 @@ function inside({ frame, work }) {
 export async function verifyWindowsWindowGeometry({ page, reader, pid, ps, restart }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.equal(process.env.RUNNER_OS, 'Windows');
-  const request = (parameters = {}) => ps(probeWindow, { ...parameters, YOMIKURA_TEST_PID: String(pid()) });
-  const measure = async () => JSON.parse(await request());
+  let owner, windowHandle;
+  const request = (parameters = {}) => {
+    const current = pid();
+    if (owner !== current) { owner = current; windowHandle = undefined; }
+    return ps(probeWindow, { ...parameters, YOMIKURA_TEST_PID: String(current), YOMIKURA_TEST_WINDOW_HANDLE: String(windowHandle ?? '') });
+  };
+  const measure = async () => {
+    const result = JSON.parse(await request());
+    windowHandle = result.handle;
+    return result;
+  };
   const show = (command) => request({ YOMIKURA_TEST_WINDOW_SHOW: String(command) });
   const place = (rect) => request({ YOMIKURA_TEST_WINDOW_RECT: JSON.stringify(rect) });
   const fitted = (label) => waitForFixture(label, async () => {
@@ -78,6 +94,7 @@ export async function verifyWindowsWindowGeometry({ page, reader, pid, ps, resta
   const relocated = await fitted('partly off-screen position recovered after restart');
   assert.equal(relocated.frame.Right - relocated.frame.Left, width);
   assert.equal(relocated.frame.Bottom - relocated.frame.Top, height);
+  console.log(`Recovered the unchanged ${width} × ${height} installed window at ${relocated.dpi} DPI.`);
   await show(3);
   await waitForFixture('installed window maximizes', async () => (await measure()).maximized, 12000);
   await show(9);
