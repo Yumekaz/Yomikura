@@ -10,7 +10,7 @@ import { fixtureGraphql } from './runtime-compatibility.mjs';
 const pkgName = 'app.yomikura.fixture.alpha';
 const extensionSource = 'Fixture Alpha';
 
-export async function prepareRuntimeExtensionLibrary({ backend, rootDir, source, stockJar }) {
+export async function prepareExtensionBook({ backend, rootDir, source, stockJar }) {
   const originals = await Promise.all(['paper-garden-page.webp', 'moonlit-courier-page.webp', 'paper-garden-page.webp']
     .map((name) => readFile(path.join(source, 'public/demo', name))));
   let pageRequests = 0, available = true;
@@ -46,17 +46,31 @@ export async function prepareRuntimeExtensionLibrary({ backend, rootDir, source,
     assert.ok(book);
     await query('mutation($id:Int!){updateManga(input:{id:$id,patch:{inLibrary:true}}){manga{id}}}', { id: book.id });
     const { fetchChapters } = await query('mutation($id:Int!){fetchChapters(input:{mangaId:$id}){chapters{id chapterNumber}}}', { id: book.id });
-    const chapter = fetchChapters.chapters.find(({ chapterNumber }) => chapterNumber === 1);
+    return {
+      book, chapters: fetchChapters.chapters, query, sourceId, catalog, id, close, originals,
+      stopSource: () => { available = false; }, requests: () => pageRequests,
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+export async function prepareRuntimeExtensionLibrary(fixture) {
+  const { backend } = fixture;
+  const { book, chapters, query, sourceId, catalog, id, close, originals, stopSource, requests } = await prepareExtensionBook(fixture);
+  try {
+    const chapter = chapters.find(({ chapterNumber }) => chapterNumber === 1);
     assert.ok(chapter);
     await query('mutation($ids:[Int!]!){enqueueChapterDownloads(input:{ids:$ids}){downloadStatus{state}}}', { ids: [chapter.id] });
     const chapterState = async () => (await query('query($id:Int!){chapter(id:$id){isDownloaded lastPageRead isBookmarked sourceOrder manga{id inLibrary}}}', { id: chapter.id })).chapter;
     await waitForFixture('the extension chapter is downloaded from loopback', async () => (await chapterState()).isDownloaded, 60000);
-    assert.ok(pageRequests >= originals.length);
+    assert.ok(requests() >= originals.length);
     await query('mutation($id:Int!){updateChapter(input:{id:$id,patch:{isBookmarked:true,lastPageRead:1}}){chapter{id}}}', { id: chapter.id });
     const originalState = await chapterState();
     const hashes = originals.map(sha256);
-    available = false;
-    const requestsBeforeSwitch = pageRequests;
+    stopSource();
+    const requestsBeforeSwitch = requests();
 
     async function verify() {
       const { extension } = await query('query($pkg:String!){extension(pkgName:$pkg){pkgName versionName isInstalled}}', { pkg: pkgName });
@@ -71,7 +85,7 @@ export async function prepareRuntimeExtensionLibrary({ backend, rootDir, source,
         assert.ok(image.ok, `The saved extension page returned ${image.status}`);
         assert.equal(sha256(Buffer.from(await image.arrayBuffer())), expected);
       }
-      assert.equal(pageRequests, requestsBeforeSwitch, 'The reader must be able to use the server download with its source unavailable');
+      assert.equal(requests(), requestsBeforeSwitch, 'The reader must be able to use the server download with its source unavailable');
       return { extensionVersion: extension.versionName, chapterId: chapter.id, bookmark: true, page: 2, hashes };
     }
     const baseline = await verify();

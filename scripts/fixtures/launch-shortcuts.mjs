@@ -109,3 +109,45 @@ export async function verifyWebLaunchShortcuts(page, origin) {
   }
   return { manifestShortcuts: destinations, scopedUrls: true, activeLibraryRetained: true };
 }
+
+export async function verifyInstalledWebApp(page, origin) {
+  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  const controls = await verifyWebLaunchShortcuts(page, origin);
+  const manifestUrl = await page.locator('link[rel="manifest"]').evaluate(element => element.href);
+  const manifest = await (await page.request.get(manifestUrl)).json();
+  const manifestId = new URL(manifest.id ?? manifest.start_url, manifestUrl).href;
+  const initial = await activeLibrary(page);
+  const context = page.context();
+  const cdp = await context.newCDPSession(page);
+  const opened = [];
+  await cdp.send('PWA.install', { manifestId, installUrlOrBundleUrl: origin + '/library' });
+  try {
+    for (const existing of context.pages()) {
+      if (existing !== page) await existing.close();
+    }
+    const launched = async ({ name, url }) => {
+      const address = new URL(url, manifestUrl).href;
+      const result = await cdp.send('PWA.launch', { manifestId, url: address });
+      assert.ok(result.targetId, 'Chromium must launch a target from the installed app');
+      let destination;
+      await expect.poll(async () => {
+        for (const remaining of context.pages()) {
+          if (remaining !== page && remaining.url() === address && await remaining.evaluate(() => matchMedia('(display-mode: standalone)').matches)) {
+            destination = remaining;
+            return true;
+          }
+        }
+        return false;
+      }, { timeout: 15000 }).toBe(true);
+      await verifyDestination(destination, origin, name);
+      assert.deepEqual(await activeLibrary(destination), initial);
+      opened.push(destination);
+    };
+    for (const shortcut of manifest.shortcuts) await launched(shortcut);
+    return { ...controls, standalone: true, coldShortcut: manifest.shortcuts[0].name, runningShortcuts: manifest.shortcuts.slice(1).map(item => item.name) };
+  } finally {
+    await cdp.send('PWA.uninstall', { manifestId });
+    for (const app of new Set(opened)) await app.close().catch(() => undefined);
+    await cdp.detach();
+  }
+}

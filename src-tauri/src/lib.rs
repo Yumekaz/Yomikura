@@ -1276,7 +1276,10 @@ fn open_logs_folder(data_path: String) -> Result<(), String> {
 pub fn run() {
     let builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            let destination = argv.iter().skip(1).find_map(desktop_launch::Destination::from_arg);
+            let destination = argv
+                .iter()
+                .skip(1)
+                .find_map(desktop_launch::Destination::from_arg);
             desktop_launch::show_main_window(app, destination);
         }));
     #[cfg(windows)]
@@ -1297,7 +1300,9 @@ pub fn run() {
         })
         .manage(desktop_preferences::DesktopState::default())
         .manage(desktop_launch::PendingDestination::new(
-            std::env::args_os().skip(1).find_map(desktop_launch::Destination::from_arg),
+            std::env::args_os()
+                .skip(1)
+                .find_map(desktop_launch::Destination::from_arg),
         ))
         .manage(remote_auth::RemoteLibraryAuth::default())
         .on_page_load(|webview, payload| {

@@ -641,7 +641,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - uses: actions/setup-java@v5
-        if: inputs.windows_stale_shell || inputs.windows_rollback || (inputs.clean_windows_run && inputs.hosting_journey) || contains(fromJSON('["notes-extensions-channel","offline-migration-restore","storage-search-calendar","runtime-transition"]'), inputs.library_journey)
+        if: inputs.windows_stale_shell || inputs.windows_rollback || (inputs.clean_windows_run && inputs.hosting_journey) || contains(fromJSON('["notes-extensions-channel","offline-migration-restore","storage-search-calendar","runtime-transition","shared-library"]'), inputs.library_journey)
         with:
           distribution: temurin
           java-version: '21'
@@ -704,14 +704,14 @@ jobs:
           run-id: ${{ inputs.patched_runtime_run || github.run_id }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
-        if: inputs.library_journey == 'retention-and-progress' || inputs.library_journey == 'notes-extensions-channel'
+        if: inputs.library_journey == 'retention-and-progress' || inputs.library_journey == 'notes-extensions-channel' || inputs.library_journey == 'shared-library'
         with:
           name: candidate-web-evidence
           path: ${{ runner.temp }}/companion-web
           run-id: ${{ inputs.clean_windows_run }}
           github-token: ${{ github.token }}
       - name: Verify the companion web ZIP
-        if: inputs.library_journey == 'retention-and-progress' || inputs.library_journey == 'notes-extensions-channel'
+        if: inputs.library_journey == 'retention-and-progress' || inputs.library_journey == 'notes-extensions-channel' || inputs.library_journey == 'shared-library'
         shell: pwsh
         env:
           TESTED_COMMIT: ${{ steps.installer-source.outputs.commit }}
@@ -727,7 +727,7 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath $extracted
           "YOMIKURA_COMPANION_WEB_ROOT=$extracted" >> $env:GITHUB_ENV
           "YOMIKURA_COMPANION_WEB_SHA256=$($build.sha256)" >> $env:GITHUB_ENV
-      - if: inputs.library_journey == 'retention-and-progress' || inputs.library_journey == 'notes-extensions-channel'
+      - if: inputs.library_journey == 'retention-and-progress' || inputs.library_journey == 'notes-extensions-channel' || inputs.library_journey == 'shared-library'
         run: pnpm exec playwright install chromium
       - uses: dtolnay/rust-toolchain@stable
         if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption"]'), inputs.library_journey)
@@ -934,7 +934,7 @@ jobs:
           YOMIKURA_LIBRARY_JOURNEY: ${{ inputs.library_journey || 'off' }}
           YOMIKURA_WEB_REPORT: .cache/candidate-web/web-verification.json
         run: |
-          if [[ "$YOMIKURA_LIBRARY_JOURNEY" == "local-power-notices" ]]; then
+          if [[ "$YOMIKURA_LIBRARY_JOURNEY" == "local-power-notices" || "$YOMIKURA_LIBRARY_JOURNEY" == "reader-launch" ]]; then
             xvfb-run -a node website/scripts/live-web-guide.mjs
           else
             node website/scripts/live-web-guide.mjs

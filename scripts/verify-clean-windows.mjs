@@ -643,6 +643,16 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'shared-library') {
+    const { verifyInstalledSharedLibrary } = await import('./fixtures/shared-library-journey.mjs');
+    report.companionWebSha256 = process.env.YOMIKURA_COMPANION_WEB_SHA256;
+    report.sharedLibrary = await verifyInstalledSharedLibrary({
+      page, appOrigin: desktopOrigin, webRoot: process.env.YOMIKURA_COMPANION_WEB_ROOT, java: liveJava,
+      stockJar: jar, source: process.cwd(), desktop: true, evidenceDir: root,
+    });
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'offline-migration-restore') {
     const { verifyInstalledLibraryReliability } = await import('./fixtures/library-recovery-journey.mjs');
     report.libraryReliability = await verifyInstalledLibraryReliability({

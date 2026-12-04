@@ -109,7 +109,7 @@ async function stopServer(requireGraceful = false) {
 const viewportOptions = { viewport: { width: 1440, height: 980 }, reducedMotion: "reduce" };
 async function openPersistentReader() {
   profile ??= await mkdtemp(path.join(process.env.RUNNER_TEMP, "yomikura-offline-browser-"));
-  browser = await browserType.launchPersistentContext(profile, { ...viewportOptions, headless: !localPowerJourney });
+  browser = await browserType.launchPersistentContext(profile, { ...viewportOptions, headless: !localPowerJourney && libraryJourney !== "reader-launch" });
   page = browser.pages()[0] ?? await browser.newPage();
   return page;
 }
@@ -132,11 +132,20 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
+  if (libraryJourney === "shared-library") {
+    const { verifySharedLibrary } = await import("../../scripts/fixtures/shared-library-journey.mjs");
+    const sharedLibrary = await verifySharedLibrary({ page, appOrigin: origin, backend: origin, rootDir: root,
+      source: build.source, stockJar: jar, evidenceDir: path.dirname(root), java, desktop: false });
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, sharedLibrary, result: "PASS" };
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (libraryJourney === "reader-launch") {
     const { prepareNavigatorBook, verifyReaderNavigation } = await import("../../scripts/fixtures/reader-navigation-journey.mjs");
-    const { verifyWebLaunchShortcuts } = await import("../../scripts/fixtures/launch-shortcuts.mjs");
+    const { verifyInstalledWebApp } = await import("../../scripts/fixtures/launch-shortcuts.mjs");
     const book = await prepareNavigatorBook({ backend: origin, rootDir: root, source: build.source });
-    const launchShortcuts = await verifyWebLaunchShortcuts(page, origin);
+    const launchShortcuts = await verifyInstalledWebApp(page, origin);
     const readerNavigation = await verifyReaderNavigation({ page, appOrigin: origin, backend: origin, book,
       restart: async () => { await browser.close(); return openPersistentReader(); } });
     const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, launchShortcuts, readerNavigation, result: "PASS" };
