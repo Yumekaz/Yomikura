@@ -50,6 +50,7 @@ const probeWindow = String.raw`
     handle = $window.ToInt64()
     dpi = [ReadingRoomWindow]::GetDpiForWindow($window)
     frame = $frame
+    display = $monitor.Display
     work = $monitor.Work
     maximized = [ReadingRoomWindow]::IsZoomed($window)
     minimized = [ReadingRoomWindow]::IsIconic($window)
@@ -60,141 +61,99 @@ function inside({ frame, work }) {
   return frame.Left >= work.Left && frame.Top >= work.Top && frame.Right <= work.Right && frame.Bottom <= work.Bottom;
 }
 
-const runnerDisplayMode = String.raw`
-  $ErrorActionPreference = 'Stop'
-  Add-Type -TypeDefinition @'
-  using System;
-  using System.Runtime.InteropServices;
-  public static class TestDisplayMode {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    public struct Mode {
-      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
-      public ushort SpecVersion, DriverVersion, Size, DriverExtra;
-      public uint Fields;
-      public int PositionX, PositionY;
-      public uint Orientation, FixedOutput;
-      public short Color, Duplex, YResolution, TTOption, Collate;
-      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
-      public ushort LogPixels;
-      public uint BitsPerPel, Width, Height, DisplayFlags, Frequency;
-      public uint ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2;
-      public uint PanningWidth, PanningHeight;
-    }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern bool EnumDisplaySettings(string device, int index, ref Mode mode);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int ChangeDisplaySettings(ref Mode mode, uint flags);
-  }
-'@
-  function Read-DisplayMode([int]$index) {
-    $mode = [TestDisplayMode+Mode]::new()
-    $mode.Size = [Runtime.InteropServices.Marshal]::SizeOf($mode)
-    if ([TestDisplayMode]::EnumDisplaySettings($null, $index, [ref]$mode)) { return $mode }
-  }
-  $current = Read-DisplayMode -1
-  if (!$current) { throw 'The runner did not report a display mode.' }
-  switch ($env:YOMIKURA_TEST_DISPLAY_ACTION) {
-    'read' { $next = $current }
-    'enlarge' {
-      $modes = @(for ($i = 0; $mode = Read-DisplayMode $i; $i++) { $mode })
-      $ordered = $modes | Where-Object {
-        $_.Width -ge 1440 -and $_.Height -ge 900 -and $_.Height -gt $current.Height -and
-          $_.Width -le 2560 -and $_.Height -le 1600 -and $_.BitsPerPel -eq $current.BitsPerPel -and
-          $_.Orientation -eq $current.Orientation
-      } | Sort-Object @{Expression={ [int]($_.Width -eq 1920 -and $_.Height -eq 1080) }; Descending=$true},
-        @{Expression='Height'; Descending=$true}, @{Expression='Width'; Descending=$true}, 'Frequency'
-      $next = $ordered | Where-Object { [TestDisplayMode]::ChangeDisplaySettings([ref]$_, 2) -eq 0 } | Select-Object -First 1
-      if (!$next) {
-        @{changed=$false; reason='No larger validated display mode.'; modes=@($modes | ForEach-Object { "$($_.Width)x$($_.Height)" } | Sort-Object -Unique)} | ConvertTo-Json -Compress
-        return
-      }
-    }
-    'restore' {
-      $original = $env:YOMIKURA_TEST_DISPLAY_ORIGINAL | ConvertFrom-Json
-      $next = for ($i = 0; $mode = Read-DisplayMode $i; $i++) {
-        if ($mode.Width -eq $original.width -and $mode.Height -eq $original.height -and
-          $mode.Frequency -eq $original.frequency -and $mode.BitsPerPel -eq $original.bitsPerPel -and
-          $mode.Orientation -eq $original.orientation) { $mode; break }
-      }
-      if (!$next) { throw 'The original display mode is unavailable.' }
-    }
-    default { throw 'Unknown test display action.' }
-  }
-  $changed = $env:YOMIKURA_TEST_DISPLAY_ACTION -ne 'read'
-  if ($changed) {
-    # Apply to the disposable session without saving the resolution to the registry.
-    $result = [TestDisplayMode]::ChangeDisplaySettings([ref]$next, 0)
-    if ($result -ne 0) { throw "Windows rejected the temporary display mode ($result)." }
-  }
-  @{changed=$changed; width=$next.Width; height=$next.Height; frequency=$next.Frequency;
-    bitsPerPel=$next.BitsPerPel; orientation=$next.Orientation} | ConvertTo-Json -Compress
-`;
-
-async function setRunnerDisplayScale(ps, percent) {
+async function setRunnerDisplaySetting(ps, setting, target) {
   return JSON.parse(await ps(String.raw`
     $ErrorActionPreference = 'Stop'
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     Start-Process -FilePath 'ms-settings:display'
     $root = [System.Windows.Automation.AutomationElement]::RootElement
-    $name = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'Settings')
-    $scaleId = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'SystemSettings_Display_Scaling_ItemSizeOverride_ComboBox')
+    $automation = [System.Windows.Automation.AutomationElement]
+    $name = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Settings')
+    $resolution = $env:YOMIKURA_TEST_DISPLAY_SETTING -eq 'Resolution'
+    $id = if ($resolution) { 'SystemSettings_Display_Resolution_ComboBox' } else { 'SystemSettings_Display_Scaling_ItemSizeOverride_ComboBox' }
+    $menuId = [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, $id)
     $until = [DateTime]::UtcNow.AddSeconds(20)
     do {
       Start-Sleep -Milliseconds 400
       $settings = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $name)
-      if ($settings) { $scale = $settings.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $scaleId) }
-    } while (!$scale -and [DateTime]::UtcNow -lt $until)
-    if (!$scale -or !$scale.Current.IsEnabled) {
-      @{applied=$false; reason='Windows did not expose the Scale menu.'} | ConvertTo-Json -Compress
+      if ($settings) { $menu = $settings.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $menuId) }
+    } while (!$menu -and [DateTime]::UtcNow -lt $until)
+    if (!$menu -or !$menu.Current.IsEnabled) {
+      @{applied=$false; reason='Windows did not expose the requested display menu.'} | ConvertTo-Json -Compress
       return
     }
-    $selection = $scale.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)
-    $target = '^{0}%($|\s)' -f ([int]$env:YOMIKURA_TEST_DPI_PERCENT)
-    if (@($selection.Current.GetSelection() | Where-Object { $_.Current.Name -match $target }).Count -eq 1) {
+    $selection = $menu.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)
+    $sizePattern = '^(\d+)\s*[×x]\s*(\d+)'
+    $target = $env:YOMIKURA_TEST_DISPLAY_TARGET
+    $pattern = if ($resolution) { '^' + [regex]::Escape($target).Replace('x','\s*[×x]\s*') + '($|\s)' }
+      else { '^{0}%($|\s)' -f ([int]$target) }
+    if ($target -ne 'larger' -and @($selection.Current.GetSelection() | Where-Object { $_.Current.Name -match $pattern }).Count -eq 1) {
       @{applied=$true} | ConvertTo-Json -Compress
       return
     }
-    $expand = $scale.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $expand = $menu.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $expand.Expand()
     Start-Sleep -Milliseconds 600
-    $listItem = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $listItem = [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $choices = if ($resolution) { $sizePattern } else { '^\d+%($|\s)' }
     $items = @($settings.FindAll([System.Windows.Automation.TreeScope]::Descendants, $listItem) |
-      Where-Object { $_.Current.Name -match '^\d+%($|\s)' -and !$_.Current.IsOffscreen })
-    $matching = @($items | Where-Object { $_.Current.Name -match $target -and $_.Current.IsEnabled })
+      Where-Object { $_.Current.Name -match $choices -and ($resolution -or !$_.Current.IsOffscreen) -and $_.Current.IsEnabled })
+    $matching = if ($target -eq 'larger') {
+      $items | Where-Object {
+        $_.Current.Name -match $sizePattern -and [int]$Matches[1] -ge 1440 -and [int]$Matches[2] -ge 900
+      } | Select-Object -First 1
+    } else { $items | Where-Object { $_.Current.Name -match $pattern } }
+    $matching = @($matching | Where-Object { $_ })
     if ($matching.Count -ne 1) {
       $expand.Collapse()
-      @{applied=$false; reason='Requested scale is unavailable.'; choices=@($items | ForEach-Object { $_.Current.Name })} | ConvertTo-Json -Compress
+      @{applied=$false; reason='Requested display setting is unavailable.'; choices=@($items | ForEach-Object { $_.Current.Name })} | ConvertTo-Json -Compress
       return
     }
+    $label = $matching[0].Current.Name
     $matching[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    @{applied=$true} | ConvertTo-Json -Compress
-  `, { YOMIKURA_TEST_DPI_PERCENT: String(percent) }));
+    if ($resolution) {
+      $confirmName = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Keep changes')
+      $deadline = [DateTime]::UtcNow.AddSeconds(8)
+      do {
+        Start-Sleep -Milliseconds 300
+        $keep = $settings.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $confirmName)
+        if (!$keep) { $keep = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $confirmName) }
+      } while (!$keep -and [DateTime]::UtcNow -lt $deadline)
+      if (!$keep) { throw 'Windows did not show the display-resolution confirmation.' }
+      $keep.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
+    @{applied=$true; label=$label} | ConvertTo-Json -Compress
+  `, { YOMIKURA_TEST_DISPLAY_SETTING: setting, YOMIKURA_TEST_DISPLAY_TARGET: String(target) }));
 }
 
 export async function verifyWindowsDisplayScales({ page, reader, pid, ps, restart }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.equal(process.env.RUNNER_OS, 'Windows');
-  const actualDpi = async () => JSON.parse(await ps(probeWindow, { YOMIKURA_TEST_PID: String(pid()) })).dpi;
-  const display = async (action, original = null) => JSON.parse(await ps(runnerDisplayMode,
-    { YOMIKURA_TEST_DISPLAY_ACTION: action, YOMIKURA_TEST_DISPLAY_ORIGINAL: JSON.stringify(original) }));
-  const originalDisplay = await display('read');
-  const originalPercent = Math.round(await actualDpi() / 96 * 100);
+  const measure = async () => JSON.parse(await ps(probeWindow, { YOMIKURA_TEST_PID: String(pid()) }));
+  const actualDpi = async () => (await measure()).dpi;
+  const dimensions = ({ Left, Top, Right, Bottom }) => `${Right - Left}x${Bottom - Top}`;
+  const original = await measure();
+  const originalMode = dimensions(original.display);
+  const originalPercent = Math.round(original.dpi / 96 * 100);
+  const scale = (percent) => setRunnerDisplaySetting(ps, 'Scale', percent);
+  const resolution = (mode) => setRunnerDisplaySetting(ps, 'Resolution', mode);
   const results = [];
   let changedScale = false, changedDisplay = false;
   try {
     for (const percent of [100, 125, 150]) {
       if (percent !== Math.round(await actualDpi() / 96 * 100)) {
-        let selection = await setRunnerDisplayScale(ps, percent);
+        let selection = await scale(percent);
         if (!selection.applied && percent === 150) {
-          const bigger = await display('enlarge');
+          const bigger = await resolution('larger');
           console.log('Larger Windows display mode ' + JSON.stringify(bigger));
-          changedDisplay = bigger.changed;
+          changedDisplay = bigger.applied;
           if (changedDisplay) {
+            const size = bigger.label.match(/^(\d+)\s*[×x]\s*(\d+)/);
+            assert.ok(size, `Unrecognized Windows resolution ${bigger.label}`);
             await waitForFixture('Windows applies the larger resolution', async () => {
-              const active = await display('read');
-              return active.width === bigger.width && active.height === bigger.height;
+              return dimensions((await measure()).display) === `${size[1]}x${size[2]}`;
             }, 15000);
-            selection = await setRunnerDisplayScale(ps, percent);
+            selection = await scale(percent);
           }
         }
         if (!selection.applied) { results.push({ percent, ...selection }); continue; }
@@ -209,9 +168,9 @@ export async function verifyWindowsDisplayScales({ page, reader, pid, ps, restar
     }
   } finally {
     try {
-      if (changedScale) assert.equal((await setRunnerDisplayScale(ps, originalPercent)).applied, true, 'Restore the disposable session scale');
+      if (changedScale) assert.equal((await scale(originalPercent)).applied, true, 'Restore the disposable session scale');
     } finally {
-      if (changedDisplay) await display('restore', originalDisplay);
+      if (changedDisplay) assert.equal((await resolution(originalMode)).applied, true, 'Restore the disposable session resolution');
     }
   }
   return results;
