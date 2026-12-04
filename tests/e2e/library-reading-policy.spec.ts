@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 import { chapterConnection } from "./fixtures/chapterConnection";
 const first = "http://127.0.0.1:45677", second = "http://127.0.0.1:45678";
-async function fixture(page: Page) {
+async function fixture(page: Page, beforeProgress?: () => Promise<void>) {
   const historyTime = Date.now() - 20_000;
   const queued: number[] = [];
   const collectionWrites: number[] = [];
@@ -47,7 +47,11 @@ async function fixture(page: Page) {
     else if (name === "GetReadingChapters") data = chapterConnection(42, chapters);
     else if (name === "GetChapter") data = { chapter: { ...chapter, manga: { title: "Device only", chapters: { edges: chapters.map((node) => ({ node })) } } } };
     else if (name === "FetchChapterPages") data = { fetchChapterPages: { pages: [0, 1].map((index) => `${new URL(route.request().url()).origin}/api/v1/manga/42/chapter/${chapter!.sourceOrder}/page/${index}`) } };
-    else if (name === "UpdateChapterProgress") { Object.assign(chapter!, variables.input.patch); data = { updateChapter: { chapter } }; }
+    else if (name === "UpdateChapterProgress") {
+      await beforeProgress?.();
+      Object.assign(chapter!, variables.input.patch);
+      data = { updateChapter: { chapter } };
+    }
     else { const method = (mockSdk as unknown as Record<string, (input: unknown) => Promise<unknown>>)[name!]; data = method ? await method(variables) : { __typename: "Query" }; }
     await route.fulfill({ json: { data } });
   });
@@ -105,6 +109,23 @@ test("bulk library downloads include unread middle chapters when edges contain o
   await page.locator(".yomi-bookshelf").getByRole("link", { name: "Device only", exact: true }).click({ button: "right" });
   await page.getByRole("button", { name: "Download", exact: true }).click();
   await expect.poll(() => state.queued).toEqual([13, 14, 15]);
+});
+test("chapter download is visibly unavailable during a pending bookmark update", async ({ page }) => {
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  const state = await fixture(page, () => hold);
+  await page.goto("/manga/42");
+  const download = page.getByRole("button", { name: "Download Duplicate chapter B through Suwayomi", exact: true });
+  await expect(download).toBeEnabled();
+  try {
+    await page.getByRole("button", { name: "Actions for Duplicate chapter B", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Bookmark", exact: true }).click();
+    await expect(download).toBeDisabled();
+    expect(state.queued).toEqual([]);
+  } finally { release(); }
+  await expect(download).toBeEnabled();
+  await download.click();
+  await expect.poll(() => state.queued).toEqual([13]);
 });
 test("library grid range follows the displayed order and bulk collections exclude hidden titles", async ({ page }) => {
   const state = await fixture(page);

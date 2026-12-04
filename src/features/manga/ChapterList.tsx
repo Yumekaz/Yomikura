@@ -182,11 +182,11 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
                 {isCached ? <button onClick={async () => { if (await confirm({ title: "Remove offline chapter?", detail: `Delete the saved pages for “${chapter.name}” from this device?`, confirmLabel: "Remove download", danger: true })) await deleteChapter(chapterId, backend ?? undefined); }} className="yomi-icon-button" title="Saved on this device" aria-label={`Remove offline download of ${chapter.name}`}><HardDriveDownload /></button>
                   : download?.status === "downloading" || download?.status === "queued" ? <button onClick={() => cancelDownload(chapterId, backend ?? undefined)} className="yomi-icon-button" aria-label={`Cancel download of ${chapter.name}`}>{download.status === "downloading" ? <Loader2 className="animate-spin" /> : <X />}</button>
                   : download?.status === "error" ? <button onClick={() => offline && !mockMode ? notify("Reconnect to retry this download.", "info") : void retryDownload(chapterId, mangaTitle, backend ?? undefined).catch((error) => notify(error.message, "error"))} className="yomi-icon-button danger" aria-label={`Retry download of ${chapter.name}`}><Download /></button>
-                  : (keepsLocalCopy || browserDeviceCopies) && <button type="button" onClick={() => void queueChapters([chapterId], true)}
+                  : (keepsLocalCopy || browserDeviceCopies) && <button type="button" disabled={bulkBusy} onClick={() => void queueChapters([chapterId], true)}
                     className="yomi-icon-button" title="Save on this device" aria-label={keepsLocalCopy ? `Save ${chapter.name} for offline reading` : `Save ${chapter.name} on this device`}>
                     {browserDeviceCopies ? <HardDriveDownload /> : <Download />}
                   </button>}
-                {!keepsLocalCopy && !chapter.isDownloaded && <button type="button" onClick={() => void queueChapters([chapterId], false)}
+                {!keepsLocalCopy && !chapter.isDownloaded && <button type="button" disabled={bulkBusy} onClick={() => void queueChapters([chapterId], false)}
                   className="yomi-icon-button" title="Download on server" aria-label={`Download ${chapter.name} through Suwayomi`}><Download /></button>}
               </div>}
             </ChapterRowFrame>

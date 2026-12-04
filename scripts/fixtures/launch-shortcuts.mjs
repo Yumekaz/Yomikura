@@ -122,6 +122,7 @@ export async function verifyInstalledWebApp(page, origin) {
   const opened = [];
   await cdp.send('PWA.install', { manifestId, installUrlOrBundleUrl: origin + '/library' });
   try {
+    await cdp.send('PWA.changeAppUserSettings', { manifestId, displayMode: 'standalone' });
     for (const existing of context.pages()) {
       if (existing !== page) await existing.close();
     }
@@ -130,15 +131,23 @@ export async function verifyInstalledWebApp(page, origin) {
       const result = await cdp.send('PWA.launch', { manifestId, url: address });
       assert.ok(result.targetId, 'Chromium must launch a target from the installed app');
       let destination;
-      await expect.poll(async () => {
-        for (const remaining of context.pages()) {
-          if (remaining !== page && remaining.url() === address && await remaining.evaluate(() => matchMedia('(display-mode: standalone)').matches)) {
-            destination = remaining;
-            return true;
+      try {
+        await expect.poll(async () => {
+          for (const remaining of context.pages()) {
+            if (remaining !== page && remaining.url() === address && await remaining.evaluate(() => matchMedia('(display-mode: standalone)').matches)) {
+              destination = remaining;
+              return true;
+            }
           }
-        }
-        return false;
-      }, { timeout: 15000 }).toBe(true);
+          return false;
+        }, { timeout: 15000, message: `The installed app should open ${name} in its own window` }).toBe(true);
+      } catch (error) {
+        const targets = await Promise.all(context.pages().map(async (target) => ({
+          url: target.url(),
+          standalone: await target.evaluate(() => matchMedia('(display-mode: standalone)').matches).catch(() => false),
+        })));
+        throw new Error(`Chromium did not open ${name} as a standalone app. Targets: ${JSON.stringify(targets)}`, { cause: error });
+      }
       await verifyDestination(destination, origin, name);
       assert.deepEqual(await activeLibrary(destination), initial);
       opened.push(destination);

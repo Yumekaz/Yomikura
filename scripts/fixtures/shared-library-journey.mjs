@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
@@ -50,15 +50,25 @@ const libraryMarker = (page, backend) => page.evaluate(address =>
 const chapterRow = (page, route) => page.locator('.yomi-chapter-row').filter({ has: page.locator(`a.yomi-chapter-content[href$="${route}"]`) });
 const deviceList = page => page.getByRole('region', { name: 'Saved chapters', exact: true });
 
+async function displayedPageHash(page) {
+  const image = page.getByRole('region', { name: 'Reading surface', exact: true }).getByRole('img', { name: 'Page 1', exact: true });
+  await expect(image).toHaveCSS('opacity', '1', { timeout: 30000 });
+  return image.evaluate(async element => {
+    const bytes = await (await fetch(element.currentSrc)).arrayBuffer();
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  });
+}
+
 async function connectCompanion(page, backend) {
+  await page.addInitScript(address => {
+    if (location.origin !== address || localStorage.getItem('yomikura-settings')) return;
+    localStorage.setItem('yomikura-settings', JSON.stringify({ version: 0, state: {
+      serverBaseUrl: address, activeProfileId: 'default', profiles: [{ id: 'default', name: 'Shared library', url: address }],
+    } }));
+  }, backend);
   await page.goto(backend + '/setup');
   const status = page.getByText('Your current library is connected.', { exact: true });
-  const address = page.getByLabel('Your Suwayomi address', { exact: true });
-  await expect(status.or(address).first()).toBeVisible({ timeout: 30000 });
-  if (!await status.isVisible()) {
-    await address.fill(backend);
-    await page.getByRole('button', { name: 'Connect my library', exact: true }).click();
-  }
   await expect(status).toBeVisible({ timeout: 30000 });
   await expect.poll(() => libraryMarker(page, backend)).toBeTruthy();
 }
@@ -86,6 +96,7 @@ export async function verifySharedLibrary(fixture) {
     await expect(otherShared).toBeVisible({ timeout: 30000 });
     await expect(otherShared.locator('[aria-label="Bookmarked"], [title="Downloaded on server"]')).toHaveCount(0);
     await context.setOffline(true);
+    await expect.poll(() => other.evaluate(() => navigator.onLine)).toBe(false);
 
     await page.goto(appOrigin + bookRoute);
     const row = chapterRow(page, deviceReader);
@@ -98,13 +109,20 @@ export async function verifySharedLibrary(fixture) {
     await chapterRow(page, sharedReader).getByRole('button', { name: /^Actions for / }).click();
     await page.getByRole('menuitem', { name: 'Bookmark', exact: true }).click();
     if (desktop) await extension.query('mutation($ids:[Int!]!){enqueueChapterDownloads(input:{ids:$ids}){downloadStatus{state}}}', { ids: [shared.id] });
-    else await chapterRow(page, sharedReader).getByRole('button', { name: /Download .* through Suwayomi/ }).click();
+    else {
+      const submitted = page.waitForResponse(response => response.url() === backend + '/api/graphql'
+        && response.request().method() === 'POST' && response.request().postDataJSON()?.operationName === 'EnqueueChapterDownload');
+      await chapterRow(page, sharedReader).getByRole('button', { name: /Download .* through Suwayomi/ }).click();
+      const response = await (await submitted).json();
+      assert.ok(response.data?.enqueueChapterDownload && !response.errors?.length, JSON.stringify(response.errors));
+    }
     await expect.poll(async () => (await fixtureChapter(backend, shared.id)), { timeout: 60000 })
       .toMatchObject({ isBookmarked: true, isDownloaded: true });
 
     extension.stopSource();
     const sourceRequests = extension.requests();
     await context.setOffline(false);
+    await expect.poll(() => other.evaluate(() => navigator.onLine)).toBe(true);
     await other.reload();
     await expect(otherShared.locator('[aria-label="Bookmarked"]')).toBeVisible({ timeout: 30000 });
     await expect(otherShared.locator('[title="Downloaded on server"]')).toBeVisible();
@@ -112,8 +130,7 @@ export async function verifySharedLibrary(fixture) {
     await other.goto(backend + '/downloads');
     await expect(deviceList(other).getByText('No saved chapters yet', { exact: true })).toBeVisible();
     await other.goto(backend + sharedReader);
-    const art = other.getByRole('region', { name: 'Reading surface', exact: true }).getByRole('img', { name: 'Page 1', exact: true });
-    await expect(art).toHaveCSS('opacity', '1', { timeout: 30000 });
+    assert.equal(await displayedPageHash(other), hashes[0]);
     const { chapter: { sourceOrder } } = await extension.query('query($id:Int!){chapter(id:$id){sourceOrder}}', { id: shared.id });
     for (const [index, hash] of hashes.entries()) {
       const response = await fetch(`${backend}/api/v1/manga/${book.id}/chapter/${sourceOrder}/page/${index}`, { signal: AbortSignal.timeout(10000) });
@@ -132,6 +149,8 @@ export async function verifySharedLibrary(fixture) {
     const different = (await fixtureLocalBooks({ ...secondary, source }, { [differentTitle]: ['Chapter 1', 'Chapter 2'] })).get(differentTitle);
     const sameId = different.chapters.find(chapter => chapter.id === privateChapter.id);
     assert.ok(sameId && different.id === book.id, 'The alternate library must reuse the book and chapter IDs');
+    await copyFile(path.join(source, 'public/demo/moonlit-courier-page.webp'),
+      path.join(secondary.rootDir, 'local', differentTitle, sameId.name, '001.webp'));
     await addFixtureBooks(secondary.backend, [different.id]);
     const originalName = await page.evaluate(() => {
       const state = JSON.parse(localStorage.getItem('yomikura-settings')).state;
@@ -145,6 +164,9 @@ export async function verifySharedLibrary(fixture) {
     const foreignRow = chapterRow(page, deviceReader);
     await expect(foreignRow).toBeVisible();
     await expect(foreignRow.getByRole('button', { name: /^Remove offline download of / })).toHaveCount(0);
+    await page.goto(appOrigin + deviceReader);
+    assert.notEqual(hashes[0], hashes[1]);
+    assert.equal(await displayedPageHash(page), hashes[1], 'The unrelated library must display its own chapter bytes');
     await page.goto(appOrigin + '/downloads');
     await expect(deviceList(page).getByText('No saved chapters yet', { exact: true })).toBeVisible();
 
@@ -155,6 +177,8 @@ export async function verifySharedLibrary(fixture) {
     await page.goto(appOrigin + '/downloads');
     await expect(deviceList(page).getByRole('link', { name: book.title, exact: true })).toBeVisible({ timeout: 30000 });
     assert.deepEqual((await savedChapter(page, { id: privateChapter.id, backend })).hashes, hashes);
+    await page.goto(appOrigin + deviceReader);
+    assert.equal(await displayedPageHash(page), hashes[0], 'The original device chapter must decode with its source stopped');
     await page.goto(appOrigin + bookRoute);
     await expect(chapterRow(page, sharedReader).locator('[title="Downloaded on server"]')).toBeVisible();
     await expect(chapterRow(page, sharedReader).locator('[aria-label="Bookmarked"]')).toHaveCount(0);
