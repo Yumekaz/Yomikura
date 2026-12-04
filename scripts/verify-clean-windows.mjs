@@ -522,6 +522,44 @@ async function verifyInstalledJourney() {
     ? 'The installed managed setup verified and started the preseeded patch build using its pinned private Java.'
     : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
 
+  if (libraryJourney === 'windows-speech') {
+    const { prepareAccessBook } = await import('./fixtures/language-accessibility-journey.mjs');
+    const { startTestScreenReader, verifySpokenReader, verifySpokenWebPackage } = await import('./fixtures/windows-screen-reader.mjs');
+    const source = process.cwd();
+    const book = await prepareAccessBook({ backend: origin, rootDir: serverData, source });
+    const screenReader = await startTestScreenReader();
+    try {
+      report.spokenDesktop = await verifySpokenReader({ page, appOrigin: desktopOrigin, backend: origin, book, screenReader,
+        raise: async () => {
+          await ps(`$shell = New-Object -ComObject WScript.Shell; $shell.AppActivate([int]$env:YOMIKURA_SPEECH_PID) | Out-Null`, { YOMIKURA_SPEECH_PID: String(app.pid) });
+          await page.bringToFront();
+          await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+        } });
+      console.log('Desktop speech ' + JSON.stringify(report.spokenDesktop));
+      report.spokenWeb = await verifySpokenWebPackage({ ps, screenReader, source, java: liveJava, jar, testedCommit: report.commit });
+    } finally { await screenReader.stop(); }
+    await closeWindow();
+    return;
+  }
+
+  if (libraryJourney === 'window-language') {
+    const { prepareAccessBook, verifyLanguageAccessibility } = await import('./fixtures/language-accessibility-journey.mjs');
+    const { verifyWindowsWindowGeometry } = await import('./fixtures/windows-window-geometry.mjs');
+    const book = await prepareAccessBook({ backend: origin, rootDir: serverData, source: process.cwd() });
+    const restart = async () => {
+      await closeWindow();
+      await launch();
+      await waitFor('the restarted library to answer GraphQL', async () => (await graphql(await currentServer(), '{ aboutServer { version } }')).aboutServer.version);
+      return page;
+    };
+    report.windowGeometry = await verifyWindowsWindowGeometry({ page, reader: `${desktopOrigin}/reader/${book.chapters[0].id}`,
+      pid: () => app.pid, ps, restart });
+    console.log('Installed window geometry ' + JSON.stringify(report.windowGeometry));
+    report.languageAccessibility = await verifyLanguageAccessibility({ page, appOrigin: desktopOrigin, backend: await currentServer(), book, restart });
+    await closeWindow();
+    return;
+  }
+
   if (libraryJourney === 'language-accessibility') {
     const { prepareAccessBook, verifyLanguageAccessibility } = await import('./fixtures/language-accessibility-journey.mjs');
     const { verifyWindowsJavaReuse } = await import('./fixtures/windows-java-reuse.mjs');

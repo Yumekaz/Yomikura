@@ -114,7 +114,7 @@ async function openPersistentReader() {
   return page;
 }
 async function openReader(libraryExists = false) {
-  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney || libraryJourney === "language-accessibility") await openPersistentReader();
+  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney || ["language-accessibility", "window-language"].includes(libraryJourney)) await openPersistentReader();
   else {
     browser = await chromium.launch();
     const context = await browser.newContext(viewportOptions);
@@ -132,7 +132,7 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
-  if (libraryJourney === "language-accessibility") {
+  if (libraryJourney === "language-accessibility" || libraryJourney === "window-language") {
     const { prepareAccessBook, verifyLanguageAccessibility } = await import("../../scripts/fixtures/language-accessibility-journey.mjs");
     const book = await prepareAccessBook({ backend: origin, rootDir: root, source: build.source });
     const languageAccessibility = await verifyLanguageAccessibility({ page, appOrigin: origin, backend: origin, book,
