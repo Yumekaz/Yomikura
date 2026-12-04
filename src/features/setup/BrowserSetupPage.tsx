@@ -5,6 +5,7 @@ import { BrandLogo, ReadingSpirit } from "../../components/Brand";
 import { DesktopDownloadLink } from "../../components/onboarding/DesktopDownloadLink";
 import { DEFAULT_SERVER_BASE_URL, validateServerBaseUrl } from "../../config/server";
 import { useSettingsStore } from "../../stores/useSettingsStore";
+import { useTranslation } from "../../hooks/useTranslation";
 import "./browserSetup.css";
 
 const SUWAYOMI_DOWNLOADS = "https://github.com/Suwayomi/Suwayomi-Server/releases/latest";
@@ -25,13 +26,14 @@ function Diagram({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export default function BrowserSetupPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const guideHref = useHref("/setup");
   const connectionStatus = useSettingsStore((state) => state.connectionStatus);
   const mockMode = useSettingsStore((state) => state.mockMode);
   const [address, setAddress] = useState("");
   const [connecting, setConnecting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<"setup_success" | "setup_failed" | { message: string } | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -40,7 +42,7 @@ export default function BrowserSetupPage() {
   const connect = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const validation = validateServerBaseUrl(address);
-    if (!validation.valid) { setFeedback(validation.message); return; }
+    if (!validation.valid) { setFeedback({ message: validation.message }); return; }
     setConnecting(true); setFeedback(null);
     // Keep the old profile (especially a managed desktop library) intact.
     // Connecting explicitly establishes the backend identity through the same
@@ -56,14 +58,14 @@ export default function BrowserSetupPage() {
     const ok = await useSettingsStore.getState().testConnection();
     if (!mounted.current) return;
     setConnecting(false);
-    if (ok) setFeedback("Your library is connected. Next, choose your sources below.");
-    else setFeedback("We couldn’t connect yet. Keep Suwayomi running, confirm its address, then try again. Your other libraries are still saved.");
+    if (ok) setShowDetails(false);
+    setFeedback(ok ? "setup_success" : "setup_failed");
   };
 
   return <div className="yomi-setup-guide">
     <header className="yomi-guide-heading">
-      <div><span className="yomi-eyebrow">A little help getting started</span><h1>Your browser. Your reading room.</h1><p>Four steps from a new installation to your first chapter. No coding required.</p></div>
-      <Link to="/library" className="yomi-button yomi-button-secondary">Back to library<ArrowRight aria-hidden="true" /></Link>
+      <div><span className="yomi-eyebrow" lang="en">A little help getting started</span><h1>{t("setup_title")}</h1><p>{t("setup_intro")}</p></div>
+      <Link to="/library" className="yomi-button yomi-button-secondary">{t("back_to_library")}<ArrowRight aria-hidden="true" /></Link>
     </header>
 
     <div className="yomi-guide-paths">
@@ -93,10 +95,10 @@ export default function BrowserSetupPage() {
       </li>
 
       <li id="guide-connect" className="yomi-guide-step">
-        <div className="yomi-guide-step-copy"><span className="yomi-guide-step-number" aria-hidden="true">02</span><h2>Connect your reading room.</h2><p>When Suwayomi opens its own browser page, copy the library address from that page’s address bar. Paste it here without adding <code>/api/graphql</code>.</p><p>If Suwayomi is on this computer with its usual settings, the suggested address below is the place to start.</p>
-          {connected ? <div className="yomi-guide-connected" role="status"><CheckCircle2 aria-hidden="true" /><span>Your current library is connected.</span><button type="button" className="yomi-guide-text-link" onClick={() => setShowDetails((value) => !value)} aria-expanded={showDetails}>Connect another library</button></div> : null}
-          {(!connected || showDetails) && <form onSubmit={(event) => void connect(event)} className="yomi-guide-connect-form"><label htmlFor="guide-library-address">Your Suwayomi address</label><input id="guide-library-address" className="yomi-field" type="url" autoComplete="off" spellCheck={false} required value={address} onChange={(event) => { setAddress(event.target.value); setFeedback(null); }} placeholder="Paste your library’s address" aria-describedby="guide-address-hint" disabled={connecting} /><span id="guide-address-hint">On this computer? <button type="button" className="yomi-guide-text-link" disabled={connecting} onClick={() => { setAddress(DEFAULT_SERVER_BASE_URL); setFeedback(null); }}>Use the usual address</button></span><button type="submit" className="yomi-button yomi-button-primary" disabled={connecting}>{connecting ? <><Loader2 aria-hidden="true" className="animate-spin" />Connecting…</> : <><Link2 aria-hidden="true" />Connect my library</>}</button></form>}
-          {feedback && <p className="yomi-guide-feedback" role={connected ? "status" : "alert"}>{feedback}</p>}
+        <div className="yomi-guide-step-copy"><span className="yomi-guide-step-number" aria-hidden="true">02</span><h2>{t("setup_connect_title")}</h2><p lang="en">When Suwayomi opens its own browser page, copy the library address from that page’s address bar. Paste it here without adding <code>/api/graphql</code>.</p><p lang="en">If Suwayomi is on this computer with its usual settings, the suggested address below is the place to start.</p>
+          {connected ? <div className="yomi-guide-connected" role="status"><CheckCircle2 aria-hidden="true" /><span>{t("setup_connected")}</span><button type="button" className="yomi-guide-text-link" onClick={() => setShowDetails((value) => !value)} aria-expanded={showDetails}>{t("setup_connect_another")}</button></div> : null}
+          {(!connected || showDetails) && <form onSubmit={(event) => void connect(event)} className="yomi-guide-connect-form"><label htmlFor="guide-library-address">{t("setup_address")}</label><input id="guide-library-address" className="yomi-field" type="url" autoComplete="off" spellCheck={false} required value={address} onChange={(event) => { setAddress(event.target.value); setShowDetails(true); setFeedback(null); }} placeholder={t("setup_address_placeholder")} aria-describedby="guide-address-hint" disabled={connecting} /><span id="guide-address-hint" lang="en">On this computer? <button type="button" className="yomi-guide-text-link" disabled={connecting} onClick={() => { setAddress(DEFAULT_SERVER_BASE_URL); setShowDetails(true); setFeedback(null); }}>Use the usual address</button></span><button type="submit" className="yomi-button yomi-button-primary" disabled={connecting}>{connecting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Link2 aria-hidden="true" />}{t(connecting ? "testing_connection" : "setup_connect")}</button></form>}
+          {feedback && <p className="yomi-guide-feedback" role={feedback === "setup_success" ? "status" : "alert"} lang={typeof feedback === "object" ? "en" : undefined}>{typeof feedback === "object" ? feedback.message : t(feedback)}</p>}
           <details><summary>Only reading on this computer?</summary><p>In Suwayomi’s own interface, use <strong>More → Settings → Server → IP</strong> and save <code>127.0.0.1</code>. Restart Suwayomi to apply it. On Windows, open Suwayomi’s icon beside the clock (possibly under the hidden-icons arrow) and choose <strong>Quit</strong>, then reopen its launcher and choose Launch. Closing a browser tab does not stop the server. Keep the same Root Directory when restarting.</p></details>
           <details><summary>Another device, a hosted website, or a connection problem?</summary><p><strong>Localhost means this device.</strong> On another computer or phone, use the address of the computer running Suwayomi. That computer must remain on and reachable.</p><p>A hosted HTTPS website may be unable to reach an HTTP library because of browser connection restrictions. Start with the desktop app or a local website, or ask whoever runs your library for a compatible HTTPS address. Do not turn off browser security.</p><p>For Windows Basic Auth over HTTPS, open <Link to="/settings/connection" className="yomi-guide-text-link">Connection settings</Link>. If Suwayomi serves this web app, use its sign-in page. Enter your username and password in the sign-in form.</p><p><OutsideLink href={SUWAYOMI_CONFIG}>Official connection settings</OutsideLink></p></details>
         </div>

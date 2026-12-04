@@ -40,4 +40,4 @@ export const englishReadingInterface = {
   loading_chapter: "Loading chapter...",
 };
 
-export type ReadingInterfaceKey = keyof typeof englishReadingInterface;
+export type ReadingInterfaceKey = keyof typeof englishReadingInterface | keyof typeof import("./reading-en").default;

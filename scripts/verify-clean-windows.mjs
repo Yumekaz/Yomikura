@@ -543,7 +543,7 @@ async function verifyInstalledJourney() {
   }
 
   if (libraryJourney === 'window-language') {
-    const { prepareAccessBook, verifyLanguageAccessibility } = await import('./fixtures/language-accessibility-journey.mjs');
+    const { prepareAccessBook, verifyCoreLocaleCoverage, verifyLanguageAccessibility } = await import('./fixtures/language-accessibility-journey.mjs');
     const { verifyWindowsWindowGeometry } = await import('./fixtures/windows-window-geometry.mjs');
     const book = await prepareAccessBook({ backend: origin, rootDir: serverData, source: process.cwd() });
     const restart = async () => {
@@ -556,6 +556,8 @@ async function verifyInstalledJourney() {
       pid: () => app.pid, ps, restart });
     console.log('Installed window geometry ' + JSON.stringify(report.windowGeometry));
     report.languageAccessibility = await verifyLanguageAccessibility({ page, appOrigin: desktopOrigin, backend: await currentServer(), book, restart });
+    console.log('Spanish language and accessibility ' + JSON.stringify(report.languageAccessibility));
+    report.coreLocales = await verifyCoreLocaleCoverage({ page, appOrigin: desktopOrigin, backend: await currentServer(), book, restart });
     await closeWindow();
     return;
   }

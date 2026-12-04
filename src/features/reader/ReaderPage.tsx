@@ -56,7 +56,7 @@ export default function ReaderPage() {
 }
 
 function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEntry }: { startChapterId: string; sessionToken: string; incognitoAtEntry: boolean }) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const { chapterId: routeChapterId } = useParams<{ chapterId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -868,11 +868,11 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       <div className="flex min-h-screen items-center justify-center bg-ink-950 px-6 py-10 text-slate-300">
         <SourceRecoveryPanel
           problem={pageProblem}
-          title={pageProblem?.title || "Failed to load pages."}
-          detail={pageProblem?.detail || "The chapter metadata or page list could not be loaded."}
+          title={(language === "en" && pageProblem?.title) || t(pageProblem?.kind === "app-network" ? "library_unreachable" : "reader_load_failed")}
+          detail={(language === "en" && pageProblem?.detail) || t(pageProblem?.kind === "app-network" ? "library_check_connection" : "chapter_metadata_unavailable")}
           searchedTitle={chapter?.manga?.title}
           onRetry={retryReaderLoad}
-          retryLabel="Retry reader"
+          retryLabel={t("reader_retry")}
           className="bg-ink-950/90"
         />
       </div>
@@ -883,11 +883,11 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     return (
       <div className="flex min-h-screen items-center justify-center bg-ink-950 px-6 py-10 text-slate-300">
         <SourceRecoveryPanel
-          title="No pages returned."
-          detail="Suwayomi returned the chapter, but the source did not provide any page URLs. Try another source for this title."
+          title={t("reader_no_pages")}
+          detail={t("reader_no_pages_detail")}
           searchedTitle={chapter?.manga?.title || null}
           onRetry={retryReaderLoad}
-          retryLabel="Retry pages"
+          retryLabel={t("reader_retry_pages")}
           className="bg-ink-950/90"
         />
       </div>

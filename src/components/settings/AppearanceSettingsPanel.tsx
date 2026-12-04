@@ -1,6 +1,8 @@
 import { ThemedSelect } from "../ui/ThemedSelect";
 import { Globe, Monitor, Moon, Sun } from "lucide-react";
+import { useRef } from "react";
 import { useTranslation } from "../../hooks/useTranslation";
+import { prepareReadingCopy } from "../../locales/translations";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { PALETTES, paletteFor } from "../../theme/palettes";
 
@@ -9,6 +11,13 @@ export function AppearanceSettingsPanel() {
   const { colorPalette, setColorPalette, showReadingSpirit, setShowReadingSpirit, coverDensity, setCoverDensity, themeMode, setThemeMode, highContrastMode, setHighContrastMode, reducedMotion, setReducedMotion, coverDynamicTheme, setCoverDynamicTheme, setLanguage } = useSettingsStore();
   const selected = paletteFor(colorPalette);
   const { experience, updateExperience } = useSettingsStore();
+  const requestedLanguage = useRef(language);
+  const changeLanguage = (next: string) => {
+    requestedLanguage.current = next;
+    const ready = prepareReadingCopy(next);
+    if (!ready) setLanguage(next);
+    else void ready.then(() => { if (requestedLanguage.current === next) setLanguage(next); });
+  };
   return <section className="yomi-appearance" aria-labelledby="appearance-settings-title">
     <div className="yomi-appearance-heading"><h2 id="appearance-settings-title">Appearance and theme</h2><p>A reading room that feels like you.</p></div>
     <fieldset className="yomi-appearance-section">
@@ -52,7 +61,7 @@ export function AppearanceSettingsPanel() {
       </div>
     </fieldset>
     <div className="yomi-appearance-section">
-      <label htmlFor="appearance-language">{t("language")}</label><div className="yomi-language-control"><Globe aria-hidden="true" /><ThemedSelect aria-label={t("language")} id="appearance-language" value={language} onValueChange={setLanguage} className="yomi-field"><option value="en"><span lang="en">English</span></option><option value="es"><span lang="es">Español</span></option><option value="fr"><span lang="fr">Français</span></option><option value="de"><span lang="de">Deutsch</span></option><option value="ja"><span lang="ja">日本語</span></option><option value="pt"><span lang="pt">Português</span></option><option value="zh"><span lang="zh">中文</span></option><option value="ru"><span lang="ru">Русский</span></option><option value="it"><span lang="it">Italiano</span></option><option value="ko"><span lang="ko">한국어</span></option></ThemedSelect></div>
+      <label htmlFor="appearance-language">{t("language")}</label><div className="yomi-language-control"><Globe aria-hidden="true" /><ThemedSelect aria-label={t("language")} id="appearance-language" value={language} onValueChange={changeLanguage} className="yomi-field"><option value="en"><span lang="en">English</span></option><option value="es"><span lang="es">Español</span></option><option value="fr"><span lang="fr">Français</span></option><option value="de"><span lang="de">Deutsch</span></option><option value="ja"><span lang="ja">日本語</span></option><option value="pt"><span lang="pt">Português</span></option><option value="zh"><span lang="zh">中文</span></option><option value="ru"><span lang="ru">Русский</span></option><option value="it"><span lang="it">Italiano</span></option><option value="ko"><span lang="ko">한국어</span></option></ThemedSelect></div>
     </div>
   </section>;
 }

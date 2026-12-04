@@ -338,9 +338,9 @@ export default function LibraryPage() {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center bg-ink-950 p-6 text-center text-red-400">
         <ServerCrash className="mb-4 h-12 w-12 opacity-80" />
-        <p className="text-lg font-medium">Your library couldn’t be reached</p>
+        <p className="text-lg font-medium" role="alert">{t("library_unreachable")}</p>
         <p className="mt-2 max-w-md text-sm leading-6 text-red-400/70">
-          Check your connection and try again. You can review connection details in Settings.
+          {t("library_check_connection")}
         </p>
         <div className="mt-5 flex flex-col gap-3 sm:flex-row">
           <button
@@ -348,7 +348,7 @@ export default function LibraryPage() {
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-yomi-jade px-4 text-sm font-semibold text-ink-950 transition hover:bg-yomi-jade/90"
           >
             <RotateCcw className="h-4 w-4" />
-            Retry
+            {t("retry")}
           </button>
           <Link
             to="/settings/connection"

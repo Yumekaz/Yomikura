@@ -184,17 +184,33 @@ export function supportedLanguage(value: unknown): string {
 export type MessageValues = Record<string, string | number>;
 
 type ExtraCopy = Partial<Record<TranslationKey, string>>;
-let readingCopy: Record<string, ExtraCopy> | undefined;
-let pendingCopy: Promise<void> | undefined;
+const readingLoaders: Record<string, () => Promise<{ default: ExtraCopy }>> = {
+  en: () => import("./reading-en"),
+  es: () => import("./reading-es"),
+  fr: () => import("./reading-fr"),
+  de: () => import("./reading-de"),
+  ja: () => import("./reading-ja"),
+  pt: () => import("./reading-pt"),
+  zh: () => import("./reading-zh"),
+  ru: () => import("./reading-ru"),
+  it: () => import("./reading-it"),
+  ko: () => import("./reading-ko"),
+};
+const readingCopy = new Map<string, ExtraCopy>();
+const pendingCopy = new Map<string, Promise<void>>();
 const copyListeners = new Set<() => void>();
 
 export function prepareReadingCopy(language: string): Promise<void> | undefined {
-  if (language === "en" || readingCopy) return;
-  pendingCopy ??= import("./readingInterface").then(({ readingInterface }) => {
-    readingCopy = readingInterface;
+  if (!Object.prototype.hasOwnProperty.call(readingLoaders, language) || readingCopy.has(language)) return;
+  const pending = pendingCopy.get(language);
+  if (pending) return pending;
+  const load = readingLoaders[language]().then(({ default: messages }) => {
+    readingCopy.set(language, messages);
     copyListeners.forEach((notify) => notify());
-  }).catch(() => { pendingCopy = undefined; });
-  return pendingCopy;
+  }).catch(async () => { if (language !== "en") await prepareReadingCopy("en"); })
+    .finally(() => { pendingCopy.delete(language); });
+  pendingCopy.set(language, load);
+  return load;
 }
 
 export function subscribeReadingCopy(notify: () => void) {
@@ -203,11 +219,11 @@ export function subscribeReadingCopy(notify: () => void) {
 }
 
 export function extraReadingCopy(language: string): ExtraCopy | undefined {
-  return readingCopy?.[language];
+  return readingCopy.get(language) ?? readingCopy.get("en");
 }
 
 export function translate(language: string, key: TranslationKey, copy?: ExtraCopy, values?: MessageValues): string {
-  const message = copy?.[key] ?? translations[language][key];
+  const message = copy?.[key] ?? translations[language][key] ?? key;
   return values ? message.replace(/\{(\w+)\}/g, (placeholder, name: string) => {
     const value = values[name];
     return typeof value === "number" ? value.toLocaleString(language) : value ?? placeholder;

@@ -300,8 +300,8 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
         {showOfflineBanner && (
           <div className="yomi-offline-notice">
             <CloudOff aria-hidden="true" />
-            <div role="status"><strong>Reading offline</strong><p>{hasSavedPages ? "Your saved chapters are here. Progress will sync when your library reconnects." : isHistoryRoute ? "Your recent reading stays on this device. Reconnect to open chapters from your library." : "Your library couldn’t be reached. Reconnect when you’re ready."}</p></div>
-            <button type="button" className="yomi-button yomi-button-secondary" disabled={connectionStatus === "testing"} onClick={() => void testConnection()}>{connectionStatus === "testing" ? "Reconnecting…" : "Reconnect"}</button>
+            <div role="status"><strong>{t("reading_offline")}</strong><p>{t(hasSavedPages ? "offline_saved" : isHistoryRoute ? "offline_history" : "offline_unreachable")}</p></div>
+            <button type="button" className="yomi-button yomi-button-secondary" disabled={connectionStatus === "testing"} onClick={() => void testConnection()}>{t(connectionStatus === "testing" ? "reconnecting" : "reconnect")}</button>
           </div>
         )}
         {!isGuideRoute && <RestoreRecoveryPanel />}

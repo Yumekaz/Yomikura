@@ -118,3 +118,67 @@ export async function verifyLanguageAccessibility({ page, appOrigin, backend, bo
     languageAndPageSurvivedRestart: true, keyboardSearchSubmissions: 1, forcedColorsSearchOutline: true,
     keyboardModalFocus: true, pageErrorExposed: true, lightThemeErrorContrast: true, retryKeptFocus: true };
 }
+
+const locales = [
+  ['es', 'Español', 'No se encontraron libros', 'Búsqueda global', 'Probar conexión'],
+  ['fr', 'Français', 'Aucun livre trouvé', 'Recherche globale', 'Tester la connexion'],
+  ['de', 'Deutsch', 'Keine Bücher gefunden', 'Quellenübergreifende Suche', 'Verbindung testen'],
+  ['pt', 'Português', 'Nenhum livro encontrado', 'Pesquisa global', 'Testar conexão'],
+  ['zh', '中文', '未找到书籍', '全局搜索', '测试连接'],
+  ['ru', 'Русский', 'Книги не найдены', 'Поиск по всем источникам', 'Проверить подключение'],
+  ['it', 'Italiano', 'Nessun libro trovato', 'Ricerca globale', 'Verifica connessione'],
+  ['ko', '한국어', '작품을 찾을 수 없습니다', '통합 검색', '연결 테스트'],
+  ['ja', '日本語', '作品が見つかりません', '横断検索', '接続をテスト'],
+];
+
+export async function verifyCoreLocaleCoverage({ page, appOrigin, backend, book, restart }) {
+  const appearance = appOrigin + '/settings/appearance';
+  for (const [locale, language, noBooks, globalSearch, testConnection] of locales) {
+    await page.goto(appearance);
+    await page.locator('#appearance-language').click();
+    await page.getByRole('option', { name: language, exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+
+    await page.goto(appOrigin + '/library');
+    await page.locator('.yomi-library-header input[type="search"]').fill('No such book in this fixture');
+    await expect(page.getByRole('heading', { name: noBooks, exact: true })).toBeVisible();
+
+    await page.goto(appOrigin + '/browse/search');
+    await expect(page.getByRole('heading', { name: globalSearch, exact: true })).toBeVisible();
+
+    await page.goto(appOrigin + '/settings/connection');
+    await expect(page.locator('#connection-test')).toHaveAccessibleName(testConnection);
+  }
+
+  const reader = appOrigin + '/reader/' + book.chapters[0].id;
+  await page.goto(reader);
+  await page.getByRole('button', { name: 'Go to page 3', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'チャプターの最後', exact: true }))
+    .toContainText('次のチャプターはありません。', { timeout: 30000 });
+
+  await page.goto(appOrigin + '/setup');
+  await expect(page.getByRole('heading', { name: 'ブラウザーで読書を始めよう', exact: true })).toBeVisible();
+  const other = page.getByRole('button', { name: '別のライブラリに接続', exact: true });
+  if (await other.isVisible()) await other.click();
+  const field = page.getByLabel('Suwayomi サーバーのアドレス', { exact: true });
+  const submit = page.getByRole('button', { name: 'ライブラリに接続', exact: true });
+  await field.fill(backend);
+  const graphql = `${backend}/api/graphql`;
+  const fail = route => route.abort('failed');
+  await page.route(graphql, fail);
+  try {
+    await submit.click();
+    await expect(page.locator('.yomi-guide-feedback[role="alert"]')).toContainText('接続できませんでした。', { timeout: 30000 });
+  } finally { await page.unroute(graphql, fail); }
+  await submit.click();
+  await expect(page.locator('.yomi-guide-feedback[role="status"]')).toContainText('ライブラリに接続しました。', { timeout: 30000 });
+  page = await restart(page);
+  await page.goto(appearance);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await expect(page.locator('#appearance-language')).toHaveAttribute('data-value', 'ja');
+  await page.locator('#appearance-language').click();
+  await page.getByRole('option', { name: 'English', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toBeVisible();
+  return { switchedLocales: locales.map(([locale]) => locale).concat('en'), librarySearchLocalized: true,
+    connectionControlsLocalized: true, japaneseChapterEnd: true, japaneseSetupRecovery: true, japaneseRestart: true };
+}

@@ -8,6 +8,7 @@ import { createGraphqlClient } from "../../api/graphql/client";
 import { FetchSourceMangaType } from "../../api/graphql/generated/graphql";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { classifySourceProblem, getErrorMessage } from "../../api/suwayomi/errors";
+import { useTranslation } from "../../hooks/useTranslation";
 import { buildSourceBrowsePath } from "./sourceBrowseRoute";
 import { fetchAllSources } from "../../api/library/fetchAllSources";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
@@ -165,6 +166,7 @@ function GlobalSourceSearchResults({
 }
 
 export default function GlobalSearchPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { serverBaseUrl, experience, showNsfw, mockMode, connectionStatus } = useSettingsStore();
@@ -274,6 +276,10 @@ export default function GlobalSearchPage() {
   const failedOutcomes = processedOutcomes.filter((outcome) => outcome.error);
   const emptyOutcomes = processedOutcomes.filter((outcome) => !outcome.error && outcome.mangas.length === 0);
   const failedReasons = failedOutcomes.slice(0, 5).map((outcome) => `${outcome.source.name}: ${classifySourceProblem(outcome.error).title}`);
+  const reportSearch = Boolean(activeQuery && canSearch && scopedSources.length > 0);
+  const searchStatus = !reportSearch ? "" : searchingSources
+    ? t("search_progress", { count: outcomes.length, total: scopedSources.length })
+    : t(outcomes.length === 1 ? "searched_one" : "searched_many", { count: outcomes.length, query: activeQuery });
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -299,8 +305,8 @@ export default function GlobalSearchPage() {
               <ArrowLeft className="h-5 w-5" />
             </button>
             <div>
-              <span className="yomi-eyebrow">Discover</span>
-              <h1 className="yomi-workspace-title mt-1">Global search</h1>
+              <span className="yomi-eyebrow">{t("discover")}</span>
+              <h1 className="yomi-workspace-title mt-1">{t("global_search")}</h1>
             </div>
           </div>
 
@@ -310,8 +316,8 @@ export default function GlobalSearchPage() {
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search manga title globally..."
-                aria-label="Search manga title globally"
+                placeholder={t("global_search_field") + "..."}
+                aria-label={t("global_search_field")}
                 className="yomi-field py-2 !pl-10 pr-4"
               />
               <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -320,7 +326,7 @@ export default function GlobalSearchPage() {
               type="submit"
               className="yomi-button yomi-button-primary px-4"
             >
-              Search
+              {t("search")}
             </button>
           </form>
         </div>
@@ -449,8 +455,17 @@ export default function GlobalSearchPage() {
 
       {/* Main Results Container */}
       <div className="max-w-5xl mx-auto p-6 sm:p-10">
+        <div className={reportSearch ? "mb-6 flex flex-col gap-2 border-b border-white/5 pb-3 text-xs font-semibold uppercase tracking-wider text-slate-500 sm:flex-row sm:items-center sm:justify-between" : "sr-only"}>
+          <div className="flex items-center gap-2">
+            {reportSearch && <Globe aria-hidden="true" className="h-4 w-4 text-yomi-jade" />}
+            <span role="status" aria-atomic="true">{searchStatus}</span>
+          </div>
+          {reportSearch && outcomes.length > 0 && <span className="text-slate-400">
+            {t("search_result_summary", { found: resultOutcomes.length, failed: failedOutcomes.length, empty: emptyOutcomes.length })}
+          </span>}
+        </div>
         {!activeQuery && (
-          <div className="yomi-route-empty"><div><Search /><h2>Search your installed sources</h2><p>Searches run in measured batches so one source does not overwhelm the rest.</p></div></div>
+          <div className="yomi-route-empty"><div><Search aria-hidden="true" /><h2>{t("search_sources_ready")}</h2><p lang="en">Searches run in measured batches so one source does not overwhelm the rest.</p></div></div>
         )}
 
         {activeQuery && canSearch && sourceList.isLoading && (
@@ -489,23 +504,8 @@ export default function GlobalSearchPage() {
           <p role="status" className="yomi-route-empty">No sources match the current filters.</p>
         )}
 
-        {activeQuery && canSearch && scopedSources.length > 0 && (
+        {reportSearch && (
           <div className="space-y-6">
-            <div className="flex flex-col gap-2 border-b border-white/5 pb-3 text-xs font-semibold uppercase tracking-wider text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                <Globe className="h-4 w-4 text-yomi-jade" />
-                <span role="status">
-                  {searchingSources
-                    ? `${outcomes.length} of ${scopedSources.length} sources finished`
-                    : `Searched ${outcomes.length} ${outcomes.length === 1 ? "source" : "sources"} for “${activeQuery}”`}
-                </span>
-              </div>
-              {outcomes.length > 0 && (
-                <span className="text-slate-400">
-                  {resultOutcomes.length} with results / {failedOutcomes.length} failed / {emptyOutcomes.length} empty
-                </span>
-              )}
-            </div>
 
             {searchingSources && !outcomes.length && (
               <div className="flex flex-col items-center justify-center py-16 text-slate-400">
@@ -532,7 +532,7 @@ export default function GlobalSearchPage() {
             {!searchingSources && emptyOutcomes.length > 0 && resultOutcomes.length === 0 && (
               <div className="flex flex-col items-center justify-center py-20 text-center text-slate-500">
                 <Search className="mb-4 h-12 w-12 text-slate-600" />
-                <p className="font-semibold text-slate-300">No matching titles from working sources.</p>
+                <p className="font-semibold text-slate-300">{t("search_sources_empty")}</p>
                 <p className="mt-2 max-w-md text-sm text-slate-500">
                   Try another spelling, install another source, or search inside one source directly if this title has alternate names.
                 </p>

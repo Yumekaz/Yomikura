@@ -31,7 +31,7 @@ export const settingsControls: SearchEntry[] = [
   { section: "offline", id: "storage-unmetered-device", label: "Save device copies on unmetered connections only", desktop: true },
   { section: "offline", id: "storage-tall-images", label: "Optimize tall images in device downloads", desktop: true },
   { section: "backup", id: "backup-schedule", label: "Device backup schedule", keywords: "automatic backups" },
-  { section: "connection", id: "connection-test", label: "Test Connection", keywords: "verify reachability server address" },
+  { section: "connection", id: "connection-test", label: "Test Connection", translation: "test_connection", keywords: "verify reachability server address" },
 ];
 
 const descriptions: Record<SettingsSection, string> = {

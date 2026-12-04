@@ -1,6 +1,7 @@
 import { AlertTriangle, BookOpen, Compass, RotateCcw, Settings } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getSourceRecoveryHints, SourceProblem } from "../../api/suwayomi/errors";
+import { useTranslation } from "../../hooks/useTranslation";
 
 type SourceRecoveryPanelProps = {
   problem?: SourceProblem | null;
@@ -20,9 +21,10 @@ export function SourceRecoveryPanel({
   sourceName,
   searchedTitle,
   onRetry,
-  retryLabel = "Retry",
+  retryLabel,
   className = "",
 }: SourceRecoveryPanelProps) {
+  const { t } = useTranslation();
   const heading = title || problem?.title || "This source is not responding.";
   const body =
     detail ||
@@ -52,8 +54,8 @@ export function SourceRecoveryPanel({
       )}
 
       <div className="mt-5 w-full rounded-md border border-white/10 bg-ink-950/60 p-4 text-left">
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Try this next</p>
-        <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-300">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{t("source_next")}</p>
+        <ul lang="en" className="mt-3 space-y-2 text-sm leading-6 text-slate-300">
           {hints.map((hint) => (
             <li key={hint} className="flex gap-2">
               <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-yomi-jade" />
@@ -70,7 +72,7 @@ export function SourceRecoveryPanel({
             className="yomi-button yomi-button-primary justify-center"
           >
             <RotateCcw className="h-4 w-4" />
-            {retryLabel}
+            {retryLabel ?? t("retry")}
           </button>
         )}
         <Link
@@ -78,14 +80,14 @@ export function SourceRecoveryPanel({
           className="yomi-button yomi-button-secondary justify-center"
         >
           {problem?.kind === "app-network" ? <BookOpen className="h-4 w-4" /> : <Compass className="h-4 w-4" />}
-          {problem?.kind === "app-network" ? "Read saved chapters" : "Browse alternate sources"}
+          {t(problem?.kind === "app-network" ? "read_saved_chapters" : "alternate_sources")}
         </Link>
         <Link
           to={missingSource ? "/extensions" : "/settings/connection"}
           className="yomi-button yomi-button-secondary justify-center"
         >
           <Settings className="h-4 w-4" />
-          {missingSource ? "Open Extensions" : "Connection settings"}
+          {t(missingSource ? "open_extensions" : "connection_settings")}
         </Link>
       </div>
     </section>

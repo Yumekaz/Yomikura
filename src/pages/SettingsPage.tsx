@@ -463,7 +463,7 @@ function SettingsPage() {
               <div className="rounded-md border border-white/10 bg-ink-900 p-6 shadow-panel">
                 <h2 className="text-lg font-semibold text-white flex items-center gap-2">
                   <Server className="h-5 w-5 text-yomi-jade" />
-                  Server Profiles
+                  {t("server_profiles")}
                 </h2>
                 <p className="mt-2 text-sm text-slate-400">
                   Switch between local, home, or cloud Suwayomi instances.
@@ -605,7 +605,7 @@ function SettingsPage() {
               <div className="rounded-md border border-white/10 bg-ink-900 p-6 shadow-panel">
                 <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
                   <Activity className="h-4.5 w-4.5 text-yomi-jade animate-pulse" />
-                  Test Connection: {activeProfile?.name}
+                  {t("test_connection_for", { profile: activeProfile?.name ?? "" })}
                 </h3>
                 <p className="mt-1 text-xs text-slate-400">
                   Verify the reachability of the currently active Suwayomi server.
@@ -626,12 +626,12 @@ function SettingsPage() {
                       {connectionStatus === "testing" ? (
                         <>
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          <span>Testing...</span>
+                          <span>{t("testing_connection")}</span>
                         </>
                       ) : (
                         <>
                           <Activity className="h-3.5 w-3.5" />
-                          <span>Test Connection</span>
+                          <span>{t("test_connection")}</span>
                         </>
                       )}
                     </button>
@@ -658,8 +658,8 @@ function SettingsPage() {
                     <div className="mt-2 flex items-start gap-3 rounded-md border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-400">
                       <ServerCrash className="mt-0.5 h-4.5 w-4.5 shrink-0" />
                       <div>
-                        <p className="font-semibold text-red-300">Connection Failed</p>
-                        <p className="mt-1">{errorMessage}</p>
+                        <p className="font-semibold text-red-300">{t("connection_failed")}</p>
+                        <p lang="en" className="mt-1">{errorMessage}</p>
                       </div>
                     </div>
                   )}
@@ -669,8 +669,8 @@ function SettingsPage() {
                     <div className="mt-2 flex items-start gap-3 rounded-md border border-yomi-jade/20 bg-yomi-jade/10 p-3 text-xs text-yomi-jade">
                       <CheckCircle2 className="mt-0.5 h-4.5 w-4.5 shrink-0" />
                       <div>
-                        <p className="font-semibold text-yomi-jade">Connected Successfully</p>
-                        <p className="mt-1 opacity-90">Your Suwayomi server is reachable and responding.</p>
+                        <p className="font-semibold text-yomi-jade">{t("connection_success")}</p>
+                        <p className="mt-1 opacity-90">{t("connection_available")}</p>
                       </div>
                     </div>
                   )}

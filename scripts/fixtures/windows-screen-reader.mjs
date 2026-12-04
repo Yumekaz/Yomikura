@@ -53,9 +53,14 @@ export async function startTestScreenReader() {
     throw new Error(`NVDA could not start. ${log.join('\n')}`, { cause: failure });
   }
   const cursor = async () => (await readLog()).length;
-  const spoken = async (after, pattern, label) => waitForFixture(`NVDA announces ${label}`, async () => {
-    return (await readLog()).slice(after).split('\n').some(line => line.startsWith('Speaking ') && pattern.test(line));
-  }, 20000);
+  const spoken = async (after, pattern, label) => {
+    const lines = async () => (await readLog()).slice(after).split('\n').filter(line => /\bSpeaking \[/.test(line));
+    try {
+      await waitForFixture(`NVDA announces ${label}`, async () => (await lines()).some(line => pattern.test(line)), 20000);
+    } catch (error) {
+      throw new Error(`NVDA did not announce ${label}. Utterances from this test step: ${(await lines()).slice(-8).join(' | ')}`, { cause: error });
+    }
+  };
   return { version, cursor, spoken, stop };
 }
 

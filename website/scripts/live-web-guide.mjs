@@ -133,11 +133,14 @@ try {
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
   if (libraryJourney === "language-accessibility" || libraryJourney === "window-language") {
-    const { prepareAccessBook, verifyLanguageAccessibility } = await import("../../scripts/fixtures/language-accessibility-journey.mjs");
+    const { prepareAccessBook, verifyCoreLocaleCoverage, verifyLanguageAccessibility } = await import("../../scripts/fixtures/language-accessibility-journey.mjs");
     const book = await prepareAccessBook({ backend: origin, rootDir: root, source: build.source });
-    const languageAccessibility = await verifyLanguageAccessibility({ page, appOrigin: origin, backend: origin, book,
-      restart: async () => { await browser.close(); return openPersistentReader(); } });
+    const restart = async () => { await browser.close(); return openPersistentReader(); };
+    const languageAccessibility = await verifyLanguageAccessibility({ page, appOrigin: origin, backend: origin, book, restart });
     const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, languageAccessibility, result: "PASS" };
+    if (libraryJourney === "window-language") {
+      report.coreLocales = await verifyCoreLocaleCoverage({ page, appOrigin: origin, backend: origin, book, restart });
+    }
     await writePassReport(root, report);
     console.log(JSON.stringify(report));
     return;
