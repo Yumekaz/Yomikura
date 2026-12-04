@@ -5,6 +5,7 @@ param(
     [long] $HiddenWindowHandle,
     [switch] $HideOnly,
     [switch] $ShowOnly,
+    [ValidateSet('Library','Updates','Downloads')][string] $Destination,
     [ValidatePattern('^http://127\.0\.0\.1:\d+$')][string] $RestoreOrigin,
     [ValidatePattern('^\d+$')][string] $RestoreId
 )
@@ -14,6 +15,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Use the installed tray fixture only on a disposable Windows runner.'
 }
 if ($ShowOnly -and (!$HiddenWindowHandle -or $HideOnly -or $RestoreId)) { throw 'Showing requires the recorded hidden window.' }
+if ($Destination -and !$ShowOnly) { throw 'A destination can only be chosen for the recorded hidden window.' }
 $app = Get-Process -Id $AppPid
 if ($app.Path -ne $Executable -or (!$HiddenWindowHandle -and $app.MainWindowHandle -eq [IntPtr]::Zero)) {
     throw 'The installed test window could not be identified.'
@@ -133,7 +135,7 @@ do {
 } while ([DateTime]::UtcNow -lt $deadline)
 if ($popup -eq [IntPtr]::Zero) { throw 'The test process did not open a visible native menu.' }
 
-$label = if ($ShowOnly) { 'Show Yomikura' } else { 'Quit Yomikura' }
+$label = if ($Destination) { $Destination } elseif ($ShowOnly) { 'Show Yomikura' } else { 'Quit Yomikura' }
 $item = [TrayFixture]::FindItem($popup, $label)
 if ($RestoreId) {
     $body = @{

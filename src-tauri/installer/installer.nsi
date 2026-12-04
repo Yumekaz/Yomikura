@@ -733,6 +733,7 @@ Section Install
   ; Create start menu shortcut
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut
+    Call CreateDestinationShortcuts
   !insertmacro MUI_STARTMENU_WRITE_END
 
   ; Create desktop shortcut for silent and passive installers
@@ -837,6 +838,7 @@ Section Uninstall
 
     ; Remove start menu shortcut
     !insertmacro MUI_STARTMENU_GETFOLDER Application $AppStartMenuFolder
+    Call un.RemoveDestinationShortcuts
     !insertmacro IsShortcutTarget "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     Pop $0
     ${If} $0 = 1
@@ -948,6 +950,48 @@ Function CreateOrUpdateStartMenuShortcut
     CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${PRODUCTNAME}.lnk"
   !endif
+FunctionEnd
+
+Function CreateDestinationShortcuts
+  ${If} $NoShortcutMode = 1
+    Return
+  ${EndIf}
+  StrCpy $R1 "$SMPROGRAMS"
+  !if "${STARTMENUFOLDER}" != ""
+    StrCpy $R1 "$SMPROGRAMS\$AppStartMenuFolder"
+  !endif
+  !insertmacro IsShortcutTarget "$R1\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  Pop $0
+  ${If} $0 <> 1
+    Return
+  ${EndIf}
+  ${IfNot} ${FileExists} "$R1\${PRODUCTNAME} Updates.lnk"
+    CreateShortcut "$R1\${PRODUCTNAME} Updates.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "--open=updates"
+    !insertmacro SetLnkAppUserModelId "$R1\${PRODUCTNAME} Updates.lnk"
+  ${EndIf}
+  ${IfNot} ${FileExists} "$R1\${PRODUCTNAME} Downloads.lnk"
+    CreateShortcut "$R1\${PRODUCTNAME} Downloads.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "--open=downloads"
+    !insertmacro SetLnkAppUserModelId "$R1\${PRODUCTNAME} Downloads.lnk"
+  ${EndIf}
+FunctionEnd
+
+Function un.RemoveDestinationShortcuts
+  StrCpy $R1 "$SMPROGRAMS"
+  !if "${STARTMENUFOLDER}" != ""
+    StrCpy $R1 "$SMPROGRAMS\$AppStartMenuFolder"
+  !endif
+  !insertmacro IsShortcutTarget "$R1\${PRODUCTNAME} Updates.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  Pop $0
+  ${If} $0 = 1
+    !insertmacro UnpinShortcut "$R1\${PRODUCTNAME} Updates.lnk"
+    Delete "$R1\${PRODUCTNAME} Updates.lnk"
+  ${EndIf}
+  !insertmacro IsShortcutTarget "$R1\${PRODUCTNAME} Downloads.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  Pop $0
+  ${If} $0 = 1
+    !insertmacro UnpinShortcut "$R1\${PRODUCTNAME} Downloads.lnk"
+    Delete "$R1\${PRODUCTNAME} Downloads.lnk"
+  ${EndIf}
 FunctionEnd
 
 Function CreateOrUpdateDesktopShortcut

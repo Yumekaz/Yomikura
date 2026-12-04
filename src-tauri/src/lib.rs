@@ -9,6 +9,7 @@ use tauri::Emitter;
 use tauri::WindowEvent;
 use tauri::{Manager, State};
 mod data_reset;
+mod desktop_launch;
 mod desktop_lock;
 mod desktop_preferences;
 mod external_links;
@@ -1274,12 +1275,9 @@ fn open_logs_folder(data_path: String) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder =
-        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let destination = argv.iter().skip(1).find_map(desktop_launch::Destination::from_arg);
+            desktop_launch::show_main_window(app, destination);
         }));
     #[cfg(windows)]
     let builder = builder.plugin(
@@ -1298,6 +1296,9 @@ pub fn run() {
             verified_jar: Mutex::new(None),
         })
         .manage(desktop_preferences::DesktopState::default())
+        .manage(desktop_launch::PendingDestination::new(
+            std::env::args_os().skip(1).find_map(desktop_launch::Destination::from_arg),
+        ))
         .manage(remote_auth::RemoteLibraryAuth::default())
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
@@ -1307,6 +1308,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            desktop_launch::take_desktop_destination,
             desktop_preferences::get_desktop_preferences,
             desktop_preferences::set_desktop_preferences,
             desktop_preferences::unlock_reading_room,
@@ -1391,6 +1393,10 @@ pub fn run() {
             let menu = MenuBuilder::new(app)
                 .item(&show_i)
                 .separator()
+                .text("open-library", "Library")
+                .text("open-updates", "Updates")
+                .text("open-downloads", "Downloads")
+                .separator()
                 .item(&quit_i)
                 .build()?;
 
@@ -1415,19 +1421,18 @@ pub fn run() {
                     .menu(&menu)
                     .show_menu_on_left_click(false)
                     .on_menu_event(|app, event| match event.id().as_ref() {
-                        "show" => {
-                            if let Some(window) = app.get_webview_window("main") {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
-                        }
+                        "show" => desktop_launch::show_main_window(app, None),
                         "quit" => {
                             let state: State<'_, BackendState> = app.state();
                             state.backend.lock().unwrap().close();
                             clear_backend_pid(app);
                             app.exit(0);
                         }
-                        _ => {}
+                        id => {
+                            if let Some(destination) = desktop_launch::Destination::from_menu(id) {
+                                desktop_launch::show_main_window(app, Some(destination));
+                            }
+                        }
                     })
                     .build(app)?;
                 app.state::<desktop_preferences::DesktopState>()

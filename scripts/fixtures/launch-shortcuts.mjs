@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { expect } from '@playwright/test';
+
+const destinations = ['Library', 'Updates', 'Downloads'];
+
+export async function verifyDestination(page, origin, destination) {
+  assert.ok(destinations.includes(destination));
+  await expect(page).toHaveURL(`${origin}/${destination.toLowerCase()}`);
+  await expect(page.getByRole('heading', { name: destination, exact: true }).first()).toBeVisible({ timeout: 30000 });
+}
+
+const activeLibrary = (page) => page.evaluate(() => {
+  const state = JSON.parse(localStorage.getItem('yomikura-settings')).state;
+  return { id: state.activeProfileId, address: state.serverBaseUrl };
+});
+
+export async function verifyInstalledLaunchShortcuts({ page, origin, executable, ps, launch, close, keepRunning, tray, book }) {
+  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  assert.equal(process.env.RUNNER_OS, 'Windows');
+  const initial = await activeLibrary(page);
+  const startMenu = async (shortcut) => {
+    assert.ok(destinations.includes(shortcut));
+    return ps(String.raw`
+      $ErrorActionPreference = 'Stop'
+      $shell = New-Object -ComObject WScript.Shell
+      $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+      $name = $env:YOMIKURA_LAUNCH_NAME
+      $expected = '--open=' + $name.ToLowerInvariant()
+      $link = Get-Item -LiteralPath (Join-Path $programs ('Yomikura ' + $name + '.lnk'))
+      $item = $shell.CreateShortcut($link.FullName)
+      if ($item.TargetPath -ne $env:YOMIKURA_LAUNCH_EXE -or $item.Arguments -cne $expected) { throw 'The installed Start menu entry has the wrong command.' }
+      Start-Process -FilePath $link.FullName -WindowStyle Hidden
+    `, { YOMIKURA_LAUNCH_NAME: shortcut, YOMIKURA_LAUNCH_EXE: executable });
+  };
+
+  await keepRunning(true);
+  for (const destination of ['Updates', 'Downloads', 'Library']) {
+    const { hiddenWindowHandle } = await tray({ hideOnly: true });
+    assert.ok(hiddenWindowHandle, 'The native fixture must identify the app hidden to tray');
+    await tray({ hiddenWindowHandle, showOnly: true, destination });
+    await verifyDestination(page, origin, destination);
+    assert.deepEqual(await activeLibrary(page), initial);
+  }
+  await expect(page.getByRole('link', { name: book.title, exact: true })).toBeVisible();
+  await startMenu('Downloads');
+  await verifyDestination(page, origin, 'Downloads');
+  assert.deepEqual(await activeLibrary(page), initial);
+
+  await keepRunning(false);
+  await close();
+  page = await launch(['--open=updates']);
+  await verifyDestination(page, origin, 'Updates');
+  assert.deepEqual(await activeLibrary(page), initial);
+  await close();
+
+  const preferences = path.join(process.env.APPDATA, 'app.yomikura', 'desktop-window-preferences.json');
+  const previous = await readFile(preferences);
+  const locked = JSON.stringify({ ...JSON.parse(previous), requireUnlock: true });
+  await writeFile(preferences, locked);
+  try {
+    page = await launch(['--open=updates']);
+    const curtain = page.getByRole('heading', { name: 'Your reading room is locked.', exact: true });
+    await expect(page.getByRole('button', { name: 'Unlock with Windows Hello', exact: true })).toBeVisible();
+    await startMenu('Downloads');
+    await expect(curtain).toBeVisible();
+    await expect(page.locator('main')).toHaveCount(0);
+    assert.equal(new URL(page.url()).pathname, '/');
+    assert.equal(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('take_desktop_destination')), null);
+    await close();
+  } finally { await writeFile(preferences, previous); }
+
+  // Check the real Start Menu paths on uninstall, including an unrelated link.
+  const titles = await ps(String.raw`
+    $ErrorActionPreference = 'Stop'
+    $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+    $owned = @('Yomikura Updates.lnk', 'Yomikura Downloads.lnk')
+    $safe = Join-Path $programs 'Yomikura Unrelated Fixture.lnk'
+    if (Test-Path -LiteralPath $safe) { throw 'The unrelated fixture already exists.' }
+    $shell = New-Object -ComObject WScript.Shell
+    $other = $shell.CreateShortcut($safe)
+    $other.TargetPath = "$env:SystemRoot\notepad.exe"
+    $other.Save()
+    $before = (Get-FileHash -LiteralPath $safe).Hash
+    $uninstaller = Join-Path (Split-Path -Parent $env:YOMIKURA_LAUNCH_EXE) 'uninstall.exe'
+    $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
+    if ($process.ExitCode) { throw 'The fixture uninstall failed.' }
+    foreach ($link in $owned) { if (Test-Path -LiteralPath (Join-Path $programs $link)) { throw "The installed shortcut was left behind: $link" } }
+    if ((Get-FileHash -LiteralPath $safe).Hash -ne $before) { throw 'Uninstall changed an unrelated shortcut.' }
+    $owned -join ', '
+  `, { YOMIKURA_LAUNCH_EXE: executable });
+  return { installedShortcuts: titles, trayDestinations: destinations, selectedLibraryRetained: true,
+    warmStartMenuLaunch: true, coldDestinationArgument: true, windowLockPreserved: true, uninstallOwnedLinks: true };
+}
+
+export async function verifyWebLaunchShortcuts(page, origin) {
+  await page.goto(origin + '/library');
+  await verifyDestination(page, origin, 'Library');
+  const initial = await activeLibrary(page);
+  const manifestUrl = await page.locator('link[rel="manifest"]').evaluate(element => element.href);
+  const manifest = await (await page.request.get(manifestUrl)).json();
+  const installedRoutes = manifest.shortcuts.map(({ name, url }) => [name, new URL(url, manifestUrl).href]);
+  assert.deepEqual(installedRoutes, destinations.map(name => [name, `${origin}/${name.toLowerCase()}`]));
+  for (const [name, address] of installedRoutes) {
+    await page.goto(address);
+    await verifyDestination(page, origin, name);
+    assert.deepEqual(await activeLibrary(page), initial);
+  }
+  return { manifestShortcuts: destinations, scopedUrls: true, activeLibraryRetained: true };
+}

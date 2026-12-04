@@ -39,7 +39,7 @@ import { atPageEdge, useVerticalPager } from "./useVerticalPager";
 import { FIT_MODES, MAX_STRIP_PAGE_GAP, scrollsPagedImage } from "../../stores/readerExperience";
 
 const canTapReadingSurface = (target: EventTarget) => target instanceof Element &&
-  !target.closest("button,a,input,textarea,select,summary,.yomi-reader-top,.yomi-reader-bottom,[role=dialog],[role=alert],[role=listbox]");
+  !target.closest("button,a,input,textarea,select,summary,.yomi-reader-top,.yomi-reader-bottom,.yomi-reader-vertical-nav,[role=dialog],[role=alert],[role=listbox]");
 const ReaderChapterActions = lazy(() => import("./ReaderChapterActions"));
 
 export default function ReaderPage() {
@@ -538,7 +538,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   }, [pageIdentity, webtoon.onImageState]);
 
   // Page Transitions Engine
-  const changePageWithTransition = useCallback((nextIndex: number, options: { fromEnd?: boolean; exactPage?: boolean } = {}) => {
+  const changePageWithTransition = useCallback((nextIndex: number, options: { fromEnd?: boolean; exactPage?: boolean; instant?: boolean } = {}) => {
     if (readerMode === "WEBTOON" && activeChapter) { webtoon.jump(activeChapter.id, nextIndex); return; }
     clearTimeout(transitionTimer.current);
     const applyPage = () => {
@@ -550,7 +550,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       window.scrollTo(0, 0);
       setIsTransitioning(false);
     };
-    if (pageTransition === "none") applyPage();
+    if (pageTransition === "none" || options.instant) applyPage();
     else {
       setIsTransitioning(true);
       transitionTimer.current = setTimeout(applyPage, 150);
@@ -634,9 +634,9 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     if (readerPreferences.doubleTapZoom) pointerClickTimer.current = setTimeout(run, 220); else run();
   }, [navigatePage, readerMode, tapZones, tapTop, tapBottom, readerPreferences.doubleTapZoom]);
 
-  const handleJumpToPage = useCallback((pageIndex: number) => {
+  const handleJumpToPage = useCallback((pageIndex: number, instant = false) => {
     const target = Math.min(Math.max(0, pageIndex), pages.length - 1);
-    changePageWithTransition(target, { exactPage: true });
+    changePageWithTransition(target, { exactPage: true, instant });
   }, [pages.length, changePageWithTransition]);
 
   const prefetchDirectly = readerMode !== "WEBTOON" && (mockMode ||
@@ -961,7 +961,15 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       <ReaderHints mode={readerMode} preferences={readerPreferences} zones={tapZones} top={tapTop} bottom={tapBottom} />
       {experience.incognito && showOverlay && <p role="status" className="yomi-reader-capability-note">Incognito · Reading progress, history and automatic tracking are paused.</p>}
       <ReaderRefreshFlash enabled={readerPreferences.eInkFlash} position={`${activeChapter.id}:${currentPage}:${splitHalf}`} />
-      {readerPreferences.verticalNavigator && showOverlay && pages.length > 1 && <div className={`yomi-reader-vertical-nav ${readerPreferences.navigatorLeft ? "on-left" : ""}`} style={{ height: `${readerPreferences.navigatorHeight}vh` }}><span aria-hidden="true">{currentPage + 1}</span><input type="range" aria-label="Vertical page navigator" aria-valuetext={t("page_position", { page: currentPage + 1, total: pages.length })} min={0} max={pages.length - 1} value={currentPage} onChange={(event) => handleJumpToPage(Number(event.target.value))} /><span aria-hidden="true">{pages.length}</span></div>}
+      {readerPreferences.verticalNavigator && showOverlay && pages.length > 1 && <div
+        className={`yomi-reader-vertical-nav ${readerPreferences.navigatorLeft ? "on-left" : ""}`}
+        style={{ top: `calc(50% + ${(tapTop - tapBottom) / 2}px)`, height: `min(${readerPreferences.navigatorHeight}dvh, max(64px, calc(100dvh - ${tapTop + tapBottom + 16}px)))` }}>
+        <span aria-hidden="true">{currentPage + 1}</span>
+        <input type="range" aria-label="Vertical page navigator" aria-orientation="vertical"
+          aria-valuetext={t("page_position", { page: currentPage + 1, total: pages.length })}
+          min={0} max={pages.length - 1} value={currentPage} onChange={(event) => handleJumpToPage(event.currentTarget.valueAsNumber, true)} />
+        <span aria-hidden="true">{pages.length}</span>
+      </div>}
       {transitionTarget && <section className="yomi-chapter-transition" aria-label="Chapter transition"><h2>Ready for the next chapter?</h2><p>{activeChapter.name} is behind you. Continue when you’re ready.</p><div><button className="yomi-button yomi-button-secondary" onClick={() => setTransitionTarget(undefined)}>Stay here</button><button className="yomi-button yomi-button-primary" onClick={() => navigate(`/reader/${transitionTarget}`)}>Continue reading</button></div></section>}
       {readerPreferences.showPageNumber && !showOverlay && <output className="yomi-reader-page-number" aria-label="Reading position">{currentPage + 1} / {pages.length}{splitWide ? ` · ${splitHalf + 1}/2` : ""}</output>}
       {showOverlay && (display.fullscreenFailed || display.wakeState === "unavailable") && <p className="yomi-reader-capability-note" role="status">{display.fullscreenFailed ? "Fullscreen is unavailable in this window." : "This device couldn’t keep the screen awake."}</p>}

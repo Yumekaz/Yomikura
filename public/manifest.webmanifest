@@ -9,6 +9,11 @@
     }
   ],
   "start_url": "library",
+  "shortcuts": [
+    { "name": "Library", "url": "library" },
+    { "name": "Updates", "url": "updates" },
+    { "name": "Downloads", "url": "downloads" }
+  ],
   "background_color": "#110f0d",
   "theme_color": "#110f0d",
   "display": "standalone",

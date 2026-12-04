@@ -7,6 +7,7 @@ import { BookNavigation } from "./BookNavigation";
 import { PrivacyGuard } from "../components/PrivacyGuard";
 import { useBlockedStorageUpgrades } from "../api/suwayomi/deviceDatabase";
 import { useTranslation } from "../hooks/useTranslation";
+import { isTauri } from "../stores/useSettingsStore";
 import type { TranslationKey } from "../locales/translations";
 
 const AppShell = lazy(() => import("../components/layout/AppShell"));
@@ -25,6 +26,7 @@ const HistoryPage = lazy(() => import("../features/history/HistoryPage"));
 const DownloadsPage = lazy(() => import("../features/downloads/DownloadsPage"));
 const InsightsPage = lazy(() => import("../features/insights/InsightsPage"));
 const BrowserSetupPage = lazy(() => import("../features/setup/BrowserSetupPage"));
+const DesktopLaunch = lazy(() => import("./DesktopLaunch"));
 
 const screens = {
   library: LibraryPage, updates: UpdatesPage, history: HistoryPage, downloads: DownloadsPage,
@@ -60,6 +62,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <NavigationScroll />
       <PrivacyGuard><FeedbackProvider><BookNavigation>
+      {isTauri() && <Suspense fallback={null}><DesktopLaunch /></Suspense>}
       {storageWaiting && <aside className="yomi-content-surface fixed inset-x-4 bottom-24 z-50 mx-auto max-w-lg p-4 text-sm" role="status" aria-label="Saved data update">
         <strong>Saved data update is waiting</strong>
         <p>Close your other Yomikura tabs or windows. The update will continue here.</p>

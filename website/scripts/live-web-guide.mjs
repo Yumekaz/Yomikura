@@ -114,7 +114,7 @@ async function openPersistentReader() {
   return page;
 }
 async function openReader(libraryExists = false) {
-  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney || ["language-accessibility", "window-language"].includes(libraryJourney)) await openPersistentReader();
+  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney || ["language-accessibility", "window-language", "reader-launch"].includes(libraryJourney)) await openPersistentReader();
   else {
     browser = await chromium.launch();
     const context = await browser.newContext(viewportOptions);
@@ -132,6 +132,18 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
+  if (libraryJourney === "reader-launch") {
+    const { prepareNavigatorBook, verifyReaderNavigation } = await import("../../scripts/fixtures/reader-navigation-journey.mjs");
+    const { verifyWebLaunchShortcuts } = await import("../../scripts/fixtures/launch-shortcuts.mjs");
+    const book = await prepareNavigatorBook({ backend: origin, rootDir: root, source: build.source });
+    const launchShortcuts = await verifyWebLaunchShortcuts(page, origin);
+    const readerNavigation = await verifyReaderNavigation({ page, appOrigin: origin, backend: origin, book,
+      restart: async () => { await browser.close(); return openPersistentReader(); } });
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, launchShortcuts, readerNavigation, result: "PASS" };
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (libraryJourney === "language-accessibility" || libraryJourney === "window-language") {
     const { prepareAccessBook, verifyCoreLocaleCoverage, verifyLanguageAccessibility } = await import("../../scripts/fixtures/language-accessibility-journey.mjs");
     const book = await prepareAccessBook({ backend: origin, rootDir: root, source: build.source });

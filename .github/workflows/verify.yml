@@ -55,7 +55,7 @@ on:
       library_journey:
         description: Verify a library or reader workflow on packages from clean_windows_run
         type: choice
-        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel, offline-migration-restore, library-search-reader, updates-pins-page-tools, schedule-reader-inventory, reset-navigation, storage-search-calendar, reader-performance-about, local-power-notices, copy-shortcut-recovery, language-accessibility, window-language, windows-speech, windows-scale]
+        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel, offline-migration-restore, library-search-reader, updates-pins-page-tools, schedule-reader-inventory, reset-navigation, storage-search-calendar, reader-performance-about, local-power-notices, copy-shortcut-recovery, language-accessibility, window-language, windows-speech, windows-scale, reader-launch, shared-library]
         default: 'off'
       patched_runtime_run:
         description: Verify using a previously tested Suwayomi patch artifact from this workflow

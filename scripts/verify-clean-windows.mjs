@@ -53,8 +53,8 @@ async function waitFor(description, work, duration = 60000) {
   throw new Error(`Timed out: ${description}`, { cause: last });
 }
 
-async function launch(environment = {}) {
-  app = spawn(executable, [], { cwd: root, env: { ...env, ...environment }, stdio: 'ignore', windowsHide: true });
+async function launch(environment = {}, args = []) {
+  app = spawn(executable, args, { cwd: root, env: { ...env, ...environment }, stdio: 'ignore', windowsHide: true });
   let failed;
   app.once('error', (error) => { failed = error; });
   await attach(() => {
@@ -309,7 +309,7 @@ async function setCloseToTray(desktopOrigin, enabled) {
   await expect(toggle).toBeEnabled();
 }
 
-async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, showOnly = false } = {}) {
+async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, showOnly = false, destination } = {}) {
   const managedPid = await backendPid();
   assert.ok(Number.isSafeInteger(managedPid) && managedPid > 0);
   const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -321,6 +321,7 @@ async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, s
   if (hiddenWindowHandle) args.push('-HiddenWindowHandle', hiddenWindowHandle);
   if (hideOnly) args.push('-HideOnly');
   if (showOnly) args.push('-ShowOnly');
+  if (destination) args.push('-Destination', destination);
   const result = await exec(windowsPowerShell, args, { timeout: 45000, windowsHide: true }).catch((error) => {
     throw new Error([String(error), error.stdout, error.stderr].filter(Boolean).join('\n'));
   });
@@ -521,6 +522,27 @@ async function verifyInstalledJourney() {
     : patched
     ? 'The installed managed setup verified and started the preseeded patch build using its pinned private Java.'
     : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
+
+  if (libraryJourney === 'reader-launch') {
+    const { prepareNavigatorBook, verifyReaderNavigation } = await import('./fixtures/reader-navigation-journey.mjs');
+    const { verifyInstalledLaunchShortcuts } = await import('./fixtures/launch-shortcuts.mjs');
+    const book = await prepareNavigatorBook({ backend: origin, rootDir: serverData, source: process.cwd() });
+    const open = async (args = []) => {
+      await launch({}, args);
+      return page;
+    };
+    report.readerNavigation = await verifyReaderNavigation({ page, appOrigin: desktopOrigin, backend: origin, book,
+      restart: async () => {
+        await closeWindow(); await open();
+        await waitFor('the same library answers after restart', async () => (await graphql(await currentServer(), '{aboutServer{version}}')).aboutServer.version);
+        return page;
+      } });
+    console.log('Reader navigation ' + JSON.stringify(report.readerNavigation));
+    report.launchShortcuts = await verifyInstalledLaunchShortcuts({ page, origin: desktopOrigin, executable, ps, book,
+      launch: open, close: closeWindow, keepRunning: (enabled) => setCloseToTray(desktopOrigin, enabled),
+      tray: (options) => runTrayFixture(null, options) });
+    return;
+  }
 
   if (libraryJourney === 'windows-scale') {
     const { prepareAccessBook } = await import('./fixtures/language-accessibility-journey.mjs');
