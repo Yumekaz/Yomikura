@@ -526,16 +526,21 @@ async function verifyInstalledJourney() {
     const { prepareAccessBook, verifyLanguageAccessibility } = await import('./fixtures/language-accessibility-journey.mjs');
     const { verifyWindowsJavaReuse } = await import('./fixtures/windows-java-reuse.mjs');
     const book = await prepareAccessBook({ backend: origin, rootDir: serverData, source: process.cwd() });
+    const readyLibrary = () => waitFor('the restarted library to answer GraphQL', async () => {
+      const address = await currentServer();
+      const { aboutServer } = await graphql(address, '{ aboutServer { version } }');
+      return aboutServer.version ? address : undefined;
+    }, 120000);
     const open = async (environment) => {
       await launch(environment);
       await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 120000 });
-      return currentServer();
+      return readyLibrary();
     };
     report.javaReuse = await verifyWindowsJavaReuse({ rootDir: serverData, initialJava: liveJava, libraryId: book.id,
       close: closeWindow, open, javaInUse: backendJava, basePath: env.PATH });
     console.log('Windows Java selection ' + JSON.stringify(report.javaReuse));
     report.languageAccessibility = await verifyLanguageAccessibility({ page, appOrigin: desktopOrigin, backend: await currentServer(), book,
-      restart: async () => { await closeWindow(); await launch(); return page; } });
+      restart: async () => { await closeWindow(); await launch(); await readyLibrary(); return page; } });
     await closeWindow();
     return;
   }
