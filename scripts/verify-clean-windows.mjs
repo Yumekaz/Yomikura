@@ -536,9 +536,9 @@ async function verifyInstalledJourney() {
           await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
         } });
       console.log('Desktop speech ' + JSON.stringify(report.spokenDesktop));
+      await closeWindow();
       report.spokenWeb = await verifySpokenWebPackage({ ps, screenReader, source, java: liveJava, jar, testedCommit: report.commit });
     } finally { await screenReader.stop(); }
-    await closeWindow();
     return;
   }
 

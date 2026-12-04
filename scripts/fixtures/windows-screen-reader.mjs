@@ -134,10 +134,15 @@ export async function verifySpokenWebPackage({ ps, screenReader, source, java, j
     context = await chromium.launchPersistentContext(path.join(fixture, 'browser'),
       { channel: 'msedge', headless: false, chromiumSandbox: true, viewport: null });
     const page = context.pages()[0] ?? await context.newPage();
+    await page.addInitScript(address => {
+      if (location.origin !== address || localStorage.getItem('yomikura-settings')) return;
+      localStorage.setItem('yomikura-settings', JSON.stringify({ version: 0, state: {
+        serverBaseUrl: address, activeProfileId: 'default', profiles: [{ id: 'default', name: 'Speech test library', url: address }],
+      } }));
+    }, origin);
     await page.goto(origin + '/setup');
-    await page.getByLabel('Your Suwayomi address', { exact: true }).fill(origin);
-    await page.getByRole('button', { name: 'Connect my library', exact: true }).click();
-    await expect(page.getByText('Your library is connected. Next, choose your sources below.', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Your current library is connected.', { exact: true })).toBeVisible({ timeout: 30000 });
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings')).state.serverBaseUrl), origin);
     const book = await prepareAccessBook({ backend: origin, rootDir, source });
     const spoken = await verifySpokenReader({ page, appOrigin: origin, backend: origin, book, screenReader,
       raise: async () => { await page.bringToFront(); await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true); } });

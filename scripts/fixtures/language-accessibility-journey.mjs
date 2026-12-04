@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
 import { expect } from '@playwright/test';
 import { addFixtureBooks, fixtureChapter, fixtureLocalBooks } from './library-recovery-journey.mjs';
+import { waitForFixture } from './hosted-suwayomi.mjs';
 import { selectReaderSetting } from './reader-benchmark.mjs';
+import { fixtureGraphql } from './runtime-compatibility.mjs';
 
 export const accessFixtureTitle = 'The Accessible Reading Room';
 
@@ -170,8 +172,18 @@ export async function verifyCoreLocaleCoverage({ page, appOrigin, backend, book,
     await submit.click();
     await expect(page.locator('.yomi-guide-feedback[role="alert"]')).toContainText('接続できませんでした。', { timeout: 30000 });
   } finally { await page.unroute(graphql, fail); }
-  await submit.click();
-  await expect(page.locator('.yomi-guide-feedback[role="status"]')).toContainText('ライブラリに接続しました。', { timeout: 30000 });
+  const readyAddress = await waitForFixture('the same fixture library answers after reconnect', async () => {
+    const address = await page.evaluate(() => JSON.parse(localStorage.getItem('yomikura-settings')).state.serverBaseUrl);
+    const { manga } = await fixtureGraphql(address, 'query($id:Int!){manga(id:$id){title inLibrary}}', { id: book.id });
+    return manga?.inLibrary && manga.title === book.title ? address : undefined;
+  });
+  const connected = page.getByText('現在のライブラリに接続しています。', { exact: true });
+  if (!await connected.isVisible()) {
+    await field.fill(readyAddress);
+    await submit.click();
+  }
+  await expect(connected).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('.yomi-guide-feedback[role="alert"]')).toHaveCount(0);
   page = await restart(page);
   await page.goto(appearance);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
