@@ -50,14 +50,28 @@ const libraryMarker = (page, backend) => page.evaluate(address =>
 const chapterRow = (page, route) => page.locator('.yomi-chapter-row').filter({ has: page.locator(`a.yomi-chapter-content[href$="${route}"]`) });
 const deviceList = page => page.getByRole('region', { name: 'Saved chapters', exact: true });
 
-async function displayedPageHash(page) {
-  const image = page.getByRole('region', { name: 'Reading surface', exact: true }).getByRole('img', { name: 'Page 1', exact: true });
-  await expect(image).toHaveCSS('opacity', '1', { timeout: 30000 });
-  return image.evaluate(async element => {
-    const bytes = await (await fetch(element.currentSrc)).arrayBuffer();
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-  });
+async function displayedPageHash(page, readerUrl, backend) {
+  const images = new Map();
+  const observe = response => {
+    if (response.request().resourceType() === 'image' && response.ok()) images.set(response.url(), response);
+  };
+  page.on('response', observe);
+  try {
+    await page.goto(readerUrl);
+    const image = page.getByRole('region', { name: 'Reading surface', exact: true }).getByRole('img', { name: 'Page 1', exact: true });
+    await expect(image).toHaveCSS('opacity', '1', { timeout: 30000 });
+    const displayed = await image.evaluate(element => element.currentSrc);
+    if (displayed.startsWith('blob:')) return image.evaluate(async element => {
+      const bytes = await (await fetch(element.currentSrc)).arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    });
+    assert.equal(new URL(displayed).origin, new URL(backend).origin, 'The displayed image must come from the selected server');
+    const response = images.get(displayed);
+    assert.ok(response, 'The image displayed on the reader must have a recorded network response');
+    // Use the displayed image response so reading across servers does not require a second CORS fetch.
+    return sha256(await response.body());
+  } finally { page.off('response', observe); }
 }
 
 async function connectCompanion(page, backend) {
@@ -110,10 +124,12 @@ export async function verifySharedLibrary(fixture) {
     await page.getByRole('menuitem', { name: 'Bookmark', exact: true }).click();
     if (desktop) await extension.query('mutation($ids:[Int!]!){enqueueChapterDownloads(input:{ids:$ids}){downloadStatus{state}}}', { ids: [shared.id] });
     else {
-      const submitted = page.waitForResponse(response => response.url() === backend + '/api/graphql'
-        && response.request().method() === 'POST' && response.request().postDataJSON()?.operationName === 'EnqueueChapterDownload');
-      await chapterRow(page, sharedReader).getByRole('button', { name: /Download .* through Suwayomi/ }).click();
-      const response = await (await submitted).json();
+      const [submitted] = await Promise.all([
+        page.waitForResponse(response => response.url() === backend + '/api/graphql'
+          && response.request().method() === 'POST' && response.request().postDataJSON()?.operationName === 'EnqueueChapterDownload'),
+        chapterRow(page, sharedReader).getByRole('button', { name: /Download .* through Suwayomi/ }).click(),
+      ]);
+      const response = await submitted.json();
       assert.ok(response.data?.enqueueChapterDownload && !response.errors?.length, JSON.stringify(response.errors));
     }
     await expect.poll(async () => (await fixtureChapter(backend, shared.id)), { timeout: 60000 })
@@ -129,8 +145,7 @@ export async function verifySharedLibrary(fixture) {
     await expect(chapterRow(other, deviceReader).getByRole('button', { name: /^Remove offline download of / })).toHaveCount(0);
     await other.goto(backend + '/downloads');
     await expect(deviceList(other).getByText('No saved chapters yet', { exact: true })).toBeVisible();
-    await other.goto(backend + sharedReader);
-    assert.equal(await displayedPageHash(other), hashes[0]);
+    assert.equal(await displayedPageHash(other, backend + sharedReader, backend), hashes[0]);
     const { chapter: { sourceOrder } } = await extension.query('query($id:Int!){chapter(id:$id){sourceOrder}}', { id: shared.id });
     for (const [index, hash] of hashes.entries()) {
       const response = await fetch(`${backend}/api/v1/manga/${book.id}/chapter/${sourceOrder}/page/${index}`, { signal: AbortSignal.timeout(10000) });
@@ -149,6 +164,7 @@ export async function verifySharedLibrary(fixture) {
     const different = (await fixtureLocalBooks({ ...secondary, source }, { [differentTitle]: ['Chapter 1', 'Chapter 2'] })).get(differentTitle);
     const sameId = different.chapters.find(chapter => chapter.id === privateChapter.id);
     assert.ok(sameId && different.id === book.id, 'The alternate library must reuse the book and chapter IDs');
+    assert.ok(['Chapter 1', 'Chapter 2'].includes(sameId.name));
     await copyFile(path.join(source, 'public/demo/moonlit-courier-page.webp'),
       path.join(secondary.rootDir, 'local', differentTitle, sameId.name, '001.webp'));
     await addFixtureBooks(secondary.backend, [different.id]);
@@ -164,9 +180,8 @@ export async function verifySharedLibrary(fixture) {
     const foreignRow = chapterRow(page, deviceReader);
     await expect(foreignRow).toBeVisible();
     await expect(foreignRow.getByRole('button', { name: /^Remove offline download of / })).toHaveCount(0);
-    await page.goto(appOrigin + deviceReader);
     assert.notEqual(hashes[0], hashes[1]);
-    assert.equal(await displayedPageHash(page), hashes[1], 'The unrelated library must display its own chapter bytes');
+    assert.equal(await displayedPageHash(page, appOrigin + deviceReader, secondary.backend), hashes[1], 'The unrelated library must display its own chapter bytes');
     await page.goto(appOrigin + '/downloads');
     await expect(deviceList(page).getByText('No saved chapters yet', { exact: true })).toBeVisible();
 
@@ -177,8 +192,7 @@ export async function verifySharedLibrary(fixture) {
     await page.goto(appOrigin + '/downloads');
     await expect(deviceList(page).getByRole('link', { name: book.title, exact: true })).toBeVisible({ timeout: 30000 });
     assert.deepEqual((await savedChapter(page, { id: privateChapter.id, backend })).hashes, hashes);
-    await page.goto(appOrigin + deviceReader);
-    assert.equal(await displayedPageHash(page), hashes[0], 'The original device chapter must decode with its source stopped');
+    assert.equal(await displayedPageHash(page, appOrigin + deviceReader, backend), hashes[0], 'The original device chapter must decode with its source stopped');
     await page.goto(appOrigin + bookRoute);
     await expect(chapterRow(page, sharedReader).locator('[title="Downloaded on server"]')).toBeVisible();
     await expect(chapterRow(page, sharedReader).locator('[aria-label="Bookmarked"]')).toHaveCount(0);
