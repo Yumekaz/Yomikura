@@ -23,7 +23,10 @@ export async function verifyWindowsJavaReuse({ rootDir, initialJava, close, open
   const javaRelative = path.relative(await realpath(managed), await realpath(initialJava));
   assert.ok(javaRelative && !path.isAbsolute(javaRelative) && !javaRelative.startsWith('..'));
 
-  const fixtures = await mkdtemp(path.join(await realpath(process.env.RUNNER_TEMP), 'yomikura-java-reuse-'));
+  const appData = await realpath(path.join(process.env.LOCALAPPDATA, 'app.yomikura'));
+  assert.equal(path.dirname(ownedRoot), appData);
+  // The hosted runner's library and RUNNER_TEMP can be on separate drives.
+  const fixtures = await mkdtemp(path.join(appData, 'yomikura-java-reuse-'));
   const saved = path.join(fixtures, 'already installed Java');
   const savedBinary = path.join(saved, javaRelative);
   const goodBin = path.dirname(savedBinary);
@@ -75,5 +78,4 @@ export async function verifyWindowsJavaReuse({ rootDir, initialJava, close, open
   return { managedReused: true, javaHomeReused: true, pathFallback: true,
     java17Skipped: true, wrongMachineSkipped: 'Windows x86', privateRecoveryReused: true,
     originalBinariesPreserved: true, libraryPreserved: true };
-
 }
