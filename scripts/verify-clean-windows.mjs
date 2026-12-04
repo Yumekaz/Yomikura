@@ -523,8 +523,15 @@ async function verifyInstalledJourney() {
     : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
 
   if (libraryJourney === 'windows-scale') {
-    const { probeRunnerDisplayScale } = await import('./fixtures/windows-window-geometry.mjs');
-    report.scaleControls = await probeRunnerDisplayScale(ps);
+    const { prepareAccessBook } = await import('./fixtures/language-accessibility-journey.mjs');
+    const { verifyWindowsDisplayScales } = await import('./fixtures/windows-window-geometry.mjs');
+    const book = await prepareAccessBook({ backend: origin, rootDir: serverData, source: process.cwd() });
+    report.displayScales = await verifyWindowsDisplayScales({ page, reader: `${desktopOrigin}/reader/${book.chapters[0].id}`,
+      pid: () => app.pid, ps, restart: async () => {
+        await closeWindow(); await launch();
+        await waitFor('the managed library is ready after display scaling', async () => (await graphql(await currentServer(), '{ aboutServer { version } }')).aboutServer.version);
+        return page;
+      } });
     await closeWindow();
     return;
   }

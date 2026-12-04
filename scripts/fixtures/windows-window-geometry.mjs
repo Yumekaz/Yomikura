@@ -60,29 +60,72 @@ function inside({ frame, work }) {
   return frame.Left >= work.Left && frame.Top >= work.Top && frame.Right <= work.Right && frame.Bottom <= work.Bottom;
 }
 
-export async function probeRunnerDisplayScale(ps) {
-  assert.equal(process.env.GITHUB_ACTIONS, 'true');
-  assert.equal(process.env.RUNNER_OS, 'Windows');
+async function setRunnerDisplayScale(ps, percent) {
   return JSON.parse(await ps(String.raw`
     $ErrorActionPreference = 'Stop'
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     Start-Process -FilePath 'ms-settings:display'
     $root = [System.Windows.Automation.AutomationElement]::RootElement
     $name = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'Settings')
-    $combo = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)
+    $scaleId = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'SystemSettings_Display_Scaling_ItemSizeOverride_ComboBox')
     $until = [DateTime]::UtcNow.AddSeconds(20)
-    $controls = @()
     do {
       Start-Sleep -Milliseconds 400
       $settings = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $name)
-      if ($settings) {
-        $controls = @($settings.FindAll([System.Windows.Automation.TreeScope]::Descendants, $combo) | ForEach-Object {
-          @{ name = $_.Current.Name; id = $_.Current.AutomationId; enabled = $_.Current.IsEnabled }
-        })
+      if ($settings) { $scale = $settings.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $scaleId) }
+    } while (!$scale -and [DateTime]::UtcNow -lt $until)
+    if (!$scale -or !$scale.Current.IsEnabled) {
+      @{applied=$false; reason='Windows did not expose the Scale menu.'} | ConvertTo-Json -Compress
+      return
+    }
+    $selection = $scale.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)
+    $target = '^{0}%($|\s)' -f ([int]$env:YOMIKURA_TEST_DPI_PERCENT)
+    if (@($selection.Current.GetSelection() | Where-Object { $_.Current.Name -match $target }).Count -eq 1) {
+      @{applied=$true} | ConvertTo-Json -Compress
+      return
+    }
+    $expand = $scale.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $expand.Expand()
+    Start-Sleep -Milliseconds 600
+    $listItem = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $items = @($settings.FindAll([System.Windows.Automation.TreeScope]::Descendants, $listItem) |
+      Where-Object { $_.Current.Name -match '^\d+%($|\s)' -and !$_.Current.IsOffscreen })
+    $matching = @($items | Where-Object { $_.Current.Name -match $target -and $_.Current.IsEnabled })
+    if ($matching.Count -ne 1) {
+      $expand.Collapse()
+      @{applied=$false; reason='Requested scale is unavailable.'; choices=@($items | ForEach-Object { $_.Current.Name })} | ConvertTo-Json -Compress
+      return
+    }
+    $matching[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    @{applied=$true} | ConvertTo-Json -Compress
+  `, { YOMIKURA_TEST_DPI_PERCENT: String(percent) }));
+}
+
+export async function verifyWindowsDisplayScales({ page, reader, pid, ps, restart }) {
+  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  assert.equal(process.env.RUNNER_OS, 'Windows');
+  const actualDpi = async () => JSON.parse(await ps(probeWindow, { YOMIKURA_TEST_PID: String(pid()) })).dpi;
+  const originalPercent = Math.round(await actualDpi() / 96 * 100);
+  const results = [];
+  let changed = false;
+  try {
+    for (const percent of [100, 125, 150]) {
+      if (percent !== Math.round(await actualDpi() / 96 * 100)) {
+        const selection = await setRunnerDisplayScale(ps, percent);
+        if (!selection.applied) { results.push({ percent, ...selection }); continue; }
+        changed = true;
+        await waitForFixture(`installed window receives ${percent}% scale from Windows`, async () => (await actualDpi()) === 96 * percent / 100, 20000);
+        page = await restart();
       }
-    } while ($controls.Count -eq 0 -and [DateTime]::UtcNow -lt $until)
-    @{ settingsWindow = [bool]$settings; choices = $controls } | ConvertTo-Json -Depth 4 -Compress
-  `));
+      const geometry = await verifyWindowsWindowGeometry({ page, reader, pid, ps, restart: async () => page = await restart() });
+      assert.equal(geometry.measuredDpi, 96 * percent / 100);
+      results.push({ percent, ...geometry });
+      console.log('Installed display scale ' + JSON.stringify(results.at(-1)));
+    }
+  } finally {
+    if (changed) assert.equal((await setRunnerDisplayScale(ps, originalPercent)).applied, true, 'Restore the disposable session scale');
+  }
+  return results;
 }
 
 export async function verifyWindowsWindowGeometry({ page, reader, pid, ps, restart }) {
