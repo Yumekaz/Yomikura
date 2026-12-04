@@ -502,6 +502,7 @@ select.yomi-field option,
   outline-offset: 2px;
 }
 [data-reader-session] [data-reading-surface]:focus-visible { outline-offset: -3px; }
+.yomi-reader-page-error { background: var(--ink-950); color: var(--text-strong); }
 
 @media (max-width: 720px) {
   .yomi-workspace { padding: 28px 16px 96px; }

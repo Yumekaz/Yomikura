@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { expect } from '@playwright/test';
 import { addFixtureBooks, fixtureChapter, fixtureLocalBooks } from './library-recovery-journey.mjs';
 import { selectReaderSetting } from './reader-benchmark.mjs';
@@ -47,6 +48,7 @@ export async function verifyLanguageAccessibility({ page, appOrigin, backend, bo
   await selectReaderSetting(page, 'Reading mode', 'Right to left');
   const appearance = appOrigin + '/settings/appearance';
   await page.goto(appearance);
+  await page.getByRole('button', { name: 'Light', exact: true }).click();
   await page.getByRole('combobox', { name: 'Language', exact: true }).click();
   await expect(page.getByRole('option', { name: 'Español', exact: true }).locator('[lang="es"]')).toBeVisible();
   await page.getByRole('option', { name: 'Español', exact: true }).click();
@@ -77,6 +79,9 @@ export async function verifyLanguageAccessibility({ page, appOrigin, backend, bo
   try {
     await page.goto(reader);
     await expect(surface.getByRole('alert')).toHaveText('No se pudo cargar la página 1', { timeout: 30000 });
+    const contrast = await new AxeBuilder({ page }).setLegacyMode()
+      .include('.yomi-reader-page-error').withRules(['color-contrast']).analyze();
+    assert.deepEqual(contrast.violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), []);
   } finally { await page.unroute(firstPage, fail); }
 
   const retry = surface.getByRole('button', { name: 'Reintentar', exact: true });
@@ -111,5 +116,5 @@ export async function verifyLanguageAccessibility({ page, appOrigin, backend, bo
   await expect(page.getByRole('region', { name: 'Área de lectura', exact: true }).getByRole('img', { name: 'Página 2', exact: true })).toHaveCSS('opacity', '1', { timeout: 30000 });
   return { language: 'es', documentLanguage: true, localizedDateAndTime: true, rtlPreserved: true,
     languageAndPageSurvivedRestart: true, keyboardSearchSubmissions: 1, forcedColorsSearchOutline: true,
-    keyboardModalFocus: true, pageErrorExposed: true, retryKeptFocus: true };
+    keyboardModalFocus: true, pageErrorExposed: true, lightThemeErrorContrast: true, retryKeptFocus: true };
 }

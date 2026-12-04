@@ -157,14 +157,14 @@ export function ReaderImage({
           <Loader2 className="h-8 w-8 animate-spin text-slate-500" />
         </div>
       )}
-      <div className={error ? "absolute inset-0 z-10 flex flex-col items-center justify-center px-6 text-center text-slate-300" : "sr-only"} style={error ? { backgroundColor: "var(--reader-background, #000)" } : undefined}>
+      <div className={error ? "yomi-reader-page-error absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-6 text-center" : "sr-only"}>
           <span role={announceError ? "alert" : undefined}>{error ? t("page_failure", { page: pageNumber + 1 }) : ""}</span>
           {error && <>
-          <button onClick={handleRetry} className="mt-2 text-sm text-yomi-jade hover:underline">
+          <button onClick={handleRetry} className="yomi-button yomi-button-secondary">
             {t("retry")}
           </button>
           <a
-            className="mt-2 break-all text-xs text-slate-600 hover:text-slate-400"
+            className="yomi-text-link text-xs"
             href={imageUrl}
             onClick={(event) => event.stopPropagation()}
             rel="noreferrer"
@@ -175,7 +175,7 @@ export function ReaderImage({
           <Link
             to="/settings"
             onClick={(event) => event.stopPropagation()}
-            className="mt-2 text-xs text-yomi-jade hover:underline"
+            className="yomi-text-link text-xs"
           >
             {t("server_settings")}
           </Link>
