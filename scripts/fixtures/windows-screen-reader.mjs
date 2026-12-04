@@ -27,6 +27,8 @@ export async function startTestScreenReader() {
   const logfile = path.join(folder, 'speech.log');
   await mkdir(portable);
   await mkdir(config);
+  // Keep the pinned screen reader in the test flow without an update prompt stealing focus.
+  await writeFile(path.join(config, 'nvda.ini'), '[update]\r\nautoCheck = False\r\nstartupNotification = False\r\n', { flag: 'wx' });
   const response = await fetch(nvdaDownload, { signal: AbortSignal.timeout(120000) });
   assert.ok(response.ok, `NV Access returned HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
