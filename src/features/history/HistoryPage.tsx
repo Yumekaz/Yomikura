@@ -23,6 +23,7 @@ import { libraryInventoryKey, loadLibraryInventory } from "../../components/libr
 import { LibraryCover } from "../../components/library/LibraryCover";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { BookLink, useBookListView } from "../../app/BookNavigation";
+import { useTranslation } from "../../hooks/useTranslation";
 export { parseHistoryTimestamp, shouldShowReadingEvent } from "./historyModel";
 
 export function localDateKey(timestamp: number): string {
@@ -30,18 +31,21 @@ export function localDateKey(timestamp: number): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function dateLabel(timestamp: number): string {
+function dateLabel(timestamp: number, language: string): string {
   const today = new Date();
   const target = new Date(timestamp);
   const startToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
   const startTarget = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
   const daysAgo = Math.round((startToday - startTarget) / 86_400_000);
-  if (daysAgo === 0) return "Today";
-  if (daysAgo === 1) return "Yesterday";
-  return target.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  if (daysAgo === 0 || daysAgo === 1) {
+    const relative = new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(-daysAgo, "day");
+    return relative.charAt(0).toLocaleUpperCase(language) + relative.slice(1);
+  }
+  return target.toLocaleDateString(language, { weekday: "long", month: "long", day: "numeric" });
 }
 
 export default function HistoryPage() {
+  const { t, language } = useTranslation();
   const { confirm, notify } = useFeedback();
   const navigate = useNavigate();
   const [{ searchQuery, pageBudget, titleTarget }, setView] = useBookListView({ searchQuery: "", pageBudget: 5, titleTarget: 20 });
@@ -186,8 +190,8 @@ export default function HistoryPage() {
   return (
     <section className="yomi-page yomi-history">
       <header className="yomi-page-header">
-        <div><span className="yomi-eyebrow">Reading activity</span><h1>History</h1><p>{items.length} comic{items.length === 1 ? "" : "s"} recently read</p></div>
-        <div className="flex w-full max-w-xs flex-col gap-2"><label className="yomi-search !w-full"><Search aria-hidden="true" /><span className="sr-only">Search reading history</span><input type="search" maxLength={120} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} placeholder="Search history…" /></label>
+        <div><span className="yomi-eyebrow">Reading activity</span><h1>{t("history")}</h1><p>{items.length} comic{items.length === 1 ? "" : "s"} recently read</p></div>
+        <div className="flex w-full max-w-xs flex-col gap-2"><label className="yomi-search !w-full"><Search aria-hidden="true" /><span className="sr-only">{t("search_history")}</span><input type="search" maxLength={120} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} placeholder={language === "en" ? "Search history…" : t("search_history") + "…"} /></label>
           {(!canSearchServer || historyError) && <p className="text-xs text-slate-400" role="status">Searching history saved on this device. {historyError && <button className="yomi-text-link" type="button" onClick={retryHistory}>Retry server history</button>}</p>}
           {canSearchServer && currentSearch && titleMatches.data?.capped && <p className="text-xs text-slate-400" role="status">Showing matches from the first 2,000 books. Use a longer title to narrow the search.</p>}
         </div>
@@ -197,7 +201,7 @@ export default function HistoryPage() {
         {items.length === 0 && (searching ? <p role="status">Searching library history…</p> : <div className="yomi-route-empty"><h2>{query ? "No comics match your search" : "No reading activity saved on this device"}</h2><p>{query ? "Try a comic title or the name of a chapter you read." : "Reconnect to see your library’s history."}</p>{query && <button className="yomi-button yomi-button-secondary" onClick={() => setView({ searchQuery: "" })}>Clear search</button>}</div>)}
         {groups.map((group) => (
           <section key={localDateKey(group.timestamp)} className="yomi-timeline-group">
-            <div className="yomi-timeline-date"><Clock3 aria-hidden="true" /><span>{dateLabel(group.timestamp)}</span></div>
+            <div className="yomi-timeline-date"><Clock3 aria-hidden="true" /><span>{dateLabel(group.timestamp, language)}</span></div>
             <div className="yomi-timeline-list">
               {group.items.map((item) => {
                 const cover = item.manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, item.manga.thumbnailUrl) : "placeholder-cover.svg";
@@ -206,7 +210,7 @@ export default function HistoryPage() {
                   <article key={item.mangaId} className="yomi-history-row">
                     {item.isRead ? <button type="button" className="yomi-history-cover" disabled={openingNextId === item.id} onClick={() => void openNextChapter(item, true)} aria-label={`Continue ${item.manga.title}`}><LibraryCover src={cover} alt="" /><span><BookOpen /></span></button> : <Link to={`/reader/${item.id}`} className="yomi-history-cover" aria-label={`Continue ${item.manga.title}`}><LibraryCover src={cover} alt="" /><span><BookOpen /></span></Link>}
                     <div className="yomi-history-copy">
-                      <div className="yomi-history-meta"><time dateTime={new Date(item.readAt).toISOString()}>{new Date(item.readAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>{item.isLocal && <span>saved locally</span>}</div>
+                      <div className="yomi-history-meta"><time dateTime={new Date(item.readAt).toISOString()}>{new Date(item.readAt).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" })}</time>{item.isLocal && <span>saved locally</span>}</div>
                       <BookLink bookId={item.manga.id} className="yomi-history-title">{item.manga.title}</BookLink>
                       <p>{item.name || `Chapter ${item.chapterNumber}`}</p>
                       {percentage !== undefined && <div className="yomi-progress-line"><span style={{ width: `${percentage}%` }} /></div>}

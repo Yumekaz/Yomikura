@@ -29,7 +29,8 @@ import { BackupSettingsPanel, type BackupMessage } from "../components/settings/
 import { useFeedback } from "../components/ui/FeedbackProvider";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { SettingsSearch } from "../components/settings/SettingsSearch";
-import { SETTINGS_TABS, SETTINGS_TAB_LABELS, settingsControls, type SettingResult, type SettingsSection } from "../components/settings/settingsSearchIndex";
+import { SETTINGS_TABS, SETTINGS_TAB_TRANSLATIONS, settingsControls, type SettingResult, type SettingsSection } from "../components/settings/settingsSearchIndex";
+import { useTranslation } from "../hooks/useTranslation";
 import { AdvancedSettingsPanel } from "../components/settings/AdvancedSettingsPanel";
 import { AppearanceSettingsPanel } from "../components/settings/AppearanceSettingsPanel";
 import { BrowseSettingsPanel } from "../components/settings/BrowseSettingsPanel";
@@ -62,6 +63,7 @@ function describeMissing(kind: string, entries: { name: string }[]) {
 }
 
 function SettingsPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const { section } = useParams<{ section?: string }>();
@@ -426,7 +428,7 @@ function SettingsPage() {
       <header className="yomi-page-header !items-start !mb-0">
         <div>
           <p className="yomi-eyebrow">Workspace</p>
-          <h1>Settings</h1>
+          <h1>{t("settings")}</h1>
           <p>Make yourself at home.</p>
         </div>
         <SettingsSearch onSelect={openSetting} />
@@ -437,6 +439,7 @@ function SettingsPage() {
             <button
               key={tab}
               id={"settings-tab-" + tab}
+              aria-current={activeTab === tab ? "page" : undefined}
               onClick={() => navigate("/settings/" + tab)}
               className={` ${
                 activeTab === tab
@@ -444,7 +447,7 @@ function SettingsPage() {
                   : ""
               }`}
             >
-              {SETTINGS_TAB_LABELS[tab]}
+              {t(SETTINGS_TAB_TRANSLATIONS[tab])}
             </button>
           ))}
         </div>

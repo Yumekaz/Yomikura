@@ -501,7 +501,7 @@ select.yomi-field option,
   outline: 2px solid rgb(var(--yomi-signature));
   outline-offset: 2px;
 }
-[data-reader-session] [aria-label="Reading surface"]:focus-visible { outline-offset: -3px; }
+[data-reader-session] [data-reading-surface]:focus-visible { outline-offset: -3px; }
 
 @media (max-width: 720px) {
   .yomi-workspace { padding: 28px 16px 96px; }
@@ -539,6 +539,10 @@ button:disabled { cursor: not-allowed; }
 .yomi-search > svg { width: 16px; height: 16px; flex-shrink: 0; }
 .yomi-search input { width: 100%; min-width: 0; background: transparent; border: 0; outline: none; font-size: 13px; color: var(--text-strong); }
 .yomi-search input:focus-visible { outline: none; }
+@media (forced-colors: active) {
+  .yomi-search:focus-within { outline: 2px solid Highlight; outline-offset: 2px; }
+  [data-reader-session] :focus-visible, [aria-modal="true"] :focus-visible { outline-color: Highlight; }
+}
 .yomi-search input::placeholder { color: var(--text-muted); }
 .yomi-button { min-height: 38px; border-radius: 8px; padding: 0 14px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .yomi-button-primary { color: #161719; background: rgb(var(--yomi-accent)); border: 1px solid rgb(var(--yomi-accent)); }

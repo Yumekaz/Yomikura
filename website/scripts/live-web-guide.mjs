@@ -114,7 +114,7 @@ async function openPersistentReader() {
   return page;
 }
 async function openReader(libraryExists = false) {
-  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney) await openPersistentReader();
+  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney || libraryJourney === "language-accessibility") await openPersistentReader();
   else {
     browser = await chromium.launch();
     const context = await browser.newContext(viewportOptions);
@@ -132,6 +132,16 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
+  if (libraryJourney === "language-accessibility") {
+    const { prepareAccessBook, verifyLanguageAccessibility } = await import("../../scripts/fixtures/language-accessibility-journey.mjs");
+    const book = await prepareAccessBook({ backend: origin, rootDir: root, source: build.source });
+    const languageAccessibility = await verifyLanguageAccessibility({ page, appOrigin: origin, backend: origin, book,
+      restart: async () => { await browser.close(); return openPersistentReader(); } });
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, languageAccessibility, result: "PASS" };
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (libraryJourney === "copy-shortcut-recovery") {
     const { verifyShortcutScope } = await import("../../scripts/fixtures/shortcut-scope-journey.mjs");
     const shortcutScope = await verifyShortcutScope({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source });

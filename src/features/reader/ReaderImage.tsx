@@ -1,6 +1,7 @@
 import { useState, useEffect, useId, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
+import { useTranslation } from "../../hooks/useTranslation";
 
 import { FitMode, ImageFilters, useSettingsStore } from "../../stores/useSettingsStore";
 import { useReaderImageSource } from "./useReaderImageSource";
@@ -11,6 +12,7 @@ interface ReaderImageProps {
   url: string;
   fallbackUrl?: string;
   pageNumber: number;
+  announceError?: boolean;
   onCompletionReadyChange?: (ready: boolean | undefined) => void;
   onLoadStateChange?: (state: "loading" | "ready" | "error" | "unmounted") => void;
   mode?: "webtoon" | "single";
@@ -27,6 +29,7 @@ export function ReaderImage({
   url,
   fallbackUrl,
   pageNumber,
+  announceError = true,
   onCompletionReadyChange,
   onLoadStateChange,
   mode = "webtoon",
@@ -38,6 +41,8 @@ export function ReaderImage({
   onDimensions,
   onPageActions,
 }: ReaderImageProps) {
+  const { t } = useTranslation();
+  const pageLabel = t("page_number", { page: pageNumber + 1 });
   const containerRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const longPress = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number }>();
@@ -109,6 +114,9 @@ export function ReaderImage({
 
   const handleRetry = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
+    if (document.activeElement === event.currentTarget) {
+      event.currentTarget.closest<HTMLElement>("[data-reading-surface]")?.focus({ preventScroll: true });
+    }
     setLoadedUrl("");
     setError(false);
     setUsingFallback(false);
@@ -149,11 +157,11 @@ export function ReaderImage({
           <Loader2 className="h-8 w-8 animate-spin text-slate-500" />
         </div>
       )}
-      {error && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center px-6 text-center text-slate-500" style={{ backgroundColor: "var(--reader-background, #000)" }}>
-          <span>Failed to load page {pageNumber + 1}</span>
+      <div className={error ? "absolute inset-0 z-10 flex flex-col items-center justify-center px-6 text-center text-slate-300" : "sr-only"} style={error ? { backgroundColor: "var(--reader-background, #000)" } : undefined}>
+          <span role={announceError ? "alert" : undefined}>{error ? t("page_failure", { page: pageNumber + 1 }) : ""}</span>
+          {error && <>
           <button onClick={handleRetry} className="mt-2 text-sm text-yomi-jade hover:underline">
-            Retry
+            {t("retry")}
           </button>
           <a
             className="mt-2 break-all text-xs text-slate-600 hover:text-slate-400"
@@ -162,22 +170,22 @@ export function ReaderImage({
             rel="noreferrer"
             target="_blank"
           >
-            Open image URL
+            {t("open_image")}
           </a>
           <Link
             to="/settings"
             onClick={(event) => event.stopPropagation()}
             className="mt-2 text-xs text-yomi-jade hover:underline"
           >
-            Server Settings
+            {t("server_settings")}
           </Link>
-        </div>
-      )}
+          </>}
+      </div>
       <div className="yomi-reader-image-viewport w-full" style={layout ? { position: "relative", width: layout.viewportWidth, height: mode === "webtoon" ? layout.viewportHeight * geometry.zoom : layout.viewportHeight, flexShrink: 0, overflow: "hidden" } : undefined}>
       <div style={layout ? { position: "absolute", left: "50%", top: "50%", width: layout.cropWidth, height: layout.cropHeight, overflow: "hidden", transform: `translate(-50%, -50%) translate(${geometry.pan.x}px, ${geometry.pan.y}px) scale(${geometry.zoom}) rotate(${layout.rotation}deg)`, transition: geometry.dragging || reducedMotion ? "none" : `transform ${experience.reader.zoomAnimationMs}ms ease-out`, willChange: geometry.dragging ? "transform" : undefined } : undefined}>
-      {usingTiles ? <div role="img" aria-label={`Page ${pageNumber + 1}`} data-reader-tile-layout={layout ? "ready" : undefined} data-tile-count={tiles!.tiles.length} style={layout && geometry.natural ? { position: "absolute", width: geometry.natural.width * layout.scale, height: geometry.natural.height * layout.scale, left: -layout.visible.x * layout.scale, top: -layout.visible.y * layout.scale } : undefined}>{tiles!.tiles.map((tile) => <img key={tile.url} src={tile.url} alt="" aria-hidden="true" loading="lazy" decoding="async" draggable={false} width={tiles!.width} height={tile.height} style={{ display: "block", width: "100%", height: layout ? tile.height * layout.scale : "auto", filter: filterStyle }} onLoad={() => setTileLoaded((previous) => ({ source: displayUrl, urls: new Set([...(previous?.source === displayUrl ? previous.urls : []), tile.url]) }))} onError={() => { setFailedTiles(displayUrl); setLoadedUrl(""); }} />)}</div> : <img ref={imageRef}
+      {usingTiles ? <div role="img" aria-label={pageLabel} data-reader-tile-layout={layout ? "ready" : undefined} data-tile-count={tiles!.tiles.length} style={layout && geometry.natural ? { position: "absolute", width: geometry.natural.width * layout.scale, height: geometry.natural.height * layout.scale, left: -layout.visible.x * layout.scale, top: -layout.visible.y * layout.scale } : undefined}>{tiles!.tiles.map((tile) => <img key={tile.url} src={tile.url} alt="" aria-hidden="true" loading="lazy" decoding="async" draggable={false} width={tiles!.width} height={tile.height} style={{ display: "block", width: "100%", height: layout ? tile.height * layout.scale : "auto", filter: filterStyle }} onLoad={() => setTileLoaded((previous) => ({ source: displayUrl, urls: new Set([...(previous?.source === displayUrl ? previous.urls : []), tile.url]) }))} onError={() => { setFailedTiles(displayUrl); setLoadedUrl(""); }} />)}</div> : <img ref={imageRef}
         src={displayUrl || undefined}
-        alt={`Page ${pageNumber + 1}`}
+        alt={pageLabel}
         className={`block object-contain transition-opacity duration-150 ${layout ? "" : "max-h-full max-w-full"} ${loaded ? "opacity-100" : "opacity-0"}`}
         draggable={false}
         style={{
@@ -188,7 +196,7 @@ export function ReaderImage({
         onError={handleError}
       />}
       </div></div>
-      {geometry.zoom !== 1 && mode === "single" && <button type="button" className="yomi-reader-reset-zoom" onClick={(event) => { event.stopPropagation(); geometry.reset(); }}>Fit page</button>}
+      {geometry.zoom !== 1 && mode === "single" && <button type="button" className="yomi-reader-reset-zoom" onClick={(event) => { event.stopPropagation(); geometry.reset(); }}>{t("fit_page")}</button>}
     </div>
   );
 }

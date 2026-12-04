@@ -1,11 +1,13 @@
 import { Link, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useLayoutEffect, type ReactNode } from "react";
 import { FeedbackProvider } from "../components/ui/FeedbackProvider";
 import { NavigationScroll } from "./NavigationScroll";
 import { BookNavigation } from "./BookNavigation";
 import { PrivacyGuard } from "../components/PrivacyGuard";
 import { useBlockedStorageUpgrades } from "../api/suwayomi/deviceDatabase";
+import { useTranslation } from "../hooks/useTranslation";
+import type { TranslationKey } from "../locales/translations";
 
 const AppShell = lazy(() => import("../components/layout/AppShell"));
 const SettingsPage = lazy(() => import("../pages/SettingsPage"));
@@ -37,20 +39,23 @@ const screens = {
 // reports offline. Let the actual request and each feature's fallback decide.
 const queryClient = new QueryClient({ defaultOptions: { queries: { networkMode: "always" }, mutations: { networkMode: "always" } } });
 
-function MissingPage({ title = "Page not found" }: { title?: string }) {
-  return <section className="yomi-route-empty"><h1>{title}</h1><p>Check the link or return to your library.</p>
-    <Link to="/library" className="yomi-button yomi-button-primary">Open library</Link>
+function MissingPage({ title = "page_not_found" }: { title?: TranslationKey }) {
+  const { t } = useTranslation();
+  return <section className="yomi-route-empty"><h1>{t(title)}</h1><p>{t("check_reading_link")}</p>
+    <Link to="/library" className="yomi-button yomi-button-primary">{t("open_library")}</Link>
   </section>;
 }
 
 function ReadingRoute({ parameter, children }: { parameter: "mangaId" | "chapterId"; children: ReactNode }) {
   const id = useParams()[parameter];
   if (id && /^\d+$/.test(id) && Number(id) <= 2147483647) return children;
-  return <MissingPage title={parameter === "mangaId" ? "Invalid book link" : "Invalid chapter link"} />;
+  return <MissingPage title={parameter === "mangaId" ? "invalid_book_link" : "invalid_chapter_link"} />;
 }
 
 function App() {
   const storageWaiting = useBlockedStorageUpgrades((count) => count > 0);
+  const { language } = useTranslation();
+  useLayoutEffect(() => { document.documentElement.lang = language; }, [language]);
   return (
     <QueryClientProvider client={queryClient}>
       <NavigationScroll />

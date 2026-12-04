@@ -35,7 +35,7 @@ async function verifySettingsSearch(page, appOrigin) {
   await expect(page.getByRole('checkbox', { name: 'Modo de alto contraste', exact: true })).toBeFocused();
   await expect(page.getByRole('checkbox', { name: 'Modo de alto contraste', exact: true })).toBeInViewport();
 
-  await language.click();
+  await page.getByRole('combobox', { name: 'Idioma', exact: true }).click();
   await page.getByRole('option', { name: 'English', exact: true }).click();
   await expect(search).toBeVisible();
   return { keyboardJump: true, focusContinues: true, translatedLabels: ['es'], localeReset: true };

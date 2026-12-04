@@ -2,7 +2,7 @@ import { useId, useState, type KeyboardEvent } from "react";
 import { Search } from "lucide-react";
 import { useTranslation } from "../../hooks/useTranslation";
 import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
-import { findSettings, SETTINGS_TAB_LABELS, settingsSearchCopy, type SettingResult } from "./settingsSearchIndex";
+import { findSettings, SETTINGS_TAB_TRANSLATIONS, settingsSearchCopy, type SettingResult } from "./settingsSearchIndex";
 
 export function SettingsSearch({ onSelect }: { onSelect: (result: SettingResult) => void }) {
   const [query, setQuery] = useState("");
@@ -48,7 +48,7 @@ export function SettingsSearch({ onSelect }: { onSelect: (result: SettingResult)
               key={result.id ?? result.section} onClick={() => select(result)}
               className="block w-full border-b border-white/5 px-4 py-3 text-left last:border-0 hover:bg-white/5 aria-selected:bg-white/10">
               <span className="block text-sm font-semibold text-slate-100">{result.label}</span>
-              {result.id && <span className="mt-1 block text-xs text-slate-400">{SETTINGS_TAB_LABELS[result.section]}</span>}
+              {result.id && <span className="mt-1 block text-xs text-slate-400">{t(SETTINGS_TAB_TRANSLATIONS[result.section])}</span>}
             </button>
           ))}
         </div>

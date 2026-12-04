@@ -1,8 +1,10 @@
 import { useModalFocus } from "../../hooks/useModalFocus";
+import { useTranslation } from "../../hooks/useTranslation";
 import { useSettingsStore, type ReaderMode } from "../../stores/useSettingsStore";
 import { effectiveReaderKeys, readerActionLabels, readerKeyActions, readerKeyName } from "./readerKeyboard";
 
 export function ReaderShortcutHelp({ mode, onClose }: { mode?: ReaderMode; onClose: () => void }) {
+  const { t } = useTranslation();
   const bindings = useSettingsStore((state) => state.customKeybinds);
   const pageActions = useSettingsStore((state) => state.experience.reader.pageActions);
   const focused = useSettingsStore((state) => state.experience.reader.keyboardScope === "focused");
@@ -20,8 +22,8 @@ export function ReaderShortcutHelp({ mode, onClose }: { mode?: ReaderMode; onClo
   }}>
     <div {...focus} role="dialog" aria-modal="true" aria-labelledby="reader-keyboard-dialog-title" className="yomi-surface w-full max-w-md max-h-[85dvh] overflow-y-auto overscroll-contain p-5">
       <div className="flex items-center justify-between gap-4">
-        <h2 id="reader-keyboard-dialog-title" className="text-lg font-semibold">Reader shortcuts</h2>
-        <button type="button" className="yomi-button yomi-button-secondary" onClick={onClose}>Close</button>
+        <h2 id="reader-keyboard-dialog-title" className="text-lg font-semibold">{t("reader_shortcuts")}</h2>
+        <button type="button" className="yomi-button yomi-button-secondary" onClick={onClose}>{t("close")}</button>
       </div>
       <p className="my-3 text-sm text-slate-400">{focused ? "Shortcuts are active when the reading surface has focus." : "Reader shortcuts are active throughout the reader. Focus the reading surface for zoom and page actions."} Press Tab to reach controls.</p>
       <dl className="divide-y divide-white/10 text-sm">

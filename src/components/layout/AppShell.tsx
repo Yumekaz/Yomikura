@@ -262,7 +262,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
 
   return (
     <>{backgroundStartup}<div className="yomi-app-shell text-slate-100">
-      <a href={mainContentHref} className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-ink-950">Skip to content</a>
+      <a href={mainContentHref} className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-ink-950">{t("skip_content")}</a>
       <aside className="yomi-sidebar">
         <BrandLockup />
         
@@ -766,8 +766,7 @@ function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => 
   const isDiscovery = item.path === "/browse/sources" && (/^\/browse(?:\/|$)/.test(pathname) || /^\/extensions(?:\/|$)/.test(pathname));
   const Icon = item.icon;
   const { t } = useTranslation();
-  const translationKey = item.label.toLowerCase().replace(" ", "_") as any;
-  const label = t(translationKey) === translationKey ? item.label : t(translationKey);
+  const label = t(item.label);
   return (
     <NavLink
       className={({ isActive }) =>
@@ -813,8 +812,7 @@ function MobileNav() {
       <div className="grid grid-cols-5 gap-1">
         {primaryNav.map((item) => {
           const Icon = item.icon;
-          const translationKey = item.label.toLowerCase().replace(" ", "_") as any;
-          const label = t(translationKey) === translationKey ? item.label : t(translationKey);
+          const label = t(item.label);
           const discovery = item.path === "/browse/sources" && /^\/(browse|extensions)(\/|$)/.test(pathname);
           const active = discovery || pathname === item.path || pathname.startsWith(item.path + "/");
           return (
@@ -833,7 +831,7 @@ function MobileNav() {
         <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? "compact-destinations" : undefined}
           className={`${destinationClass} ${activeClass(open || moreActive)}`} onClick={() => setMenuRoute(key)}>
           <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-          <span>More</span>
+          <span>{t("more")}</span>
         </button>
       </div>
     </nav>
@@ -842,8 +840,8 @@ function MobileNav() {
       <div {...modal} id="compact-destinations" role="dialog" aria-modal="true" aria-labelledby="compact-destinations-title"
         className="yomi-surface max-h-[calc(100dvh-1.5rem)] w-full max-w-sm space-y-3 overflow-auto overscroll-contain p-4 shadow-panel">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="compact-destinations-title" className="font-semibold">More destinations</h2>
-          <button type="button" className="yomi-button yomi-button-secondary" onClick={close}>Close</button>
+          <h2 id="compact-destinations-title" className="font-semibold">{t("more_destinations")}</h2>
+          <button type="button" className="yomi-button yomi-button-secondary" onClick={close}>{t("close")}</button>
         </div>
         <ProfileSwitcher onSwitch={close} />
         <div>{utilityNav.map((item) => <ShellNavLink key={item.path} item={item} onNavigate={close} />)}</div>

@@ -40,6 +40,9 @@ interface ChapterListProps {
 }
 
 export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: ChapterListProps) {
+  // Locale and display format can change while this list stays mounted.
+  useSettingsStore((state) => state.language);
+  useSettingsStore((state) => state.experience.chapterDateFormat);
   const { confirm, notify } = useFeedback();
   const queryClient = useQueryClient();
   const { serverBaseUrl, mockMode, chapterPolicies, setChapterPolicy, experience, updateExperience } = useSettingsStore();

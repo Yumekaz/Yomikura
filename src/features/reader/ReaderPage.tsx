@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, useEffect, useLayoutEffect, useMemo, useCallb
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
+import { useTranslation } from "../../hooks/useTranslation";
 import { isTauri, useSettingsStore, FitMode, PageSpread, ReaderMode } from "../../stores/useSettingsStore";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { classifySourceProblem, getErrorMessage } from "../../api/suwayomi/errors";
@@ -55,6 +56,7 @@ export default function ReaderPage() {
 }
 
 function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEntry }: { startChapterId: string; sessionToken: string; incognitoAtEntry: boolean }) {
+  const { t } = useTranslation();
   const { chapterId: routeChapterId } = useParams<{ chapterId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -856,7 +858,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-ink-950">
         <Loader2 className="h-8 w-8 animate-spin text-slate-500" />
-        <span className="mt-4 text-sm text-slate-400">Loading chapter...</span>
+        <span role="status" className="mt-4 text-sm text-slate-400">{t("loading_chapter")}</span>
       </div>
     );
   }
@@ -913,6 +915,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       url={pageUrl(owner, index)}
       fallbackUrl={resolveBackendUrl(serverBaseUrl, owner.pages[index])}
       pageNumber={index}
+      announceError={owner.id === activeChapter.id && index === currentPage && (mode === "single" || half !== 1)}
       onLoadStateChange={(state) => handlePageState(owner, index, variant, state)}
       onCompletionReadyChange={(ready) => handleCompletionState(owner, index, variant, ready)}
       mode={mode}
@@ -958,7 +961,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       <ReaderHints mode={readerMode} preferences={readerPreferences} zones={tapZones} top={tapTop} bottom={tapBottom} />
       {experience.incognito && showOverlay && <p role="status" className="yomi-reader-capability-note">Incognito · Reading progress, history and automatic tracking are paused.</p>}
       <ReaderRefreshFlash enabled={readerPreferences.eInkFlash} position={`${activeChapter.id}:${currentPage}:${splitHalf}`} />
-      {readerPreferences.verticalNavigator && showOverlay && pages.length > 1 && <div className={`yomi-reader-vertical-nav ${readerPreferences.navigatorLeft ? "on-left" : ""}`} style={{ height: `${readerPreferences.navigatorHeight}vh` }}><span aria-hidden="true">{currentPage + 1}</span><input type="range" aria-label="Vertical page navigator" aria-valuetext={`Page ${currentPage + 1} of ${pages.length}`} min={0} max={pages.length - 1} value={currentPage} onChange={(event) => handleJumpToPage(Number(event.target.value))} /><span aria-hidden="true">{pages.length}</span></div>}
+      {readerPreferences.verticalNavigator && showOverlay && pages.length > 1 && <div className={`yomi-reader-vertical-nav ${readerPreferences.navigatorLeft ? "on-left" : ""}`} style={{ height: `${readerPreferences.navigatorHeight}vh` }}><span aria-hidden="true">{currentPage + 1}</span><input type="range" aria-label="Vertical page navigator" aria-valuetext={t("page_position", { page: currentPage + 1, total: pages.length })} min={0} max={pages.length - 1} value={currentPage} onChange={(event) => handleJumpToPage(Number(event.target.value))} /><span aria-hidden="true">{pages.length}</span></div>}
       {transitionTarget && <section className="yomi-chapter-transition" aria-label="Chapter transition"><h2>Ready for the next chapter?</h2><p>{activeChapter.name} is behind you. Continue when you’re ready.</p><div><button className="yomi-button yomi-button-secondary" onClick={() => setTransitionTarget(undefined)}>Stay here</button><button className="yomi-button yomi-button-primary" onClick={() => navigate(`/reader/${transitionTarget}`)}>Continue reading</button></div></section>}
       {readerPreferences.showPageNumber && !showOverlay && <output className="yomi-reader-page-number" aria-label="Reading position">{currentPage + 1} / {pages.length}{splitWide ? ` · ${splitHalf + 1}/2` : ""}</output>}
       {showOverlay && (display.fullscreenFailed || display.wakeState === "unavailable") && <p className="yomi-reader-capability-note" role="status">{display.fullscreenFailed ? "Fullscreen is unavailable in this window." : "This device couldn’t keep the screen awake."}</p>}
@@ -1028,7 +1031,8 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
               : "flex h-dvh items-center justify-center overflow-hidden"
         } ${transitionClass}`}
         role="region"
-        aria-label="Reading surface"
+        data-reading-surface
+        aria-label={t("reading_surface")}
         aria-busy={readerMode === "WEBTOON" && aligningStrip}
         aria-describedby="reader-keyboard-help"
         tabIndex={0}
@@ -1036,7 +1040,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         onTouchEnd={reselectAfterZoom}
         onKeyDown={(event) => { if (showShortcuts || !readerShortcutAllowed(event.nativeEvent)) return; if (["+", "=", "-", "0"].includes(event.key)) { event.preventDefault(); event.stopPropagation(); if (event.key === "0") zoom.reset(); else zoom.change(zoom.scale * (event.key === "-" ? 1 / 1.2 : 1.2)); return; } if (readerPreferences.pageActions && (event.key === "ContextMenu" || event.shiftKey && event.key === "F10")) { event.preventDefault(); event.stopPropagation(); openPageTools(activeChapter, currentPage); } }}
       >
-        <p id="reader-keyboard-help" className="sr-only">Press ? for reader shortcuts. Use Tab and Shift+Tab to reach controls.</p>
+        <p id="reader-keyboard-help" className="sr-only">{t("keyboard_reader_help")}</p>
         {readerMode === "WEBTOON" ? (
           <div className="flex flex-col w-full" style={{ paddingTop: webtoon.headerInset, paddingBottom: visibleFooterInset, paddingInline: `${readerPreferences.sidePadding}%` }}>
             {streamChapters.map((streamCh, ci) => (

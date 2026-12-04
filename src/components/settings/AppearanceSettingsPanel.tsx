@@ -5,8 +5,8 @@ import { useSettingsStore } from "../../stores/useSettingsStore";
 import { PALETTES, paletteFor } from "../../theme/palettes";
 
 export function AppearanceSettingsPanel() {
-  const { t } = useTranslation();
-  const { colorPalette, setColorPalette, showReadingSpirit, setShowReadingSpirit, coverDensity, setCoverDensity, themeMode, setThemeMode, highContrastMode, setHighContrastMode, reducedMotion, setReducedMotion, coverDynamicTheme, setCoverDynamicTheme, language, setLanguage } = useSettingsStore();
+  const { t, language } = useTranslation();
+  const { colorPalette, setColorPalette, showReadingSpirit, setShowReadingSpirit, coverDensity, setCoverDensity, themeMode, setThemeMode, highContrastMode, setHighContrastMode, reducedMotion, setReducedMotion, coverDynamicTheme, setCoverDynamicTheme, setLanguage } = useSettingsStore();
   const selected = paletteFor(colorPalette);
   const { experience, updateExperience } = useSettingsStore();
   return <section className="yomi-appearance" aria-labelledby="appearance-settings-title">
@@ -52,7 +52,7 @@ export function AppearanceSettingsPanel() {
       </div>
     </fieldset>
     <div className="yomi-appearance-section">
-      <label htmlFor="appearance-language">Language</label><div className="yomi-language-control"><Globe aria-hidden="true" /><ThemedSelect aria-label="Language" id="appearance-language" value={language || "en"} onValueChange={(value) => setLanguage(value)} className="yomi-field"><option value="en">English</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="ja">日本語</option><option value="pt">Português</option><option value="zh">中文</option><option value="ru">Русский</option><option value="it">Italiano</option><option value="ko">한국어</option></ThemedSelect></div>
+      <label htmlFor="appearance-language">{t("language")}</label><div className="yomi-language-control"><Globe aria-hidden="true" /><ThemedSelect aria-label={t("language")} id="appearance-language" value={language} onValueChange={setLanguage} className="yomi-field"><option value="en"><span lang="en">English</span></option><option value="es"><span lang="es">Español</span></option><option value="fr"><span lang="fr">Français</span></option><option value="de"><span lang="de">Deutsch</span></option><option value="ja"><span lang="ja">日本語</span></option><option value="pt"><span lang="pt">Português</span></option><option value="zh"><span lang="zh">中文</span></option><option value="ru"><span lang="ru">Русский</span></option><option value="it"><span lang="it">Italiano</span></option><option value="ko"><span lang="ko">한국어</span></option></ThemedSelect></div>
     </div>
   </section>;
 }

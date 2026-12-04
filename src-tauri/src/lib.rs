@@ -124,6 +124,7 @@ const MANAGED_STORAGE_MARKER_CONTENT: &str = "YOMIKURA_MANAGED_STORAGE_V1";
 const MANAGED_STORAGE_RECORD: &str = "managed-storage-path.txt";
 const BACKEND_PID_RECORD: &str = "backend.pid";
 const PATCHED_JRE_DIR: &str = "jre-21.0.13.1";
+const RECOVERY_JRE_DIR: &str = "jre-21.0.13.1-recovery";
 static JRE_INSTALL_LOCK: Mutex<()> = Mutex::new(());
 const MAX_PAGE_DOWNLOAD_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -644,7 +645,7 @@ fn supported_backend_java(
     data_dir: Option<&std::path::Path>,
 ) -> Option<(std::path::PathBuf, [u32; 4])> {
     if let Some(data_dir) = data_dir {
-        for name in [PATCHED_JRE_DIR, "jre"] {
+        for name in [PATCHED_JRE_DIR, RECOVERY_JRE_DIR, "jre"] {
             if let Some(binary) = find_java_binary(&data_dir.join(name)) {
                 if let Some(version) = runtime_setup::compatible_java_version(&binary) {
                     return Some((binary, version));
@@ -652,9 +653,10 @@ fn supported_backend_java(
             }
         }
     }
-    let java = std::path::PathBuf::from("java");
-    let version = runtime_setup::compatible_java_version(&java)?;
-    Some((java, version))
+    runtime_setup::system_java_candidates().find_map(|java| {
+        let version = runtime_setup::compatible_java_version(&java)?;
+        Some((java, version))
+    })
 }
 
 #[tauri::command]
@@ -704,12 +706,17 @@ fn download_and_install_jre_sync(
     let _install = JRE_INSTALL_LOCK.lock().map_err(|_| {
         "Java installation could not be resumed. Restart Yomikura and retry.".to_string()
     })?;
-    let jre_dir = data_dir.join(PATCHED_JRE_DIR);
-    if find_java_binary(&jre_dir).is_some_and(|binary| runtime_setup::compatible_java(&binary)) {
+    if supported_backend_java(Some(&data_dir)).is_some() {
         return Ok(());
     }
-    if jre_dir.exists() {
-        return Err(format!("The patched Java folder is already present but unusable: {}. Move it aside and retry setup.", jre_dir.display()));
+    let jre_dir = data_dir.join(PATCHED_JRE_DIR);
+    let jre_dir = if std::fs::symlink_metadata(&jre_dir).is_ok() {
+        data_dir.join(RECOVERY_JRE_DIR)
+    } else {
+        jre_dir
+    };
+    if std::fs::symlink_metadata(&jre_dir).is_ok() {
+        return Err(format!("The private Java folders are still present. To retry setup, move the unusable recovery folder aside: {}", jre_dir.display()));
     }
 
     let timestamp = std::time::SystemTime::now()

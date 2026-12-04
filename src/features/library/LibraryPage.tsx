@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { useTranslation } from "../../hooks/useTranslation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, RotateCcw, Search, ServerCrash, Settings } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -35,6 +36,7 @@ interface BulkCategorySelection {
 }
 
 export default function LibraryPage() {
+  const { t } = useTranslation();
   const { notify } = useFeedback();
   const { serverBaseUrl, testConnection, mockMode, libraryViewMode, setLibraryViewMode, librarySortMode, setLibrarySortMode, librarySortDescending, setLibrarySortDescending, experience, updateExperience } = useSettingsStore();
   const backendKey = useMemo(() => progressBackend(serverBaseUrl, mockMode).key, [serverBaseUrl, mockMode]);
@@ -364,10 +366,10 @@ export default function LibraryPage() {
     <div className="yomi-library-page">
       <header className="yomi-library-header">
         <div>
-          <h1>Library</h1>
+          <h1>{t("library")}</h1>
           <p>{isOfflineMode && activeCategoryId === "smart:on_server" ? "Reconnect to check server availability. Select On this device to read saved copies." : `${displayMangas.length} book${displayMangas.length === 1 ? "" : "s"}${searchQuery.trim() || metadataActive || activeCategoryId !== null || activeFilterCount > 0 ? " shown" : downloadedFallback ? " saved on this device" : " in your collection"}`}</p>
         </div>
-        <div className="yomi-library-header-actions"><label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label="Search library" placeholder="Search library..." value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label><Link className="yomi-button yomi-button-primary" to="/browse/sources"><Plus aria-hidden="true" />Add books</Link></div>
+        <div className="yomi-library-header-actions"><label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={t("search_library") + "..."} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label><Link className="yomi-button yomi-button-primary" to="/browse/sources"><Plus aria-hidden="true" />{t("add_books")}</Link></div>
       </header>
       {!isSelectMode && !searchQuery && !metadataActive && activeCategoryId === null && <ContinueReading offline={isOfflineMode} cachedChapterIds={cachedChapterIds} books={downloadedFallback ? [...new Map(cachedChapters.map((chapter) => [Number(chapter.mangaId), { id: Number(chapter.mangaId), title: chapter.mangaTitle }])).values()] : (libData?.mangas.nodes ?? []).map((manga) => ({ id: Number(manga.id), title: manga.title, thumbnailUrl: manga.thumbnailUrl }))} />}
       {/* Filters Bar */}

@@ -1,5 +1,46 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+#[cfg(windows)]
+pub(crate) fn system_java_candidates() -> impl Iterator<Item = PathBuf> {
+    let home = std::env::var_os("JAVA_HOME");
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut candidates = Vec::new();
+    if let Some(home) = home {
+        candidates.push(PathBuf::from(home).join("bin"));
+    }
+    candidates.extend(std::env::split_paths(&path));
+    candidates
+        .into_iter()
+        .filter(|directory| directory.is_absolute())
+        .map(|directory| directory.join("java.exe"))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn system_java_candidates() -> impl Iterator<Item = PathBuf> {
+    std::iter::once(PathBuf::from("java"))
+}
+
+#[cfg(windows)]
+fn windows_java_machine(binary: &Path) -> Option<u16> {
+    use std::fs::File;
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = File::open(binary).ok()?;
+    let mut dos = [0; 64];
+    file.read_exact(&mut dos).ok()?;
+    if &dos[..2] != b"MZ" {
+        return None;
+    }
+    let offset = u32::from_le_bytes(dos[60..64].try_into().ok()?);
+    file.seek(SeekFrom::Start(u64::from(offset))).ok()?;
+    let mut header = [0; 6];
+    file.read_exact(&mut header).ok()?;
+    if &header[..4] != b"PE\0\0" {
+        return None;
+    }
+    Some(u16::from_le_bytes(header[4..6].try_into().ok()?))
+}
 
 fn java_version(output: &str) -> Option<[u32; 4]> {
     let version = output.lines().find_map(|line| {
@@ -37,12 +78,24 @@ pub(crate) fn compatible_java(binary: &Path) -> bool {
 }
 
 pub(crate) fn compatible_java_version(binary: &Path) -> Option<[u32; 4]> {
-    let mut command = Command::new(binary);
     #[cfg(windows)]
-    {
+    let mut command = {
         use std::os::windows::process::CommandExt;
+        let machine = match std::env::consts::ARCH {
+            "x86_64" => 0x8664,
+            "aarch64" => 0xaa64,
+            "x86" => 0x014c,
+            _ => return None,
+        };
+        if windows_java_machine(binary) != Some(machine) {
+            return None;
+        }
+        let mut command = Command::new(binary);
         command.creation_flags(0x08000000);
-    }
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = Command::new(binary);
     command.arg("-version");
     let output = command.output().ok()?;
     if !output.status.success() {

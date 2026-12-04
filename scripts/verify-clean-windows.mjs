@@ -53,8 +53,8 @@ async function waitFor(description, work, duration = 60000) {
   throw new Error(`Timed out: ${description}`, { cause: last });
 }
 
-async function launch() {
-  app = spawn(executable, [], { cwd: root, env, stdio: 'ignore', windowsHide: true });
+async function launch(environment = {}) {
+  app = spawn(executable, [], { cwd: root, env: { ...env, ...environment }, stdio: 'ignore', windowsHide: true });
   let failed;
   app.once('error', (error) => { failed = error; });
   await attach(() => {
@@ -298,6 +298,7 @@ async function closeWindow(pid = app.pid, { detachBeforeClosing = true } = {}) {
 
 const pidFile = path.join(data, 'backend.pid');
 const backendPid = async () => Number(await readFile(pidFile, 'utf8'));
+const backendJava = () => ps(String.raw`$id = [int](Get-Content -LiteralPath $env:YOMIKURA_PID_FILE); (Get-Process -Id $id).Path`, { YOMIKURA_PID_FILE: pidFile });
 const isRunning = (pid) => ps(`if (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { 'yes' }`).then((value) => value === 'yes');
 
 async function setCloseToTray(desktopOrigin, enabled) {
@@ -505,7 +506,7 @@ async function verifyInstalledJourney() {
   const { aboutServer } = await graphql(origin, '{ aboutServer { version } }');
   if (patched) assert.match(aboutServer.version, /^v?\d+\.\d+\.\d+/);
   else assert.equal(aboutServer.version.replace(/^v/, ''), '2.4.2373');
-  const liveJava = await ps(String.raw`$id = [int](Get-Content -LiteralPath $env:YOMIKURA_PID_FILE); (Get-Process -Id $id).Path`, { YOMIKURA_PID_FILE: path.join(data, 'backend.pid') });
+  const liveJava = await backendJava();
   const javaRelative = path.relative(path.join(serverData, 'jre-21.0.13.1'), liveJava);
   assert.ok(javaRelative && !path.isAbsolute(javaRelative) && !javaRelative.split(path.sep).includes('..'));
   assert.match((await exec(liveJava, ['-version'], { env })).stderr, /(?:java|openjdk) version "21\.0\.13\.1/);
@@ -520,6 +521,24 @@ async function verifyInstalledJourney() {
     : patched
     ? 'The installed managed setup verified and started the preseeded patch build using its pinned private Java.'
     : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
+
+  if (libraryJourney === 'language-accessibility') {
+    const { prepareAccessBook, verifyLanguageAccessibility } = await import('./fixtures/language-accessibility-journey.mjs');
+    const { verifyWindowsJavaReuse } = await import('./fixtures/windows-java-reuse.mjs');
+    const book = await prepareAccessBook({ backend: origin, rootDir: serverData, source: process.cwd() });
+    const open = async (environment) => {
+      await launch(environment);
+      await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 120000 });
+      return currentServer();
+    };
+    report.javaReuse = await verifyWindowsJavaReuse({ rootDir: serverData, initialJava: liveJava, libraryId: book.id,
+      close: closeWindow, open, javaInUse: backendJava, basePath: env.PATH });
+    console.log('Windows Java selection ' + JSON.stringify(report.javaReuse));
+    report.languageAccessibility = await verifyLanguageAccessibility({ page, appOrigin: desktopOrigin, backend: await currentServer(), book,
+      restart: async () => { await closeWindow(); await launch(); return page; } });
+    await closeWindow();
+    return;
+  }
 
   if (interruptedSetup) {
     await verifyLocalImport({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true });

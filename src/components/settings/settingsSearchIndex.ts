@@ -1,15 +1,15 @@
-import type { TranslationKey } from "../../locales/translations";
+import { translations, type TranslationKey } from "../../locales/translations";
 
-export const SETTINGS_TAB_LABELS = {
-  appearance: "Appearance", reader: "Reader", library: "Library", privacy: "Privacy", browse: "Browsing",
-  offline: "Storage", backup: "Backups", connection: "Connection", advanced: "Advanced", about: "About",
+export const SETTINGS_TAB_TRANSLATIONS = {
+  appearance: "appearance", reader: "reader", library: "library", privacy: "privacy", browse: "browse",
+  offline: "storage", backup: "backups", connection: "connection", advanced: "advanced", about: "about",
 } as const;
-export type SettingsSection = keyof typeof SETTINGS_TAB_LABELS;
-export const SETTINGS_TABS = Object.keys(SETTINGS_TAB_LABELS) as SettingsSection[];
+export type SettingsSection = keyof typeof SETTINGS_TAB_TRANSLATIONS;
+export const SETTINGS_TABS = Object.keys(SETTINGS_TAB_TRANSLATIONS) as SettingsSection[];
 
 type SearchEntry = { section: SettingsSection; id: string; label: string; keywords?: string; translation?: TranslationKey; desktop?: boolean };
 export const settingsControls: SearchEntry[] = [
-  { section: "appearance", id: "appearance-language", label: "Language", keywords: "locale translation" },
+  { section: "appearance", id: "appearance-language", label: "Language", translation: "language", keywords: "locale translation" },
   { section: "appearance", id: "appearance-high-contrast", label: "High contrast mode", translation: "high_contrast" },
   { section: "appearance", id: "appearance-reduce-motion", label: "Reduce motion", keywords: "animation", translation: "reduce_motion" },
   { section: "appearance", id: "appearance-chapter-dates", label: "Chapter date format" },
@@ -79,8 +79,10 @@ export function findSettings(query: string, translate: (key: TranslationKey) => 
     return matches(label + " " + entry.label + " " + (entry.keywords ?? "")) ? [{ id: entry.id, label, section: entry.section }] : [];
   });
   const sections = SETTINGS_TABS.flatMap((section) => {
-    const label = sectionResults[section] ?? SETTINGS_TAB_LABELS[section];
-    return matches(label + " " + SETTINGS_TAB_LABELS[section]) || !controls.length && matches(descriptions[section]) ? [{ section, label }] : [];
+    const key = SETTINGS_TAB_TRANSLATIONS[section];
+    const localized = translate(key), english = translations.en[key];
+    const label = localized === english ? sectionResults[section] ?? english : localized;
+    return matches(label + " " + english + " " + (sectionResults[section] ?? "")) || !controls.length && matches(descriptions[section]) ? [{ section, label }] : [];
   });
   return [...sections, ...controls];
 }

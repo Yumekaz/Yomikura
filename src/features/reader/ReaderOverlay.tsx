@@ -7,12 +7,14 @@ import { useReaderImageSource } from "./useReaderImageSource";
 import { ProgressSyncStatus } from "../../components/ProgressSyncStatus";
 import { StripPageGap } from "../../components/settings/StripPageGap";
 import { FIT_MODES, FIT_MODE_LABELS, READER_MODES, READER_MODE_LABELS } from "../../stores/readerExperience";
+import { useTranslation } from "../../hooks/useTranslation";
 
 function ReaderThumbnail({ url, number }: { url: string; number: number }) {
+  const { t } = useTranslation();
   const { url: resolvedUrl, failed, ref } = useReaderImageSource(url, true);
   const [failedUrl, setFailedUrl] = useState<string>();
   if (failed || (failedUrl && failedUrl === resolvedUrl)) return <span role="img" aria-label={`Page ${number} preview unavailable`} className="grid h-full w-full place-items-center bg-ink-900 text-xs text-slate-400">{number}</span>;
-  return <img ref={ref} src={resolvedUrl || undefined} alt={`Page ${number}`} className="h-full w-full object-cover" loading="lazy" draggable={false} onError={() => setFailedUrl(resolvedUrl)} />;
+  return <img ref={ref} src={resolvedUrl || undefined} alt={t("page_number", { page: number })} className="h-full w-full object-cover" loading="lazy" draggable={false} onError={() => setFailedUrl(resolvedUrl)} />;
 }
 
 function LayoutChoices<T extends string>({ label, value, onChange, options }: {
@@ -129,6 +131,7 @@ export function ReaderOverlay({
   isAutoScrolling,
   onToggleAutoScroll,
 }: ReaderOverlayProps) {
+  const { t } = useTranslation();
   const [activeSubTab, setActiveSubTab] = useState<"layout" | "filters" | "scroll" | "none">("none");
 
   const {
@@ -146,7 +149,7 @@ export function ReaderOverlay({
         <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <Link
             to={mangaId ? `/manga/${mangaId}` : "/library"}
-            aria-label="Back to manga details"
+            aria-label={t("back_to_book")}
             className="shrink-0 rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -156,7 +159,7 @@ export function ReaderOverlay({
             <span className="text-xs sm:text-sm font-semibold text-slate-200 line-clamp-1">{chapterName}</span>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label="Reader shortcuts" title="Reader shortcuts" onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={fullscreen ? "Leave fullscreen" : "Enter fullscreen"} onClick={onToggleFullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</button>}</div>
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label={t("reader_shortcuts")} title={t("reader_shortcuts")} onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={fullscreen ? "Leave fullscreen" : "Enter fullscreen"} onClick={onToggleFullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</button>}</div>
         </div>
         <ProgressSyncStatus />
       </div>
@@ -375,16 +378,16 @@ export function ReaderOverlay({
           <ChapterLink id={prevChapterId} previous />
           <div className="flex items-center gap-1 rounded-lg bg-ink-900 p-0.5 border border-white/5">
             {([
-              ["layout", "Layout", BookOpen],
-              ["filters", "Filters", Sliders],
-              ["scroll", "Scroll", Play],
-            ] as const).map(([tab, label, Icon]) => (
-              <button type="button" key={tab} onClick={() => setActiveSubTab(activeSubTab === tab ? "none" : tab)}
+              ["layout", BookOpen],
+              ["filters", Sliders],
+              ["scroll", Play],
+            ] as const).map(([tab, Icon]) => (
+              <button type="button" key={tab} aria-expanded={activeSubTab === tab} onClick={() => setActiveSubTab(activeSubTab === tab ? "none" : tab)}
                 className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
                   activeSubTab === tab ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
                 }`}>
                 <Icon className="h-3 w-3" />
-                {label}
+                {t(tab)}
               </button>
             ))}
           </div>

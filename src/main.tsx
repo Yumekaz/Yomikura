@@ -5,9 +5,11 @@ import App from "./app/App";
 import "./fonts.css";
 import "./styles.css";
 import { applyPalette, legacyPalette, paletteFor } from "./theme/palettes";
+import { prepareReadingCopy, supportedLanguage } from "./locales/translations";
 
 // Apply saved appearance before the first React paint. Native recovery can
 // refine it later; local storage remains the authoritative immediate mirror.
+let initialReadingCopy: Promise<void> | undefined;
 try {
   const saved = JSON.parse(localStorage.getItem("yomikura-settings") || "null")?.state;
   const dark = saved?.themeMode !== "light" && (saved?.themeMode !== "system" || matchMedia("(prefers-color-scheme: dark)").matches);
@@ -15,6 +17,7 @@ try {
   document.documentElement.classList.toggle("reduce-motion", saved?.reducedMotion === true);
   document.documentElement.classList.toggle("high-contrast", saved?.highContrastMode === true);
   applyPalette(document.documentElement, paletteFor(saved?.colorPalette ?? legacyPalette(saved?.accentColor)).id, dark, saved?.experience?.pureBlack === true);
+  initialReadingCopy = prepareReadingCopy(supportedLanguage(saved?.language));
 } catch { applyPalette(document.documentElement, "ember", true); }
 
 const runningInTauri = "__TAURI_INTERNALS__" in window;
@@ -45,10 +48,12 @@ if ("serviceWorker" in navigator && runningInTauri) {
   });
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+const mountApp = () => ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <BrowserRouter basename={new URL(document.baseURI).pathname}>
       <App />
     </BrowserRouter>
   </React.StrictMode>,
 );
+if (initialReadingCopy) void initialReadingCopy.then(mountApp);
+else mountApp();
