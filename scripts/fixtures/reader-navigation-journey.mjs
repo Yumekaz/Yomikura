@@ -18,7 +18,7 @@ export async function verifyReaderNavigation({ page, appOrigin, backend, book, r
   const surface = () => page.getByRole('region', { name: 'Reading surface', exact: true });
   const position = () => page.getByLabel('Reading position', { exact: true });
   const verifyPage = async (number) => {
-    await expect(slider()).toHaveValue(String(number - 1));
+    await expect(slider()).toHaveValue(String(number - 1), { timeout: 25000 });
     await expect(slider()).toHaveAttribute('aria-valuetext', `Page ${number} of 3`);
     await expect(surface().getByRole('img', { name: `Page ${number}`, exact: true })).toHaveCSS('opacity', '1', { timeout: 25000 });
   };

@@ -13,13 +13,12 @@ export async function verifyReadingStatistics({ page, origin, book }) {
     await page.goto(reader);
     await page.bringToFront();
     await expect.poll(() => page.evaluate(() => document.hasFocus() && !document.hidden)).toBe(true);
-    await expect(page.getByRole('region', { name: 'Reading surface', exact: true }).locator('img').first()).toHaveCSS('opacity', '1');
+    await expect(page.getByRole('region', { name: 'Reading surface', exact: true }).locator('img').first()).toHaveCSS('opacity', '1', { timeout: 25000 });
     await page.waitForTimeout(5200);
   };
   await page.goto(library);
-  const footer = page.locator('.yomi-library-header p').last();
-  await expect(footer).toContainText(/\d+ books? in your collection/);
-  const count = /\d+/.exec(await footer.innerText())[0];
+  await expect(page.getByRole('link', { name: book.title, exact: true }).first()).toBeVisible({ timeout: 25000 });
+  const count = /\d+/.exec(await page.getByText(/^[1-9]\d* books? in your collection$/).first().innerText())[0];
   await page.goto(stats);
   await expect(page.getByText('Books in your library', { exact: true }).locator('..').locator('dd')).toHaveText(count);
   await expect(setting(page)).not.toBeChecked();

@@ -23,8 +23,10 @@ it("counts visible opted-in reading and pauses for idle, blur and Incognito", as
   const testGlobal = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
   testGlobal.IS_REACT_ACT_ENVIRONMENT = true;
   let focused = true;
+  let visibility: DocumentVisibilityState = "visible";
   let instant = 1000;
   const focusMock = vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
+  const visibilityMock = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   const clock = vi.spyOn(performance, "now").mockImplementation(() => instant);
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   const host = document.createElement("div");
@@ -58,8 +60,14 @@ it("counts visible opted-in reading and pauses for idle, blur and Incognito", as
     await advance(2 * READING_HEARTBEAT_MS);
     expect(await readReadingTime(scope)).toBe(READING_IDLE_MS + READING_HEARTBEAT_MS);
 
-    await act(() => root.render(<Timer incognito />));
     focused = true;
+    visibility = "hidden";
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await advance(2 * READING_HEARTBEAT_MS);
+    expect(await readReadingTime(scope)).toBe(READING_IDLE_MS + READING_HEARTBEAT_MS);
+
+    await act(() => root.render(<Timer incognito />));
+    visibility = "visible";
     await act(() => { window.dispatchEvent(new Event("focus")); });
     await advance(2 * READING_HEARTBEAT_MS);
     expect(await readReadingTime(scope)).toBe(READING_IDLE_MS + READING_HEARTBEAT_MS);
@@ -67,6 +75,7 @@ it("counts visible opted-in reading and pauses for idle, blur and Incognito", as
     await act(() => root.unmount());
     setReadingTimeEnabled(false);
     focusMock.mockRestore();
+    visibilityMock.mockRestore();
     clock.mockRestore();
     vi.useRealTimers();
     delete testGlobal.IS_REACT_ACT_ENVIRONMENT;
