@@ -92,7 +92,10 @@ pub async fn save_book_shortcut(
     token: String,
     title: String,
 ) -> Result<bool, String> {
-    if window.label() != "main" || desktop.locked.load(Ordering::Acquire) || !valid_book_token(&token) {
+    if window.label() != "main"
+        || desktop.locked.load(Ordering::Acquire)
+        || !valid_book_token(&token)
+    {
         return Err("The shortcut could not be saved.".into());
     }
     #[cfg(target_os = "windows")]
@@ -118,7 +121,9 @@ mod tests {
     #[test]
     fn book_arguments_accept_only_a_fixed_length_local_token() {
         let token = "0123456789abcdef0123456789abcdef";
-        assert!(matches!(Destination::from_arg(format!("--open-book={token}")), Some(Destination::Book(value)) if value == token));
+        assert!(
+            matches!(Destination::from_arg(format!("--open-book={token}")), Some(Destination::Book(value)) if value == token)
+        );
         assert!(Destination::from_arg("--open-book=1").is_none());
         assert!(Destination::from_arg(format!("--open-book={token} --open=history")).is_none());
     }
