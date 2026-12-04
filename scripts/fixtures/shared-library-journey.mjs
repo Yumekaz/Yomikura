@@ -50,7 +50,7 @@ const libraryMarker = (page, backend) => page.evaluate(address =>
 const chapterRow = (page, route) => page.locator('.yomi-chapter-row').filter({ has: page.locator(`a.yomi-chapter-content[href$="${route}"]`) });
 const deviceList = page => page.getByRole('region', { name: 'Saved chapters', exact: true });
 
-async function displayedPageHash(page, readerUrl, backend) {
+async function verifyDisplayedPage(page, readerUrl, backend, expectedBytes, { cached = false } = {}) {
   const images = new Map();
   const observe = response => {
     if (response.request().resourceType() === 'image' && response.ok()) images.set(response.url(), response);
@@ -61,16 +61,37 @@ async function displayedPageHash(page, readerUrl, backend) {
     const image = page.getByRole('region', { name: 'Reading surface', exact: true }).getByRole('img', { name: 'Page 1', exact: true });
     await expect(image).toHaveCSS('opacity', '1', { timeout: 30000 });
     const displayed = await image.evaluate(element => element.currentSrc);
-    if (displayed.startsWith('blob:')) return image.evaluate(async element => {
-      const bytes = await (await fetch(element.currentSrc)).arrayBuffer();
-      const digest = await crypto.subtle.digest('SHA-256', bytes);
-      return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-    });
+    if (cached) {
+      assert.match(displayed, /^blob:/, 'The recovered chapter must open its device copy');
+      // The cache is checked separately byte-for-byte. Compare the decoded image here
+      // without making a second request for its blob URL under the desktop CSP.
+      const [actual, expected] = await image.evaluate(async (element, encoded) => {
+        const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+        const original = await createImageBitmap(new Blob([bytes], { type: 'image/webp' }));
+        try {
+          if (element.naturalWidth !== original.width || element.naturalHeight !== original.height) throw new Error('The cached image dimensions changed');
+          const canvas = document.createElement('canvas');
+          canvas.width = original.width;
+          canvas.height = original.height;
+          const context = canvas.getContext('2d', { willReadFrequently: true });
+          const hash = async source => {
+            context.clearRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(source, 0, 0);
+            const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            const digest = await crypto.subtle.digest('SHA-256', data);
+            return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+          };
+          return [await hash(element), await hash(original)];
+        } finally { original.close(); }
+      }, expectedBytes.toString('base64'));
+      assert.equal(actual, expected, 'The reader must decode the original device image');
+      return;
+    }
     assert.equal(new URL(displayed).origin, new URL(backend).origin, 'The displayed image must come from the selected server');
     const response = images.get(displayed);
     assert.ok(response, 'The image displayed on the reader must have a recorded network response');
     // Use the displayed image response so reading across servers does not require a second CORS fetch.
-    return sha256(await response.body());
+    assert.equal(sha256(await response.body()), sha256(expectedBytes), 'The reader must display the selected library image bytes');
   } finally { page.off('response', observe); }
 }
 
@@ -145,7 +166,7 @@ export async function verifySharedLibrary(fixture) {
     await expect(chapterRow(other, deviceReader).getByRole('button', { name: /^Remove offline download of / })).toHaveCount(0);
     await other.goto(backend + '/downloads');
     await expect(deviceList(other).getByText('No saved chapters yet', { exact: true })).toBeVisible();
-    assert.equal(await displayedPageHash(other, backend + sharedReader, backend), hashes[0]);
+    await verifyDisplayedPage(other, backend + sharedReader, backend, extension.originals[0]);
     const { chapter: { sourceOrder } } = await extension.query('query($id:Int!){chapter(id:$id){sourceOrder}}', { id: shared.id });
     for (const [index, hash] of hashes.entries()) {
       const response = await fetch(`${backend}/api/v1/manga/${book.id}/chapter/${sourceOrder}/page/${index}`, { signal: AbortSignal.timeout(10000) });
@@ -181,7 +202,7 @@ export async function verifySharedLibrary(fixture) {
     await expect(foreignRow).toBeVisible();
     await expect(foreignRow.getByRole('button', { name: /^Remove offline download of / })).toHaveCount(0);
     assert.notEqual(hashes[0], hashes[1]);
-    assert.equal(await displayedPageHash(page, appOrigin + deviceReader, secondary.backend), hashes[1], 'The unrelated library must display its own chapter bytes');
+    await verifyDisplayedPage(page, appOrigin + deviceReader, secondary.backend, extension.originals[1]);
     await page.goto(appOrigin + '/downloads');
     await expect(deviceList(page).getByText('No saved chapters yet', { exact: true })).toBeVisible();
 
@@ -192,7 +213,7 @@ export async function verifySharedLibrary(fixture) {
     await page.goto(appOrigin + '/downloads');
     await expect(deviceList(page).getByRole('link', { name: book.title, exact: true })).toBeVisible({ timeout: 30000 });
     assert.deepEqual((await savedChapter(page, { id: privateChapter.id, backend })).hashes, hashes);
-    assert.equal(await displayedPageHash(page, appOrigin + deviceReader, backend), hashes[0], 'The original device chapter must decode with its source stopped');
+    await verifyDisplayedPage(page, appOrigin + deviceReader, backend, extension.originals[0], { cached: true });
     await page.goto(appOrigin + bookRoute);
     await expect(chapterRow(page, sharedReader).locator('[title="Downloaded on server"]')).toBeVisible();
     await expect(chapterRow(page, sharedReader).locator('[aria-label="Bookmarked"]')).toHaveCount(0);
