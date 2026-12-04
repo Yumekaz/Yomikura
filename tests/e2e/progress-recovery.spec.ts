@@ -199,7 +199,7 @@ test("failed local storage cannot report saved progress or send a server mutatio
   await seedCache(page);
   await page.goto("/reader/12");
   await expect(fullPage(page, 1)).toHaveCSS("opacity", "1");
-  await expect(page.getByRole("alert")).toContainText("could not be saved on this device");
+  await expect(page.getByRole("alert").filter({ hasText: "Reading progress could not be saved on this device" })).toBeVisible();
   expect(writes).toEqual([]);
 });
 
