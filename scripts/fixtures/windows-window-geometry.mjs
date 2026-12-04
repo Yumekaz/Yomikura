@@ -60,6 +60,31 @@ function inside({ frame, work }) {
   return frame.Left >= work.Left && frame.Top >= work.Top && frame.Right <= work.Right && frame.Bottom <= work.Bottom;
 }
 
+export async function probeRunnerDisplayScale(ps) {
+  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  assert.equal(process.env.RUNNER_OS, 'Windows');
+  return JSON.parse(await ps(String.raw`
+    $ErrorActionPreference = 'Stop'
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Start-Process -FilePath 'ms-settings:display'
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    $name = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'Settings')
+    $combo = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)
+    $until = [DateTime]::UtcNow.AddSeconds(20)
+    $controls = @()
+    do {
+      Start-Sleep -Milliseconds 400
+      $settings = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $name)
+      if ($settings) {
+        $controls = @($settings.FindAll([System.Windows.Automation.TreeScope]::Descendants, $combo) | ForEach-Object {
+          @{ name = $_.Current.Name; id = $_.Current.AutomationId; enabled = $_.Current.IsEnabled }
+        })
+      }
+    } while ($controls.Count -eq 0 -and [DateTime]::UtcNow -lt $until)
+    @{ settingsWindow = [bool]$settings; choices = $controls } | ConvertTo-Json -Depth 4 -Compress
+  `));
+}
+
 export async function verifyWindowsWindowGeometry({ page, reader, pid, ps, restart }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.equal(process.env.RUNNER_OS, 'Windows');

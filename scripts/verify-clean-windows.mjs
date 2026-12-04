@@ -522,6 +522,13 @@ async function verifyInstalledJourney() {
     ? 'The installed managed setup verified and started the preseeded patch build using its pinned private Java.'
     : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
 
+  if (libraryJourney === 'windows-scale') {
+    const { probeRunnerDisplayScale } = await import('./fixtures/windows-window-geometry.mjs');
+    report.scaleControls = await probeRunnerDisplayScale(ps);
+    await closeWindow();
+    return;
+  }
+
   if (libraryJourney === 'windows-speech') {
     const { prepareAccessBook } = await import('./fixtures/language-accessibility-journey.mjs');
     const { startTestScreenReader, verifySpokenReader, verifySpokenWebPackage } = await import('./fixtures/windows-screen-reader.mjs');

@@ -55,7 +55,7 @@ on:
       library_journey:
         description: Verify a library or reader workflow on packages from clean_windows_run
         type: choice
-        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel, offline-migration-restore, library-search-reader, updates-pins-page-tools, schedule-reader-inventory, reset-navigation, storage-search-calendar, reader-performance-about, local-power-notices, copy-shortcut-recovery, language-accessibility, window-language, windows-speech]
+        options: ['off', scheduled-backups, local-import, local-chapter-metadata, portable-cbz, patched-chapter-metadata, custom-covers, opds, runtime-transition, runtime-direct, runtime-interruption, runtime-compatibility, large-local, patched-local-covers, reader-chapter-actions, reading-care, history-and-queue, retention-and-progress, address-and-support, notes-extensions-channel, offline-migration-restore, library-search-reader, updates-pins-page-tools, schedule-reader-inventory, reset-navigation, storage-search-calendar, reader-performance-about, local-power-notices, copy-shortcut-recovery, language-accessibility, window-language, windows-speech, windows-scale]
         default: 'off'
       patched_runtime_run:
         description: Verify using a previously tested Suwayomi patch artifact from this workflow
@@ -835,7 +835,7 @@ jobs:
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
       (!contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue","retention-and-progress"]'), inputs.library_journey) ||
       needs.patched-suwayomi.result == 'success' || inputs.patched_runtime_run) &&
-      inputs.library_journey != 'runtime-interruption' && inputs.library_journey != 'windows-speech' &&
+      inputs.library_journey != 'runtime-interruption' && inputs.library_journey != 'windows-speech' && inputs.library_journey != 'windows-scale' &&
       (inputs.release_journey || inputs.mihon_migration == 'verify' || (inputs.library_journey && inputs.library_journey != 'off')) &&
       (needs.desktop-installer-windows.result == 'success' || (inputs.clean_windows_run && (inputs.mihon_migration == 'verify' || (inputs.library_journey && inputs.library_journey != 'off')))) &&
       (inputs.mihon_migration != 'verify' || inputs.mihon_fixture_run || needs.mihon-backup.result == 'success') }}
