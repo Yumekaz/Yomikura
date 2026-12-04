@@ -526,6 +526,8 @@ async function verifyInstalledJourney() {
   if (libraryJourney === 'reader-launch') {
     const { prepareNavigatorBook, verifyReaderNavigation } = await import('./fixtures/reader-navigation-journey.mjs');
     const { verifyInstalledLaunchShortcuts } = await import('./fixtures/launch-shortcuts.mjs');
+    const { verifyReadingStatistics } = await import('./fixtures/reading-statistics-journey.mjs');
+    const { verifySetupAndReaderCopy } = await import('./fixtures/language-accessibility-journey.mjs');
     const book = await prepareNavigatorBook({ backend: origin, rootDir: serverData, source: process.cwd() });
     const open = async (args = []) => {
       await launch({}, args);
@@ -538,6 +540,10 @@ async function verifyInstalledJourney() {
         return page;
       } });
     console.log('Reader navigation ' + JSON.stringify(report.readerNavigation));
+    report.readingStatistics = await verifyReadingStatistics({ page, origin: desktopOrigin, book });
+    console.log('Reading statistics ' + JSON.stringify(report.readingStatistics));
+    report.setupAndReaderCopy = await verifySetupAndReaderCopy({ page, appOrigin: desktopOrigin, book });
+    console.log('Setup and reader copy ' + JSON.stringify(report.setupAndReaderCopy));
     report.launchShortcuts = await verifyInstalledLaunchShortcuts({ page, origin: desktopOrigin, executable, ps, book,
       launch: open, close: closeWindow, keepRunning: (enabled) => setCloseToTray(desktopOrigin, enabled),
       tray: (options) => runTrayFixture(null, options) });

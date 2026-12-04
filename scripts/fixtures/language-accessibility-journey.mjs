@@ -154,7 +154,7 @@ export async function verifyCoreLocaleCoverage({ page, appOrigin, backend, book,
 
   const reader = appOrigin + '/reader/' + book.chapters[0].id;
   await page.goto(reader);
-  await page.getByRole('button', { name: 'Go to page 3', exact: true }).click();
+  await page.getByRole('button', { name: '3 ページに移動', exact: true }).click();
   await expect(page.getByRole('region', { name: 'チャプターの最後', exact: true }))
     .toContainText('次のチャプターはありません。', { timeout: 30000 });
 
@@ -193,4 +193,48 @@ export async function verifyCoreLocaleCoverage({ page, appOrigin, backend, book,
   await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toBeVisible();
   return { switchedLocales: locales.map(([locale]) => locale).concat('en'), librarySearchLocalized: true,
     connectionControlsLocalized: true, japaneseChapterEnd: true, japaneseSetupRecovery: true, japaneseRestart: true };
+}
+
+export async function verifySetupAndReaderCopy({ page, appOrigin, book }) {
+  const viewport = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  const entries = [
+    { code: 'es', language: 'Español', guide: 'Pasos de configuración en el navegador', download: 'Descargar Suwayomi',
+      connect: 'Ya tengo Suwayomi', address: 'Dirección de Suwayomi', submit: 'Conectar mi biblioteca',
+      invalid: 'Introduce una dirección completa de Suwayomi', layout: 'Diseño', mode: 'Modo de lectura', zoom: 'Ampliar' },
+    { code: 'ja', language: '日本語', guide: 'ブラウザー版のセットアップ手順', download: 'Suwayomi をダウンロード',
+      connect: 'Suwayomi は設定済み', address: 'Suwayomi サーバーのアドレス', submit: 'ライブラリに接続',
+      invalid: 'Suwayomi の完全なアドレスを入力してください', layout: 'レイアウト', mode: '閲覧モード', zoom: '拡大' },
+  ];
+  try {
+    await page.setViewportSize({ width: 390, height: 880 });
+    for (const item of entries) {
+      await page.goto(appOrigin + '/settings/appearance');
+      await page.locator('#appearance-language').click();
+      await page.getByRole('option', { name: item.language, exact: true }).click();
+      await expect(page.locator('html')).toHaveAttribute('lang', item.code);
+      await page.goto(appOrigin + '/setup');
+      await expect(page.getByRole('navigation', { name: item.guide }).getByRole('link')).toHaveCount(4);
+      await expect(page.getByRole('link', { name: item.download, exact: true })).toHaveAttribute('href', 'https://github.com/Suwayomi/Suwayomi-Server/releases/latest');
+      await page.getByRole('link', { name: item.connect, exact: true }).click();
+      const form = page.locator('.yomi-guide-connect-form');
+      if (await form.count() === 0) await page.locator('.yomi-guide-connected button').click();
+      await form.getByRole('textbox', { name: item.address, exact: true }).fill('incomplete-address');
+      await form.getByRole('button', { name: item.submit, exact: true }).click();
+      await expect(page.locator('.yomi-guide-feedback[role="alert"]')).toContainText(item.invalid);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+      await page.goto(`${appOrigin}/reader/${book.chapters[0].id}`);
+      await page.getByRole('button', { name: item.layout, exact: true }).click();
+      await expect(page.getByRole('combobox', { name: item.mode, exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: item.zoom, exact: true })).toBeVisible();
+      const panel = page.locator('.yomi-reader-panel');
+      assert.ok(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+    }
+  } finally {
+    await page.setViewportSize(viewport);
+    await page.goto(appOrigin + '/settings/appearance');
+    await page.locator('#appearance-language').click();
+    await page.getByRole('option', { name: 'English', exact: true }).click();
+  }
+  return { locales: entries.map(item => item.code), viewport: 390, guideLinks: true, localizedAddressValidation: true, localizedReaderNames: true };
 }

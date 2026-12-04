@@ -12,6 +12,9 @@
   "shortcuts": [
     { "name": "Library", "url": "library" },
     { "name": "Updates", "url": "updates" },
+    { "name": "History", "url": "history" },
+    { "name": "Discover", "url": "browse/sources" },
+    { "name": "Extensions", "url": "extensions" },
     { "name": "Downloads", "url": "downloads" }
   ],
   "background_color": "#110f0d",

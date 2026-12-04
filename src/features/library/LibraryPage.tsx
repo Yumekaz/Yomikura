@@ -19,7 +19,7 @@ import { writeChapterProgress } from "../../api/suwayomi/progressSync";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { availabilityCounts, deviceChapterCounts, isAvailabilityFilter, matchesAvailability } from "./downloadAvailability";
 import { EMPTY_LIBRARY_FILTERS, normalizeLibraryFilters, type LibraryFilterSet } from "../../stores/experiencePreferences";
-import { activeLibraryFilterCount, compareLibraryBooks, librarySortScope, libraryTraits, matchesLibraryPreferences, validLibrarySort } from "./libraryPreferences";
+import { activeLibraryFilterCount, compareLibraryBooks, inCompletedCollection, inReadingCollection, librarySortScope, libraryTraits, matchesLibraryPreferences, validLibrarySort } from "./libraryPreferences";
 import { fetchBookmarkMembership } from "../../api/library/fetchBookmarkMembership";
 import { parseHistoryTimestamp } from "../history/historyModel";
 import { isMetadataSnapshot, markMetadataSnapshot } from "../../api/suwayomi/libraryMetadata";
@@ -205,11 +205,11 @@ export default function LibraryPage() {
     // Apply front-end category filtering
     if (activeCategoryId !== null && activeCategoryId !== undefined) {
       if (activeCategoryId === "smart:reading") {
-        filtered = filtered.filter((m) => m.lastReadChapter !== null && m.lastReadChapter !== undefined && m.unreadCount > 0);
+        filtered = filtered.filter(inReadingCollection);
       } else if (activeCategoryId === "smart:plan_to_read") {
         filtered = filtered.filter((m) => m.lastReadChapter === null || m.lastReadChapter === undefined);
       } else if (activeCategoryId === "smart:completed") {
-        filtered = filtered.filter((m) => m.unreadCount === 0);
+        filtered = filtered.filter(inCompletedCollection);
       } else if (isAvailabilityFilter(activeCategoryId)) {
         filtered = filtered.filter((m) => matchesAvailability(activeCategoryId, (localDownloadCounts.get(String(m.id)) ?? 0) > 0, (m.downloadCount ?? 0) > 0));
       } else {

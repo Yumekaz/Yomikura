@@ -19,7 +19,7 @@ const limits = {
   identityBytes: 768 * 1024,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
   javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance,
-  readerPageBytes: 82 * 1024,
+  readerPageBytes: 85 * 1024,
   settingsPageBytes: 140 * 1024,
   historyAndDownloadsBytes: 29 * 1024,
   libraryRoutesBytes: 94 * 1024,
@@ -39,12 +39,14 @@ const limits = {
   readerChapterActionsBytes: 4 * 1024,
   readerImagePreviewBytes: 3 * 1024,
   libraryUpdateResultsBytes: 4 * 1024,
-  insightsPageBytes: 14 * 1024,
+  insightsPageBytes: 16 * 1024,
   localImportBytes: 14 * 1024,
   chapterNoticeBytes: 7 * 1024,
   readerWakeBytes: 2 * 1024,
   desktopLaunchBytes: 2 * 1024,
-  readingTranslationPerLanguageBytes: 9 * 1024,
+  browserSetupPageBytes: 39 * 1024,
+  bookShortcutBytes: 8 * 1024,
+  readingTranslationPerLanguageBytes: 13 * 1024,
   largestJavaScriptBytes: 350 * 1024,
 };
 
@@ -95,9 +97,11 @@ try {
   const chapterNoticeBytes = javascript.filter(({ file }) => /^(NewChapterNotice|ChapterNoticeSettings)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerWakeBytes = javascript.filter(({ file }) => /^readerWake-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const desktopLaunchBytes = javascript.filter(({ file }) => /^DesktopLaunch-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const browserSetupPageBytes = javascript.filter(({ file }) => /^BrowserSetupPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const bookShortcutBytes = javascript.filter(({ file }) => /^(BookShortcutAction|BookShortcutPage|bookShortcuts)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readingTranslations = javascript.filter(({ file }) => /^reading-[a-z]{2}-[\w-]+\.js$/.test(path.basename(file)));
   const readingTranslationsBytes = readingTranslations.reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + libraryUpdateResultsBytes + insightsPageBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes;
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + libraryUpdateResultsBytes + insightsPageBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + bookShortcutBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -123,6 +127,8 @@ try {
   if (chapterNoticeBytes > limits.chapterNoticeBytes) failures.push(`Chapter notice tools are ${chapterNoticeBytes} bytes`);
   if (readerWakeBytes > limits.readerWakeBytes) failures.push(`Reader wake support is ${readerWakeBytes} bytes`);
   if (desktopLaunchBytes > limits.desktopLaunchBytes) failures.push(`Desktop launch support is ${desktopLaunchBytes} bytes`);
+  if (!browserSetupPageBytes || browserSetupPageBytes > limits.browserSetupPageBytes) failures.push(`Browser setup guide is ${browserSetupPageBytes} bytes`);
+  if (!bookShortcutBytes || bookShortcutBytes > limits.bookShortcutBytes) failures.push(`Book shortcut support is ${bookShortcutBytes} bytes`);
   if (readingTranslations.length !== 10 || readingTranslations.some(({ bytes }) => bytes > limits.readingTranslationPerLanguageBytes)) {
     failures.push(`Expected ten separate reading translations within ${limits.readingTranslationPerLanguageBytes} bytes each.`);
   }

@@ -7,13 +7,13 @@ const server = "http://127.0.0.1:45677";
 async function fixture(page: Page, options: { incomplete?: boolean; rejectOrder?: boolean; light?: boolean } = {}) {
   await page.clock.setFixedTime(new Date("2026-10-10T12:00:00Z"));
   const categories = [{ id: 1, name: "Reading", order: 1 }, { id: 2, name: "Favorites", order: 2 }];
-  const book = { id: 10001, title: "Weekly Lantern", thumbnailUrl: "/demo/paper-garden.webp", status: "ONGOING", genre: ["Fantasy"], unreadCount: 40, downloadCount: 3, chapters: { totalCount: 100 }, trackRecords: { totalCount: 1 }, categories: { nodes: [{ id: 1, name: "Reading" }] } };
+  const book = { id: 10001, title: "Weekly Lantern", thumbnailUrl: "/demo/paper-garden.webp", status: "ONGOING", genre: ["Fantasy"], unreadCount: 40, downloadCount: 3, lastReadChapter: { id: 20001 }, chapters: { totalCount: 100 }, trackRecords: { totalCount: 1 }, categories: { nodes: [{ id: 1, name: "Reading" }] } };
   const books = [book, { ...book, id: 10002, title: "Finished Garden", status: "COMPLETED", chapters: { totalCount: 20 }, unreadCount: 0, downloadCount: 0, trackRecords: { totalCount: 0 }, categories: { nodes: [{ id: 2, name: "Favorites" }] } }];
   const samples: number[] = [], moves: unknown[] = [];
   await page.addInitScript(({ server, light }) => { localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: server, mockMode: false, connectionStatus: "connected", themeMode: light ? "light" : "dark", colorPalette: light ? "moonstone" : "ember", profiles: [{ id: "one", name: "Reading library", url: server }], activeProfileId: "one" } })); }, { server, light: options.light });
   await page.route("**/api/graphql", async (route) => {
     const { operationName, query, variables = {} } = route.request().postDataJSON(), name = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1]; let data: unknown;
-    if (name === "GetLibraryInsights") data = { mangas: { nodes: options.incomplete ? [book] : books, totalCount: 2, pageInfo: { hasNextPage: !!options.incomplete, endCursor: options.incomplete ? "repeated" : null } } };
+    if (name === "GetLibraryInsights" || name === "GetLibrary") data = { mangas: { nodes: options.incomplete ? [book] : books, totalCount: 2, pageInfo: { hasNextPage: !!options.incomplete, endCursor: options.incomplete ? "repeated" : null } } };
     else if (name === "GetReleaseSample") { samples.push(variables.id); data = { chapters: { nodes: ["2026-10-08", "2026-10-01", "2026-09-24", "2026-09-17"].map((date, index) => ({ chapterNumber: 4 - index, uploadDate: `${date}T08:00:00Z` })) } }; }
     else if (name === "GetUpdates") data = { chapters: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ id: 20001, mangaId: 10001, name: "Chapter 4", chapterNumber: 4, isRead: false, lastPageRead: 3, pageCount: 20, isDownloaded: true, fetchedAt: "2026-10-10T11:00:00Z", uploadDate: "2026-10-08T08:00:00Z", scanlator: "Original source", manga: { ...book, inLibraryAt: "2026-01-01T00:00:00Z" } }] } };
     else if (name === "GetCategories") data = { categories: { nodes: [{ id: 0, name: "Default", order: 0 }, ...categories] } };
@@ -28,7 +28,8 @@ test("statistics use the entire library and keep server and device counts separa
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Chapters read" }) }).locator("dd")).toHaveText("80");
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Saved on the server" }) }).locator("dd")).toHaveText("3");
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Saved on this device" }) }).locator("dd")).toHaveText("0");
-  await expect(page.getByText("Reading time and comparable tracker ratings aren’t supplied by this library.", { exact: false })).toBeVisible();
+  await expect(grid.locator("div").filter({ has: page.getByText("Books in Reading", { exact: true }) }).locator("dd")).toHaveText("1");
+  await expect(grid.locator("div").filter({ has: page.getByText("Books in Completed", { exact: true }) }).locator("dd")).toHaveText("1");
 });
 test("calendar estimates are selectable, filterable and exclude completed publications", async ({ page }) => {
   const data = await fixture(page); await page.goto("/upcoming"); const day = page.getByRole("button", { name: /Thursday, October 15, 2026, 1 estimated releases/ });

@@ -26,10 +26,13 @@ import { isMetadataSnapshot, metadataScope } from "../../api/suwayomi/libraryMet
 import { BookBackLink } from "../../app/BookNavigation";
 import { metadataSearchLink } from "../library/libraryMetadataSearch";
 import { useCustomCover } from "../../hooks/useCustomCover";
+import { useTranslation } from "../../hooks/useTranslation";
 
 const CoverActions = lazy(() => import("./CoverActions"));
+const BookShortcutAction = lazy(() => import("./BookShortcutAction"));
 
 export default function MangaDetailPage() {
+  const { t } = useTranslation();
   const { mangaId } = useParams<{ mangaId: string }>();
   const { serverBaseUrl, mockMode, chapterPolicies, experience, connectionStatus } = useSettingsStore();
   const coverAccentEnabled = useCoverAccentEnabled();
@@ -346,6 +349,10 @@ export default function MangaDetailPage() {
                 )}
               </div>
 
+              {!isOfflineMode && (
+                <Suspense fallback={null}><BookShortcutAction key={`${policyBackend.key}:${manga.id}`} id={manga.id} title={manga.title} /></Suspense>
+              )}
+
               {/* Genres */}
               {manga.genre && manga.genre.length > 0 && (
                 <div className="mt-6 flex flex-wrap gap-2">
@@ -383,8 +390,8 @@ export default function MangaDetailPage() {
           ) : chapters.length === 0 ? (
             <div className="p-5">
               <SourceRecoveryPanel
-                title="No chapters from this source."
-                detail="The title loaded, but this source did not return a readable chapter list. Try the same title from another installed source."
+                title={t("source_no_chapters")}
+                detail={t("recovery_other_source")}
                 sourceName={manga.source?.name}
                 searchedTitle={manga.title}
                 className="border-white/5 bg-ink-950/40 shadow-none"

@@ -27,6 +27,7 @@ const DownloadsPage = lazy(() => import("../features/downloads/DownloadsPage"));
 const InsightsPage = lazy(() => import("../features/insights/InsightsPage"));
 const BrowserSetupPage = lazy(() => import("../features/setup/BrowserSetupPage"));
 const DesktopLaunch = lazy(() => import("./DesktopLaunch"));
+const BookShortcutPage = lazy(() => import("../features/manga/BookShortcutPage"));
 
 const screens = {
   library: LibraryPage, updates: UpdatesPage, history: HistoryPage, downloads: DownloadsPage,
@@ -34,7 +35,7 @@ const screens = {
   extensions: ExtensionsPage, "browse/extensions": ExtensionsPage,
   "extensions/repos": ReposPage, "browse/extension-repos": ReposPage,
   settings: SettingsPage, "settings/:section": SettingsPage, setup: BrowserSetupPage,
-  statistics: InsightsPage, upcoming: InsightsPage,
+  statistics: InsightsPage, upcoming: InsightsPage, "open-book": BookShortcutPage,
 };
 
 // Device caches and a loopback/LAN engine can remain usable when the browser

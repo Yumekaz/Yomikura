@@ -12,6 +12,7 @@ import { ReaderImage } from "./ReaderImage";
 import { ReaderOverlay } from "./ReaderOverlay";
 import { createProgressSnapshot, type ProgressSnapshot } from "./readerProgress";
 import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backendIdentity";
+import { useActiveReadingTime } from "./useActiveReadingTime";
 import { saveProgressIntent } from "../../api/suwayomi/progressSync";
 import { loadReaderChapter, loadReaderChapterDetails, loadReaderChapterPages, readerChapter, type ReaderChapter } from "./readerChapter";
 import { WebtoonPage } from "./WebtoonPage";
@@ -163,6 +164,8 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     return () => { controller.abort(); if (sessionController.current === controller) sessionController.current = null; };
   }, []);
   const progressTarget = useMemo(() => progressBackend(serverBaseUrl, mockMode), [serverBaseUrl, mockMode]);
+  const visiblePageReady = !!activeChapter && readyPagesRef.current.has(pageIdentity(activeChapter.id, currentPage));
+  useActiveReadingTime(progressTarget, visiblePageReady, incognitoAtEntry || experience.incognito);
 
   // Fetch chapter details
   const { data: chapterData, isLoading: chapterLoading, isError: chapterError, error: chapterErrorObject } = useQuery({
@@ -959,7 +962,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       onWheel={() => clearTimeout(pointerClickTimer.current)}
     >
       <ReaderHints mode={readerMode} preferences={readerPreferences} zones={tapZones} top={tapTop} bottom={tapBottom} />
-      {experience.incognito && showOverlay && <p role="status" className="yomi-reader-capability-note">Incognito · Reading progress, history and automatic tracking are paused.</p>}
+      {experience.incognito && showOverlay && <p role="status" className="yomi-reader-capability-note">{t("reader_incognito")}</p>}
       <ReaderRefreshFlash enabled={readerPreferences.eInkFlash} position={`${activeChapter.id}:${currentPage}:${splitHalf}`} />
       {readerPreferences.verticalNavigator && showOverlay && pages.length > 1 && <div
         className={`yomi-reader-vertical-nav ${readerPreferences.navigatorLeft ? "on-left" : ""}`}
@@ -971,7 +974,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         <span aria-hidden="true">{pages.length}</span>
       </div>}
       {transitionTarget && <section className="yomi-chapter-transition" aria-label="Chapter transition"><h2>Ready for the next chapter?</h2><p>{activeChapter.name} is behind you. Continue when you’re ready.</p><div><button className="yomi-button yomi-button-secondary" onClick={() => setTransitionTarget(undefined)}>Stay here</button><button className="yomi-button yomi-button-primary" onClick={() => navigate(`/reader/${transitionTarget}`)}>Continue reading</button></div></section>}
-      {readerPreferences.showPageNumber && !showOverlay && <output className="yomi-reader-page-number" aria-label="Reading position">{currentPage + 1} / {pages.length}{splitWide ? ` · ${splitHalf + 1}/2` : ""}</output>}
+      {readerPreferences.showPageNumber && !showOverlay && <output className="yomi-reader-page-number" aria-label={t("reader_position")}>{currentPage + 1} / {pages.length}{splitWide ? ` · ${splitHalf + 1}/2` : ""}</output>}
       {showOverlay && (display.fullscreenFailed || display.wakeState === "unavailable") && <p className="yomi-reader-capability-note" role="status">{display.fullscreenFailed ? "Fullscreen is unavailable in this window." : "This device couldn’t keep the screen awake."}</p>}
       {readingSequence.isError && <div role="alert" className="fixed bottom-5 left-4 z-[60] max-w-md rounded-lg border border-amber-300/30 bg-ink-950 p-3 text-sm text-slate-200"><p>Chapter continuation could not be confirmed. This chapter remains readable.</p><button type="button" className="mt-2 text-yomi-jade underline" onClick={() => void readingSequence.refetch()}>Retry chapter list</button></div>}
       {readingSequence.data?.offline && <p role="status" className="fixed bottom-3 left-3 z-30 rounded bg-ink-950/90 px-3 py-1 text-xs text-slate-300">Offline continuation uses saved chapters only.</p>}
@@ -1024,7 +1027,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
           backend={progressTarget} bookmarked={chapterBookmarks[activeChapter.id] ?? activeChapter.isBookmarked}
           isActive={() => cursorRef.current.chapterId === activeChapter.id}
           onBookmark={(id, bookmarked) => setChapterBookmarks((current) => ({ ...current, [id]: bookmarked }))} /></Suspense>}
-        zoomControls={<div className="yomi-reader-zoom" role="group" aria-label="Reader zoom"><button type="button" aria-label="Zoom out" title="Zoom out" disabled={zoom.scale <= (readerPreferences.disableZoomOut ? 1 : .5)} onClick={() => zoom.change(zoom.scale / 1.2)}>−</button><button type="button" aria-label="Reset reader zoom" title="Reset zoom (double-click or double-tap a page)" onClick={zoom.reset}>{Math.round(zoom.scale * 100)}%</button><button type="button" aria-label="Zoom in" title="Zoom in" disabled={zoom.scale >= 4} onClick={() => zoom.change(zoom.scale * 1.2)}>+</button></div>}
+        zoomControls={<div className="yomi-reader-zoom" role="group" aria-label={t("reader_zoom")}><button type="button" aria-label={t("reader_zoom_out")} title={t("reader_zoom_out")} disabled={zoom.scale <= (readerPreferences.disableZoomOut ? 1 : .5)} onClick={() => zoom.change(zoom.scale / 1.2)}>−</button><button type="button" aria-label={t("reader_zoom_reset")} title={t("reader_zoom_reset_hint")} onClick={zoom.reset}>{Math.round(zoom.scale * 100)}%</button><button type="button" aria-label={t("reader_zoom_in")} title={t("reader_zoom_in")} disabled={zoom.scale >= 4} onClick={() => zoom.change(zoom.scale * 1.2)}>+</button></div>}
         pageTools={readerPreferences.pageActions && <ReaderPageTools {...(pageToolsTarget ?? pageToolsFor(activeChapter, currentPage))} open={pageToolsOpen} onToggle={() => { if (!pageToolsOpen) setPageToolsTarget(pageToolsFor(activeChapter, currentPage)); setPageToolsOpen(!pageToolsOpen); }} onClose={closePageTools} onRotate={() => updateExperience((current) => ({ reader: { ...current.reader, rotation: ((current.reader.rotation + 90) % 360) as 0 | 90 | 180 | 270 } }))} />}
       />
 

@@ -6,14 +6,17 @@ import { FitMode, PageSpread, ReaderMode, type ImageFilters, useSettingsStore } 
 import { useReaderImageSource } from "./useReaderImageSource";
 import { ProgressSyncStatus } from "../../components/ProgressSyncStatus";
 import { StripPageGap } from "../../components/settings/StripPageGap";
-import { FIT_MODES, FIT_MODE_LABELS, READER_MODES, READER_MODE_LABELS } from "../../stores/readerExperience";
+import { FIT_MODES, READER_MODES } from "../../stores/readerExperience";
 import { useTranslation } from "../../hooks/useTranslation";
+
+const modeLabels = { LTR: "mode_ltr", RTL: "mode_rtl", VERTICAL: "mode_vertical", WEBTOON: "mode_strip" } as const;
+const fitLabels = { FIT_SCREEN: "scaling_screen", FIT_WIDTH: "scaling_width", FIT_HEIGHT: "scaling_height", ORIGINAL_SIZE: "scaling_original", SMART_FIT: "scaling_smart" } as const;
 
 function ReaderThumbnail({ url, number }: { url: string; number: number }) {
   const { t } = useTranslation();
   const { url: resolvedUrl, failed, ref } = useReaderImageSource(url, true);
   const [failedUrl, setFailedUrl] = useState<string>();
-  if (failed || (failedUrl && failedUrl === resolvedUrl)) return <span role="img" aria-label={`Page ${number} preview unavailable`} className="grid h-full w-full place-items-center bg-ink-900 text-xs text-slate-400">{number}</span>;
+  if (failed || (failedUrl && failedUrl === resolvedUrl)) return <span role="img" aria-label={t("reader_preview_unavailable", { page: number })} className="grid h-full w-full place-items-center bg-ink-900 text-xs text-slate-400">{number}</span>;
   return <img ref={ref} src={resolvedUrl || undefined} alt={t("page_number", { page: number })} className="h-full w-full object-cover" loading="lazy" draggable={false} onError={() => setFailedUrl(resolvedUrl)} />;
 }
 
@@ -159,7 +162,7 @@ export function ReaderOverlay({
             <span className="text-xs sm:text-sm font-semibold text-slate-200 line-clamp-1">{chapterName}</span>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label={t("reader_shortcuts")} title={t("reader_shortcuts")} onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={fullscreen ? "Leave fullscreen" : "Enter fullscreen"} onClick={onToggleFullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</button>}</div>
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label={t("reader_shortcuts")} title={t("reader_shortcuts")} onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={t(fullscreen ? "reader_leave_fullscreen" : "reader_enter_fullscreen")} onClick={onToggleFullscreen}>{fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}</button>}</div>
         </div>
         <ProgressSyncStatus />
       </div>
@@ -176,44 +179,44 @@ export function ReaderOverlay({
             {activeSubTab === "layout" && (
               <div className="flex flex-col gap-4">
                 <div className="yomi-reader-setting-row">
-                  <span className="text-xs font-semibold text-slate-300">Reading mode</span>
-                  <ThemedSelect aria-label="Reading mode" value={readerMode} onValueChange={(value) => onModeChange(value as ReaderMode)} className="yomi-select">
-                    {READER_MODES.map((mode) => <option key={mode} value={mode}>{READER_MODE_LABELS[mode]}</option>)}
+                  <span className="text-xs font-semibold text-slate-300">{t("reader_mode")}</span>
+                  <ThemedSelect aria-label={t("reader_mode")} value={readerMode} onValueChange={(value) => onModeChange(value as ReaderMode)} className="yomi-select">
+                    {READER_MODES.map((mode) => <option key={mode} value={mode}>{t(modeLabels[mode])}</option>)}
                   </ThemedSelect>
                 </div>
 
                 {readerMode === "WEBTOON" && <StripPageGap value={stripPageGap} onChange={onStripPageGapChange} />}
 
                 {readerMode !== "WEBTOON" && <>
-                  <LayoutChoices label="Page Scaling" value={fitMode} onChange={onFitModeChange}
-                    options={FIT_MODES.map((mode) => [mode, FIT_MODE_LABELS[mode]])} />
-                  <LayoutChoices label="Page Spread" value={pageSpread} onChange={onPageSpreadChange}
-                    options={[["SINGLE", "Single"], ["DOUBLE", "Double"], ["DOUBLE_COVER", "Spread"]]} />
+                  <LayoutChoices label={t("reader_scaling")} value={fitMode} onChange={onFitModeChange}
+                    options={FIT_MODES.map((mode) => [mode, t(fitLabels[mode])])} />
+                  <LayoutChoices label={t("reader_spread")} value={pageSpread} onChange={onPageSpreadChange}
+                    options={[["SINGLE", t("spread_single")], ["DOUBLE", t("spread_double")], ["DOUBLE_COVER", t("spread_cover")]]} />
                 </>}
 
                 <div className="yomi-reader-setting-row border-t border-white/5 pt-3">
-                  <span className="text-xs font-semibold text-slate-300">Page transition</span>
+                  <span className="text-xs font-semibold text-slate-300">{t("reader_transition")}</span>
                   <ThemedSelect
-                    aria-label="Page transition"
+                    aria-label={t("reader_transition")}
                     value={pageTransition}
                     onValueChange={(value) => setPageTransition(value as "fade" | "slide" | "none")}
                     className="yomi-select min-w-24"
                   >
-                    <option value="none">None</option>
-                    <option value="fade">Fade</option>
-                    <option value="slide">Slide</option>
+                    <option value="none">{t("transition_none")}</option>
+                    <option value="fade">{t("transition_fade")}</option>
+                    <option value="slide">{t("transition_slide")}</option>
                   </ThemedSelect>
                 </div>
 
                 <div className="yomi-reader-setting-row">
-                  <span className="text-xs font-semibold text-slate-300">Auto-download ahead</span>
+                  <span className="text-xs font-semibold text-slate-300">{t("reader_auto_download")}</span>
                   <ThemedSelect
-                    aria-label="Auto-download ahead"
+                    aria-label={t("reader_auto_download")}
                     value={autoDownloadCount}
                     onValueChange={(value) => setAutoDownloadCount(parseInt(value, 10))}
                     className="yomi-select min-w-24"
                   >
-                    <option value={0}>Off</option>
+                    <option value={0}>{t("reader_off")}</option>
                     <option value={1}>1</option>
                     <option value={3}>3</option>
                     <option value={5}>5</option>
@@ -224,13 +227,13 @@ export function ReaderOverlay({
                 {mangaId !== undefined && (
                   <div className="flex items-center justify-between border-t border-white/5 pt-3">
                     <div className="flex flex-col">
-                      <span className="text-xs font-semibold text-slate-300">Remember for this manga</span>
-                      <span className="text-xs text-slate-500">Save custom reader configuration overrides</span>
+                      <span className="text-xs font-semibold text-slate-300">{t("reader_remember_visible")}</span>
+                      <span className="text-xs text-slate-500">{t("reader_remember_hint")}</span>
                     </div>
                     <button
                       type="button"
                       onClick={onToggleOverride}
-                      aria-label="Remember reader settings for this manga"
+                      aria-label={t("reader_remember")}
                       aria-pressed={hasOverride}
                       className="yomi-reader-remember-switch"
                     >
@@ -245,11 +248,11 @@ export function ReaderOverlay({
             {activeSubTab === "filters" && (
               <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-300">Crop blank borders</span>
+                  <span className="text-xs font-semibold text-slate-300">{t("reader_crop")}</span>
                   <button
                     type="button"
                     onClick={() => setCropBorders(!cropBorders)}
-                    aria-label="Crop blank borders"
+                    aria-label={t("reader_crop")}
                     aria-describedby="border-crop-description"
                     aria-pressed={cropBorders}
                     className={`relative inline-flex h-5.5 w-10 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
@@ -264,16 +267,16 @@ export function ReaderOverlay({
                   </button>
                 </div>
 
-                <p id="border-crop-description" className="text-xs text-slate-400">Removes detected blank edges. Pages that cannot be checked stay intact.</p>
+                <p id="border-crop-description" className="text-xs text-slate-400">{t("reader_crop_hint")}</p>
                 {([
-                  ["grayscale", "Grayscale effect", 0, 100],
-                  ["invert", "Invert colors", 0, 100],
-                  ["brightness", "Brightness", 50, 150],
-                  ["contrast", "Contrast", 50, 150],
+                  ["grayscale", "reader_grayscale", 0, 100],
+                  ["invert", "reader_invert", 0, 100],
+                  ["brightness", "reader_brightness", 50, 150],
+                  ["contrast", "reader_contrast", 50, 150],
                 ] as const).map(([key, label, min, max]) => (
                   <label className="flex flex-col gap-1.5" key={key}>
                     <span className="flex items-center justify-between text-xs text-slate-400">
-                      {label}<span aria-hidden="true">{imageFilters[key]}%</span>
+                      {t(label)}<span aria-hidden="true">{imageFilters[key]}%</span>
                     </span>
                     <input
                       type="range"
@@ -293,8 +296,8 @@ export function ReaderOverlay({
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col">
-                    <span className="text-xs font-semibold text-slate-300">Auto-Scroll Mode</span>
-                    <span className="text-xs text-slate-500">Only active in long-strip mode</span>
+                    <span className="text-xs font-semibold text-slate-300">{t("reader_auto_scroll")}</span>
+                    <span className="text-xs text-slate-500">{t("reader_auto_scroll_hint")}</span>
                   </div>
                   <button
                     onClick={() => {
@@ -310,12 +313,12 @@ export function ReaderOverlay({
                     {isAutoScrolling ? (
                       <>
                         <Pause className="h-4 w-4 fill-current" />
-                        Pause Scroll
+                        {t("reader_pause_scroll")}
                       </>
                     ) : (
                       <>
                         <Play className="h-4 w-4 fill-current" />
-                        Start Scroll
+                        {t("reader_start_scroll")}
                       </>
                     )}
                   </button>
@@ -323,12 +326,12 @@ export function ReaderOverlay({
 
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>Scrolling Speed</span>
+                    <span>{t("reader_scroll_speed")}</span>
                     <span>{autoScrollSpeed}x</span>
                   </div>
                   <input
                     type="range"
-                    aria-label="Scrolling speed"
+                    aria-label={t("reader_scroll_speed")}
                     min="1"
                     max="10"
                     step="1"
@@ -352,7 +355,7 @@ export function ReaderOverlay({
                   <button
                     key={idx}
                     onClick={() => onJumpToPage(idx)}
-                    aria-label={`Go to page ${idx + 1}`}
+                    aria-label={t("reader_go_to_page", { page: idx + 1 })}
                     aria-current={isCurrent ? "page" : undefined}
                     className={`relative h-14 w-10 flex-shrink-0 overflow-hidden rounded border transition-[border-color,opacity,transform] duration-150 ${
                       isCurrent
@@ -396,8 +399,8 @@ export function ReaderOverlay({
 
         {/* Bottom Status bar */}
         <div className="mt-1 flex items-center justify-between border-t border-white/10 px-1 pt-2 text-xs font-semibold text-slate-400">
-          <span>{currentPage + 1} of {totalPages} pages</span>
-          <span>{READER_MODE_LABELS[readerMode]}</span>
+          <span>{t("reader_pages_total", { page: currentPage + 1, total: totalPages })}</span>
+          <span>{t(modeLabels[readerMode])}</span>
         </div>
       </div>
     </div>

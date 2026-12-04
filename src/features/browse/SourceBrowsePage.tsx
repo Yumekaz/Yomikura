@@ -19,6 +19,7 @@ import { fetchAllSources } from "../../api/library/fetchAllSources";
 import { BookLink } from "../../app/BookNavigation";
 import { savedSearchLibraryKey, verifySavedSearchLibrary } from "./savedSourceSearch";
 import { SearchLibraryAction, SearchSourcePreferences, updateSearchMembership } from "./SearchResultActions";
+import { useTranslation } from "../../hooks/useTranslation";
 
 type Manga = NonNullable<FetchSourceMangaMutation["fetchSourceManga"]>["mangas"][number];
 function MangaCard({ manga, serverBaseUrl, onSaved }: { manga: Manga; serverBaseUrl: string; onSaved: (added: number, removed?: number) => void }) {
@@ -36,6 +37,7 @@ export default function SourceBrowsePage() {
 }
 
 function SourceCatalog({ backend }: { backend: ProgressBackend }) {
+  const { t } = useTranslation();
   const { sourceId = "" } = useParams<{ sourceId: string }>();
   const [params, setParams] = useSearchParams(); const navigate = useNavigate();
   const query = readSourceBrowseQuery(params); const rawFilters = params.get("filters");
@@ -168,7 +170,7 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
         : !ready || catalog.isPending ? <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-yomi-jade" /></div>
         : catalog.isError ? <SourceRecoveryPanel problem={problem} sourceName={sourceName} searchedTitle={query || null} onRetry={() => void catalog.refetch()} />
         : onlyLibraryMatches ? <div className="yomi-route-empty"><h2>These books are already in your library</h2><p>You can show them again or continue to another page.</p><button className="yomi-button yomi-button-secondary" onClick={() => updateExperience({ hideLibraryEntries: false })}>Show library books</button></div>
-        : !mangas.length ? <SourceRecoveryPanel title="No results from this source." detail="The source returned no titles for this query and its applied filters. Adjust the search or try another installed source." sourceName={sourceName} searchedTitle={query || null} onRetry={() => void catalog.refetch()} />
+        : !mangas.length ? <SourceRecoveryPanel title={t("source_no_results")} detail={t("source_adjust_query")} sourceName={sourceName} searchedTitle={query || null} onRetry={() => void catalog.refetch()} />
         : <div className="space-y-8"><div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{mangas.map((manga) => <MangaCard key={manga.id} manga={manga} serverBaseUrl={backend.serverBaseUrl} onSaved={savedFromResults} />)}</div>
         </div>}
       {ready && payload && !catalog.isError && <div className="mt-6 flex items-center justify-center gap-4 border-t border-white/5 pt-6">{page > 1 && <button type="button" onClick={() => changePage(page - 1)} className="yomi-button yomi-button-secondary">Previous Page</button>}{payload.hasNextPage && <button type="button" onClick={() => changePage(page + 1)} className="yomi-button yomi-button-primary">Next Page</button>}</div>}

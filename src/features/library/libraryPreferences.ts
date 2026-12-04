@@ -1,5 +1,7 @@
 import { EMPTY_LIBRARY_FILTERS, type LibraryFilterName, type LibraryFilterSet } from "../../stores/experiencePreferences";
 export interface LibraryTraits { downloaded: boolean; unread: boolean; started: boolean; bookmarked: boolean; completed: boolean }
+export const inReadingCollection = (book: { lastReadChapter?: unknown; unreadCount: number }) => !!book.lastReadChapter && book.unreadCount > 0;
+export const inCompletedCollection = (book: { unreadCount: number }) => book.unreadCount === 0;
 export function libraryTraits(manga: { sourceId?: unknown; downloadCount?: number; unreadCount: number; chapters?: { totalCount: number }; lastReadChapter?: unknown; status?: string }, deviceCopies: number, bookmarked: boolean): LibraryTraits {
   return { downloaded: String(manga.sourceId) === "0" || (manga.downloadCount ?? 0) > 0 || deviceCopies > 0, unread: manga.unreadCount > 0,
     started: manga.chapters ? manga.chapters.totalCount > manga.unreadCount : !!manga.lastReadChapter,

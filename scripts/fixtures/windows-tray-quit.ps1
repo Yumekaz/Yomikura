@@ -5,7 +5,7 @@ param(
     [long] $HiddenWindowHandle,
     [switch] $HideOnly,
     [switch] $ShowOnly,
-    [ValidateSet('Library','Updates','Downloads')][string] $Destination,
+    [ValidateSet('Library','Updates','History','Discover','Extensions','Downloads')][string] $Destination,
     [ValidatePattern('^http://127\.0\.0\.1:\d+$')][string] $RestoreOrigin,
     [ValidatePattern('^\d+$')][string] $RestoreId
 )

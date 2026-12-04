@@ -143,12 +143,17 @@ try {
   }
   if (libraryJourney === "reader-launch") {
     const { prepareNavigatorBook, verifyReaderNavigation } = await import("../../scripts/fixtures/reader-navigation-journey.mjs");
-    const { verifyInstalledWebApp } = await import("../../scripts/fixtures/launch-shortcuts.mjs");
+    const { verifyInstalledWebApp, verifyWebBookShortcut } = await import("../../scripts/fixtures/launch-shortcuts.mjs");
+    const { verifyReadingStatistics } = await import("../../scripts/fixtures/reading-statistics-journey.mjs");
+    const { verifySetupAndReaderCopy } = await import("../../scripts/fixtures/language-accessibility-journey.mjs");
     const book = await prepareNavigatorBook({ backend: origin, rootDir: root, source: build.source });
     const launchShortcuts = await verifyInstalledWebApp(page, origin);
+    const bookShortcut = await verifyWebBookShortcut(page, origin, book);
     const readerNavigation = await verifyReaderNavigation({ page, appOrigin: origin, backend: origin, book,
       restart: async () => { await browser.close(); return openPersistentReader(); } });
-    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, launchShortcuts, readerNavigation, result: "PASS" };
+    const readingStatistics = await verifyReadingStatistics({ page, origin, book });
+    const setupAndReaderCopy = await verifySetupAndReaderCopy({ page, appOrigin: origin, book });
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, launchShortcuts, bookShortcut, readerNavigation, readingStatistics, setupAndReaderCopy, result: "PASS" };
     await writePassReport(root, report);
     console.log(JSON.stringify(report));
     return;

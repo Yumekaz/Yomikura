@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarDays, libraryStatistics, releaseEstimate, type InsightBook } from "./libraryInsights";
+import { calendarDays, libraryStatistics, releaseEstimate, type StatisticsBook } from "./libraryInsights";
 import { MangaStatus } from "../../api/graphql/generated/graphql";
 const now = new Date(2026, 9, 29, 12).getTime();
 const sample = (days: number[]) => days.map((day, i) => ({ chapterNumber: i + 1, uploadDate: String(new Date(2026, 9, day, 12).getTime()) }));
@@ -19,7 +19,7 @@ describe("release estimates", () => {
   });
 });
 it("counts completed publications only when caught up and deduplicates genres", () => {
-  const book = { id: 1, chapters: { totalCount: 50 }, unreadCount: 0, status: "COMPLETED", downloadCount: 4, trackRecords: { totalCount: 2 }, genre: ["Fantasy", "Fantasy"] } as InsightBook;
+  const book = { id: 1, lastReadChapter: { id: 10 }, chapters: { totalCount: 50 }, unreadCount: 0, status: "COMPLETED", downloadCount: 4, trackRecords: { totalCount: 2 }, genre: ["Fantasy", "Fantasy"] } as StatisticsBook;
   const stats = libraryStatistics([book, { ...book, id: 2, unreadCount: 25, status: MangaStatus.Ongoing, downloadCount: 0, trackRecords: { totalCount: 0 } }]);
-  expect(stats).toMatchObject({ books: 2, started: 2, completed: 1, chapters: 100, read: 75, downloaded: 4, tracked: 1 }); expect(stats.genres.get("Fantasy")).toBe(2);
+  expect(stats).toMatchObject({ books: 2, started: 2, reading: 1, caughtUp: 1, completed: 1, chapters: 100, read: 75, downloaded: 4, tracked: 1 }); expect(stats.genres.get("Fantasy")).toBe(2);
 });

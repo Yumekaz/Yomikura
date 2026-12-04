@@ -1,34 +1,83 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { collectLibraryPages } from "../../api/library/collectLibraryPages";
+import { fetchAllLibrary } from "../../api/library/fetchAllLibrary";
 import { getCachedChapters } from "../../api/suwayomi/offlineCache";
+import { isMetadataSnapshot } from "../../api/suwayomi/libraryMetadata";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
+import { useTranslation } from "../../hooks/useTranslation";
 import { nextFilterChoice, type FilterChoice } from "../../stores/experiencePreferences";
-import { calendarDays, calendarKeyboardDay, libraryStatistics, localCalendarDay, releaseEstimate, shiftCalendarMonth, type InsightBook } from "./libraryInsights";
+import { availabilityCounts, deviceChapterCounts } from "../library/downloadAvailability";
+import { calendarDays, calendarKeyboardDay, libraryStatistics, localCalendarDay, releaseEstimate, shiftCalendarMonth, type InsightBook, type StatisticsBook } from "./libraryInsights";
+import { readReadingTime, readingTimeScope, READING_TIME_CHANGED, setReadingTimeEnabled, useReadingTimeEnabled } from "./readingTime";
 type Backend = NonNullable<ReturnType<typeof useProgressBackend>>;
 
 export default function InsightsPage() {
   const backend = useProgressBackend(), calendar = useLocation().pathname === "/upcoming";
-  return backend ? <LibraryInsights key={`${backend.key}:${calendar}`} backend={backend} calendar={calendar} /> : <div className="yomi-workspace"><h1>{calendar ? "Upcoming" : "Reading statistics"}</h1><p>Connect your library to see its reading activity.</p></div>;
+  return backend ? <LibraryInsights key={`${backend.key}:${backend.libraryId}:${calendar}`} backend={backend} calendar={calendar} /> : <div className="yomi-workspace"><h1>{calendar ? "Upcoming" : "Reading statistics"}</h1><p>Connect your library to see its reading activity.</p></div>;
 }
 function LibraryInsights({ backend, calendar }: { backend: Backend; calendar: boolean }) {
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
-  const library = useQuery({ queryKey: ["library-insights", backend.key], queryFn: ({ signal }) => collectLibraryPages(async (after) => (await sdk.GetLibraryInsights({ after }, undefined, AbortSignal.any([signal, AbortSignal.timeout(20000)]))).mangas), staleTime: 60000, retry: false });
+  const library = useQuery({
+    queryKey: ["library", backend.serverBaseUrl, backend.isDemo, backend.libraryId, calendar ? "calendar" : "statistics"],
+    queryFn: async ({ signal }) => {
+      const budget = AbortSignal.any([signal, AbortSignal.timeout(20000)]);
+      if (!calendar) return { kind: "statistics" as const, books: await fetchAllLibrary(sdk, { inLibrary: { equalTo: true } }, budget) };
+      const books = await collectLibraryPages(async (after) => (await sdk.GetLibraryInsights({ after }, undefined, budget)).mangas);
+      return { kind: "calendar" as const, books };
+    },
+    staleTime: 60000,
+    retry: false,
+  });
   return <div className="yomi-workspace">
     <div className="yomi-workspace-head"><div><h1>{calendar ? "Upcoming" : "Your reading, in perspective."}</h1><p>{calendar ? "A little something to look forward to." : "A quiet look at the stories in your library."}</p></div><button type="button" className="yomi-icon-button" disabled={library.isFetching} aria-label="Refresh library insights" onClick={() => void library.refetch()}><RefreshCw className={library.isFetching ? "animate-spin" : ""} /></button></div>
     <nav className="mb-6 flex gap-5 text-sm" aria-label="Reading insights"><Link className="yomi-text-link" aria-current={calendar ? "page" : undefined} to="/upcoming">Release calendar</Link><Link className="yomi-text-link" aria-current={!calendar ? "page" : undefined} to="/statistics">Statistics</Link></nav>
-    {library.isPending ? <p role="status">Opening your library…</p> : library.isError ? <div className="yomi-surface p-6" role="alert"><p>The complete library couldn’t be loaded. Your books and progress are safe.</p><button className="yomi-button yomi-button-secondary mt-4" onClick={() => void library.refetch()}>Retry library insights</button></div> : calendar ? <ReleaseCalendar books={library.data} sdk={sdk} backendKey={backend.key} /> : <ReadingStatistics books={library.data} backend={backend} />}
+    {!calendar && <ReadingTime scope={readingTimeScope(backend)} />}
+    {library.isPending ? <p role="status">Opening your library…</p> : library.isError ? <div className="yomi-surface p-6" role="alert"><p>The complete library couldn’t be loaded. Your books and progress are safe.</p><button className="yomi-button yomi-button-secondary mt-4" onClick={() => void library.refetch()}>Retry library insights</button></div> : library.data.kind === "calendar" ? <ReleaseCalendar books={library.data.books} sdk={sdk} backendKey={`${backend.key}:${backend.libraryId}`} /> : <ReadingStatistics books={library.data.books} backend={backend} />}
   </div>;
 }
-function ReadingStatistics({ books, backend }: { books: InsightBook[]; backend: Backend }) {
-  const stats = libraryStatistics(books);
-  const device = useQuery({ queryKey: ["library-insights-device", backend.key], queryFn: async () => (await getCachedChapters(backend.serverBaseUrl)).filter((chapter) => !!chapter.isDemo === backend.isDemo && books.some((book) => book.id === chapter.mangaId && book.title === chapter.mangaTitle)).length, retry: false });
-  const numbers = [["Books in your library", stats.books], ["Books started", stats.started], ["Completed & caught up", stats.completed], ["Chapters read", stats.read], ["Available chapters", stats.chapters], ["Saved on the server", stats.downloaded], ["Saved on this device", device.isError ? "Unavailable" : device.data ?? "…"], ["Books linked to a tracker", stats.tracked]];
+function ReadingStatistics({ books, backend }: { books: StatisticsBook[]; backend: Backend }) {
+  const { language } = useTranslation();
+  const stats = useMemo(() => libraryStatistics(books), [books]);
+  const snapshot = isMetadataSnapshot(books);
+  const device = useQuery({ queryKey: ["library-insights-device", backend.key, backend.libraryId], queryFn: () => getCachedChapters(backend.serverBaseUrl, backend.isDemo, backend.libraryId ?? "", true), retry: false });
+  const local = useMemo(() => deviceChapterCounts(device.data ?? []), [device.data]);
+  const availability = availabilityCounts(books, local);
+  const copies = books.reduce((total, book) => total + (local.get(String(book.id)) ?? 0), 0);
+  const numbers = [["Books in your library", stats.books], ["Books started", stats.started], ["Books in Reading", stats.reading], ["Books in Completed", stats.caughtUp], ["Completed & caught up", stats.completed], ["Chapters read", stats.read], ["Available chapters", stats.chapters], ["Books on the server", snapshot ? "Unavailable" : availability["smart:on_server"]], ["Books on this device", device.isError ? "Unavailable" : device.isPending ? "…" : availability["smart:on_device"]], ["Saved on the server", snapshot ? "Unavailable" : stats.downloaded], ["Saved on this device", device.isError ? "Unavailable" : device.isPending ? "…" : copies], ["Books linked to a tracker", stats.tracked]];
   const genres = [...stats.genres].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10);
-  return <><dl className="yomi-statistics-grid">{numbers.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{typeof value === "number" ? value.toLocaleString() : value}</dd></div>)}</dl><p className="mt-5 text-xs leading-6 text-slate-400">Counts reflect the complete connected library. Device and server copies may overlap. Chapters are counted as listed by each source, including alternate translations. Reading time and comparable tracker ratings aren’t supplied by this library.</p>{genres.length > 0 && <section className="yomi-surface mt-8 p-6" aria-labelledby="genres-title"><h2 id="genres-title" className="font-display text-2xl text-slate-100">The worlds you return to</h2><div className="mt-5 space-y-4">{genres.map(([name, count]) => <div key={name}><div className="mb-2 flex justify-between gap-4 text-sm text-slate-300"><span>{name}</span><span>{count.toLocaleString()} {count === 1 ? "book" : "books"}</span></div><div className="h-1 rounded bg-white/10"><div className="h-full rounded bg-yomi-jade" style={{ width: `${count / Math.max(1, books.length) * 100}%` }} /></div></div>)}</div></section>}</>;
+  return <><dl className="yomi-statistics-grid">{numbers.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{typeof value === "number" ? value.toLocaleString(language) : value}</dd></div>)}</dl><p className="mt-5 text-xs leading-6 text-slate-400">{snapshot ? "Showing the last saved library counts." : "Counts reflect the complete library."} The Reading and Completed counts match those collections in Library. Completed &amp; caught up counts finished series with every listed chapter read. Saved counts are chapters, including alternate translations. Device and server copies may overlap.</p>{genres.length > 0 && <section className="yomi-surface mt-8 p-6" aria-labelledby="genres-title"><h2 id="genres-title" className="font-display text-2xl text-slate-100">The worlds you return to</h2><div className="mt-5 space-y-4">{genres.map(([name, count]) => <div key={name}><div className="mb-2 flex justify-between gap-4 text-sm text-slate-300"><span>{name}</span><span>{count.toLocaleString(language)} {count === 1 ? "book" : "books"}</span></div><div className="h-1 rounded bg-white/10"><div className="h-full rounded bg-yomi-jade" style={{ width: `${count / Math.max(1, books.length) * 100}%` }} /></div></div>)}</div></section>}</>;
+}
+
+function ReadingTime({ scope }: { scope?: string }) {
+  const enabled = useReadingTimeEnabled();
+  const { language } = useTranslation();
+  const [error, setError] = useState(false);
+  const key = ["reading-time", scope];
+  const query = useQuery({ queryKey: key, queryFn: () => readReadingTime(scope!), enabled: !!scope, retry: false });
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!scope) return;
+    const refresh = () => { void client.invalidateQueries({ queryKey: ["reading-time", scope] }); };
+    window.addEventListener(READING_TIME_CHANGED, refresh);
+    return () => window.removeEventListener(READING_TIME_CHANGED, refresh);
+  }, [client, scope]);
+  if (!scope) return null;
+  const seconds = Math.floor((query.data ?? 0) / 1000);
+  const duration = new Intl.NumberFormat(language, { style: "unit", unit: "minute", unitDisplay: "long" });
+  return <section className="yomi-surface mb-6 p-5" aria-labelledby="reading-time-title">
+    <h2 className="font-display text-xl" id="reading-time-title">Active reading time</h2>
+    <p data-reading-seconds={seconds} className="my-2 text-lg font-medium">{query.isError ? "Unavailable" : query.isPending ? "…" : seconds > 0 && seconds < 60 ? "Less than a minute" : duration.format(Math.floor(seconds / 60))}</p>
+    <label className="flex items-center gap-3"><input type="checkbox" checked={enabled} onChange={(event) => {
+      try { setReadingTimeEnabled(event.target.checked); setError(false); }
+      catch { setError(true); }
+    }} />Record reading time on this device</label>
+    <p className="mt-2 text-sm text-slate-400">Saved in this profile. Timing pauses when the reader is hidden, unfocused, in Incognito, or inactive for five minutes.</p>
+    {error && <p role="alert">The reading time preference couldn’t be saved on this device.</p>}
+  </section>;
 }
 function ReleaseCalendar({ books, sdk, backendKey }: { books: InsightBook[]; sdk: ReturnType<typeof createGraphqlClient>; backendKey: string }) {
   const client = useQueryClient();

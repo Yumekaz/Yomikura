@@ -1314,6 +1314,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             desktop_launch::take_desktop_destination,
+            desktop_launch::save_book_shortcut,
             desktop_preferences::get_desktop_preferences,
             desktop_preferences::set_desktop_preferences,
             desktop_preferences::unlock_reading_room,
@@ -1400,6 +1401,9 @@ pub fn run() {
                 .separator()
                 .text("open-library", "Library")
                 .text("open-updates", "Updates")
+                .text("open-history", "History")
+                .text("open-discover", "Discover")
+                .text("open-extensions", "Extensions")
                 .text("open-downloads", "Downloads")
                 .separator()
                 .item(&quit_i)

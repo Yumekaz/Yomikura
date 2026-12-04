@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 
-const destinations = ['Library', 'Updates', 'Downloads'];
+const routes = new Map([
+  ['Library', '/library'], ['Updates', '/updates'], ['History', '/history'],
+  ['Discover', '/browse/sources'], ['Extensions', '/extensions'], ['Downloads', '/downloads'],
+]);
+const destinations = [...routes.keys()];
 
 export async function verifyDestination(page, origin, destination) {
   assert.ok(destinations.includes(destination));
-  await expect(page).toHaveURL(`${origin}/${destination.toLowerCase()}`);
-  await expect(page.getByRole('heading', { name: destination, exact: true }).first()).toBeVisible({ timeout: 30000 });
+  await expect(page).toHaveURL(origin + routes.get(destination));
+  const heading = destination === 'History' ? /^(History|No reading history yet)$/ : destination;
+  await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible({ timeout: 30000 });
 }
 
 const activeLibrary = (page) => page.evaluate(() => {
@@ -36,7 +41,7 @@ export async function verifyInstalledLaunchShortcuts({ page, origin, executable,
   };
 
   await keepRunning(true);
-  for (const destination of ['Updates', 'Downloads', 'Library']) {
+  for (const destination of [...destinations.slice(1), 'Library']) {
     const { hiddenWindowHandle } = await tray({ hideOnly: true });
     assert.ok(hiddenWindowHandle, 'The native fixture must identify the app hidden to tray');
     await tray({ hiddenWindowHandle, showOnly: true, destination });
@@ -48,10 +53,45 @@ export async function verifyInstalledLaunchShortcuts({ page, origin, executable,
   await verifyDestination(page, origin, 'Downloads');
   assert.deepEqual(await activeLibrary(page), initial);
 
+  const link = path.join(process.env.RUNNER_TEMP, 'yomikura-audit-book.lnk');
+  const saveTitle = 'Save Yomikura book shortcut';
+  await page.goto(`${origin}/manga/${book.id}`);
+  await page.getByRole('button', { name: 'Save Windows book shortcut', exact: true }).click();
+  const argument = await ps(String.raw`
+    $ErrorActionPreference = 'Stop'
+    $shell = New-Object -ComObject WScript.Shell
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+      $active = $shell.AppActivate($env:YOMIKURA_DIALOG_TITLE)
+      if (!$active) { Start-Sleep -Milliseconds 150 }
+    } while (!$active -and [DateTime]::UtcNow -lt $deadline)
+    if (!$active) { throw 'The Yomikura Save As dialog did not open.' }
+    $shell.SendKeys('^a')
+    $shell.SendKeys($env:YOMIKURA_BOOK_LINK)
+    $shell.SendKeys('{ENTER}')
+    do {
+      if (Test-Path -LiteralPath $env:YOMIKURA_BOOK_LINK) { break }
+      Start-Sleep -Milliseconds 150
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (!(Test-Path -LiteralPath $env:YOMIKURA_BOOK_LINK)) { throw 'The book shortcut was not saved.' }
+    $item = $shell.CreateShortcut($env:YOMIKURA_BOOK_LINK)
+    if ($item.TargetPath -ne $env:YOMIKURA_LAUNCH_EXE -or $item.Arguments -cnotmatch '^--open-book=[a-f0-9]{32}$') {
+      throw 'The saved book shortcut has the wrong target.'
+    }
+    $item.Arguments
+  `, { YOMIKURA_LAUNCH_EXE: executable, YOMIKURA_BOOK_LINK: link, YOMIKURA_DIALOG_TITLE: saveTitle });
+  await stat(link);
+  await expect(page.getByText('Book shortcut saved.', { exact: true })).toBeVisible();
+  const openLink = () => ps('Start-Process -FilePath $env:YOMIKURA_BOOK_LINK -WindowStyle Hidden', { YOMIKURA_BOOK_LINK: link });
+  await page.goto(origin + '/library');
+  await openLink();
+  await expect(page).toHaveURL(`${origin}/manga/${book.id}`, { timeout: 30000 });
+  await expect(page.getByRole('heading', { name: book.title, exact: true })).toBeVisible();
+
   await keepRunning(false);
   await close();
-  page = await launch(['--open=updates']);
-  await verifyDestination(page, origin, 'Updates');
+  page = await launch([argument]);
+  await expect(page).toHaveURL(`${origin}/manga/${book.id}`, { timeout: 30000 });
   assert.deepEqual(await activeLibrary(page), initial);
   await close();
 
@@ -63,7 +103,7 @@ export async function verifyInstalledLaunchShortcuts({ page, origin, executable,
     page = await launch(['--open=updates']);
     const curtain = page.getByRole('heading', { name: 'Your reading room is locked.', exact: true });
     await expect(page.getByRole('button', { name: 'Unlock with Windows Hello', exact: true })).toBeVisible();
-    await startMenu('Downloads');
+    await openLink();
     await expect(curtain).toBeVisible();
     await expect(page.locator('main')).toHaveCount(0);
     assert.equal(new URL(page.url()).pathname, '/');
@@ -91,7 +131,8 @@ export async function verifyInstalledLaunchShortcuts({ page, origin, executable,
     $owned -join ', '
   `, { YOMIKURA_LAUNCH_EXE: executable });
   return { installedShortcuts: titles, trayDestinations: destinations, selectedLibraryRetained: true,
-    warmStartMenuLaunch: true, coldDestinationArgument: true, windowLockPreserved: true, uninstallOwnedLinks: true };
+    warmStartMenuLaunch: true, realBookFile: true, warmBookShortcut: true, coldBookShortcut: true,
+    windowLockPreserved: true, uninstallOwnedLinks: true };
 }
 
 export async function verifyWebLaunchShortcuts(page, origin) {
@@ -101,13 +142,42 @@ export async function verifyWebLaunchShortcuts(page, origin) {
   const manifestUrl = await page.locator('link[rel="manifest"]').evaluate(element => element.href);
   const manifest = await (await page.request.get(manifestUrl)).json();
   const installedRoutes = manifest.shortcuts.map(({ name, url }) => [name, new URL(url, manifestUrl).href]);
-  assert.deepEqual(installedRoutes, destinations.map(name => [name, `${origin}/${name.toLowerCase()}`]));
+  assert.deepEqual(installedRoutes, destinations.map(name => [name, origin + routes.get(name)]));
   for (const [name, address] of installedRoutes) {
     await page.goto(address);
     await verifyDestination(page, origin, name);
     assert.deepEqual(await activeLibrary(page), initial);
   }
   return { manifestShortcuts: destinations, scopedUrls: true, activeLibraryRetained: true };
+}
+
+export async function verifyWebBookShortcut(page, origin, book) {
+  await page.goto(`${origin}/manga/${book.id}`);
+  await page.getByRole('button', { name: 'Create book shortcut link', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Book shortcut link', exact: true });
+  await expect(input).toHaveValue(/\/open-book#[a-f0-9]{32}$/);
+  const address = await input.inputValue();
+  assert.equal(new URL(address).origin, new URL(origin).origin);
+  await page.goto(address);
+  await expect(page).toHaveURL(`${origin}/manga/${book.id}`);
+  await expect(page.getByRole('heading', { name: book.title, exact: true })).toBeVisible();
+
+  const wrongEdition = async (route) => {
+    const request = route.request().postDataJSON();
+    if (request.operationName !== 'RecoverySourceBook') return route.fallback();
+    const upstream = await route.fetch();
+    const reply = await upstream.json();
+    reply.data.manga.url += '-different-edition';
+    await route.fulfill({ json: reply });
+  };
+  await page.route('**/api/graphql', wrongEdition);
+  try {
+    await page.goto(address);
+    await expect(page.getByRole('heading', { name: 'Book shortcut unavailable', exact: true })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'original edition' })).toBeVisible();
+    await expect(page).toHaveURL(address);
+  } finally { await page.unroute('**/api/graphql', wrongEdition); }
+  return { profileLocalBookmark: true, rejectedReusedBookId: true };
 }
 
 export async function verifyInstalledWebApp(page, origin) {
