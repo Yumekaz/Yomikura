@@ -58,7 +58,8 @@ export async function startTestScreenReader() {
   const spoken = async (after, pattern, label) => {
     const lines = async () => (await readLog()).slice(after).split('\n').filter(line => /\bSpeaking \[/.test(line));
     try {
-      await waitForFixture(`NVDA announces ${label}`, async () => (await lines()).some(line => pattern.test(line)), 20000);
+      const matched = await waitForFixture(`NVDA announces ${label}`, async () => (await lines()).find(line => pattern.test(line)), 20000);
+      return matched.trim();
     } catch (error) {
       throw new Error(`NVDA did not announce ${label}. Utterances from this test step: ${(await lines()).slice(-8).join(' | ')}`, { cause: error });
     }
@@ -67,6 +68,22 @@ export async function startTestScreenReader() {
 }
 
 export async function verifySpokenReader({ page, appOrigin, backend, book, screenReader, raise }) {
+  await page.goto(appOrigin + '/library');
+  await raise();
+  const item = page.getByRole('link', { name: book.title, exact: true }).first();
+  await expect(item).toBeVisible();
+  const libraryStart = await screenReader.cursor();
+  await item.focus();
+  const librarySpoken = await screenReader.spoken(libraryStart, /The Accessible Reading Room/i, 'the focused Library book');
+
+  await page.goto(appOrigin + '/settings/appearance');
+  await raise();
+  const language = page.getByRole('combobox', { name: 'Language', exact: true });
+  await expect(language).toBeVisible();
+  const settingsStart = await screenReader.cursor();
+  await language.focus();
+  const settingsSpoken = await screenReader.spoken(settingsStart, /Language.*combo box|combo box.*Language/i, 'the Settings language control');
+
   await page.goto(appOrigin + '/browse/search');
   await raise();
   const query = page.getByRole('textbox', { name: 'Search manga title globally', exact: true });
@@ -74,13 +91,14 @@ export async function verifySpokenReader({ page, appOrigin, backend, book, scree
   const resultsStart = await screenReader.cursor();
   await query.press('Enter');
   await expect(page.getByRole('status').filter({ hasText: /^Searched \d+ sources? for/ })).toBeVisible({ timeout: 30000 });
-  await screenReader.spoken(resultsStart, /Searched.*source.*for/i, 'search completion');
+  const searchSpoken = await screenReader.spoken(resultsStart, /Searched.*source.*for/i, 'search completion');
 
   await page.goto(appOrigin + '/settings/reader');
   await selectReaderSetting(page, 'Reading mode', 'Left to right');
   const reader = appOrigin + '/reader/' + book.chapters[0].id;
   const secondPage = url => url.origin === new URL(backend).origin && /\/page\/1$/.test(url.pathname);
   const fail = route => route.abort('failed');
+  let dialogSpoken, failedPageSpoken;
   await page.route(secondPage, fail);
   try {
     await page.goto(reader);
@@ -90,7 +108,7 @@ export async function verifySpokenReader({ page, appOrigin, backend, book, scree
     const helpStart = await screenReader.cursor();
     await help.press('Enter');
     await expect(page.getByRole('dialog', { name: 'Reader shortcuts', exact: true })).toBeVisible();
-    await screenReader.spoken(helpStart, /Reader shortcuts.*dialog|dialog.*Reader shortcuts/i, 'the shortcut dialog');
+    dialogSpoken = await screenReader.spoken(helpStart, /Reader shortcuts.*dialog|dialog.*Reader shortcuts/i, 'the shortcut dialog');
     await page.keyboard.press('Escape');
     await expect(help).toBeFocused();
 
@@ -98,14 +116,15 @@ export async function verifySpokenReader({ page, appOrigin, backend, book, scree
     await page.getByRole('button', { name: 'Go to page 2', exact: true }).press('Enter');
     const surface = page.getByRole('region', { name: 'Reading surface', exact: true });
     await expect(surface.getByRole('alert')).toHaveText('Failed to load page 2', { timeout: 30000 });
-    await screenReader.spoken(failureStart, /Failed to load page 2/i, 'the failed page');
+    failedPageSpoken = await screenReader.spoken(failureStart, /Failed to load page 2/i, 'the failed page');
     await page.unroute(secondPage, fail);
     await surface.getByRole('button', { name: 'Retry', exact: true }).press('Enter');
     await expect(surface).toBeFocused();
     await expect(surface.getByRole('img', { name: 'Page 2', exact: true })).toHaveCSS('opacity', '1', { timeout: 30000 });
   } finally { await page.unroute(secondPage, fail); }
   return { screenReader: 'NVDA', version: screenReader.version, searchCompletionSpoken: true,
-    readerDialogSpoken: true, failedPageSpoken: true, retryKeptFocus: true };
+    readerDialogSpoken: true, failedPageSpoken: true, retryKeptFocus: true,
+    utterances: { library: librarySpoken, settings: settingsSpoken, search: searchSpoken, dialog: dialogSpoken, failedPage: failedPageSpoken } };
 }
 
 export async function verifySpokenWebPackage({ ps, screenReader, source, java, jar, testedCommit }) {
