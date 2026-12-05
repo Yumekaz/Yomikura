@@ -52,7 +52,14 @@ test("tracker account status handles expiry and sign-out requires a confirmed pr
     else return route.fallback(); await route.fulfill({ json: { data } });
   });
   await page.goto("/settings/advanced"); await expect(page.getByText("Sign-in expired", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sign in again", exact: true })).toHaveAttribute("href", "https://tracker.example/login");
+  const retry = page.getByRole("button", { name: "Sign in again", exact: true });
+  await expect(retry).toHaveAttribute("aria-expanded", "false");
+  await retry.click();
+  const signIn = page.getByRole("region", { name: "Sign in to First tracker", exact: true });
+  await expect(signIn.getByRole("button", { name: "Replace expired tracker session", exact: true })).toBeVisible();
+  await signIn.getByRole("button", { name: "Cancel tracker sign-in", exact: true }).click();
+  await expect(signIn).toHaveCount(0);
+  expect(requests).toBe(0);
   await page.getByRole("button", { name: "Sign out of First tracker", exact: true }).click(); await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click(); expect(requests).toBe(0);
   await page.getByRole("button", { name: "Sign out of First tracker", exact: true }).click(); await page.getByRole("alertdialog").getByRole("button", { name: "Sign out", exact: true }).click(); await expect(page.getByText("Not signed in", { exact: true })).toBeVisible(); expect(requests).toBe(1); expect(state.records).toHaveLength(1);
 });
