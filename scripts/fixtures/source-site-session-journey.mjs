@@ -133,7 +133,7 @@ export async function verifySourceSiteSessions({ page, appOrigin, source, stockJ
       const before = site.visits();
       await signInLink(page).click();
       windowsHandoff = await waitForFixture('the Windows browser to open the source in Suwayomi', () =>
-        site.visits() > before, 20000).catch(() => false);
+        site.visits() > before, 30000);
     }
     popup = await openSignIn(page, context, primary.backend, site, desktop);
     await waitForSite(popup);
