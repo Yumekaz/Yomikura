@@ -1414,10 +1414,7 @@ pub fn run() {
                 .text("open-downloads", "Downloads");
             #[cfg(windows)]
             let menu = menu.text("search-copied-title", "Search copied title");
-            let menu = menu
-                .separator()
-                .item(&quit_i)
-                .build()?;
+            let menu = menu.separator().item(&quit_i).build()?;
 
             app.on_menu_event(|app_handle, event| match event.id().as_ref() {
                 "quit_menu" => {

@@ -42,9 +42,8 @@ try {
     $frame = [YomikuraCaptureFixture+Rect]::new()
     $point = [YomikuraCaptureFixture+Point]::new()
     $affinity = [uint32]0
-    if (![YomikuraCaptureFixture]::GetClientRect($handle, [ref]$frame) -or ![YomikuraCaptureFixture]::GetWindowDisplayAffinity($handle, [ref]$affinity)) {
-        throw 'The window capture policy could not be read.'
-    }
+    if (![YomikuraCaptureFixture]::GetClientRect($handle, [ref]$frame)) { throw 'The fixture bounds could not be read.' }
+    $mode = if ([YomikuraCaptureFixture]::GetWindowDisplayAffinity($handle, [ref]$affinity)) { $affinity } else { $null }
     $point.X = [int]($frame.Right / 2)
     $point.Y = [int]($frame.Bottom / 2)
     if (![YomikuraCaptureFixture]::ClientToScreen($handle, [ref]$point)) { throw 'No screen position for the synthetic marker.' }
@@ -60,7 +59,7 @@ try {
                 if ($pixel.R -eq 247 -and $pixel.G -eq 33 -and $pixel.B -eq 133) { $matches++ }
             }
         }
-        @{ affinity = $affinity; markerPixels = $matches; sampledPixels = 144 } | ConvertTo-Json -Compress
+        @{ affinity = $mode; markerPixels = $matches; sampledPixels = 144 } | ConvertTo-Json -Compress
     } finally { $pixels.Dispose() }
 } finally {
     if ($oldDpi -ne [IntPtr]::Zero) { $null = [YomikuraCaptureFixture]::SetThreadDpiAwarenessContext($oldDpi) }

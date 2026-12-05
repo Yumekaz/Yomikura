@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 
 const languages = [
-  ['en', 'English', 'Search chapters', 'Open source chapter', 'Retry chapter list'],
-  ['es', 'Español', 'Buscar capítulos', 'Abrir capítulo en la fuente', 'Reintentar lista de capítulos'],
-  ['fr', 'Français', 'Rechercher des chapitres', 'Ouvrir le chapitre sur la source', 'Recharger la liste des chapitres'],
-  ['de', 'Deutsch', 'Kapitel suchen', 'Kapitel auf der Quellwebsite öffnen', 'Kapitelliste erneut laden'],
-  ['pt', 'Português', 'Buscar capítulos', 'Abrir capítulo na fonte', 'Tentar carregar a lista de capítulos novamente'],
-  ['it', 'Italiano', 'Cerca capitoli', 'Apri il capitolo sul sito della fonte', 'Ricarica l’elenco dei capitoli'],
-  ['ja', '日本語', '話を検索', 'ソースのサイトで話を開く', '話の一覧を再取得'],
-  ['ru', 'Русский', 'Поиск по главам', 'Открыть главу на сайте источника', 'Повторить загрузку списка глав'],
-  ['zh', '中文', '搜索章节', '在来源网站打开章节', '重试章节列表'],
-  ['ko', '한국어', '회차 검색', '소스에서 회차 열기', '회차 목록 다시 불러오기'],
+  ['en', 'English', 'Search chapters', 'Open source chapter', 'Retry chapter list', 'Page actions', 'Open image'],
+  ['es', 'Español', 'Buscar capítulos', 'Abrir capítulo en la fuente', 'Reintentar lista de capítulos', 'Acciones de página', 'Abrir imagen'],
+  ['fr', 'Français', 'Rechercher des chapitres', 'Ouvrir le chapitre sur la source', 'Recharger la liste des chapitres', 'Actions de la page', 'Ouvrir l’image'],
+  ['de', 'Deutsch', 'Kapitel suchen', 'Kapitel auf der Quellwebsite öffnen', 'Kapitelliste erneut laden', 'Seitenaktionen', 'Bild öffnen'],
+  ['pt', 'Português', 'Buscar capítulos', 'Abrir capítulo na fonte', 'Tentar carregar a lista de capítulos novamente', 'Ações da página', 'Abrir imagem'],
+  ['it', 'Italiano', 'Cerca capitoli', 'Apri il capitolo sul sito della fonte', 'Ricarica l’elenco dei capitoli', 'Azioni della pagina', 'Apri immagine'],
+  ['ja', '日本語', '話を検索', 'ソースのサイトで話を開く', '話の一覧を再取得', 'ページの操作', '画像を開く'],
+  ['ru', 'Русский', 'Поиск по главам', 'Открыть главу на сайте источника', 'Повторить загрузку списка глав', 'Действия со страницей', 'Открыть изображение'],
+  ['zh', '中文', '搜索章节', '在来源网站打开章节', '重试章节列表', '页面操作', '打开图片'],
+  ['ko', '한국어', '회차 검색', '소스에서 회차 열기', '회차 목록 다시 불러오기', '페이지 작업', '이미지 열기'],
 ];
 
 export async function verifyReaderLocales({ page, origin, backend, book }) {
@@ -42,7 +42,7 @@ export async function verifyReaderLocales({ page, origin, backend, book }) {
   await page.setViewportSize({ width: 390, height: 880 });
   await page.route(endpoint, operation);
   try {
-    for (const [code, language, search, source, retry] of languages) {
+    for (const [code, language, search, source, retry, pageActions, openImage] of languages) {
       await choose(code, language);
       await page.goto(origin + '/manga/' + book.id);
       const filter = page.getByRole('searchbox', { name: search, exact: true });
@@ -68,6 +68,13 @@ export async function verifyReaderLocales({ page, origin, backend, book }) {
       await recovery.click();
       await expect(recovery).toHaveCount(0);
       await expect(openSource).toBeVisible();
+      await page.getByRole('button', { name: pageActions, exact: true }).click();
+      const image = page.getByRole('menuitem', { name: openImage, exact: true });
+      await expect(image).toBeVisible();
+      const menu = image.locator('..');
+      assert.ok(await menu.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+      await image.press('Escape');
+      await expect(page.getByRole('button', { name: pageActions, exact: true })).toBeFocused();
     }
   } finally {
     await page.unroute(endpoint, operation);
@@ -75,5 +82,5 @@ export async function verifyReaderLocales({ page, origin, backend, book }) {
     await choose('en', 'English');
   }
   return { testedLocales: languages.map(([code]) => code), viewport: 390, chapterFilterWorks: true,
-    sourceLinkAndAccessibleName: true, injectedContinuationFailureAndRecovery: true };
+    sourceLinkAndAccessibleName: true, pageActionsAndKeyboardFocus: true, injectedContinuationFailureAndRecovery: true };
 }

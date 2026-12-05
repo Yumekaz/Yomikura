@@ -46,7 +46,7 @@ const limits = {
   desktopLaunchBytes: 2 * 1024,
   browserSetupPageBytes: 39 * 1024,
   bookShortcutBytes: 8 * 1024,
-  readingTranslationPerLanguageBytes: 33 * 1024,
+  readingTranslationPerLanguageBytes: 35 * 1024,
   setupGuideTranslationBytes: 15 * 1024,
   externalOpenAndBadgingBytes: 16 * 1024,
   largestJavaScriptBytes: 350 * 1024,

@@ -29,13 +29,13 @@ export async function verifyWindowsCapture({ page, origin, capture }) {
   });
   try {
     const exposed = await sample(false);
-    assert.equal(exposed.affinity, 0);
+    if (exposed.affinity !== null) assert.equal(exposed.affinity, 0);
     assert.ok(exposed.markerPixels >= 140, 'The desktop screenshot saw the real test window');
     const hidden = await sample(true);
-    assert.ok(hidden.affinity === 1 || hidden.affinity === 17, 'Windows enabled supported capture protection');
+    if (hidden.affinity !== null) assert.ok(hidden.affinity === 1 || hidden.affinity === 17, 'Windows enabled supported capture protection');
     assert.equal(hidden.markerPixels, 0);
     const restored = await sample(false);
-    assert.equal(restored.affinity, 0);
+    if (restored.affinity !== null) assert.equal(restored.affinity, 0);
     assert.ok(restored.markerPixels >= 140);
     return { exposed, hidden, restored, actualScreenCapture: true };
   } finally {

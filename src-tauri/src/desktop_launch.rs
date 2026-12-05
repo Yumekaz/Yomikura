@@ -18,6 +18,7 @@ pub enum Destination {
     Downloads,
     Book(String),
     Store(String),
+    #[cfg(windows)]
     Search(Option<String>),
     Backup {
         id: u32,

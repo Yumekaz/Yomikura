@@ -224,7 +224,7 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
         <h2 className="yomi-section-label">{t(updateGroupLabels[name])}</h2>
         <div className="yomi-surface">{items.map(({ chapter, onDevice, time }) => {
           const cover = chapter.manga.thumbnailUrl ? resolveBackendUrl(backend.serverBaseUrl, chapter.manga.thumbnailUrl) : "placeholder-cover.svg";
-          const progress = chapterProgressLabel(chapter);
+          const progress = chapterProgressLabel(chapter, t);
           return <div key={chapter.id} className="yomi-surface-row" role="group" aria-label={`${chapter.manga.title} · ${chapter.name}`}>
             <BookLink bookId={chapter.manga.id} className="yomi-cover-sm" aria-label={t("book_details_for", { title: chapter.manga.title })}>
               <LibraryCover cache={false} loading="lazy" src={cover} alt="" className="h-full w-full object-cover" />
