@@ -96,7 +96,9 @@ export async function verifyWebSharedTitle(page, origin, { installed = true } = 
   assert.equal(published.enctype, 'application/x-www-form-urlencoded');
   const action = new URL(share.action, manifestUrl).href;
   assert.equal(action, origin + '/open-title');
-  assert.ok(share.title && share.text);
+  const { title, text } = published.params;
+  assert.equal(title, 'title');
+  assert.equal(text, 'text');
 
   let client = page;
   let stop;
@@ -120,7 +122,7 @@ export async function verifyWebSharedTitle(page, origin, { installed = true } = 
       if (url.pathname.endsWith('/open-title') && url.hash) deliveries.push(url.href);
     };
     client.on('framenavigated', record);
-    await sendShare(client, action, { [share.title]: 'Book title', [share.text]: sharedTitle });
+    await sendShare(client, action, { [title]: 'Book title', [text]: sharedTitle });
     await checkDraft(client, origin);
     assert.deepEqual(observed.queries, []);
     assert.ok(deliveries.length, 'The share redirect used a one-time token');
@@ -128,9 +130,9 @@ export async function verifyWebSharedTitle(page, origin, { installed = true } = 
     await client.goto(deliveries[0]);
     await checkDraft(client, origin, '');
     assert.deepEqual(observed.queries, []);
-    await sendShare(client, action, { [share.text]: 'https://example.invalid/a-book' });
+    await sendShare(client, action, { [text]: 'https://example.invalid/a-book' });
     await checkDraft(client, origin, '');
-    await sendShare(client, action, { [share.title]: sharedTitle });
+    await sendShare(client, action, { [title]: sharedTitle });
     await checkDraft(client, origin);
     await submitEditedTitle(client, origin, observed.queries);
     return { parsedByChromium: true, installed, postThroughWorker: true, oneTimeDraft: true, noTextInUrl: true,

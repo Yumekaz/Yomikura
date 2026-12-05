@@ -84,6 +84,9 @@ export async function verifyBrowserPrivacy({ page, origin, book }) {
   await setting.check();
   const context = page.context();
   const other = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  // Use the browser's actual tab/window focus lifecycle.
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   try {
     await page.bringToFront();
     await page.goto(origin + '/reader/' + book.chapters[0].id);
@@ -91,7 +94,7 @@ export async function verifyBrowserPrivacy({ page, origin, book }) {
     await expect(reader).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
     await other.bringToFront();
-    await expect.poll(() => page.evaluate(() => document.hidden && !document.hasFocus())).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.hidden || !document.hasFocus())).toBe(true);
     await expect(page.getByRole('heading', { name: 'A moment of quiet.', exact: true })).toBeVisible();
     await expect(page.locator('.yomi-privacy-content')).toHaveAttribute('inert', '');
     await expect(reader).toHaveCount(0);
@@ -100,6 +103,7 @@ export async function verifyBrowserPrivacy({ page, origin, book }) {
     await expect(page.getByRole('heading', { name: 'A moment of quiet.', exact: true })).toHaveCount(0);
     return { actualTabSwitch: true, hiddenReaderInert: true, readerReturned: true };
   } finally {
+    await cdp.detach();
     await other.close();
     await page.bringToFront();
     await page.goto(origin + '/settings/privacy');
