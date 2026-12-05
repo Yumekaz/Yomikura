@@ -29,11 +29,26 @@ const peerId = 'yomikura-koreader-linux-fixture';
 const events = [];
 let expectedDocument, position, library, extension, browser, app, sync;
 let appLog = '', marks;
+const writeResult = () => writeFile('.cache/koreader-client-result.json', JSON.stringify({ ...report, events }, null, 2));
+async function checkpoint(stage) {
+  report.stage = stage;
+  await writeResult();
+  console.log(stage);
+}
+async function stopClient() {
+  if (!app?.pid) return;
+  try { process.kill(-app.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+  app.stdout?.destroy();
+  app.stderr?.destroy();
+  app.unref();
+}
 
 try {
+  await checkpoint('Downloading pinned Suwayomi');
   const stockJar = await downloadSuwayomi(evidence);
   library = await startLibrary({ evidenceDir: evidence, stockJar, webRoot: build.webRoot });
   const { backend, rootDir } = library;
+  await checkpoint('Downloading and exporting the chapter in Suwayomi');
   await fixtureGraphql(backend, 'mutation{setSettings(input:{settings:{downloadAsCbz:true,koreaderSyncChecksumMethod:BINARY,koreaderSyncStrategyForward:PROMPT,koreaderSyncStrategyBackward:PROMPT}}){settings{downloadAsCbz}}}');
   extension = await prepareExtensionBook({ backend, rootDir, source: process.cwd(), stockJar });
   const chapter = extension.chapters.find(({ chapterNumber }) => chapterNumber === 1);
@@ -89,6 +104,7 @@ try {
     { input: { serverAddress: syncAddress, username, password } });
   assert.ok(connectKoSyncAccount.status.isLoggedIn);
 
+  await checkpoint('Reading page 2 in the web candidate');
   browser = await chromium.launch({ channel: 'chromium' });
   const page = await browser.newPage();
   await page.goto(backend + '/setup');
@@ -112,6 +128,7 @@ try {
     events.some((event) => event.client === 'Suwayomi' && event.page === 2));
   report.yomikuraPushed = 2;
 
+  await checkpoint('Launching the official KOReader release');
   const koHome = path.join(evidence, 'ko-home');
   const plugin = path.join(koHome, 'plugins', 'yomikuraverify.koplugin');
   const marker = path.join(evidence, 'koreader-positions.txt');
@@ -124,12 +141,14 @@ try {
     ', userkey = ' + JSON.stringify(userkey) + ', kosync_hostname = ' + JSON.stringify(peerName) +
     ', checksum_method = 0, auto_sync = false, sync_forward = 2, sync_backward = 2, send_metadata = false } }\n');
   app = spawn(process.env.KOREADER_FIXTURE_EXECUTABLE, [archive], { cwd: evidence,
-    env: { ...process.env, KO_HOME: koHome, YOMIKURA_KOREADER_POSITIONS: marker }, stdio: ['ignore', 'pipe', 'pipe'] });
+    env: { ...process.env, KO_HOME: koHome, YOMIKURA_KOREADER_POSITIONS: marker }, detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'] });
   const appendLog = (chunk) => { appLog = (appLog + chunk).slice(-6000); };
   app.on('error', (error) => appendLog(error.message));
   app.stdout.on('data', appendLog);
   app.stderr.on('data', appendLog);
   marks = async () => (await readFile(marker, 'utf8').catch(() => '')).trim().split('\n');
+  await once(app, 'spawn');
   await waitForFixture('the stock KOReader to open and pull page 2', async () => {
     if (app.exitCode !== null) throw new Error('KOReader exited before confirming the pulled position');
     const current = await marks();
@@ -142,6 +161,7 @@ try {
   assert.ok((await marks()).includes('turned 3'));
   report.koReaderPushed = 3;
 
+  await checkpoint('Reading KOReader’s update in the web candidate');
   await page.goto(readerUrl);
   const choice = page.getByRole('region', { name: 'KOReader', exact: true });
   await expect(choice).toContainText('KOReader has page 3 saved on ' + peerName + '.');
@@ -153,6 +173,7 @@ try {
   report.yomikuraPulled = 3;
   report.remainedUnread = true;
   report.sourceUnavailable = true;
+  report.stage = 'Complete';
   report.status = 'PASS';
 } catch (error) {
   const sanitize = (value) => value.replaceAll(password, '[fixture password]').replaceAll(userkey, '[fixture key]');
@@ -161,7 +182,7 @@ try {
   if (appLog) report.koReaderLog = sanitize(appLog).slice(-2000);
   process.exitCode = 1;
 } finally {
-  await Promise.all([browser?.close(), stopSuwayomi(app), extension?.close(), library?.stop(), stopFixtureServer(sync)]);
-  await writeFile('.cache/koreader-client-result.json', JSON.stringify({ ...report, events }, null, 2));
+  await writeResult();
   console.log(JSON.stringify({ ...report, events }));
+  await Promise.all([browser?.close(), stopClient(), extension?.close(), library?.stop(), stopFixtureServer(sync)]);
 }

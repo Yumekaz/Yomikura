@@ -52,7 +52,7 @@ jobs:
           test -x squashfs-root/AppRun
           echo "KOREADER_FIXTURE_EXECUTABLE=$PWD/squashfs-root/AppRun" >> "$GITHUB_ENV"
       - name: Read and sync the exact same CBZ in both apps
-        run: xvfb-run -a -s '-screen 0 1280x900x24' node scripts/verify-koreader-client.mjs
+        run: timeout --kill-after=10s 6m xvfb-run -a -s '-screen 0 1280x900x24' node scripts/verify-koreader-client.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
