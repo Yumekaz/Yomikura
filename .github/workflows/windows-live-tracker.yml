@@ -40,7 +40,7 @@ jobs:
             ConvertTo-Json -Compress | Set-Content -LiteralPath $config
           $base = git merge-base HEAD faf2861803eb8304457c9b205ccc6761c755194f
           if ($base -cne 'faf2861803eb8304457c9b205ccc6761c755194f') { throw 'Unexpected test base' }
-          if ((git diff --name-only $base..HEAD) -cne '.github/workflows/windows-live-tracker.yml') { throw 'Unexpected application source changes' }
+          if ((git diff --name-only $base HEAD --) -cne '.github/workflows/windows-live-tracker.yml') { throw 'Unexpected application source changes' }
           pnpm tauri build --no-bundle --config (Resolve-Path -LiteralPath $config).Path
           $binaries = @(Get-ChildItem -LiteralPath 'src-tauri/target/release' -File -Filter '*.exe')
           if ($binaries.Count -ne 1) { throw 'Expected one application executable' }
