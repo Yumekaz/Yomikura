@@ -144,7 +144,10 @@ pub(crate) fn cancel_tracker_callback(
         return;
     }
     if let Ok(mut pending) = state.0.lock() {
-        if pending.as_ref().is_some_and(|attempt| attempt.nonce == nonce) {
+        if pending
+            .as_ref()
+            .is_some_and(|attempt| attempt.nonce == nonce)
+        {
             *pending = None;
         }
     }
@@ -193,7 +196,9 @@ fn respond(
         ["GET", "/tracker-return.js"] if request_host => {
             ("200 OK", "text/javascript; charset=utf-8", RETURN_SCRIPT)
         }
-        ["POST", "/tracker-result"] if request_host && origin && json && (1..=10_000).contains(&length) => {
+        ["POST", "/tracker-result"]
+            if request_host && origin && json && (1..=10_000).contains(&length) =>
+        {
             let mut body = vec![0; length];
             read.read_exact(&mut body)?;
             reply = serde_json::from_slice::<TrackerReply>(&body)
