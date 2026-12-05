@@ -117,9 +117,8 @@ export async function verifyNativeUpdatesAndExternalOpen({ page, origin, backend
   try {
     await page.bringToFront();
     const lock = page.getByRole('checkbox', { name: 'Lock when you switch away', exact: true });
-    await lock.check();
-    await expect(lock).toBeChecked();
-    await expect(lock).toBeEnabled();
+    await lock.click();
+    await expect.poll(async () => JSON.parse(await readFile(preferences, 'utf8')).requireUnlock, { timeout: 12000 }).toBe(true);
     const { hiddenWindowHandle } = await tray({ hideOnly: true });
     assert.ok(hiddenWindowHandle);
     await tray({ hiddenWindowHandle, showOnly: true, destination: 'Updates' });
