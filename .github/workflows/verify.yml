@@ -926,6 +926,26 @@ jobs:
       - name: Install the independent OPDS reader
         if: contains(fromJSON('["opds","patched-chapter-metadata","patched-local-covers"]'), inputs.library_journey)
         run: python3 -m pip install opds-client==1.1.1
+      - name: Prepare the pinned Suwayomi WebView runtime
+        if: inputs.library_journey == 'source-site-session'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Suwayomi v2.4.2373 uses this JetBrains Runtime release for its WebView.
+          name=jbr_jcef-25.0.4-linux-x64-b508.27
+          archive="$RUNNER_TEMP/$name.tar.gz"
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-max-time 180 --connect-timeout 15 --max-time 180 \
+            "https://cache-redirector.jetbrains.com/intellij-jbr/$name.tar.gz" --output "$archive"
+          printf '%s  %s\n' 'e92a8c168ae82e522ffa8348d36d4384b70a3aad34cdf350a111c36a73c2fbe31f08420a8287fd4646d1bd0f4c60ba777572a04ee71b92740b4d08f8de86b05e' "$archive" | sha512sum --check
+          expanded=$(mktemp -d "$RUNNER_TEMP/webview-release.XXXXXX")
+          tar -xzf "$archive" -C "$expanded"
+          mapfile -t releases < <(find "$expanded" -mindepth 2 -maxdepth 2 -type f -name release)
+          test "${#releases[@]}" -eq 1
+          release="${releases[0]}"
+          runtime="$(dirname "$release")/lib"
+          test -f "$runtime/libcef.so"
+          cp -- "$release" "$runtime/release"
+          printf 'YOMIKURA_FIXTURE_WEBVIEW_RUNTIME=%s\n' "$runtime" >> "$GITHUB_ENV"
       - name: Exercise the extracted candidate on real Suwayomi
         env:
           YOMIKURA_CANDIDATE_WEB: '1'

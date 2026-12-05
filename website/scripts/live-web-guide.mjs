@@ -139,7 +139,9 @@ try {
     const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, result: "PASS" };
     if (libraryJourney === "source-site-session") {
       const { verifySourceSiteSessions } = await import("../../scripts/fixtures/source-site-session-journey.mjs");
-      report.sourceSiteSession = await verifySourceSiteSessions(fixture);
+      report.sourceSiteSession = await verifySourceSiteSessions({
+        ...fixture, webViewRuntime: process.env.YOMIKURA_FIXTURE_WEBVIEW_RUNTIME,
+      });
     } else {
       const { verifyBinaryKoReader } = await import("../../scripts/fixtures/koreader-binary-journey.mjs");
       const { verifyCrossServerSync } = await import("../../scripts/fixtures/cross-server-sync-journey.mjs");
