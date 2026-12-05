@@ -18,7 +18,10 @@ pub enum Destination {
     Downloads,
     Book(String),
     Store(String),
-    Backup { id: u32, name: String },
+    Backup {
+        id: u32,
+        name: String,
+    },
     #[serde(skip_serializing)]
     BackupPath(PathBuf),
 }
@@ -177,7 +180,10 @@ pub async fn read_opened_backup(
             .backup
             .lock()
             .map_err(|_| "The opened backup is unavailable.")?;
-        if backup.as_ref().is_some_and(|(requested, _)| *requested == id) {
+        if backup
+            .as_ref()
+            .is_some_and(|(requested, _)| *requested == id)
+        {
             backup.take().map(|(_, path)| path).unwrap()
         } else {
             return Err("Open the backup file again to review it.".into());
@@ -196,7 +202,10 @@ pub fn discard_opened_backup(
 ) {
     if window.label() == "main" {
         if let Ok(mut backup) = pending.backup.lock() {
-            if backup.as_ref().is_some_and(|(requested, _)| *requested == id) {
+            if backup
+                .as_ref()
+                .is_some_and(|(requested, _)| *requested == id)
+            {
                 backup.take();
             }
         }

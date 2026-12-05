@@ -531,7 +531,7 @@ async function verifyInstalledJourney() {
     console.log('Locale coverage ' + JSON.stringify(report.localeCoverage));
     report.externalOpenAndUpdates = await verifyNativeUpdatesAndExternalOpen({ page, origin: desktopOrigin, backend: origin, fixture, executable, ps,
       launch: async (args) => { await launch({}, args); return page; }, close: closeWindow,
-      keepRunning: (enabled) => setCloseToTray(desktopOrigin, enabled), tray: options => runTrayFixture(null, options) });
+      keepRunning: (enabled) => setCloseToTray(desktopOrigin, enabled), tray: options => runTrayFixture(null, options), quit: () => quitFromTray() });
     return;
   }
 

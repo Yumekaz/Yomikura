@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { addFixtureBooks, fixtureLocalBooks } from './library-recovery-journey.mjs';
@@ -86,7 +86,11 @@ async function verifyInvalidBackup(page) {
   await expect(page.getByRole('dialog', { name: 'Choose what to restore', exact: true })).toHaveCount(0);
 }
 
-export async function verifyNativeUpdatesAndExternalOpen({ page, origin, backend, fixture, executable, ps, launch, close, keepRunning, tray }) {
+const librarySnapshot = (backend, fixture) => fixtureGraphql(backend,
+  'query($id:Int!){manga(id:$id){id title inLibrary chapters{nodes{id isRead isBookmarked lastPageRead}}} categories{nodes{id name}}}',
+  { id: fixture.book.id });
+
+export async function verifyNativeUpdatesAndExternalOpen({ page, origin, backend, fixture, executable, ps, launch, close, keepRunning, tray, quit }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.equal(process.env.RUNNER_OS, 'Windows');
   await enableBadge(page, origin);
@@ -107,8 +111,28 @@ export async function verifyNativeUpdatesAndExternalOpen({ page, origin, backend
   await openUpdates('Updates');
   await page.goto(origin + '/settings/privacy');
   await incognito.uncheck();
+
+  const preferences = path.join(process.env.APPDATA, 'app.yomikura', 'desktop-window-preferences.json');
+  const originalPreferences = await readFile(preferences);
+  try {
+    await page.bringToFront();
+    const lock = page.getByRole('checkbox', { name: 'Lock when you switch away', exact: true });
+    await lock.check();
+    await expect(lock).toBeChecked();
+    await expect(lock).toBeEnabled();
+    const { hiddenWindowHandle } = await tray({ hideOnly: true });
+    assert.ok(hiddenWindowHandle);
+    await tray({ hiddenWindowHandle, showOnly: true, destination: 'Updates' });
+    await expect(page.getByRole('heading', { name: 'Your reading room is locked.', exact: true })).toBeVisible();
+    await expect(page.getByRole('main')).toHaveCount(0);
+    await quit();
+  } finally {
+    await writeFile(preferences, originalPreferences);
+  }
+  page = await launch([]);
   await markUpdateRead(page, origin, fixture);
   await openUpdates('Updates');
+  const before = await librarySnapshot(backend, fixture);
 
   const openBackup = async (file) => ps(String.raw`
     $ErrorActionPreference = 'Stop'
@@ -134,7 +158,8 @@ export async function verifyNativeUpdatesAndExternalOpen({ page, origin, backend
   await close();
   page = await launch([`--open-backup=${fixture.backup}`]);
   await reviewBackupWithoutRestoring(page, fixture);
-  return { trayUnread: true, correctBook: true, incognitoCleared: true, allReadCleared: true,
+  assert.deepEqual(await librarySnapshot(backend, fixture), before);
+  return { trayUnread: true, correctBook: true, incognitoCleared: true, lockCleared: true, allReadCleared: true,
     backupRegistration: true, warmBackup: true, coldBackup: true, invalidBackupRejected: true, systemStoreProtocol: true, cancelledBeforeWrites: true };
 }
 
@@ -177,6 +202,7 @@ export async function verifyInstalledWebUpdatesAndExternalOpen(page, origin, bac
     await incognito.uncheck();
     await markUpdateRead(app, origin, fixture);
     await expect.poll(async () => (await osState()).badgeCount).toBe(0);
+    const before = await librarySnapshot(backend, fixture);
     await app.close();
 
     const launchFile = async (file) => {
@@ -192,6 +218,7 @@ export async function verifyInstalledWebUpdatesAndExternalOpen(page, origin, bac
     const storeUrl = new URL(handler.url.replace('%s', encodeURIComponent(storeLink(handler.protocol))), manifestUrl).href;
     await second.goto(storeUrl);
     await reviewStoreWithoutAdding(second, backend);
+    assert.deepEqual(await librarySnapshot(backend, fixture), before);
     return { installedBadge: true, correctBook: true, incognitoCleared: true, allReadCleared: true, coldFileHandler: true,
       secondFileHandler: true, invalidBackupRejected: true, browserProtocolRoute: true, cancelledBeforeWrites: true };
   } finally {
