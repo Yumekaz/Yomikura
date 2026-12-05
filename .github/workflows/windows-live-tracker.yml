@@ -1,0 +1,52 @@
+name: Windows live tracker test build
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      VITE_YOMIKURA_RELEASE_CHANNEL: preview
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri -> target
+          key: installer
+      - run: pnpm install --frozen-lockfile
+      - name: Build with a separate Windows app identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $config = 'src-tauri/tauri.tracker-test.conf.json'
+          @{ identifier = 'app.yomikura.tracker-test'; productName = 'Yomikura Tracker Test' } |
+            ConvertTo-Json -Compress | Set-Content -LiteralPath $config
+          $base = git rev-parse HEAD^
+          if ($base -cne 'faf2861803eb8304457c9b205ccc6761c755194f') { throw 'Unexpected test base' }
+          pnpm tauri build --no-bundle --config $config
+          $binaries = @(Get-ChildItem -LiteralPath 'src-tauri/target/release' -File -Filter '*.exe')
+          if ($binaries.Count -ne 1) { throw 'Expected one application executable' }
+          New-Item -ItemType Directory -Path '.cache/tracker-test-artifact' | Out-Null
+          $binary = '.cache/tracker-test-artifact/Yomikura-Tracker-Test.exe'
+          Copy-Item -LiteralPath $binaries[0].FullName -Destination $binary
+          @{ source = $base; sha256 = (Get-FileHash -LiteralPath $binary).Hash.ToLowerInvariant(); identifier = 'app.yomikura.tracker-test' } |
+            ConvertTo-Json -Compress | Set-Content -LiteralPath '.cache/tracker-test-artifact/receipt.json'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-live-tracker-test
+          path: .cache/tracker-test-artifact/*
+          if-no-files-found: error
+          retention-days: 3
