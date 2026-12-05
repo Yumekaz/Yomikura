@@ -152,6 +152,14 @@ try {
     console.log(JSON.stringify(report));
     return;
   }
+  if (libraryJourney === "tracker-accounts") {
+    const { verifyTrackerAccounts } = await import("../../scripts/fixtures/tracker-accounts-journey.mjs");
+    const trackerAccounts = await verifyTrackerAccounts({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source, desktop: false });
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, trackerAccounts, result: "PASS" };
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (libraryJourney === "reader-sync") {
     const { verifyReaderSync } = await import("../../scripts/fixtures/reader-sync-journey.mjs");
     const readerSync = await verifyReaderSync({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source });

@@ -730,6 +730,14 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'tracker-accounts') {
+    const { verifyTrackerAccounts } = await import('./fixtures/tracker-accounts-journey.mjs');
+    report.trackerAccounts = await verifyTrackerAccounts({
+      page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, desktop: true, source: process.cwd(),
+    });
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'reader-sync') {
     const { verifyReaderSync } = await import('./fixtures/reader-sync-journey.mjs');
     report.readerSync = await verifyReaderSync({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd() });
