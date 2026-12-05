@@ -146,16 +146,16 @@ async function startKoReaderPeer() {
   return { server, username, password, documents, received, address: 'http://127.0.0.1:' + server.address().port };
 }
 
-async function verifyKoReader({ page, appOrigin, backend }, book) {
+export async function verifyKoReader({ page, appOrigin, backend }, book, binaryHash) {
   const chapter = book.chapters[0];
   const readerUrl = appOrigin + '/reader/' + chapter.id;
-  const peer = await startKoReaderPeer();
   const filename = book.title + ' - ' + chapter.name;
   const dot = filename.lastIndexOf('.');
-  assert.ok(dot > 0, 'Use a named document that Suwayomi can identify by filename');
-  const document = md5(filename.slice(0, dot));
+  assert.ok(binaryHash || dot > 0, 'Use a named document or provide an archive fingerprint');
+  const document = binaryHash ?? md5(filename.slice(0, dot));
+  const peer = await startKoReaderPeer();
   const setPolicy = (forward, backward) => fixtureGraphql(backend, 'mutation($policy:PartialSettingsTypeInput!){setSettings(input:{settings:$policy}){settings{koreaderSyncStrategyForward}}}', {
-    policy: { koreaderSyncChecksumMethod: 'FILENAME', koreaderSyncStrategyForward: forward, koreaderSyncStrategyBackward: backward },
+    policy: { koreaderSyncChecksumMethod: binaryHash ? 'BINARY' : 'FILENAME', koreaderSyncStrategyForward: forward, koreaderSyncStrategyBackward: backward },
   });
   const peerPage = (number, updated_at) => peer.documents.set(document, {
     document, progress: String(number), percentage: number / 3, updated_at, device: 'Second reader', device_id: 'fixture-peer',
@@ -215,6 +215,7 @@ async function verifyKoReader({ page, appOrigin, backend }, book) {
     await expect.poll(() => fixtureChapter(backend, chapter.id)).toMatchObject({ lastPageRead: 0, isRead: false });
     return { outgoingPage: 2, conflictKeptPage: 2, conflictResumedPage: 3, automaticResumePage: 1, remainedUnread: true };
   } finally {
+    await fixtureGraphql(backend, 'mutation{logoutKoSyncAccount(input:{}){status{isLoggedIn}}}').catch(() => {});
     await stopFixtureServer(peer.server);
   }
 }

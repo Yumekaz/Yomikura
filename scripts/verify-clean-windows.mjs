@@ -714,6 +714,22 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'source-site-session' || libraryJourney === 'cross-server-sync') {
+    const evidenceDir = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'yomikura-sync-libraries-'));
+    const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData,
+      stockJar: jar, java: liveJava, desktop: true, source: process.cwd(), evidenceDir };
+    if (libraryJourney === 'source-site-session') {
+      const { verifySourceSiteSessions } = await import('./fixtures/source-site-session-journey.mjs');
+      report.sourceSiteSession = await verifySourceSiteSessions(fixture);
+    } else {
+      const { verifyBinaryKoReader } = await import('./fixtures/koreader-binary-journey.mjs');
+      const { verifyCrossServerSync } = await import('./fixtures/cross-server-sync-journey.mjs');
+      report.koReaderBinary = await verifyBinaryKoReader(fixture);
+      report.crossServerSync = await verifyCrossServerSync(fixture);
+    }
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'reader-sync') {
     const { verifyReaderSync } = await import('./fixtures/reader-sync-journey.mjs');
     report.readerSync = await verifyReaderSync({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd() });

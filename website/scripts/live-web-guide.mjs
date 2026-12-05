@@ -132,6 +132,24 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
+  if (libraryJourney === "source-site-session" || libraryJourney === "cross-server-sync") {
+    const evidenceDir = await mkdtemp(path.join(process.env.RUNNER_TEMP, "yomikura-sync-libraries-"));
+    const fixture = { page, appOrigin: origin, backend: origin, rootDir: root, stockJar: jar,
+      java, desktop: false, source: build.source, evidenceDir };
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, result: "PASS" };
+    if (libraryJourney === "source-site-session") {
+      const { verifySourceSiteSessions } = await import("../../scripts/fixtures/source-site-session-journey.mjs");
+      report.sourceSiteSession = await verifySourceSiteSessions(fixture);
+    } else {
+      const { verifyBinaryKoReader } = await import("../../scripts/fixtures/koreader-binary-journey.mjs");
+      const { verifyCrossServerSync } = await import("../../scripts/fixtures/cross-server-sync-journey.mjs");
+      report.koReaderBinary = await verifyBinaryKoReader(fixture);
+      report.crossServerSync = await verifyCrossServerSync(fixture);
+    }
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (libraryJourney === "reader-sync") {
     const { verifyReaderSync } = await import("../../scripts/fixtures/reader-sync-journey.mjs");
     const readerSync = await verifyReaderSync({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source });

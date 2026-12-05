@@ -10,6 +10,21 @@ import { fixtureGraphql } from './runtime-compatibility.mjs';
 const pkgName = 'app.yomikura.fixture.alpha';
 const extensionSource = 'Fixture Alpha';
 
+export async function installFixtureExtension(backend, archive) {
+  const data = new FormData();
+  data.set('operations', JSON.stringify({ query: 'mutation($file:Upload!){installExternalExtension(input:{extensionFile:$file}){extension{pkgName isInstalled}}}', variables: { file: null } }));
+  data.set('map', JSON.stringify({ 0: ['variables.file'] }));
+  data.set('0', new File([await readFile(archive)], 'alpha-1.jar', { type: 'application/java-archive' }));
+  const response = await fetch(backend + '/api/graphql', { method: 'POST', body: data, signal: AbortSignal.timeout(30000) });
+  const result = await response.json();
+  assert.ok(response.ok && !result.errors?.length, JSON.stringify(result.errors));
+  assert.deepEqual(result.data.installExternalExtension.extension, { pkgName, isInstalled: true });
+  const { sources } = await fixtureGraphql(backend, '{sources{nodes{id name}}}');
+  const sourceId = sources.nodes.find(({ name }) => name === extensionSource)?.id;
+  assert.ok(sourceId, 'The installed fixture source must be visible to Suwayomi');
+  return sourceId;
+}
+
 export async function prepareExtensionBook({ backend, rootDir, source, stockJar }) {
   const originals = await Promise.all(['paper-garden-page.webp', 'moonlit-courier-page.webp', 'paper-garden-page.webp']
     .map((name) => readFile(path.join(source, 'public/demo', name))));
@@ -29,19 +44,10 @@ export async function prepareExtensionBook({ backend, rootDir, source, stockJar 
   try {
     const artifacts = await compileExtensionUpdateFixtures({ evidenceDir: rootDir, source, jar: stockJar,
       javaHome: process.env.JAVA_HOME, mediaOrigin: `http://127.0.0.1:${media.address().port}` });
-    const data = new FormData();
-    data.set('operations', JSON.stringify({ query: 'mutation($file:Upload!){installExternalExtension(input:{extensionFile:$file}){extension{pkgName isInstalled}}}', variables: { file: null } }));
-    data.set('map', JSON.stringify({ 0: ['variables.file'] }));
-    data.set('0', new File([await readFile(path.join(artifacts, 'alpha-1.jar'))], 'alpha-1.jar', { type: 'application/java-archive' }));
-    const install = await fetch(backend + '/api/graphql', { method: 'POST', body: data, signal: AbortSignal.timeout(30000) });
-    const installed = await install.json();
-    assert.ok(install.ok && !installed.errors?.length, JSON.stringify(installed.errors));
-    assert.deepEqual(installed.data.installExternalExtension.extension, { pkgName, isInstalled: true });
+    const id = await installFixtureExtension(backend, path.join(artifacts, 'alpha-1.jar'));
     const sourceId = async () => (await query('{sources{nodes{id name}}}')).sources.nodes.find(({ name }) => name === extensionSource)?.id;
     const catalog = async (source) => (await query('mutation($input:FetchSourceMangaInput!){fetchSourceManga(input:$input){mangas{id title}}}',
       { input: { source, type: 'POPULAR', page: 1 } })).fetchSourceManga.mangas;
-    const id = await sourceId();
-    assert.ok(id);
     const book = (await catalog(id)).find(({ title }) => title === 'Migration Story');
     assert.ok(book);
     await query('mutation($id:Int!){updateManga(input:{id:$id,patch:{inLibrary:true}}){manga{id}}}', { id: book.id });

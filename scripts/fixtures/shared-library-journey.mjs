@@ -10,7 +10,7 @@ import { addFixtureBooks, fixtureChapter, fixtureLocalBooks } from './library-re
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 import { prepareExtensionBook } from './runtime-extension-library.mjs';
 
-async function startLibrary({ evidenceDir, stockJar, java, webRoot }) {
+export async function startLibrary({ evidenceDir, stockJar, java, webRoot, webViewRuntime, config = {}, javaOptions = [] }) {
   const rootDir = await mkdtemp(path.join(evidenceDir, 'independent-library-'));
   const temp = path.join(rootDir, 'java-temp');
   const settings = path.join(rootDir, 'settings');
@@ -19,13 +19,14 @@ async function startLibrary({ evidenceDir, stockJar, java, webRoot }) {
   if (process.platform === 'win32') await writeFile(path.join(settings, 'migrations.xml'),
     '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd"><properties><entry key="version">3</entry></properties>');
   if (webRoot) await cp(webRoot, path.join(rootDir, 'webUI'), { recursive: true });
+  if (webViewRuntime) await cp(webViewRuntime, path.join(rootDir, 'bin', 'kcef'), { recursive: true });
   const holder = createServer().listen(0, '127.0.0.1');
   await once(holder, 'listening');
   const { port } = holder.address();
   await new Promise((resolve, reject) => holder.close(error => error ? reject(error) : resolve()));
   const backend = `http://127.0.0.1:${port}`;
   const child = startSuwayomi(stockJar, { rootDir, port, java, webUIEnabled: !!webRoot,
-    webUIFlavor: 'CUSTOM', systemTrayEnabled: false }, [`-Djava.io.tmpdir=${temp}`]);
+    webUIFlavor: 'CUSTOM', systemTrayEnabled: false, ...config }, [`-Djava.io.tmpdir=${temp}`, ...javaOptions]);
   try {
     await waitForFixture('the disposable Suwayomi library', async () => (await fixtureGraphql(backend, '{aboutServer{version}}')).aboutServer.version, 90000);
     return { backend, rootDir, stop: () => stopSuwayomi(child) };
@@ -35,7 +36,7 @@ async function startLibrary({ evidenceDir, stockJar, java, webRoot }) {
   }
 }
 
-async function addProfile(page, appOrigin, name, backend) {
+export async function addProfile(page, appOrigin, name, backend) {
   await page.goto(appOrigin + '/settings/connection');
   await page.getByRole('button', { name: 'Add Server Profile', exact: true }).click();
   await page.getByLabel('Profile Name', { exact: true }).fill(name);
