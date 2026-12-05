@@ -10,7 +10,6 @@ use tauri::WindowEvent;
 use tauri::{Manager, State};
 mod data_reset;
 mod desktop_launch;
-mod unread_updates;
 mod desktop_lock;
 mod desktop_preferences;
 mod external_links;
@@ -24,6 +23,7 @@ mod remote_auth;
 mod runtime_setup;
 mod staged_copy;
 mod startup_diagnostics;
+mod unread_updates;
 mod window_layout;
 
 #[derive(serde::Serialize)]

@@ -241,6 +241,7 @@ function SettingsPage() {
         title: t(warnings ? "restore_confirm_missing" : "restore_confirm"),
         detail: t("restore_confirm_detail", { sections: sections.join(", "), file: file.name, library: libraryName }) + (warnings ? ` ${warnings} ${t("restore_warning_providers")}` : ""),
         confirmLabel: t(warnings ? "restore_accept_missing" : "restore_accept"),
+        cancelLabel: t("cancel"),
         danger: true,
       })) return null;
       checkSelectedLibrary();
@@ -758,4 +759,3 @@ function SettingsPage() {
 }
 
 export default SettingsPage;
-        cancelLabel: t("cancel"),
