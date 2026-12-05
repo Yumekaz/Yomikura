@@ -18,6 +18,7 @@ pub enum Destination {
     Downloads,
     Book(String),
     Store(String),
+    Search(Option<String>),
     Backup {
         id: u32,
         name: String,
@@ -124,6 +125,17 @@ pub fn show_main_window(app: &tauri::AppHandle, destination: Option<Destination>
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+#[cfg(windows)]
+pub fn search_copied_title(app: &tauri::AppHandle) {
+    let state = app.state::<crate::desktop_preferences::DesktopState>();
+    let destination = if state.locked.load(Ordering::Acquire) {
+        None
+    } else {
+        Some(Destination::Search(crate::clipboard_title::read_title()))
+    };
+    show_main_window(app, destination);
 }
 
 #[tauri::command]

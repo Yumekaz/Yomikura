@@ -3,8 +3,9 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useSettingsStore } from "../stores/useSettingsStore";
 import { validBookShortcutToken } from "../features/manga/bookShortcuts";
 import { openStoreInvitation, useExternalOpen } from "./externalOpen";
+import { stageSharedSearchDraft } from "./sharedSearchDraft";
 
-type DesktopDestination = string | { book: string } | { store: string } | { backup: { name: string; id: number } };
+type DesktopDestination = string | { book: string } | { store: string } | { search: string | null } | { backup: { name: string; id: number } };
 
 const destinations = new Map([
   ["library", "/library"], ["updates", "/updates"], ["history", "/history"],
@@ -33,7 +34,11 @@ export default function DesktopLaunch() {
           if (!mounted || !destination) return;
           let path;
           if (typeof destination === "string") path = destinations.get(destination);
-          else if ("backup" in destination) {
+          else if ("search" in destination) {
+            stageSharedSearchDraft(destination.search);
+            route.current.navigate("/browse/search");
+            return;
+          } else if ("backup" in destination) {
             const { name, id } = destination.backup;
             useExternalOpen.setState({
               kind: "backup", name, read: async () => new File([await invoke<ArrayBuffer>("read_opened_backup", { id })], name),

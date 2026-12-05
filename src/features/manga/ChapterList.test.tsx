@@ -4,6 +4,7 @@ import { act } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { render, waitForRender } from "../../test/render";
+import { prepareReadingCopy } from "../../locales/translations";
 import { ChapterList, type Chapter } from "./ChapterList";
 
 const mocks = vi.hoisted(() => ({ progress: vi.fn(), download: vi.fn() }));
@@ -24,6 +25,7 @@ afterEach(async () => {
 });
 
 async function fixture(offline = false) {
+  await prepareReadingCopy("en");
   const chapters: Chapter[] = ["Courier", "Garden"].map((name, index) => ({
     id: index + 1, name, chapterNumber: index * 2 + 1, sourceOrder: index, isRead: true, isBookmarked: false,
     isDownloaded: false, uploadDate: "2026-11-26", lastPageRead: 2, pageCount: 3,

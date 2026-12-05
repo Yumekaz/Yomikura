@@ -309,9 +309,9 @@ async function setCloseToTray(desktopOrigin, enabled) {
   await expect(toggle).toBeEnabled();
 }
 
-async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, showOnly = false, checkMenuAndQuit = false, destination } = {}) {
-  const managedPid = checkMenuAndQuit ? 0 : await backendPid();
-  assert.ok(checkMenuAndQuit || Number.isSafeInteger(managedPid) && managedPid > 0);
+async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, showOnly = false, checkMenuAndQuit = false, lockedStartup = false, destination } = {}) {
+  const managedPid = checkMenuAndQuit || lockedStartup ? 0 : await backendPid();
+  assert.ok(checkMenuAndQuit || lockedStartup || Number.isSafeInteger(managedPid) && managedPid > 0);
   const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const args = [
     '-NoProfile', '-NonInteractive', '-File', path.resolve('scripts/fixtures/windows-tray-quit.ps1'),
@@ -322,12 +322,32 @@ async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, s
   if (hideOnly) args.push('-HideOnly');
   if (showOnly) args.push('-ShowOnly');
   if (checkMenuAndQuit) args.push('-CheckMenuAndQuit');
+  if (lockedStartup) args.push('-LockedStartup');
   if (destination) args.push('-Destination', destination);
   const result = await exec(windowsPowerShell, args, { timeout: 45000, windowsHide: true }).catch((error) => {
     throw new Error([String(error), error.stdout, error.stderr].filter(Boolean).join('\n'));
   });
   (report.trayInput ??= []).push(result.stdout.trim());
   return { managedPid, hiddenWindowHandle: result.stdout.match(/Hidden window handle (\d+)/)?.[1] };
+}
+
+async function hideReaderForTray() {
+  const { hiddenWindowHandle } = await runTrayFixture(undefined, { hideOnly: true });
+  assert.ok(hiddenWindowHandle);
+  return hiddenWindowHandle;
+}
+
+function showReaderFromTray(hiddenWindowHandle) {
+  return runTrayFixture(undefined, { hiddenWindowHandle, showOnly: true });
+}
+
+async function nativeReadingWake() {
+  const requests = await ps(String.raw`$output = & powercfg.exe /requests
+    if ($LASTEXITCODE) { throw 'Could not read the runner power requests' }
+    $output`);
+  const display = /^DISPLAY:[^\S\r\n]*\r?\n([\s\S]*?)^SYSTEM:/m.exec(requests)?.[1];
+  assert.ok(display !== undefined, 'Windows reports display power requests');
+  return display.split(/\r?\n/).some((line) => line.trim().toLowerCase().endsWith('\\' + path.basename(executable).toLowerCase()));
 }
 
 async function quitFromTray(restore, hiddenWindowHandle) {
@@ -524,6 +544,38 @@ async function verifyInstalledJourney() {
     ? 'The installed managed setup verified and started the preseeded patch build using its pinned private Java.'
     : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
 
+  if (libraryJourney === 'reader-language-share') {
+    const { prepareNavigatorBook } = await import('./fixtures/reader-navigation-journey.mjs');
+    const { verifyReaderLocales } = await import('./fixtures/reader-locale-details-journey.mjs');
+    const { verifyWindowsSharedTitle } = await import('./fixtures/shared-title-journey.mjs');
+    const { verifyWindowsCapture, verifyLockedTrayReturn } = await import('./fixtures/reader-privacy-journey.mjs');
+    const { verifyReaderPower } = await import('./fixtures/reader-power-journey.mjs');
+    const bookFixture = { backend: origin, rootDir: serverData, source: process.cwd() };
+    const book = await prepareNavigatorBook(bookFixture);
+    report.readerLocales = await verifyReaderLocales({ page, origin: desktopOrigin, backend: origin, book });
+    console.log('Reader locales ' + JSON.stringify(report.readerLocales));
+
+    const tray = options => runTrayFixture(undefined, options);
+    await setCloseToTray(desktopOrigin, true);
+    report.sharedTitles = await verifyWindowsSharedTitle({ page, origin: desktopOrigin, ps, tray });
+    console.log('Shared title ' + JSON.stringify(report.sharedTitles));
+    report.readerPower = await verifyReaderPower({ ...bookFixture, page, appOrigin: desktopOrigin, desktop: true,
+      hideReader: hideReaderForTray, showReader: showReaderFromTray, nativeWake: nativeReadingWake });
+    console.log('Reader power ' + JSON.stringify(report.readerPower));
+    report.captureProtection = await verifyWindowsCapture({ page, origin: desktopOrigin, capture: async () => {
+      const powerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const result = await exec(powerShell, ['-NoProfile', '-NonInteractive', '-File', path.resolve('scripts/fixtures/windows-reader-capture.ps1'),
+        '-AppPid', String(app.pid), '-Executable', executable], { timeout: 20000, windowsHide: true });
+      return JSON.parse(result.stdout.trim());
+    } });
+    console.log('Capture protection ' + JSON.stringify(report.captureProtection));
+    await setCloseToTray(desktopOrigin, false);
+    await closeWindow();
+    report.lockedTray = await verifyLockedTrayReturn({ origin: desktopOrigin, tray, launch: async (args) => {
+      await launch({}, args); return page;
+    } });
+    return;
+  }
   if (libraryJourney === 'locale-open-updates') {
     const { prepareExternalOpenFixture, verifyNativeUpdatesAndExternalOpen } = await import('./fixtures/updates-external-open-journey.mjs');
     const { verifyFullSetupLocales } = await import('./fixtures/full-setup-locales-journey.mjs');
@@ -720,29 +772,15 @@ async function verifyInstalledJourney() {
     const { verifyReaderPower } = await import('./fixtures/reader-power-journey.mjs');
     const { verifyNewChapterNotices } = await import('./fixtures/new-chapter-notices-journey.mjs');
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
-    const hideReader = async () => {
-      const { hiddenWindowHandle } = await runTrayFixture(undefined, { hideOnly: true });
-      assert.ok(hiddenWindowHandle);
-      return hiddenWindowHandle;
-    };
-    const showReader = (hiddenWindowHandle) => runTrayFixture(undefined, { hiddenWindowHandle, showOnly: true });
-    const nativeWake = async () => {
-      const requests = await ps(String.raw`$output = & powercfg.exe /requests
-        if ($LASTEXITCODE) { throw 'Could not read the runner power requests' }
-        $output`);
-      const display = /^DISPLAY:[^\S\r\n]*\r?\n([\s\S]*?)^SYSTEM:/m.exec(requests)?.[1];
-      assert.ok(display !== undefined, 'Windows reports display power requests');
-      return display.split(/\r?\n/).some((line) => line.trim().toLowerCase().endsWith('\\' + path.basename(executable).toLowerCase()));
-    };
     report.localFolder = await verifyLocalImport({ ...fixture, imageFolders: true });
     console.log('Local folder ' + JSON.stringify(report.localFolder.chapterFolder));
     await setCloseToTray(desktopOrigin, true);
-    report.readerPower = await verifyReaderPower({ ...fixture, hideReader, showReader, nativeWake });
+    report.readerPower = await verifyReaderPower({ ...fixture, hideReader: hideReaderForTray, showReader: showReaderFromTray, nativeWake: nativeReadingWake });
     console.log('Reader power ' + JSON.stringify(report.readerPower));
     report.chapterNotices = (await verifyNewChapterNotices({ ...fixture, away: async (reader, work) => {
-      const handle = await hideReader();
+      const handle = await hideReaderForTray();
       try { await work(); }
-      finally { await showReader(handle); }
+      finally { await showReaderFromTray(handle); }
       return reader;
     } })).evidence;
     await setCloseToTray(desktopOrigin, false);

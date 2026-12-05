@@ -8,6 +8,8 @@ use tauri::webview::PageLoadEvent;
 use tauri::Emitter;
 use tauri::WindowEvent;
 use tauri::{Manager, State};
+#[cfg(windows)]
+mod clipboard_title;
 mod data_reset;
 mod desktop_launch;
 mod desktop_lock;
@@ -1409,7 +1411,10 @@ pub fn run() {
                 .text("open-history", "History")
                 .text("open-discover", "Discover")
                 .text("open-extensions", "Extensions")
-                .text("open-downloads", "Downloads")
+                .text("open-downloads", "Downloads");
+            #[cfg(windows)]
+            let menu = menu.text("search-copied-title", "Search copied title");
+            let menu = menu
                 .separator()
                 .item(&quit_i)
                 .build()?;
@@ -1436,6 +1441,8 @@ pub fn run() {
                     .show_menu_on_left_click(false)
                     .on_menu_event(|app, event| match event.id().as_ref() {
                         "show" => desktop_launch::show_main_window(app, None),
+                        #[cfg(windows)]
+                        "search-copied-title" => desktop_launch::search_copied_title(app),
                         "quit" => {
                             let state: State<'_, BackendState> = app.state();
                             state.backend.lock().unwrap().close();

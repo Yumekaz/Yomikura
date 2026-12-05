@@ -6,7 +6,8 @@ param(
     [switch] $HideOnly,
     [switch] $ShowOnly,
     [switch] $CheckMenuAndQuit,
-    [ValidatePattern('^(Library|Updates( \([0-9]{1,2}\+?\))?|History|Discover|Extensions|Downloads)$')][string] $Destination,
+    [switch] $LockedStartup,
+    [ValidatePattern('^(Library|Updates( \([0-9]{1,2}\+?\))?|History|Discover|Extensions|Downloads|Search copied title)$')][string] $Destination,
     [ValidatePattern('^http://127\.0\.0\.1:\d+$')][string] $RestoreOrigin,
     [ValidatePattern('^\d+$')][string] $RestoreId
 )
@@ -17,6 +18,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
 }
 if ($ShowOnly -and (!$HiddenWindowHandle -or $HideOnly -or $RestoreId)) { throw 'Showing requires the recorded hidden window.' }
 if ($CheckMenuAndQuit -and (!$Destination -or $ShowOnly -or $HideOnly -or $RestoreId)) { throw 'Checking the menu before Quit requires one label.' }
+if ($LockedStartup -and ((!$HideOnly -and !$ShowOnly) -or $Destination -or $RestoreId)) { throw 'A locked startup test can only hide and show the same window.' }
 if ($Destination -and !$ShowOnly -and !$CheckMenuAndQuit) { throw 'A destination can only be chosen for the recorded hidden window.' }
 $app = Get-Process -Id $AppPid
 if ($app.Path -ne $Executable -or (!$HiddenWindowHandle -and $app.MainWindowHandle -eq [IntPtr]::Zero)) {
@@ -105,7 +107,7 @@ public static class TrayFixture {
 '@
 
 if (!$CheckMenuAndQuit) {
-    if ($BackendPid -le 0) { throw 'Tray actions require the disposable library process.' }
+    if (!$LockedStartup -and $BackendPid -le 0) { throw 'Tray actions require the disposable library process.' }
     if ($HiddenWindowHandle) {
         if ([TrayFixture]::IsWindowVisible([IntPtr]$HiddenWindowHandle) -or $app.HasExited) { throw 'The original app window must remain hidden until Quit.' }
     } else {
@@ -117,8 +119,11 @@ if (!$CheckMenuAndQuit) {
         }
         if ([TrayFixture]::IsWindowVisible($main) -or $app.HasExited) { throw 'Close did not hide the running app.' }
     }
-    $null = Get-Process -Id $BackendPid
-    Write-Output 'Close hid the app while its original managed server remained running.'
+    if ($LockedStartup) { Write-Output 'Close hid the locked app.' }
+    else {
+        $null = Get-Process -Id $BackendPid
+        Write-Output 'Close hid the app while its original managed server remained running.'
+    }
     if ($HideOnly) {
         Write-Output ("Hidden window handle {0}" -f $main.ToInt64())
         return

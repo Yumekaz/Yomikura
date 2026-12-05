@@ -968,23 +968,23 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         className={`yomi-reader-vertical-nav ${readerPreferences.navigatorLeft ? "on-left" : ""}`}
         style={{ top: `calc(50% + ${(tapTop - tapBottom) / 2}px)`, height: `min(${readerPreferences.navigatorHeight}dvh, max(64px, calc(100dvh - ${tapTop + tapBottom + 16}px)))` }}>
         <span aria-hidden="true">{currentPage + 1}</span>
-        <input type="range" aria-label="Vertical page navigator" aria-orientation="vertical"
+        <input type="range" aria-label={t("reader_vertical_navigator")} aria-orientation="vertical"
           aria-valuetext={t("page_position", { page: currentPage + 1, total: pages.length })}
           min={0} max={pages.length - 1} value={currentPage} onChange={(event) => handleJumpToPage(event.currentTarget.valueAsNumber, true)} />
         <span aria-hidden="true">{pages.length}</span>
       </div>}
-      {transitionTarget && <section className="yomi-chapter-transition" aria-label="Chapter transition"><h2>Ready for the next chapter?</h2><p>{activeChapter.name} is behind you. Continue when you’re ready.</p><div><button className="yomi-button yomi-button-secondary" onClick={() => setTransitionTarget(undefined)}>Stay here</button><button className="yomi-button yomi-button-primary" onClick={() => navigate(`/reader/${transitionTarget}`)}>Continue reading</button></div></section>}
+      {transitionTarget && <section className="yomi-chapter-transition" aria-label={t("reader_transition_region")}><h2>{t("reader_transition_ready")}</h2><p>{t("reader_transition_detail", { chapter: activeChapter.name })}</p><div><button className="yomi-button yomi-button-secondary" onClick={() => setTransitionTarget(undefined)}>{t("reader_stay_here")}</button><button className="yomi-button yomi-button-primary" onClick={() => navigate(`/reader/${transitionTarget}`)}>{t("continue_reading")}</button></div></section>}
       {readerPreferences.showPageNumber && !showOverlay && <output className="yomi-reader-page-number" aria-label={t("reader_position")}>{currentPage + 1} / {pages.length}{splitWide ? ` · ${splitHalf + 1}/2` : ""}</output>}
-      {showOverlay && (display.fullscreenFailed || display.wakeState === "unavailable") && <p className="yomi-reader-capability-note" role="status">{display.fullscreenFailed ? "Fullscreen is unavailable in this window." : "This device couldn’t keep the screen awake."}</p>}
-      {readingSequence.isError && <div role="alert" className="fixed bottom-5 left-4 z-[60] max-w-md rounded-lg border border-amber-300/30 bg-ink-950 p-3 text-sm text-slate-200"><p>Chapter continuation could not be confirmed. This chapter remains readable.</p><button type="button" className="mt-2 text-yomi-jade underline" onClick={() => void readingSequence.refetch()}>Retry chapter list</button></div>}
-      {readingSequence.data?.offline && <p role="status" className="fixed bottom-3 left-3 z-30 rounded bg-ink-950/90 px-3 py-1 text-xs text-slate-300">Offline continuation uses saved chapters only.</p>}
+      {showOverlay && (display.fullscreenFailed || display.wakeState === "unavailable") && <p className="yomi-reader-capability-note" role="status">{t(display.fullscreenFailed ? "reader_fullscreen_unavailable" : "reader_awake_unavailable")}</p>}
+      {readingSequence.isError && <div role="alert" className="fixed bottom-5 left-4 z-[60] max-w-md rounded-lg border border-amber-300/30 bg-ink-950 p-3 text-sm text-slate-200"><p>{t("reader_continuation_failed")}</p><button type="button" className="mt-2 text-yomi-jade underline" onClick={() => void readingSequence.refetch()}>{t("reader_retry_chapter_list")}</button></div>}
+      {readingSequence.data?.offline && <p role="status" className="fixed bottom-3 left-3 z-30 rounded bg-ink-950/90 px-3 py-1 text-xs text-slate-300">{t("reader_saved_continuation")}</p>}
       {progressSaveError && <div role="alert" className="fixed left-4 top-20 z-[60] max-w-md rounded-lg border border-red-400/30 bg-ink-950 p-3 text-sm text-slate-200">
-        <p>{progressSaveError}</p>
+        <p>{language === "en" ? progressSaveError : t("reader_progress_failed")}</p>
         <button type="button" className="mt-2 text-yomi-jade underline" onClick={() => {
           const failed = failedProgressRef.current;
           if (failed) void updateProgress(failed.backend, failed.progress);
           else window.location.reload();
-        }}>{failedProgressRef.current ? "Retry saving progress" : "Reopen chapter"}</button>
+        }}>{t(failedProgressRef.current ? "reader_retry_progress" : "reader_reopen_chapter")}</button>
       </div>}
       <ReaderOverlay
         show={showOverlay}
@@ -1087,7 +1087,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
             <div ref={tailAnchor} aria-hidden="true" className="h-px" />
             {appending && <p role="status" className="p-5 text-center text-sm text-slate-400">Loading next chapter…</p>}
             {appendError && <div role="alert" className="space-y-3 border-t border-white/10 bg-ink-950 p-5 text-center text-sm text-slate-300">
-              <p>{appendError}</p><button type="button" className="yomi-button yomi-button-secondary" onClick={(event) => { event.stopPropagation(); void appendNextBingeChapter(); }}>Retry next chapter</button>
+              <p>{language === "en" ? appendError : t("reader_next_unavailable")}</p><button type="button" className="yomi-button yomi-button-secondary" onClick={(event) => { event.stopPropagation(); void appendNextBingeChapter(); }}>{t("reader_retry_next")}</button>
             </div>}
 
             {!appending && !appendError && (endState !== "next" || !infiniteChapterReading || readerPreferences.pauseBetweenChapters) && ending}

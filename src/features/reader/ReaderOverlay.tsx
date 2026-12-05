@@ -42,12 +42,13 @@ function LayoutChoices<T extends string>({ label, value, onChange, options }: {
 }
 
 function ChapterLink({ id, previous }: { id?: number; previous?: boolean }) {
+  const { t } = useTranslation();
   const contents = previous
-    ? <><ChevronLeft className="h-4 w-4" /> Prev</>
-    : <>Next <ChevronRight className="h-4 w-4" /></>;
+    ? <><ChevronLeft aria-hidden="true" className="h-4 w-4" /> {t("reader_previous_short")}</>
+    : <>{t("reader_next_short")} <ChevronRight aria-hidden="true" className="h-4 w-4" /></>;
   const base = "flex items-center gap-1 p-2 text-xs font-semibold";
   return id
-    ? <Link to={`/reader/${id}`} className={`${base} text-slate-300 hover:text-white`}>{contents}</Link>
+    ? <Link to={`/reader/${id}`} title={t(previous ? "reader_previous_chapter" : "reader_end_next")} className={`${base} text-slate-300 hover:text-white`}>{contents}</Link>
     : <span className={`${base} text-slate-400`} aria-disabled="true">{contents}</span>;
 }
 

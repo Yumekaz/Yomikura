@@ -3,6 +3,7 @@ import { Bookmark, ExternalLink } from "lucide-react";
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { isCurrentProgressBackend, saveProgressIntent } from "../../api/suwayomi/progressSync";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
+import { useTranslation } from "../../hooks/useTranslation";
 import { safeExternalUrl } from "../../utils/externalNavigation";
 import type { ReaderChapter } from "./readerChapter";
 
@@ -13,6 +14,7 @@ export default function ReaderChapterActions({ chapter, backend, bookmarked, isA
   isActive: () => boolean;
   onBookmark: (chapterId: number, bookmarked: boolean) => void;
 }) {
+  const { t, language } = useTranslation();
   const [saving, setSaving] = useState(false);
   const { notify } = useFeedback();
   const url = safeExternalUrl(chapter.sourceUrl);
@@ -31,7 +33,7 @@ export default function ReaderChapterActions({ chapter, backend, bookmarked, isA
       if (!result.accepted) throw new Error("The chapter changed before its bookmark was saved. Reopen the chapter and try again.");
       onBookmark(chapter.id, !bookmarked);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Couldn’t save the chapter bookmark.", "error");
+      notify(language === "en" && error instanceof Error ? error.message : t("reader_bookmark_error"), "error");
     } finally { setSaving(false); }
   };
 
@@ -40,11 +42,11 @@ export default function ReaderChapterActions({ chapter, backend, bookmarked, isA
   };
 
   return <>
-    <button type="button" className="yomi-icon-button" aria-label="Bookmark chapter" aria-pressed={bookmarked}
-      title={bookmarked ? "Remove chapter bookmark" : "Bookmark chapter"} disabled={saving} onClick={() => void toggle()}>
+    <button type="button" className="yomi-icon-button" aria-label={t("reader_bookmark_chapter")} aria-pressed={bookmarked}
+      title={t(bookmarked ? "reader_remove_chapter_bookmark" : "reader_bookmark_chapter")} disabled={saving} onClick={() => void toggle()}>
       <Bookmark aria-hidden="true" className={bookmarked ? "fill-current text-yomi-jade" : undefined} />
     </button>
-    {url && <a href={url} target="_blank" rel="noopener noreferrer" className="yomi-icon-button" aria-label="Open source chapter"
-      title="Open source chapter" onClick={checkLink} onAuxClick={checkLink}><ExternalLink aria-hidden="true" /></a>}
+    {url && <a href={url} target="_blank" rel="noopener noreferrer" className="yomi-icon-button" aria-label={t("reader_open_source_chapter")}
+      title={t("reader_open_source_chapter")} onClick={checkLink} onAuxClick={checkLink}><ExternalLink aria-hidden="true" /></a>}
   </>;
 }

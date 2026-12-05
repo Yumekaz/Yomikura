@@ -109,12 +109,12 @@ async function stopServer(requireGraceful = false) {
 const viewportOptions = { viewport: { width: 1440, height: 980 }, reducedMotion: "reduce" };
 async function openPersistentReader() {
   profile ??= await mkdtemp(path.join(process.env.RUNNER_TEMP, "yomikura-offline-browser-"));
-  browser = await browserType.launchPersistentContext(profile, { ...viewportOptions, headless: !localPowerJourney && !["reader-launch", "locale-open-updates"].includes(libraryJourney) });
+  browser = await browserType.launchPersistentContext(profile, { ...viewportOptions, headless: !localPowerJourney && !["reader-launch", "locale-open-updates", "reader-language-share"].includes(libraryJourney) });
   page = browser.pages()[0] ?? await browser.newPage();
   return page;
 }
 async function openReader(libraryExists = false) {
-  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney || ["language-accessibility", "window-language", "reader-launch", "locale-open-updates"].includes(libraryJourney)) await openPersistentReader();
+  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney || ["language-accessibility", "window-language", "reader-launch", "locale-open-updates", "reader-language-share"].includes(libraryJourney)) await openPersistentReader();
   else {
     browser = await chromium.launch();
     const context = await browser.newContext(viewportOptions);
@@ -137,6 +137,26 @@ try {
     const sharedLibrary = await verifySharedLibrary({ page, appOrigin: origin, backend: origin, rootDir: root,
       source: build.source, stockJar: jar, evidenceDir: path.dirname(root), java, desktop: false });
     const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, sharedLibrary, result: "PASS" };
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
+  if (libraryJourney === "reader-language-share") {
+    const { prepareNavigatorBook } = await import("../../scripts/fixtures/reader-navigation-journey.mjs");
+    const { verifyReaderLocales } = await import("../../scripts/fixtures/reader-locale-details-journey.mjs");
+    const { verifyWebSharedTitle } = await import("../../scripts/fixtures/shared-title-journey.mjs");
+    const { verifyBrowserPrivacy } = await import("../../scripts/fixtures/reader-privacy-journey.mjs");
+    const { verifyReaderPower } = await import("../../scripts/fixtures/reader-power-journey.mjs");
+    const fixture = { backend: origin, rootDir: root, source: build.source };
+    const book = await prepareNavigatorBook(fixture);
+    const readerLocales = await verifyReaderLocales({ page, origin, backend: origin, book });
+    console.log("Reader locales " + JSON.stringify(readerLocales));
+    const sharedTitles = await verifyWebSharedTitle(page, origin);
+    console.log("Shared title " + JSON.stringify(sharedTitles));
+    const browserPrivacy = await verifyBrowserPrivacy({ page, origin, book });
+    console.log("Browser privacy " + JSON.stringify(browserPrivacy));
+    const readerPower = await verifyReaderPower({ ...fixture, page, appOrigin: origin, desktop: false });
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, readerLocales, sharedTitles, browserPrivacy, readerPower, result: "PASS" };
     await writePassReport(root, report);
     console.log(JSON.stringify(report));
     return;

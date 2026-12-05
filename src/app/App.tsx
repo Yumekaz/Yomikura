@@ -28,6 +28,7 @@ const InsightsPage = lazy(() => import("../features/insights/InsightsPage"));
 const BrowserSetupPage = lazy(() => import("../features/setup/BrowserSetupPage"));
 const DesktopLaunch = lazy(() => import("./DesktopLaunch"));
 const BrowserExternalOpen = lazy(() => import("./BrowserExternalOpen"));
+const SharedTitlePage = lazy(() => import("./SharedTitlePage"));
 const AmbientUnreadUpdates = lazy(() => import("../features/updates/AmbientUnreadUpdates"));
 const BookShortcutPage = lazy(() => import("../features/manga/BookShortcutPage"));
 
@@ -75,6 +76,7 @@ function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/library" replace />} />
         <Route path="/open-store" element={<p role="status" className="yomi-workspace">{t("opening_store_invitation")}</p>} />
+        <Route path="/open-title" element={<SharedTitlePage />} />
         <Route element={<AppShell />}>
           {Object.entries(screens).map(([path, Screen]) => <Route key={path} path={path} element={<Screen />} />)}
           <Route path="/manga/:mangaId" element={<ReadingRoute parameter="mangaId"><MangaDetailPage /></ReadingRoute>} />

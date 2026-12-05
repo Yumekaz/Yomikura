@@ -2,6 +2,7 @@ import { ArrowRight, BookOpen, CircleAlert, Info, Loader2, RefreshCw } from "luc
 import { Link } from "react-router-dom";
 import type { ReaderEndState } from "./readerEndState";
 import { useTranslation } from "../../hooks/useTranslation";
+import type { TranslationKey } from "../../locales/translations";
 
 interface ReaderEndStatusProps {
   chapterName: string;
@@ -15,21 +16,21 @@ interface ReaderEndStatusProps {
   onNext?: () => void;
 }
 
-const messages: Record<Exclude<ReaderEndState, "caught-up">, { title: string; detail: string }> = {
-  filtered: { title: "No next chapter in this reading list.", detail: "Other known chapters are excluded by your current reading filters. Review the comic’s chapter list to choose another." },
-  offline: { title: "No further saved chapters.", detail: "Reconnect your library to check for the next chapter. This saved list cannot confirm the source’s latest release." },
-  unknown: { title: "The next chapter couldn’t be confirmed.", detail: "Your current chapter remains available. Retry the chapter list when your library can be reached." },
-  checking: { title: "Checking the next chapter…", detail: "The chapter list is still loading." },
-  next: { title: "Next chapter", detail: "Continue or view chapters. Unsaved pages need your library and source connection." },
+const messages: Record<ReaderEndState, readonly [TranslationKey, TranslationKey]> = {
+  filtered: ["reader_end_filtered", "reader_end_filtered_detail"],
+  offline: ["reader_end_offline", "reader_end_offline_detail"],
+  unknown: ["reader_end_unknown", "reader_end_unknown_detail"],
+  checking: ["reader_end_checking", "reader_end_checking_detail"],
+  next: ["reader_end_next", "reader_end_next_detail"],
+  "caught-up": ["chapter_no_next", "chapter_no_next_detail"],
 };
 
 /** Only describes reading state. Progress and completion remain owned by ReaderSession. */
 export function ReaderEndStatus({ chapterName, mangaId, state, finished, pagesReady, pagesFailed = false, checking = false, onCheck, onNext }: ReaderEndStatusProps) {
   const { t, language } = useTranslation();
-  const message = pagesFailed
-    ? { title: t("chapter_missing_pages"), detail: t("chapter_failed_detail") }
-    : !pagesReady ? { title: "Waiting for the final page…", detail: "This chapter will be finished after its final page has loaded and been read." }
-    : state === "caught-up" ? { title: t("chapter_no_next"), detail: t("chapter_no_next_detail") }
+  const [title, detail] = pagesFailed
+    ? ["chapter_missing_pages", "chapter_failed_detail"] as const
+    : !pagesReady ? ["reader_waiting_final_page", "reader_waiting_final_detail"] as const
     : messages[state];
   const busy = checking || state === "checking";
   return <section className="yomi-reader-end mx-auto w-full max-w-2xl px-6 py-12 text-left" style={{ minHeight: "var(--reader-end-height, 320px)" }} aria-label={language === "en" ? "Chapter end" : t("chapter_end")} onClick={(event) => event.stopPropagation()}>
@@ -37,11 +38,11 @@ export function ReaderEndStatus({ chapterName, mangaId, state, finished, pagesRe
     <h2 className="mb-6 break-words font-display text-2xl text-slate-100">{chapterName}</h2>
     <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-ink-900 p-4" role="status">
       {pagesFailed ? <CircleAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-slate-300" /> : busy ? <Loader2 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-slate-300" /> : <Info aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[rgb(var(--yomi-signature))]" />}
-      <div><p className="font-medium text-slate-100">{message.title}</p><p className="mt-2 text-sm leading-6 text-slate-300">{message.detail}</p></div>
+      <div><p className="font-medium text-slate-100">{t(title)}</p><p className="mt-2 text-sm leading-6 text-slate-300">{t(detail)}</p></div>
     </div>
     <div className="mt-5 flex flex-wrap gap-3">
       {state === "next" && onNext && pagesReady && !pagesFailed && <button type="button" className="yomi-button yomi-button-primary" onClick={onNext}>{t("continue_reading")}<ArrowRight aria-hidden="true" /></button>}
-      {state !== "next" && <button type="button" className="yomi-button yomi-button-secondary" onClick={onCheck} disabled={busy}>{busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RefreshCw aria-hidden="true" />}{busy ? "Checking…" : t("check_chapter_list")}</button>}
+      {state !== "next" && <button type="button" className="yomi-button yomi-button-secondary" onClick={onCheck} disabled={busy}>{busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RefreshCw aria-hidden="true" />}{t(busy ? "reader_checking" : "check_chapter_list")}</button>}
       <Link to={`/manga/${mangaId}`} className="yomi-button yomi-button-secondary"><BookOpen aria-hidden="true" />{t("view_chapters")}</Link>
     </div>
   </section>;

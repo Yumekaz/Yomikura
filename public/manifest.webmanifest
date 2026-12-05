@@ -9,6 +9,12 @@
     }
   ],
   "start_url": "library",
+  "share_target": {
+    "action": "open-title",
+    "method": "POST",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": { "title": "title", "text": "text" }
+  },
   "file_handlers": [
     {
       "action": "settings/backup",

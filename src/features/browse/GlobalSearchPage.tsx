@@ -1,5 +1,5 @@
 import { LibraryCover } from "../../components/library/LibraryCover";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, Globe, Loader2, Search } from "lucide-react";
@@ -13,6 +13,7 @@ import { buildSourceBrowsePath } from "./sourceBrowseRoute";
 import { fetchAllSources } from "../../api/library/fetchAllSources";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { BookLink, useBookListView } from "../../app/BookNavigation";
+import { useSharedSearchDraft } from "../../app/sharedSearchDraft";
 import { SearchLibraryAction, SearchSourcePreferences, updateSearchMembership } from "./SearchResultActions";
 
 const GLOBAL_SEARCH_CONCURRENCY = 6;
@@ -176,6 +177,9 @@ export default function GlobalSearchPage() {
   const activeQuery = searchParams.get("q")?.trim() ?? "";
 
   const [searchInput, setSearchInput] = useState(activeQuery);
+  const [incomingTitle, setIncomingTitle] = useState<"ready" | "empty">();
+  const input = useRef<HTMLInputElement>(null);
+  const draft = useSharedSearchDraft();
 
   const sdk = useMemo(() => backend && createGraphqlClient(
     `${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live",
@@ -284,12 +288,22 @@ export default function GlobalSearchPage() {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const queryTrimmed = searchInput.trim();
+    setIncomingTitle(undefined);
     setSearchParams(queryTrimmed ? { q: queryTrimmed } : {});
   };
 
   useEffect(() => {
     setSearchInput(activeQuery);
+    setIncomingTitle(undefined);
   }, [activeQuery]);
+
+  useEffect(() => {
+    if (!draft || activeQuery) return;
+    setSearchInput(draft.title);
+    setIncomingTitle(draft.title ? "ready" : "empty");
+    input.current?.focus();
+    useSharedSearchDraft.setState(null, true);
+  }, [draft, activeQuery]);
 
   return (
     <div className="min-h-screen bg-transparent pb-24 text-slate-100">
@@ -313,11 +327,13 @@ export default function GlobalSearchPage() {
           <form onSubmit={handleSearchSubmit} className="flex gap-2 max-w-md w-full">
             <div className="relative flex-1">
               <input
+                ref={input}
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder={t("global_search_field") + "..."}
                 aria-label={t("global_search_field")}
+                aria-describedby={incomingTitle ? "shared-title-status" : undefined}
                 className="yomi-field py-2 !pl-10 pr-4"
               />
               <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -330,6 +346,9 @@ export default function GlobalSearchPage() {
             </button>
           </form>
         </div>
+        {incomingTitle && <p id="shared-title-status" className="mx-auto mt-2 max-w-5xl text-sm text-slate-400" role="status">
+          {t(incomingTitle === "ready" ? "shared_title_ready" : "shared_title_empty")}
+        </p>}
 
         {/* Filter Controls Row */}
         {sources && sources.length > 0 && (
