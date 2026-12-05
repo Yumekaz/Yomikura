@@ -1272,6 +1272,13 @@ export type UpdateSourcePreferenceMutation = { updateSourcePreference: { source:
       | { __typename: 'SwitchPreference', key: string | null, valueBool: boolean | null }
     > } | null };
 
+export type GetSourceSignInQueryVariables = Exact<{
+  id: unknown;
+}>;
+
+
+export type GetSourceSignInQuery = { settings: { kcefEnabled: boolean }, source: { id: unknown, homeUrl: string | null } };
+
 export type GetTrackersQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -2525,6 +2532,17 @@ export const UpdateSourcePreferenceDocument = gql`
   }
 }
     `;
+export const GetSourceSignInDocument = gql`
+    query GetSourceSignIn($id: LongString!) {
+  settings {
+    kcefEnabled
+  }
+  source(id: $id) {
+    id
+    homeUrl
+  }
+}
+    `;
 export const GetTrackersDocument = gql`
     query GetTrackers {
   trackers {
@@ -2948,6 +2966,9 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     UpdateSourcePreference(variables: UpdateSourcePreferenceMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<UpdateSourcePreferenceMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<UpdateSourcePreferenceMutation>({ document: UpdateSourcePreferenceDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'UpdateSourcePreference', 'mutation', variables);
+    },
+    GetSourceSignIn(variables: GetSourceSignInQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetSourceSignInQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<GetSourceSignInQuery>({ document: GetSourceSignInDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetSourceSignIn', 'query', variables);
     },
     GetTrackers(variables?: GetTrackersQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetTrackersQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetTrackersQuery>({ document: GetTrackersDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetTrackers', 'query', variables);

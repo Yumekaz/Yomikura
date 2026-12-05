@@ -1,8 +1,11 @@
 import { AlertTriangle, BookOpen, Compass, RotateCcw, Settings } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { getSourceRecoveryHints, SourceProblem } from "../../api/suwayomi/errors";
 import { useTranslation } from "../../hooks/useTranslation";
 import type { TranslationKey } from "../../locales/translations";
+
+const SourceSignIn = lazy(() => import("./SourceSignIn"));
 
 const guidance: Record<SourceProblem["kind"], TranslationKey> = {
   dns: "recovery_dns", cloudflare: "recovery_protection", "access-denied": "recovery_protection",
@@ -17,6 +20,7 @@ type SourceRecoveryPanelProps = {
   title?: string;
   detail?: string;
   sourceName?: string | null;
+  sourceId?: unknown;
   searchedTitle?: string | null;
   onRetry?: () => void;
   retryLabel?: string;
@@ -28,6 +32,7 @@ export function SourceRecoveryPanel({
   title,
   detail,
   sourceName,
+  sourceId,
   searchedTitle,
   onRetry,
   retryLabel,
@@ -72,6 +77,10 @@ export function SourceRecoveryPanel({
           ))}
         </ul>
       </div>
+
+      {sourceId && problem?.kind === "access-denied" ? (
+        <Suspense fallback={null}><SourceSignIn sourceId={sourceId} /></Suspense>
+      ) : null}
 
       <div className="mt-5 flex w-full flex-col gap-3 sm:flex-row sm:justify-center">
         {onRetry && (

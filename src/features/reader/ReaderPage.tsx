@@ -886,6 +886,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       <div className="flex min-h-screen items-center justify-center bg-ink-950 px-6 py-10 text-slate-300">
         <SourceRecoveryPanel
           problem={pageProblem}
+          sourceId={chapter?.manga.sourceId}
           title={(language === "en" && pageProblem?.title) || t(pageProblem?.kind === "app-network" ? "library_unreachable" : "reader_load_failed")}
           detail={(language === "en" && pageProblem?.detail) || t(pageProblem?.kind === "app-network" ? "library_check_connection" : "chapter_metadata_unavailable")}
           searchedTitle={chapter?.manga?.title}

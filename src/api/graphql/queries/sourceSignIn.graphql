@@ -1,0 +1,4 @@
+query GetSourceSignIn($id: LongString!) {
+  settings { kcefEnabled }
+  source(id: $id) { id homeUrl }
+}

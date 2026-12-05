@@ -22,6 +22,8 @@ Yomikura does not control extension repositories or source websites. A source ma
 
 The local engine disables Suwayomi's optional KCEF browser provider so first launch does not silently download a separate Chromium runtime. Sources that require an interactive embedded browser challenge are therefore not supported in local-engine mode.
 
+When a source requires sign-in, Yomikura can open the WebView on the connected Suwayomi server if its WebView is enabled. Complete the source's sign-in there, return to the catalog or chapter, and choose Retry. The external source website opens in your normal browser and has its own session.
+
 Managed Yomikura storage also disables Suwayomi's fallback browser auto-open. Existing storage receives this setting the next time Yomikura starts its local engine.
 
 ## Platform coverage
