@@ -38,7 +38,7 @@ export default {
   localhostLead: "Localhost means this device.",
   localhost: "On another computer or phone, use the address of the computer running Suwayomi. That computer must remain on and reachable.",
   hosted: "A hosted HTTPS website may be unable to reach an HTTP library because of browser connection restrictions. Use the desktop app or a local website, or ask whoever runs your library for a compatible HTTPS address. Keep browser security enabled.",
-  signIn: "For Windows Basic Auth over HTTPS, open Connection settings. If Suwayomi serves this web app, use its sign-in page. Enter your username and password in the sign-in form.",
+  signIn: "For Windows Simple Login or Basic Auth over HTTPS, open Connection settings. If Suwayomi serves this web app, use its sign-in page. Enter your username and password in the sign-in form.",
   officialSettings: "Official connection settings",
   oneLibrary: "One library, your choice of reader",
   yourBooks: "Your books & chapters",

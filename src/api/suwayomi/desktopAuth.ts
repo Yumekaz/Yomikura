@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 import { validateServerBaseUrl } from "../../config/server";
 
 type Session = { serverBaseUrl: string; sessionId: string };
-type Reply = { status: number; contentType: string; bytes: number[] };
+type Reply = { status: number; contentType: string; bytes: number[]; sessionExpired?: boolean };
+const expiredMessage = "This library connection has ended. Sign in again in Connection settings.";
 let session: Session | undefined;
 let generation = 0;
 const listeners = new Set<() => void>();
@@ -117,6 +118,14 @@ export async function libraryFetch(input: URL | RequestInfo, init?: RequestInit)
   });
   init?.signal?.throwIfAborted();
   if (current !== forRequest(url)) throw new DOMException("The selected library changed", "AbortError");
+  if (result.sessionExpired) {
+    const { useSettingsStore } = await import("../../stores/useSettingsStore");
+    init?.signal?.throwIfAborted();
+    if (current !== forRequest(url)) throw new DOMException("The selected library changed", "AbortError");
+    clearDesktopAuth();
+    useSettingsStore.setState({ connectionStatus: "error", errorMessage: expiredMessage });
+    throw new Error(expiredMessage);
+  }
   return new Response(result.bytes.length ? new Uint8Array(result.bytes) : null, {
     status: result.status,
     headers: { "content-type": result.contentType },

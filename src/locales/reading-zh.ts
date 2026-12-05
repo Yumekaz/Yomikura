@@ -451,5 +451,7 @@ export default {
   reader_scroll_down: "向下滚动",
   reader_next_page: "下一页",
   reader_previous_page: "上一页",
+  reader_koreader_position: "KOReader 已在 {device} 上保存第 {page} 页。",
+  reader_koreader_resume: "从第 {page} 页继续阅读",
   reader_toggle_controls: "显示或隐藏控件",
 } satisfies Record<ReadingInterfaceKey, string>;

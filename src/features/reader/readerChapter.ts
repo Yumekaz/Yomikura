@@ -12,6 +12,8 @@ type ChapterDetails = Omit<LiveChapterDetails, "url" | "realUrl" | "manga"> & {
 export type ReaderChapterDetails = Awaited<ReturnType<typeof loadReaderChapterDetails>>;
 export type ReaderChapter = {
   progressLibraryId?: string | null;
+  syncedPosition?: boolean;
+  syncConflict?: { deviceName: string; pageIndex: number };
   id: number; name: string; chapterNumber: number; mangaId: number; mangaTitle: string;
   localPath?: string;
   sourceUrl?: string | null;
@@ -44,13 +46,33 @@ export async function loadReaderChapterDetails(backend: ProgressBackend, id: num
 export async function loadReaderChapterPages(backend: ProgressBackend, id: number, details: ReaderChapterDetails, signal?: AbortSignal) {
   let failure: unknown;
   try {
-    const pages = (await client(backend, signal).FetchChapterPages({ input: { chapterId: id } })).fetchChapterPages?.pages ?? [];
-    if (pages.length) return pages;
+    const observedVersion = progressHeadVersion(await getProgressHead(backend, id).catch(() => undefined));
+    const result = (await client(backend, signal).FetchChapterPages({ input: { chapterId: id } })).fetchChapterPages;
+    signal?.throwIfAborted();
+    if (result?.pages.length) {
+      const server = result.chapter;
+      if (!server || backend.isDemo) return readerChapter(details, result.pages);
+      if (server.id !== id || server.mangaId !== details.mangaId || server.sourceOrder !== details.sourceOrder) {
+        throw new Error("The chapter changed while loading its pages. Reopen the reader.");
+      }
+      // Suwayomi can pull KOReader progress while resolving the images. Use
+      // that observation, while still honoring newer or pending local writes.
+      const fresh = await projectChapterProgress(backend, { ...details, ...server }, { observedVersion });
+      const reader = readerChapter(fresh, result.pages);
+      const conflict = result.syncConflict;
+      if (conflict && Number.isInteger(conflict.remotePage) && conflict.remotePage >= 0
+        && conflict.remotePage < reader.pages.length && conflict.remotePage !== reader.lastPageRead) {
+        reader.syncConflict = { pageIndex: conflict.remotePage, deviceName: conflict.deviceName.trim().slice(0, 80) || "KOReader" };
+      }
+      reader.syncedPosition = server.lastPageRead !== details.progressBaseline.lastPageRead
+        && fresh.lastPageRead === server.lastPageRead;
+      return reader;
+    }
   } catch (error) { if (signal?.aborted) throw error; failure = error; }
   const cached = await getCachedChapter(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "");
-  if (cached?.pages.length && chapterIdentityMatches(progressChapterIdentity(details), cachedIdentity(cached))) return cached.pages;
+  if (cached?.pages.length && chapterIdentityMatches(progressChapterIdentity(details), cachedIdentity(cached))) return readerChapter(details, cached.pages);
   if (failure) throw failure;
-  return [];
+  return readerChapter(details, []);
 }
 
 export function readerChapter(details: ReaderChapterDetails, pages: string[]): ReaderChapter {
@@ -65,7 +87,7 @@ export function readerChapter(details: ReaderChapterDetails, pages: string[]): R
 
 export async function loadReaderChapter(backend: ProgressBackend, id: number, signal?: AbortSignal) {
   const details = await loadReaderChapterDetails(backend, id, signal);
-  const pages = await loadReaderChapterPages(backend, id, details, signal);
-  if (!pages.length) throw new Error("Suwayomi did not return pages for the next chapter.");
-  return readerChapter(details, pages);
+  const chapter = await loadReaderChapterPages(backend, id, details, signal);
+  if (!chapter.pages.length) throw new Error("Suwayomi did not return pages for the next chapter.");
+  return chapter;
 }

@@ -892,7 +892,7 @@ export type FetchChapterPagesMutationVariables = Exact<{
 }>;
 
 
-export type FetchChapterPagesMutation = { fetchChapterPages: { pages: Array<string> } | null };
+export type FetchChapterPagesMutation = { fetchChapterPages: { pages: Array<string>, chapter: { id: number, mangaId: number, sourceOrder: number, pageCount: number, isRead: boolean, isBookmarked: boolean, lastPageRead: number, lastReadAt: unknown }, syncConflict: { deviceName: string, remotePage: number } | null } | null };
 
 export type UpdateChapterProgressMutationVariables = Exact<{
   input: UpdateChapterInput;
@@ -1671,6 +1671,20 @@ export const FetchChapterPagesDocument = gql`
     mutation FetchChapterPages($input: FetchChapterPagesInput!) {
   fetchChapterPages(input: $input) {
     pages
+    chapter {
+      id
+      mangaId
+      sourceOrder
+      pageCount
+      isRead
+      isBookmarked
+      lastPageRead
+      lastReadAt
+    }
+    syncConflict {
+      deviceName
+      remotePage
+    }
   }
 }
     `;

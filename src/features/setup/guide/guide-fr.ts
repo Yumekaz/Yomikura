@@ -40,7 +40,7 @@ export default {
   localhostLead: "Localhost désigne cet appareil.",
   localhost: "Sur un autre ordinateur ou téléphone, utilisez l’adresse de l’ordinateur où Suwayomi fonctionne. Il doit rester allumé et accessible.",
   hosted: "Le navigateur peut empêcher un site HTTPS de joindre une bibliothèque HTTP. Utilisez l’application de bureau ou un site local, ou demandez une adresse HTTPS compatible à la personne qui gère votre bibliothèque. Gardez la protection du navigateur activée.",
-  signIn: "Pour l’authentification Basic en HTTPS sous Windows, ouvrez les paramètres de connexion. Si Suwayomi héberge cette application web, entrez votre nom d’utilisateur et votre mot de passe sur sa page de connexion.",
+  signIn: "Pour Simple Login ou l’authentification Basic en HTTPS sous Windows, ouvrez les paramètres de connexion. Si Suwayomi héberge cette application web, entrez votre nom d’utilisateur et votre mot de passe sur sa page de connexion.",
   officialSettings: "Paramètres de connexion officiels",
   oneLibrary: "Une bibliothèque et plusieurs façons de lire",
   yourBooks: "Vos livres et chapitres",

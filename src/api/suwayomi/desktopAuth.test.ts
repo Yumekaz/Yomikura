@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { clearDesktopAuth, libraryFetch, protectedImage, signInToDesktop } from "./desktopAuth";
+import { clearDesktopAuth, hasDesktopAuth, libraryFetch, protectedImage, signInToDesktop } from "./desktopAuth";
 
 const fixture = vi.hoisted(() => {
   const state = { activeProfileId: "home", serverBaseUrl: "https://reader.example/library", mockMode: false, testConnection: vi.fn(async () => true) };
   const listeners = new Set<(next: typeof state, previous: typeof state) => void>();
-  return { state, listeners, native: true, invoke: vi.fn() };
+  return { state, listeners, native: true, invoke: vi.fn(), setState: vi.fn() };
 });
 vi.mock("@tauri-apps/api/core", () => ({ invoke: fixture.invoke }));
 vi.mock("../../stores/useSettingsStore", () => ({
@@ -13,7 +13,7 @@ vi.mock("../../stores/useSettingsStore", () => ({
   useSettingsStore: {
     getState: () => fixture.state,
     subscribe: (listener: (next: typeof fixture.state, previous: typeof fixture.state) => void) => fixture.listeners.add(listener),
-    setState: () => undefined,
+    setState: fixture.setState,
   },
 }));
 
@@ -28,6 +28,7 @@ const moveTo = (id: string, address = base) => {
 beforeEach(() => {
   Object.assign(fixture.state, { activeProfileId: "home", serverBaseUrl: base });
   fixture.native = true;
+  fixture.setState.mockClear();
   fixture.invoke.mockReset().mockImplementation(async (command) => command === "sign_in_suwayomi" ? { sessionId: "session" }
     : command === "request_suwayomi" ? { status: 200, contentType: "image/webp", bytes: [1, 2] } : undefined);
   vi.stubGlobal("fetch", vi.fn(async () => new Response()));
@@ -67,4 +68,15 @@ it("keeps browser requests on ordinary fetch and prevents credentials over HTTP"
   await libraryFetch(endpoint);
   expect(fetch).toHaveBeenCalledWith(endpoint, undefined);
   expect(fixture.invoke).not.toHaveBeenCalled();
+});
+
+it("ends only the selected expired library session and requires a new sign-in", async () => {
+  expect(await signIn()).toBe(true);
+  fixture.invoke.mockImplementationOnce(async () => ({ status: 401, sessionExpired: true }));
+  await expect(libraryFetch(endpoint)).rejects.toThrow("Sign in again");
+  expect(hasDesktopAuth(base)).toBeFalsy();
+  expect(fixture.setState).toHaveBeenLastCalledWith({ connectionStatus: "error", errorMessage: expect.stringContaining("Sign in again") });
+  await vi.waitFor(() => expect(fixture.invoke).toHaveBeenCalledWith("clear_suwayomi_session", { sessionId: "session" }));
+  expect(await signIn()).toBe(true);
+  expect(hasDesktopAuth(base)).toBe(true);
 });

@@ -451,5 +451,7 @@ export default {
   reader_scroll_down: "Прокрутить вниз",
   reader_next_page: "Следующая страница",
   reader_previous_page: "Предыдущая страница",
+  reader_koreader_position: "В KOReader на устройстве {device} сохранена страница {page}.",
+  reader_koreader_resume: "Продолжить со страницы {page}",
   reader_toggle_controls: "Показать или скрыть элементы управления",
 } satisfies Record<ReadingInterfaceKey, string>;

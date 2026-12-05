@@ -40,7 +40,7 @@ export default {
   localhostLead: "localhost 指的是当前设备。",
   localhost: "在其他电脑或手机上，请使用运行 Suwayomi 的电脑地址。那台电脑必须保持开机并且可以访问。",
   hosted: "浏览器可能阻止 HTTPS 网站访问 HTTP 书库。请使用桌面应用或本地网站，或向书库管理员索取可用的 HTTPS 地址。请保持浏览器防护开启。",
-  signIn: "在 Windows 上通过 HTTPS 使用基本认证，请打开连接设置。如果这个网页应用由 Suwayomi 托管，请在 Suwayomi 的登录页输入用户名和密码。",
+  signIn: "在 Windows 上通过 HTTPS 使用 Simple Login 或基本认证，请打开连接设置。如果这个网页应用由 Suwayomi 托管，请在 Suwayomi 的登录页输入用户名和密码。",
   officialSettings: "官方连接设置",
   oneLibrary: "一个书库，多种阅读方式",
   yourBooks: "你的书籍和章节",

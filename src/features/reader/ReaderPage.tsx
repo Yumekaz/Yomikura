@@ -14,7 +14,7 @@ import { createProgressSnapshot, type ProgressSnapshot } from "./readerProgress"
 import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { useActiveReadingTime } from "./useActiveReadingTime";
 import { saveProgressIntent } from "../../api/suwayomi/progressSync";
-import { loadReaderChapter, loadReaderChapterDetails, loadReaderChapterPages, readerChapter, type ReaderChapter } from "./readerChapter";
+import { loadReaderChapter, loadReaderChapterDetails, loadReaderChapterPages, type ReaderChapter } from "./readerChapter";
 import { WebtoonPage } from "./WebtoonPage";
 import { useWebtoonNavigation, type ReaderCursor } from "./useWebtoonNavigation";
 import { isCurrentProgressBackend } from "../../api/suwayomi/progressSync";
@@ -149,6 +149,8 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   const splitPolicy = useRef({ vertical: false, wide: wideImages });
   const activeChapter = streamChapters.find((item) => item.id === activeChapterId) ?? streamChapters[0];
   const initialized = useRef(false);
+  const syncResumePages = useRef(new Map<number, number>());
+  const [reviewedSync, setReviewedSync] = useState<ReadonlySet<number>>(new Set());
   const streamRef = useRef(streamChapters); streamRef.current = streamChapters;
   const cursorRef = useRef<ReaderCursor>({ chapterId: Number(chapterId), pageIndex: 0 });
   const locationRef = useRef(location); locationRef.current = location;
@@ -299,8 +301,8 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     }
   }, [autoDeleteReadChapters, incognitoAtEntry]);
 
-  const rootPages = pagesData ?? [];
-  const pages = activeChapter?.pages ?? rootPages;
+
+  const pages = activeChapter?.pages ?? pagesData?.pages ?? [];
   const pageProblem = chapterError || pagesError ? classifySourceProblem(chapterErrorObject ?? pagesErrorObject) : null;
 
   const retryReaderLoad = useCallback(() => {
@@ -419,8 +421,10 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     const gesture = zoomProgressFence.current;
     if (gesture?.pinching.current || Date.now() < (gesture?.suppressUntil.current ?? 0)) return;
     if (!readyPagesRef.current.has(pageIdentity(streamChapter.id, pageIndex))) return;
+    const resumePage = syncResumePages.current.get(streamChapter.id);
+    if (resumePage !== pageIndex) syncResumePages.current.delete(streamChapter.id);
     let complete = false;
-    if (canComplete && pageIndex === streamChapter.pages.length - 1) {
+    if (canComplete && resumePage !== pageIndex && pageIndex === streamChapter.pages.length - 1) {
       const { ready, failed } = chapterEndAvailability(streamChapter);
       complete = ready && !failed;
     }
@@ -468,9 +472,10 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   useEffect(() => { reselectAfterZoom(); return () => clearTimeout(zoomSettledTimer.current); }, [zoom.scale, zoom.panX, reselectAfterZoom]);
 
   useLayoutEffect(() => {
-    if (initialized.current || !chapter || !rootPages.length) return;
+    if (initialized.current || !pagesData?.pages.length) return;
     initialized.current = true;
-    const root = readerChapter(chapter, rootPages);
+    const root = pagesData;
+    if (root.syncedPosition) syncResumePages.current.set(root.id, root.lastPageRead);
     streamRef.current = [root];
     setStreamChapters([root]);
     setActiveChapterId(root.id); setCurrentPage(root.lastPageRead);
@@ -480,7 +485,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       if (root.lastPageRead > 0) pagedPosition.current = "layout";
       publishCursor(cursorRef.current, false);
     }
-  }, [chapter, rootPages, readerMode, webtoon.jump, publishCursor]);
+  }, [pagesData, readerMode, webtoon.jump, publishCursor]);
 
   const previousLayout = useRef({ readerMode, pageSpread, fitMode });
   useLayoutEffect(() => {
@@ -641,6 +646,16 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     const target = Math.min(Math.max(0, pageIndex), pages.length - 1);
     changePageWithTransition(target, { exactPage: true, instant });
   }, [pages.length, changePageWithTransition]);
+
+  const syncConflict = activeChapter && !reviewedSync.has(activeChapter.id) ? activeChapter.syncConflict : undefined;
+  const reviewSync = (pageIndex?: number) => {
+    if (!activeChapter) return;
+    setReviewedSync((current) => new Set(current).add(activeChapter.id));
+    if (pageIndex !== undefined) {
+      syncResumePages.current.set(activeChapter.id, pageIndex);
+      handleJumpToPage(pageIndex, true);
+    }
+  };
 
   const prefetchDirectly = readerMode !== "WEBTOON" && (mockMode ||
     connectionStatus === "connected" && !readingSequence.data?.offline && !hasDesktopAuth(serverBaseUrl));
@@ -857,7 +872,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     );
   }
 
-  if (!activeChapter && (chapterLoading || pagesLoading || !!rootPages.length)) {
+  if (!activeChapter && (chapterLoading || pagesLoading || !!pagesData?.pages.length)) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-ink-950">
         <Loader2 className="h-8 w-8 animate-spin text-slate-500" />
@@ -978,6 +993,13 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       {showOverlay && (display.fullscreenFailed || display.wakeState === "unavailable") && <p className="yomi-reader-capability-note" role="status">{t(display.fullscreenFailed ? "reader_fullscreen_unavailable" : "reader_awake_unavailable")}</p>}
       {readingSequence.isError && <div role="alert" className="fixed bottom-5 left-4 z-[60] max-w-md rounded-lg border border-amber-300/30 bg-ink-950 p-3 text-sm text-slate-200"><p>{t("reader_continuation_failed")}</p><button type="button" className="mt-2 text-yomi-jade underline" onClick={() => void readingSequence.refetch()}>{t("reader_retry_chapter_list")}</button></div>}
       {readingSequence.data?.offline && <p role="status" className="fixed bottom-3 left-3 z-30 rounded bg-ink-950/90 px-3 py-1 text-xs text-slate-300">{t("reader_saved_continuation")}</p>}
+      {syncConflict && <section aria-label="KOReader" className="fixed left-4 top-20 z-[55] max-w-[calc(100%-2rem)] rounded-lg border border-white/20 bg-ink-950 p-3 text-sm text-slate-200">
+        <p>{t("reader_koreader_position", { device: syncConflict.deviceName, page: syncConflict.pageIndex + 1 })}</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" className="yomi-button yomi-button-secondary" onClick={() => reviewSync()}>{t("reader_stay_here")}</button>
+          <button type="button" className="yomi-button yomi-button-primary" onClick={() => reviewSync(syncConflict.pageIndex)}>{t("reader_koreader_resume", { page: syncConflict.pageIndex + 1 })}</button>
+        </div>
+      </section>}
       {progressSaveError && <div role="alert" className="fixed left-4 top-20 z-[60] max-w-md rounded-lg border border-red-400/30 bg-ink-950 p-3 text-sm text-slate-200">
         <p>{language === "en" ? progressSaveError : t("reader_progress_failed")}</p>
         <button type="button" className="mt-2 text-yomi-jade underline" onClick={() => {

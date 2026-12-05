@@ -132,6 +132,14 @@ try {
   startServer(); await readyServer();
   const html = await fetch(origin + "/"); assert.equal(html.status, 200); assert.match(await html.text(), /<title>Yomikura<\/title>/);
   await openReader();
+  if (libraryJourney === "reader-sync") {
+    const { verifyReaderSync } = await import("../../scripts/fixtures/reader-sync-journey.mjs");
+    const readerSync = await verifyReaderSync({ page, appOrigin: origin, backend: origin, rootDir: root, source: build.source });
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, readerSync, result: "PASS" };
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (libraryJourney === "shared-library") {
     const { verifySharedLibrary } = await import("../../scripts/fixtures/shared-library-journey.mjs");
     const sharedLibrary = await verifySharedLibrary({ page, appOrigin: origin, backend: origin, rootDir: root,

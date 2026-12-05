@@ -40,7 +40,7 @@ export default {
   localhostLead: "localhost는 지금 사용하는 기기입니다.",
   localhost: "다른 컴퓨터나 휴대전화에서는 Suwayomi를 실행하는 컴퓨터의 주소를 사용하세요. 그 컴퓨터는 켜져 있어야 하며 접속할 수 있어야 합니다.",
   hosted: "브라우저가 HTTPS 사이트에서 HTTP 라이브러리로의 연결을 차단할 수 있습니다. 데스크톱 앱이나 로컬 사이트를 사용하거나 라이브러리 관리자에게 호환되는 HTTPS 주소를 요청하세요. 브라우저 보호 기능은 켜 두세요.",
-  signIn: "Windows에서 HTTPS 기본 인증을 쓰려면 연결 설정을 여세요. Suwayomi가 이 웹 앱을 제공한다면 Suwayomi 로그인 페이지에 사용자 이름과 비밀번호를 입력하세요.",
+  signIn: "Windows에서 HTTPS로 Simple Login 또는 기본 인증을 쓰려면 연결 설정을 여세요. Suwayomi가 이 웹 앱을 제공한다면 Suwayomi 로그인 페이지에 사용자 이름과 비밀번호를 입력하세요.",
   officialSettings: "공식 연결 설정",
   oneLibrary: "하나의 라이브러리, 다양한 읽기 방법",
   yourBooks: "내 작품과 회차",

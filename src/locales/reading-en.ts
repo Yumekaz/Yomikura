@@ -331,6 +331,8 @@ export default {
   reader_transition_ready: "Ready for the next chapter?",
   reader_transition_detail: "{chapter} is behind you. Continue when you’re ready.",
   reader_stay_here: "Stay here",
+  reader_koreader_position: "KOReader has page {page} saved on {device}.",
+  reader_koreader_resume: "Resume at page {page}",
   reader_continuation_failed: "Chapter continuation could not be confirmed. This chapter remains readable.",
   reader_retry_chapter_list: "Retry chapter list",
   reader_retry_next: "Retry next chapter",

@@ -40,7 +40,7 @@ export default {
   localhostLead: "localhost は今使っている端末を指します。",
   localhost: "別のパソコンやスマートフォンでは、Suwayomi が動いているパソコンのアドレスを使います。そのパソコンは起動したままにし、接続できる状態にしてください。",
   hosted: "ブラウザーの制限により、HTTPS のサイトから HTTP のライブラリに接続できない場合があります。デスクトップ版かローカルのサイトを使うか、ライブラリ管理者に対応する HTTPS アドレスを確認してください。ブラウザーの保護は有効のままにしてください。",
-  signIn: "Windows 版で HTTPS の Basic 認証を使う場合は、接続設定を開きます。Suwayomi がこのウェブ版を配信している場合は、Suwayomi のログイン画面でユーザー名とパスワードを入力します。",
+  signIn: "Windows 版で HTTPS の Simple Login または Basic 認証を使う場合は、接続設定を開きます。Suwayomi がこのウェブ版を配信している場合は、Suwayomi のログイン画面でユーザー名とパスワードを入力します。",
   officialSettings: "公式接続設定",
   oneLibrary: "一つのライブラリ、選べる読み方",
   yourBooks: "作品と話",

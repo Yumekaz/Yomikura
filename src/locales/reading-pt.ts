@@ -451,5 +451,7 @@ export default {
   reader_scroll_down: "Rolar para baixo",
   reader_next_page: "Próxima página",
   reader_previous_page: "Página anterior",
+  reader_koreader_position: "O KOReader salvou a página {page} em {device}.",
+  reader_koreader_resume: "Continuar na página {page}",
   reader_toggle_controls: "Mostrar ou ocultar controles",
 } satisfies Record<ReadingInterfaceKey, string>;

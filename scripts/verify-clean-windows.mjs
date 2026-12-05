@@ -714,6 +714,12 @@ async function verifyInstalledJourney() {
     await closeWindow();
     return;
   }
+  if (libraryJourney === 'reader-sync') {
+    const { verifyReaderSync } = await import('./fixtures/reader-sync-journey.mjs');
+    report.readerSync = await verifyReaderSync({ page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd() });
+    await closeWindow();
+    return;
+  }
   if (libraryJourney === 'shared-library') {
     const { verifyInstalledSharedLibrary } = await import('./fixtures/shared-library-journey.mjs');
     report.companionWebSha256 = process.env.YOMIKURA_COMPANION_WEB_SHA256;

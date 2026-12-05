@@ -451,5 +451,7 @@ export default {
   reader_scroll_down: "아래로 스크롤",
   reader_next_page: "다음 페이지",
   reader_previous_page: "이전 페이지",
+  reader_koreader_position: "KOReader가 {device}에 {page}페이지를 저장했습니다.",
+  reader_koreader_resume: "{page}페이지부터 계속 읽기",
   reader_toggle_controls: "조작 버튼 표시 전환",
 } satisfies Record<ReadingInterfaceKey, string>;

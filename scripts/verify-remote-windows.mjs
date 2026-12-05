@@ -16,12 +16,14 @@ assert.match(process.env.YOMIKURA_TESTED_COMMIT, /^[a-f0-9]{40}$/);
 const exec = promisify(execFile);
 const output = path.resolve('.cache/remote-windows-verification');
 const library = path.join(output, 'library');
-const username = 'fixture-reader', password = randomUUID();
-const title = 'Protected Reading';
+const secondLibrary = path.join(output, 'second-library');
+const username = 'fixture-reader', password = randomUUID(), secondPassword = randomUUID();
+
 const originalPages = ['paper-garden-page', 'moonlit-courier-page', 'paper-garden-page', 'moonlit-courier-page'];
 const upstream = new URL('http://127.0.0.1:4599');
+const secondUpstream = new URL('http://127.0.0.1:4600');
 const report = { commit: process.env.YOMIKURA_TESTED_COMMIT, verificationCommit: process.env.GITHUB_SHA, cases: {} };
-let backend, proxy, alternateProxy, edge, webview, app, page, trustedCa;
+let backend, alternateBackend, proxy, alternateProxy, edge, webview, app, page, trustedCa;
 
 async function installCandidate() {
   const directory = path.join(process.env.RUNNER_TEMP, 'yomikura-clean-installer');
@@ -84,7 +86,7 @@ async function libraryRequest(page, origin) {
 
 function passwords() {
   const label = page.getByLabel('Server password', { exact: true });
-  const disclosure = page.locator('details').filter({ has: page.getByText('Sign in with Basic Auth', { exact: true }) });
+  const disclosure = page.locator('details').filter({ has: page.getByText('Sign in to a protected library', { exact: true }) });
   return { label, disclosure };
 }
 
@@ -129,7 +131,7 @@ async function cachedPageHashes(chapterId) {
   }, chapterId);
 }
 
-async function verifyAuthenticatedReading(browserControl, origin, originalHashes) {
+async function verifyAuthenticatedReading(browserControl, origin, originalHashes, title) {
   await page.getByRole('link', { name: 'Library', exact: true }).click();
   await page.getByRole('link', { name: 'Add books', exact: true }).click();
   await page.getByRole('link', { name: 'Browse Local source', exact: true }).click();
@@ -173,38 +175,44 @@ async function verifyAuthenticatedReading(browserControl, origin, originalHashes
     return data?.chapter?.lastPageRead === 2;
   }, 20000);
   await page.getByRole('link', { name: 'Back to manga details', exact: true }).click();
+  const saved = page.getByRole('button', { name: /^Remove offline download of / });
   await page.getByRole('button', { name: /^Save .* for offline reading$/ }).click();
-  await expect(page.getByRole('button', { name: /^Remove offline download of / })).toBeVisible({ timeout: 60000 });
+  await expect(saved).toBeVisible({ timeout: 60000 });
   assert.deepEqual(await cachedPageHashes(chapterId), { library: origin, hashes: originalHashes });
   return chapterId;
 }
 
 try {
-  await mkdir(path.join(library, 'webUI'), { recursive: true });
-  await writeFile(path.join(library, 'webUI', 'index.html'), '<!doctype html><html lang="en"><head><title>Authentication fixture</title></head><body></body></html>');
-  const chapter = path.join(library, 'local', title, 'Chapter 1');
-  await mkdir(chapter, { recursive: true });
-  await copyFile('public/demo/paper-garden.webp', path.join(chapter, '..', 'cover.webp'));
-  const originalHashes = [];
-  for (const [index, source] of originalPages.entries()) {
-    const file = `public/demo/${source}.webp`;
-    await copyFile(file, path.join(chapter, `00${index + 1}.webp`));
-    originalHashes.push(sha256(await readFile(file)));
+  for (const root of [library, secondLibrary]) {
+    await mkdir(path.join(root, 'webUI'), { recursive: true });
+    await writeFile(path.join(root, 'webUI', 'index.html'), '<!doctype html><html lang="en"><head><title>Authentication fixture</title></head><body></body></html>');
+  }
+  const originalHashes = await Promise.all(originalPages.map(async (source) => sha256(await readFile(`public/demo/${source}.webp`))));
+  for (const mode of ['SIMPLE_LOGIN', 'BASIC_AUTH']) {
+    const chapter = path.join(library, 'local', `Protected Reading ${mode}`, 'Chapter 1');
+    await mkdir(chapter, { recursive: true });
+    await copyFile('public/demo/paper-garden.webp', path.join(chapter, '..', 'cover.webp'));
+    for (const [index, source] of originalPages.entries()) {
+      await copyFile(`public/demo/${source}.webp`, path.join(chapter, `00${index + 1}.webp`));
+    }
   }
   const jar = await downloadSuwayomi(output);
-  async function boot(authMode) {
-    backend = startSuwayomi(jar, {
-      rootDir: library, port: upstream.port, authMode, authUsername: username,
-      authPassword: password, webUIFlavor: 'CUSTOM',
+  function boot({ authMode, rootDir = library, address = upstream, secret = password }) {
+    return startSuwayomi(jar, {
+      rootDir, port: address.port, authMode, authUsername: username,
+      authPassword: secret, webUIFlavor: 'CUSTOM',
     });
+  }
+  async function ready(authMode, address = upstream) {
     await waitForFixture(`Suwayomi in ${authMode} mode`, async () => {
-      const response = await fetch(upstream, { redirect: 'manual', signal: AbortSignal.timeout(1500) });
+      const response = await fetch(address, { redirect: 'manual', signal: AbortSignal.timeout(1500) });
       if (authMode === 'BASIC_AUTH') return response.status === 401;
       if (authMode === 'SIMPLE_LOGIN') return response.status === 303 && response.headers.get('location')?.includes('login');
       return response.ok;
     }, 120000);
   }
-  await boot('NONE');
+  backend = boot({ authMode: 'NONE' });
+  await ready('NONE');
   console.log('The HTTPS control server is ready.');
   const cert = await makeFixtureCertificate(output, 'localhost');
   await updateWindowsFixtureTrust(cert.ca, 'add');
@@ -228,7 +236,8 @@ try {
   edge = await chromium.launch({ channel: 'msedge' });
   for (const mode of ['SIMPLE_LOGIN', 'BASIC_AUTH']) {
     await stopSuwayomi(backend);
-    await boot(mode);
+    backend = boot({ authMode: mode });
+    await ready(mode);
     console.log(`The server is ready with ${mode}.`);
     const web = await edge.newPage(mode === 'BASIC_AUTH' ? { httpCredentials: { username, password, origin } } : {});
     web.setDefaultTimeout(18000);
@@ -242,21 +251,16 @@ try {
       }
       assert.ok(await libraryRequest(web, origin), `A browser must authenticate successfully with ${mode}`);
       await checkConnectionFailure();
-      if (mode === 'SIMPLE_LOGIN') {
-        report.cases.SIMPLE_LOGIN = { browserSignIn: 'PASS', desktopSignIn: 'UNSUPPORTED' };
-        continue;
-      }
-
-      const basic = report.cases.BASIC_AUTH = { browserSignIn: 'PASS' };
+      const verified = report.cases[mode] = { browserSignIn: 'PASS' };
       await signIn(password + '-wrong');
       await expect(passwords().disclosure.getByRole('alert')).toContainText('Suwayomi rejected the username or password.');
       await expect(page.getByText('Connected Successfully', { exact: true })).toHaveCount(0);
-      basic.wrongPassword = 'REJECTED';
+      verified.wrongPassword = 'REJECTED';
       await signIn(password);
       await expect(page.getByText('Connected Successfully', { exact: true })).toBeVisible({ timeout: 15000 });
-      basic.desktopSignIn = 'PASS';
-      const chapterId = await verifyAuthenticatedReading(web, origin, originalHashes);
-      basic.reading = { protectedCover: true, originalPage: true, serverProgress: true, downloadedPages: originalHashes.length };
+      verified.desktopSignIn = 'PASS';
+      const chapterId = await verifyAuthenticatedReading(web, origin, originalHashes, `Protected Reading ${mode}`);
+      verified.reading = { protectedCover: true, originalPage: true, serverProgress: true, downloadedPages: originalHashes.length };
 
       await page.getByRole('link', { name: 'Settings', exact: true }).click();
       await page.getByRole('button', { name: 'Connection', exact: true }).click();
@@ -264,23 +268,39 @@ try {
         const { activeProfileId, profiles } = JSON.parse(localStorage.getItem('yomikura-settings')).state;
         return profiles.find((profile) => profile.id === activeProfileId).name;
       });
-      let alternateRequests = 0, sentAuthorization = false;
-      alternateProxy = await startFixtureProxy(cert, upstream, (incoming) => {
-        if (!incoming.url?.startsWith('/api/')) return;
+      if (mode === 'SIMPLE_LOGIN') {
+        await stopSuwayomi(backend);
+        backend = boot({ authMode: mode });
+        await ready(mode);
+        await checkConnectionFailure();
+        await expect(page.getByText(/sign in again in Connection settings/i)).toBeVisible();
+        await signIn(password);
+        await expect(page.getByText('Connected Successfully', { exact: true })).toBeVisible();
+        assert.deepEqual(await cachedPageHashes(chapterId), { library: origin, hashes: originalHashes });
+        verified.sessionRenewal = 'PASS';
+      }
+      await stopFixtureServer(alternateProxy);
+      await stopSuwayomi(alternateBackend);
+      alternateBackend = boot({ authMode: mode, rootDir: secondLibrary, address: secondUpstream, secret: secondPassword });
+      await ready(mode, secondUpstream);
+      let alternateRequests = 0, sentCredential = false;
+      alternateProxy = await startFixtureProxy(cert, secondUpstream, (incoming) => {
         alternateRequests++;
-        sentAuthorization ||= Boolean(incoming.headers.authorization);
+        sentCredential ||= Boolean(incoming.headers.authorization || incoming.headers.cookie);
       });
       const alternateAddress = `https://localhost:${alternateProxy.address().port}`;
       await page.getByRole('button', { name: 'Add Server Profile', exact: true }).click();
-      await page.getByLabel('Profile Name', { exact: true }).fill('Second protected server');
+      await page.getByLabel('Profile Name', { exact: true }).fill(`Second protected server (${mode})`);
       await page.getByLabel('Server URL', { exact: true }).fill(alternateAddress);
       await page.getByRole('button', { name: 'Save Profile', exact: true }).click();
       await checkConnectionFailure();
-      assert.ok(alternateRequests > 0 && !sentAuthorization, 'The second server must receive a connection attempt without the first server credentials');
+      assert.ok(alternateRequests > 0 && !sentCredential, 'The second server must receive a connection attempt without the first server credentials');
+      await signIn(secondPassword);
+      await expect(page.getByText('Connected Successfully', { exact: true })).toBeVisible();
       const firstProfileButtons = page.getByRole('button', { name: `Delete ${primaryProfile} profile`, exact: true }).locator('..');
       await firstProfileButtons.getByRole('button', { name: 'Switch Server', exact: true }).click();
       await checkConnectionFailure();
-      basic.profileIsolation = 'PASS';
+      verified.profileIsolation = 'PASS';
       await signIn(password);
       await expect(page.getByText('Connected Successfully', { exact: true })).toBeVisible({ timeout: 15000 });
       const storedPassword = await page.evaluate((secret) => Object.values(localStorage).some((entry) => entry.includes(secret)), password);
@@ -292,14 +312,14 @@ try {
       await showSignIn();
       await expect(passwords().label).toHaveValue('');
       assert.deepEqual(await cachedPageHashes(chapterId), { library: origin, hashes: originalHashes });
-      basic.relaunch = { promptsAgain: true, originalSavedPagesRetained: true };
+      verified.relaunch = { promptsAgain: true, originalSavedPagesRetained: true };
     } finally { await web.context().close(); }
   }
   report.result = 'PASS';
 } catch (error) {
   report.result = 'FAIL';
-  report.failure = String(error).replaceAll(password, '[fixture password]');
-  if (page && !page.isClosed()) report.appView = (await page.locator('body').innerText({ timeout: 2500 }).catch(() => '')).replaceAll(password, '[fixture password]').slice(0, 1000);
+  report.failure = String(error).replaceAll(password, '[fixture password]').replaceAll(secondPassword, '[fixture password]');
+  if (page && !page.isClosed()) report.appView = (await page.locator('body').innerText({ timeout: 2500 }).catch(() => '')).replaceAll(password, '[fixture password]').replaceAll(secondPassword, '[fixture password]').slice(0, 1000);
   process.exitCode = 1;
 } finally {
   await writeFile(path.join(output, 'result.json'), JSON.stringify(report, null, 2));
@@ -310,5 +330,6 @@ try {
   await stopFixtureServer(alternateProxy);
   await stopFixtureServer(proxy);
   await stopSuwayomi(backend);
+  await stopSuwayomi(alternateBackend);
   if (trustedCa) await updateWindowsFixtureTrust(trustedCa, 'remove');
 }

@@ -25,14 +25,15 @@ export default function DesktopSignIn({ profileId, address }: { profileId: strin
   }
 
   return <details className="yomi-setup-options mt-4">
-    <summary>Sign in with Basic Auth</summary>
+    <summary>Sign in to a protected library</summary>
     {signedIn ? <div>
-      <p>Signed in until you switch libraries, reload, or close the app.</p>
+      <p>Signed in for this library. A server timeout, profile switch, reload, or app restart may require signing in again.</p>
       <button type="button" className="yomi-button yomi-button-secondary" onClick={() => {
         clearDesktopAuth();
         void useSettingsStore.getState().testConnection();
       }}>Sign out of Suwayomi</button>
     </div> : <form onSubmit={signIn} className="space-y-3">
+      <p>Use the username and password configured in Suwayomi for Simple Login or Basic Auth over HTTPS.</p>
       <label className="block">Server username<input className="yomi-field mt-1 w-full" name="username" autoComplete="username" required maxLength={256} /></label>
       <label className="block">Server password<input className="yomi-field mt-1 w-full" name="password" type="password" autoComplete="current-password" required maxLength={1024} /></label>
       <button type="submit" className="yomi-button yomi-button-secondary" disabled={working}>{working ? "Signing in…" : "Sign in to Suwayomi"}</button>

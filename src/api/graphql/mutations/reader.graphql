@@ -1,6 +1,20 @@
 mutation FetchChapterPages($input: FetchChapterPagesInput!) {
   fetchChapterPages(input: $input) {
     pages
+    chapter {
+      id
+      mangaId
+      sourceOrder
+      pageCount
+      isRead
+      isBookmarked
+      lastPageRead
+      lastReadAt
+    }
+    syncConflict {
+      deviceName
+      remotePage
+    }
   }
 }
 
