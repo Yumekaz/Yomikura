@@ -175,11 +175,11 @@ export async function verifyInstalledWebUpdatesAndExternalOpen(page, origin, bac
   try {
     await cdp.send('PWA.changeAppUserSettings', { manifestId, displayMode: 'standalone' });
     const osState = () => cdp.send('PWA.getOsAppState', { manifestId });
-    const waitPage = async (destination) => {
+    const waitPage = async (destination, ready = async () => true) => {
       let found;
       await expect.poll(async () => {
         for (const target of context.pages().filter(target => target !== page && target.url() === destination)) {
-          if (await target.evaluate(() => matchMedia('(display-mode: standalone)').matches).catch(() => false)) {
+          if (await target.evaluate(() => matchMedia('(display-mode: standalone)').matches).catch(() => false) && await ready(target)) {
             found = target;
             clients.add(target);
             return true;
@@ -208,7 +208,9 @@ export async function verifyInstalledWebUpdatesAndExternalOpen(page, origin, bac
     const launchFile = async (file) => {
       const result = await cdp.send('PWA.launchFilesInApp', { manifestId, files: [file] });
       assert.ok(result.targetIds.length, 'Chromium launched the associated backup into the installed app');
-      return waitPage(origin + '/settings/backup');
+      return waitPage(origin + '/settings/backup', (client) => client
+        .getByRole('region', { name: 'Opened library backup', exact: true })
+        .getByText(path.basename(file), { exact: true }).isVisible().catch(() => false));
     };
     const first = await launchFile(fixture.backup);
     await reviewBackupWithoutRestoring(first, fixture);
