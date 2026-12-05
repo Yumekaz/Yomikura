@@ -40,7 +40,9 @@ export async function loadReaderChapterDetails(backend: ProgressBackend, id: num
     };
     offline = true;
   }
-  return projectChapterProgress(backend, details, { offline, observedVersion });
+  const saved = await projectChapterProgress(backend, details, { offline, observedVersion });
+  const serverPosition = offline ? undefined : { isRead: details.isRead, lastPageRead: details.lastPageRead, lastReadAt: details.lastReadAt };
+  return { ...saved, serverPosition };
 }
 
 export async function loadReaderChapterPages(backend: ProgressBackend, id: number, details: ReaderChapterDetails, signal?: AbortSignal) {
@@ -57,7 +59,7 @@ export async function loadReaderChapterPages(backend: ProgressBackend, id: numbe
       }
       // Suwayomi can pull KOReader progress while resolving the images. Use
       // that observation, while still honoring newer or pending local writes.
-      const fresh = await projectChapterProgress(backend, { ...details, ...server }, { observedVersion });
+      const fresh = await projectChapterProgress(backend, { ...details, ...server }, { observedVersion, beforePageLoad: details.serverPosition });
       const reader = readerChapter(fresh, result.pages);
       const conflict = result.syncConflict;
       if (conflict && Number.isInteger(conflict.remotePage) && conflict.remotePage >= 0

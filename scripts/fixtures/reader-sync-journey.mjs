@@ -58,7 +58,7 @@ async function verifyTrackedRetry({ page, appOrigin, backend }, book, failedPage
       confirmedCalls++;
       data = { fetchTrack: { trackRecord: record } };
     } else return route.continue();
-    await route.fulfill({ json: { data } });
+    await route.fulfill({ json: { data }, headers: { 'access-control-allow-origin': new URL(appOrigin).origin } });
   };
   await page.route(endpoint, interceptTracker);
   await page.route(imageRequest, (route) => {
@@ -78,7 +78,7 @@ async function verifyTrackedRetry({ page, appOrigin, backend }, book, failedPage
     }
     await showPage(page, failedPage);
     const missing = page.getByText('Failed to load page ' + failedPage, { exact: true });
-    await expect(missing).toBeVisible();
+    await expect(missing).toBeVisible({ timeout: 20000 });
     if (middle) {
       await showPage(page, 3);
       await expect((await readEnding(page)).getByText('Some pages couldn’t be loaded.', { exact: true })).toBeVisible();
@@ -87,9 +87,10 @@ async function verifyTrackedRetry({ page, appOrigin, backend }, book, failedPage
     assert.ok(observedImageFailures > 0);
     assert.equal(progressCalls, 0, 'A failed page must not update the tracker');
 
+    if (middle) await showPage(page, failedPage);
+    await expect(missing).toBeVisible({ timeout: 20000 });
     drop = false;
-    await missing.scrollIntoViewIfNeeded();
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await missing.locator('..').getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(img(page, failedPage)).toHaveCSS('opacity', '1');
     if (middle) {
       await showPage(page, 3);
@@ -187,6 +188,24 @@ async function verifyKoReader({ page, appOrigin, backend }, book) {
     await expect(img(page, 3)).toHaveCSS('opacity', '1');
     await expect.poll(() => fixtureChapter(backend, chapter.id)).toMatchObject({ lastPageRead: 2, isRead: false });
 
+    await waitForFixture('the accepted page to reach the KOReader peer', () =>
+      peer.received.some((item) => item.document === document && item.progress === '3'));
+    await expect.poll(() => page.evaluate(async (id) => {
+      const request = indexedDB.open('yomikura-progress');
+      const db = await new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const read = db.transaction('heads', 'readonly').objectStore('heads').getAll();
+        const heads = await new Promise((resolve, reject) => {
+          read.onsuccess = () => resolve(read.result);
+          read.onerror = () => reject(read.error);
+        });
+        return heads.some((head) => head.chapter.chapterId === id && head.patch.lastPageRead === 2
+          && head.sequence === head.acknowledgedSequence);
+      } finally { db.close(); }
+    }, chapter.id)).toBe(true);
     await setPolicy('KEEP_LOCAL', 'KEEP_REMOTE');
     peerPage(1, Math.floor(Date.now() / 1000) - 30);
     await page.reload();

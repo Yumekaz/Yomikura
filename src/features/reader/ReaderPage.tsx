@@ -993,7 +993,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       {showOverlay && (display.fullscreenFailed || display.wakeState === "unavailable") && <p className="yomi-reader-capability-note" role="status">{t(display.fullscreenFailed ? "reader_fullscreen_unavailable" : "reader_awake_unavailable")}</p>}
       {readingSequence.isError && <div role="alert" className="fixed bottom-5 left-4 z-[60] max-w-md rounded-lg border border-amber-300/30 bg-ink-950 p-3 text-sm text-slate-200"><p>{t("reader_continuation_failed")}</p><button type="button" className="mt-2 text-yomi-jade underline" onClick={() => void readingSequence.refetch()}>{t("reader_retry_chapter_list")}</button></div>}
       {readingSequence.data?.offline && <p role="status" className="fixed bottom-3 left-3 z-30 rounded bg-ink-950/90 px-3 py-1 text-xs text-slate-300">{t("reader_saved_continuation")}</p>}
-      {syncConflict && <section aria-label="KOReader" className="fixed left-4 top-20 z-[55] max-w-[calc(100%-2rem)] rounded-lg border border-white/20 bg-ink-950 p-3 text-sm text-slate-200">
+      {syncConflict && <section aria-label="KOReader" className="yomi-reader-sync-notice">
         <p>{t("reader_koreader_position", { device: syncConflict.deviceName, page: syncConflict.pageIndex + 1 })}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" className="yomi-button yomi-button-secondary" onClick={() => reviewSync()}>{t("reader_stay_here")}</button>

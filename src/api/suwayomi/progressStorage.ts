@@ -123,8 +123,10 @@ export function progressHeadVersion(head: ProgressHead | undefined) {
   return head ? `${head.sequence}:${head.acknowledgedSequence}:${head.epoch}:${head.serverRevision ?? 0}` : "none";
 }
 
+type ServerPosition = ProgressIntent["baseline"] & { lastReadAt?: number };
+
 /** Only a fresh response with no pending local edits may replace an observed server baseline. */
-export async function observeChapterProgress(backend: ProgressBackend, chapter: ChapterProgressIdentity, state: ProgressIntent["baseline"], expectedVersion?: string, serverReadAt?: number) {
+export async function observeChapterProgress(backend: ProgressBackend, chapter: ChapterProgressIdentity, state: ServerPosition, expectedVersion?: string, beforePageLoad?: ServerPosition) {
   return transaction(["heads"], "readwrite", async (tx) => {
     if (!backend.isDemo) assertDeviceDataAddress(backend.serverBaseUrl, backend.libraryId);
     const store = tx.objectStore("heads");
@@ -136,13 +138,20 @@ export async function observeChapterProgress(backend: ProgressBackend, chapter: 
     const acknowledgedReadAt = head.lastAcknowledged?.lastReadAt;
     // An immediate server stop can roll back a confirmed write. Compare the
     // server's own timestamps so a newer rewind or reset remains authoritative.
-    if (!identityChanged && head.libraryId && state.lastPageRead !== head.patch.lastPageRead &&
-        serverReadAt !== undefined && acknowledgedReadAt !== undefined && serverReadAt < acknowledgedReadAt) {
+    // FetchChapterPages can intentionally roll back the position to an older
+    // KOReader page. Require the live pre-load response to match our last
+    // acknowledgment before accepting that change on the verified library.
+    const confirmedPull = backend.libraryId === head.libraryId && beforePageLoad?.lastPageRead === head.patch.lastPageRead
+      && beforePageLoad.isRead === head.patch.isRead && state.isRead === beforePageLoad.isRead
+      && beforePageLoad.lastReadAt === acknowledgedReadAt;
+    if (!identityChanged && head.libraryId && !confirmedPull && state.lastPageRead !== head.patch.lastPageRead &&
+        state.lastReadAt !== undefined && acknowledgedReadAt !== undefined && state.lastReadAt < acknowledgedReadAt) {
       return { head, stale: true };
     }
     const changed = identityChanged || head.patch.isRead !== state.isRead || head.patch.lastPageRead !== state.lastPageRead;
     if (!changed) return { head, stale: false };
-    const next: ProgressHead = { ...head, chapter, patch: { ...head.patch, ...state }, baseline: state, lastAcknowledged: state,
+    const baseline = { isRead: state.isRead, lastPageRead: state.lastPageRead };
+    const next: ProgressHead = { ...head, chapter, patch: { ...head.patch, ...baseline }, baseline, lastAcknowledged: state,
       epoch: head.epoch + (identityChanged || head.patch.isRead && !state.isRead ? 1 : 0),
       serverRevision: (head.serverRevision ?? 0) + 1,
       ...(identityChanged ? { hasActivity: false, activityAt: undefined, hideHistory: true, dirtyFields: [] } : {}),

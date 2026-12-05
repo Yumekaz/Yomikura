@@ -234,6 +234,26 @@ describe("progress replay and acknowledgement", () => {
     expect(mocks.update).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts an older position pulled during a verified page load without losing a pending update", async () => {
+    const before = { ...remoteChapter(), lastPageRead: 2, lastReadAt: 103 };
+    mocks.update.mockResolvedValueOnce({ updateChapter: { chapter: before } });
+    await saveProgressIntent(first, reading(2));
+    await synchronizeProgress(first);
+    const received = { ...remoteChapter(), lastReadAt: 101 };
+    const baseline = storage.progressHeadVersion(await getProgressHead(first, 12));
+    expect(await projectChapterProgress(first, received, {
+      observedVersion: baseline, beforePageLoad: { ...before, lastReadAt: 102 },
+    })).toMatchObject({ lastPageRead: 2 });
+    expect(await projectChapterProgress(first, received, {
+      observedVersion: baseline, beforePageLoad: before,
+    })).toMatchObject({ lastPageRead: 0 });
+    expect(await projectChapterProgress(first, received)).toMatchObject({ lastPageRead: 0 });
+    expect(await getProgressOperations(first)).toHaveLength(0);
+
+    await saveProgressIntent(first, reading(1));
+    expect(await projectChapterProgress(first, received, { beforePageLoad: before })).toMatchObject({ lastPageRead: 1 });
+  });
+
   it.each(["104", "103", undefined])("honors a server rewind when its reading timestamp is %s", async (lastReadAt) => {
     mocks.update.mockResolvedValueOnce({ updateChapter: { chapter: { ...remoteChapter(), lastPageRead: 2, lastReadAt: "103" } } });
     await saveProgressIntent(first, reading(2));

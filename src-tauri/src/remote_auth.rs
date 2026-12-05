@@ -1,5 +1,6 @@
 use reqwest::header::{
-    HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE, WWW_AUTHENTICATE,
+    HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE,
+    WWW_AUTHENTICATE,
 };
 use reqwest::{Client, RequestBuilder, Response, StatusCode, Url};
 use std::collections::HashMap;
@@ -186,8 +187,11 @@ fn basic_challenge(response: &Response) -> bool {
 }
 
 fn login_url(base: &Url) -> Result<Url, String> {
-    Url::parse(&format!("{}/login.html", base.as_str().trim_end_matches('/')))
-        .map_err(|_| "Enter a valid HTTPS Suwayomi address.".into())
+    Url::parse(&format!(
+        "{}/login.html",
+        base.as_str().trim_end_matches('/')
+    ))
+    .map_err(|_| "Enter a valid HTTPS Suwayomi address.".into())
 }
 
 fn login_challenge(response: &Response, login: &Url) -> bool {
@@ -228,7 +232,10 @@ fn session_cookie(headers: &reqwest::header::HeaderMap) -> Result<HeaderValue, S
 fn login_form_token(html: &str) -> Option<&str> {
     // Suwayomi's Login template renders a UUID in this hidden input.
     let (_, field) = html.split_once("name=\"csrf-token\"")?;
-    let (token, _) = field.trim_start().strip_prefix("value=\"")?.split_once('"')?;
+    let (token, _) = field
+        .trim_start()
+        .strip_prefix("value=\"")?
+        .split_once('"')?;
     if token.len() != 36 || uuid::Uuid::parse_str(token).is_err() {
         return None;
     }
@@ -257,11 +264,13 @@ async fn basic_sign_in(
     authorization.set_sensitive(true);
     let response = client.execute(request).await.map_err(connection_error)?;
     if !response.status().is_success() {
-        return Err(if basic_challenge(&response) || response.status() == StatusCode::FORBIDDEN {
-            "Suwayomi rejected the username or password.".into()
-        } else {
-            "Suwayomi did not accept the protected library request.".into()
-        });
+        return Err(
+            if basic_challenge(&response) || response.status() == StatusCode::FORBIDDEN {
+                "Suwayomi rejected the username or password.".into()
+            } else {
+                "Suwayomi did not accept the protected library request.".into()
+            },
+        );
     }
     Ok(Credential::Basic(authorization))
 }
@@ -506,8 +515,8 @@ pub(crate) async fn request_suwayomi(
         .await
         .map_err(connection_error)?;
     let status = response.status();
-    let basic_expired = matches!(&session.credential, Credential::Basic(_))
-        && basic_challenge(&response);
+    let basic_expired =
+        matches!(&session.credential, Credential::Basic(_)) && basic_challenge(&response);
     let content_type = response
         .headers()
         .get(CONTENT_TYPE)

@@ -882,6 +882,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .yomi-tap-hints > span { display: grid; place-items: center; background: #0009; border: 1px dashed #fff8; color: #fff; font-size: 13px; text-align: center; }
 .yomi-reader-page-number { position: fixed; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 30; padding: 5px 10px; border-radius: 6px; color: #fff; background: #000b; font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .yomi-reader-capability-note { position: fixed; z-index: 55; top: 66px; right: 16px; border: 1px solid var(--line); background: var(--ink-900); padding: 8px 12px; border-radius: 8px; font-size: 11px; color: var(--text-muted); }
+.yomi-reader-sync-notice { position: fixed; z-index: 55; top: 80px; left: 16px; max-width: min(420px, calc(100% - 32px)); padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--ink-900); color: var(--text); font-size: 14px; }
 .yomi-chapter-transition { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 65; width: min(440px, calc(100vw - 40px)); padding: 28px; border-radius: 16px; border: 1px solid var(--line-strong); background: var(--ink-900); color: var(--text); box-shadow: 0 16px 60px #0008; }
 .yomi-chapter-transition h2 { font-family: var(--font-editorial); color: var(--text-strong); font-size: 25px; }
 .yomi-chapter-transition p { margin: 12px 0 24px; font-size: 13px; line-height: 1.7; color: var(--text-muted); }

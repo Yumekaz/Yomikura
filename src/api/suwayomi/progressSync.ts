@@ -63,9 +63,17 @@ export async function saveProgressIntent(backend: ProgressBackend, intent: Progr
   return result;
 }
 
-export async function projectChapterProgress<T extends RemoteChapter>(backend: ProgressBackend, chapter: T, options: { offline?: boolean; observedVersion?: string } = {}) {
+type ObservedPosition = Pick<RemoteChapter, "isRead" | "lastPageRead" | "lastReadAt">;
+
+export async function projectChapterProgress<T extends RemoteChapter>(backend: ProgressBackend, chapter: T, options: {
+  offline?: boolean; observedVersion?: string; beforePageLoad?: ObservedPosition;
+} = {}) {
+  const baseline = (position: ObservedPosition) => ({
+    isRead: position.isRead, lastPageRead: position.lastPageRead, lastReadAt: serverReadTimestamp(position.lastReadAt),
+  });
   const observation = options.offline || backend.isDemo ? { head: await getProgressHead(backend, chapter.id).catch(() => undefined), stale: false }
-    : await observeChapterProgress(backend, progressChapterIdentity(chapter), { isRead: chapter.isRead, lastPageRead: chapter.lastPageRead }, options.observedVersion, serverReadTimestamp(chapter.lastReadAt)).catch(() => ({ head: undefined, stale: false }));
+    : await observeChapterProgress(backend, progressChapterIdentity(chapter), baseline(chapter), options.observedVersion,
+      options.beforePageLoad && baseline(options.beforePageLoad)).catch(() => ({ head: undefined, stale: false }));
   const head = observation.head;
   const libraryId = backend.isDemo ? undefined : backend.libraryId ?? null;
   const matches = head && (head.libraryId ?? null) === (libraryId ?? null) && chapterIdentityMatches(head.chapter, progressChapterIdentity(chapter));
