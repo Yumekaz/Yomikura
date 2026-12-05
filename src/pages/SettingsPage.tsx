@@ -238,9 +238,9 @@ function SettingsPage() {
       ].filter(Boolean).join(" ");
       checkSelectedLibrary();
       if (!await confirm({
-        title: warnings ? "Restore with missing sources or trackers?" : "Restore this backup?",
-        detail: `Restore ${sections.join(", ")} from “${file.name}” into “${libraryName}”. Yomikura will save and verify a safety backup first.${warnings ? ` ${warnings} Some restored entries may need these sources or trackers.` : ""}`,
-        confirmLabel: warnings ? "Back up and restore anyway" : "Back up and restore",
+        title: t(warnings ? "restore_confirm_missing" : "restore_confirm"),
+        detail: t("restore_confirm_detail", { sections: sections.join(", "), file: file.name, library: libraryName }) + (warnings ? ` ${warnings} ${t("restore_warning_providers")}` : ""),
+        confirmLabel: t(warnings ? "restore_accept_missing" : "restore_accept"),
         danger: true,
       })) return null;
       checkSelectedLibrary();
@@ -747,7 +747,7 @@ function SettingsPage() {
           {activeTab === "advanced" && <AdvancedSettingsPanel />}
 
           {activeTab === "about" && <AboutSettingsPanel />}
-          {restoreDraft && <Suspense fallback={<p role="status">Opening restore options…</p>}>
+          {restoreDraft && <Suspense fallback={<p role="status">{t("opening_restore_options")}</p>}>
             <RestoreBackupDialog fileName={restoreDraft.file.name} onSelect={selectRestoreSections} />
           </Suspense>}
         </div>
@@ -758,3 +758,4 @@ function SettingsPage() {
 }
 
 export default SettingsPage;
+        cancelLabel: t("cancel"),

@@ -10,6 +10,7 @@ use tauri::WindowEvent;
 use tauri::{Manager, State};
 mod data_reset;
 mod desktop_launch;
+mod unread_updates;
 mod desktop_lock;
 mod desktop_preferences;
 mod external_links;
@@ -1314,6 +1315,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             desktop_launch::take_desktop_destination,
+            desktop_launch::read_opened_backup,
+            desktop_launch::discard_opened_backup,
+            unread_updates::set_unread_updates,
             desktop_launch::save_book_shortcut,
             desktop_preferences::get_desktop_preferences,
             desktop_preferences::set_desktop_preferences,
@@ -1395,12 +1399,13 @@ pub fn run() {
             // Set up System Tray Menu
             let show_i = MenuItem::with_id(app, "show", "Show Yomikura", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit Yomikura", true, None::<&str>)?;
+            let updates_i = MenuItem::with_id(app, "open-updates", "Updates", true, None::<&str>)?;
 
             let menu = MenuBuilder::new(app)
                 .item(&show_i)
                 .separator()
                 .text("open-library", "Library")
-                .text("open-updates", "Updates")
+                .item(&updates_i)
                 .text("open-history", "History")
                 .text("open-discover", "Discover")
                 .text("open-extensions", "Extensions")
@@ -1425,7 +1430,7 @@ pub fn run() {
             });
 
             if let Some(icon) = app.default_window_icon() {
-                let _tray = TrayIconBuilder::new()
+                let _tray = TrayIconBuilder::with_id("reading-room")
                     .icon(icon.clone())
                     .menu(&menu)
                     .show_menu_on_left_click(false)
@@ -1444,6 +1449,7 @@ pub fn run() {
                         }
                     })
                     .build(app)?;
+                app.manage(unread_updates::UnreadUpdatesMenu(updates_i));
                 app.state::<desktop_preferences::DesktopState>()
                     .tray_available
                     .store(true, std::sync::atomic::Ordering::Release);

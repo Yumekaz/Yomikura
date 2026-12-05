@@ -109,12 +109,12 @@ async function stopServer(requireGraceful = false) {
 const viewportOptions = { viewport: { width: 1440, height: 980 }, reducedMotion: "reduce" };
 async function openPersistentReader() {
   profile ??= await mkdtemp(path.join(process.env.RUNNER_TEMP, "yomikura-offline-browser-"));
-  browser = await browserType.launchPersistentContext(profile, { ...viewportOptions, headless: !localPowerJourney && libraryJourney !== "reader-launch" });
+  browser = await browserType.launchPersistentContext(profile, { ...viewportOptions, headless: !localPowerJourney && !["reader-launch", "locale-open-updates"].includes(libraryJourney) });
   page = browser.pages()[0] ?? await browser.newPage();
   return page;
 }
 async function openReader(libraryExists = false) {
-  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney || ["language-accessibility", "window-language", "reader-launch"].includes(libraryJourney)) await openPersistentReader();
+  if (reliabilityJourney || searchReaderJourney || pageToolsJourney || localPowerJourney || ["language-accessibility", "window-language", "reader-launch", "locale-open-updates"].includes(libraryJourney)) await openPersistentReader();
   else {
     browser = await chromium.launch();
     const context = await browser.newContext(viewportOptions);
@@ -137,6 +137,17 @@ try {
     const sharedLibrary = await verifySharedLibrary({ page, appOrigin: origin, backend: origin, rootDir: root,
       source: build.source, stockJar: jar, evidenceDir: path.dirname(root), java, desktop: false });
     const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, sharedLibrary, result: "PASS" };
+    await writePassReport(root, report);
+    console.log(JSON.stringify(report));
+    return;
+  }
+  if (libraryJourney === "locale-open-updates") {
+    const { prepareExternalOpenFixture, verifyInstalledWebUpdatesAndExternalOpen } = await import("../../scripts/fixtures/updates-external-open-journey.mjs");
+    const { verifyFullSetupLocales } = await import("../../scripts/fixtures/full-setup-locales-journey.mjs");
+    const fixture = await prepareExternalOpenFixture({ backend: origin, rootDir: root, source: build.source, evidenceDir: path.join(root, "external-open") });
+    const localeCoverage = await verifyFullSetupLocales(page, origin, fixture);
+    const externalOpenAndUpdates = await verifyInstalledWebUpdatesAndExternalOpen(page, origin, origin, fixture);
+    const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, localeCoverage, externalOpenAndUpdates, result: "PASS" };
     await writePassReport(root, report);
     console.log(JSON.stringify(report));
     return;

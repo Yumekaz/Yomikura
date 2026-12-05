@@ -5,7 +5,7 @@ const at = (hours: number, minutes = 0) => new Date(2026, 10, 25, hours, minutes
 
 it("keeps notices opt-in and normalizes invalid local clock values", () => {
   expect(normalizeChapterNotices({ quietFrom: "25:10", quietUntil: "7:00" })).toEqual({
-    enabled: false, quietFrom: "", quietUntil: "", respectDataSaver: true,
+    enabled: false, showBadge: false, quietFrom: "", quietUntil: "", respectDataSaver: true,
   });
 });
 

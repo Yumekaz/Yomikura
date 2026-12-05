@@ -9,7 +9,9 @@ import { getRepositorySnapshot, readRepositorySnapshots, saveRepositorySnapshot,
 import { trackerExternalUrl } from "../../api/suwayomi/trackingActions";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
+import { useTranslation } from "../../hooks/useTranslation";
 import { verifyLibraryIdentity } from "../../api/suwayomi/libraryIdentity";
+import { discardExternalOpen, useExternalOpen } from "../../app/externalOpen";
 
 const LEGACY_KEIYOUSHI_URLS = new Set([
   "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json",
@@ -21,6 +23,7 @@ type Message = { kind: "success" | "error"; text: string };
 
 export default function ReposPage() {
   const { confirm } = useFeedback();
+  const { t } = useTranslation();
   const { connectionStatus } = useSettingsStore();
   const backend = useProgressBackend();
   const connected = !!backend && (backend.isDemo || connectionStatus === "connected" && !!backend.libraryId);
@@ -28,6 +31,7 @@ export default function ReposPage() {
   const [repoUrl, setRepoUrl] = useState("");
   const [restoring, setRestoring] = useState(false);
   const [statusMessage, setStatusMessage] = useState<Message | null>(null);
+  const invitation = useExternalOpen((request) => request?.kind === "store" ? request : null);
   const sdk = useMemo(() => backend && createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
   const storesKey = ["extension-stores", backend?.key, backend?.libraryId] as const;
   const readStores = async () => {
@@ -98,7 +102,8 @@ export default function ReposPage() {
     const validation = validateExtensionRepositoryUrl(value);
     if (!validation.valid) return setStatusMessage({ kind: "error", text: validation.message });
     if (repositories.includes(validation.url)) return;
-    if (!(await confirm({ title: `Trust ${validation.host}?`, detail: "Extension Stores distribute executable source code and a signing identity. Add one only when you recognize its maintainer.", confirmLabel: "Trust and add" }))) return;
+    if (!(await confirm({ title: t("trust_store_title", { host: validation.host }), detail: t("trust_store_hint"), confirmLabel: t("trust_and_add"), cancelLabel: t("cancel") }))) return;
+    if (!backend || !isSelectedLibrary(backend)) return setStatusMessage({ kind: "error", text: "The selected library changed. Review the invitation again." });
     changeStore.mutate({ indexUrl: validation.url, mode: "add" });
   };
   const addKeiyoushi = async () => {
@@ -127,8 +132,24 @@ export default function ReposPage() {
   };
 
   return <div className="min-h-screen bg-transparent pb-24">
-    <div className="lg:sticky lg:top-0 z-20 border-b border-white/5 bg-ink-950/95 px-4 py-4 backdrop-blur-xl sm:px-6"><div className="mx-auto flex max-w-3xl items-center gap-3"><Link to="/extensions" className="yomi-utility-button" aria-label="Back to extensions"><ArrowLeft /></Link><div><span className="yomi-eyebrow">Extensions</span><h1 className="yomi-workspace-title mt-1">Stores</h1></div></div></div>
+    <div className="lg:sticky lg:top-0 z-20 border-b border-white/5 bg-ink-950/95 px-4 py-4 backdrop-blur-xl sm:px-6"><div className="mx-auto flex max-w-3xl items-center gap-3"><Link to="/extensions" className="yomi-utility-button" aria-label={t("back_to_extensions")}><ArrowLeft /></Link><div><span className="yomi-eyebrow">{t("extensions")}</span><h1 className="yomi-workspace-title mt-1">{t("extension_stores")}</h1></div></div></div>
     <div className="mx-auto max-w-3xl space-y-8 p-6 sm:p-10">
+      {invitation && <section className="yomi-content-surface space-y-2 p-4" aria-labelledby="store-invitation-title">
+        <h2 id="store-invitation-title" className="font-semibold">{t("store_invitation")}</h2>
+        {invitation.url ? <>
+          <p className="break-all">{invitation.url}</p>
+          <p className="text-sm text-slate-400">{connected
+            ? t("store_invitation_hint")
+            : t("store_invitation_connect")}</p>
+        </> : <p role="alert">{t("store_invitation_invalid")}</p>}
+        <div className="flex flex-wrap gap-2">
+          {invitation.url && <button type="button" className="yomi-button yomi-button-primary" disabled={busy} onClick={() => {
+            discardExternalOpen(invitation);
+            void addValidatedStore(invitation.url!);
+          }}>{t("review_store_invitation")}</button>}
+          <button type="button" className="yomi-button yomi-button-secondary" onClick={() => discardExternalOpen(invitation)}>{t("cancel")}</button>
+        </div>
+      </section>}
       <div className="yomi-commandbar flex-col items-start gap-2"><span className="yomi-eyebrow">First-time setup</span><h2 className="text-xl font-semibold text-slate-100">Choose who distributes your sources</h2><p className="max-w-2xl text-sm leading-6 text-slate-400">Extension Stores include publisher identity and signing information. Yomikura never bundles third-party manga sources.</p></div>
       {statusMessage && <div role={statusMessage.kind === "error" ? "alert" : "status"} className={`yomi-alert ${statusMessage.kind === "error" ? "border-red-500/25 bg-red-500/10 text-red-100" : "border-yomi-jade/25 bg-yomi-jade/10 text-yomi-jade"}`}>{statusMessage.kind === "error" ? <AlertCircle /> : <CheckCircle2 />}<span>{statusMessage.text}</span></div>}
       {storesQuery.isSuccess && recoverable.length > 0 && <div className="yomi-alert border-amber-400/25 bg-amber-400/10"><AlertCircle className="text-amber-300" /><div className="min-w-0 flex-1"><strong className="block text-amber-100">Saved Extension Stores</strong><p className="mt-1 text-slate-300">Review the saved addresses for this library before restoring them.</p></div><button className="yomi-button yomi-button-secondary" disabled={busy} onClick={() => void restoreSnapshot()}>Review saved stores</button></div>}

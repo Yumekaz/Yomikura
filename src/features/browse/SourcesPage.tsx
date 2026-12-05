@@ -7,6 +7,7 @@ import { useSettingsStore, type SavedSearch } from "../../stores/useSettingsStor
 import { createGraphqlClient } from "../../api/graphql/client";
 import { fetchAllSources } from "../../api/library/fetchAllSources";
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
+import { useTranslation } from "../../hooks/useTranslation";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { buildSourceBrowsePath } from "./sourceBrowseRoute";
@@ -20,6 +21,7 @@ export default function SourcesPage() {
 }
 
 function Sources({ backend }: { backend: ProgressBackend }) {
+  const { t } = useTranslation();
   const { savedSearches, deleteSavedSearch, assignSavedSearch, experience, toggleSourcePin, showNsfw } = useSettingsStore();
   const { notify } = useFeedback();
   const [assigning, setAssigning] = useState(false);
@@ -73,20 +75,20 @@ function Sources({ backend }: { backend: ProgressBackend }) {
       <button type="button" className={`yomi-utility-button ${pinned ? "is-pinned" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${source.name}`} onClick={() => toggleSourcePin(backend.key, id)}>{pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}</button>
     </div>;
   })}</div>;
-  if (sourcesQuery.isPending) return <div className="yomi-workspace flex min-h-[50vh] items-center justify-center" role="status" aria-label="Loading sources"><Loader2 className="h-8 w-8 animate-spin text-yomi-jade" /></div>;
-  if (sourcesQuery.isError) return <div className="yomi-workspace"><div className="yomi-route-empty"><Globe aria-hidden="true" /><h2>Sources could not load</h2><p>Check your library connection and try again.</p><button className="yomi-button yomi-button-primary" onClick={() => void sourcesQuery.refetch()}>Try again</button><Link className="yomi-button yomi-button-secondary" to="/settings/connection">Connection settings</Link></div></div>;
+  if (sourcesQuery.isPending) return <div className="yomi-workspace flex min-h-[50vh] items-center justify-center" role="status" aria-label={t("loading_sources")}><Loader2 className="h-8 w-8 animate-spin text-yomi-jade" /></div>;
+  if (sourcesQuery.isError) return <div className="yomi-workspace"><div className="yomi-route-empty"><Globe aria-hidden="true" /><h2>{t("sources_unavailable")}</h2><p>{t("discover_search_hint")}</p><button className="yomi-button yomi-button-primary" onClick={() => void sourcesQuery.refetch()}>{t("retry")}</button><Link className="yomi-button yomi-button-secondary" to="/settings/connection">{t("connection_settings")}</Link></div></div>;
   return <div className="yomi-workspace space-y-9">
-    <header className="yomi-workspace-head"><div><h1>Discover</h1><p>Find your next story in the places you love.</p></div><div className="flex flex-wrap items-center justify-end gap-2">
+    <header className="yomi-workspace-head"><div><h1>{t("discover")}</h1><p>{t("discover_hint")}</p></div><div className="flex flex-wrap items-center justify-end gap-2">
       <Link to="/browse/search" className="yomi-button yomi-button-primary"><Search aria-hidden="true" />Search all</Link>
       <Link to="/browse/extensions" className="yomi-button yomi-button-secondary"><Puzzle aria-hidden="true" />Add sources</Link>
-      <Link to="/browse/extension-repos" className="yomi-icon-button" aria-label="Manage extension repositories"><RadioTower aria-hidden="true" /></Link>
-      <Link to="/settings/browse" className="yomi-icon-button" aria-label="Browsing preferences"><Settings aria-hidden="true" /></Link>
+      <Link to="/browse/extension-repos" className="yomi-icon-button" aria-label={t("manage_stores")}><RadioTower aria-hidden="true" /></Link>
+      <Link to="/settings/browse" className="yomi-icon-button" aria-label={t("browsing_preferences")}><Settings aria-hidden="true" /></Link>
     </div></header>
-    {sources.length > 0 && sources.every((source) => source.lang === "localsourcelang") && <div className="yomi-discover-guide"><BookOpen aria-hidden="true" /><div><h2>Bring your bookshelf along</h2><p>Open your own comic archives, or add a reading source to discover more books.</p></div><Link className="yomi-button yomi-button-secondary" to="/settings/advanced">Import options</Link></div>}
-    {groups.lastUsed.length > 0 && <section aria-label="Last used source"><h2 className="yomi-section-label mb-4">Last used</h2>{sourceRows(groups.lastUsed)}</section>}
-    {groups.pinned.length > 0 && <section aria-label="Pinned sources"><h2 className="yomi-section-label mb-4">Pinned sources</h2>{sourceRows(groups.pinned)}</section>}
-    {currentSearches.length > 0 && <section aria-label="Pinned searches">
-      <h2 className="yomi-section-label mb-4">Pinned searches</h2>{savedRows(currentSearches)}
+    {sources.length > 0 && sources.every((source) => source.lang === "localsourcelang") && <div className="yomi-discover-guide"><BookOpen aria-hidden="true" /><div><h2>{t("discover_local_title")}</h2><p>{t("discover_local_hint")}</p></div><Link className="yomi-button yomi-button-secondary" to="/settings/advanced">{t("import_options")}</Link></div>}
+    {groups.lastUsed.length > 0 && <section aria-label="Last used source"><h2 className="yomi-section-label mb-4">{t("recent_source")}</h2>{sourceRows(groups.lastUsed)}</section>}
+    {groups.pinned.length > 0 && <section aria-label={t("pinned_sources")}><h2 className="yomi-section-label mb-4">{t("pinned_sources")}</h2>{sourceRows(groups.pinned)}</section>}
+    {currentSearches.length > 0 && <section aria-label={t("pinned_searches")}>
+      <h2 className="yomi-section-label mb-4">{t("pinned_searches")}</h2>{savedRows(currentSearches)}
     </section>}
     {olderSearches.length > 0 && <details className="yomi-surface p-4">
       <summary className="cursor-pointer font-semibold">Review older pinned searches</summary>
@@ -94,6 +96,6 @@ function Sources({ backend }: { backend: ProgressBackend }) {
       {savedRows(olderSearches, true)}
     </details>}
     {groups.languages.map(({ language, items }) => <section key={language} aria-label={`${language} sources`}><h2 className="yomi-section-label mb-4">{language === "localsourcelang" ? "Local" : language === "all" ? "Multiple languages" : language.toUpperCase()}</h2>{sourceRows(items)}</section>)}
-    {sources.length === 0 && <div className="yomi-route-empty"><Compass aria-hidden="true" /><h2>No sources to show</h2><p>{experience.applyContentFilterToInstalled ? "Review your browsing preferences or add another reading source." : "Add a source to discover your first story."}</p><Link className="yomi-button yomi-button-primary" to="/browse/extensions">Open extensions</Link></div>}
+    {sources.length === 0 && <div className="yomi-route-empty"><Compass aria-hidden="true" /><h2>{t("no_sources")}</h2><p>{t(experience.applyContentFilterToInstalled ? "discover_preferences_hint" : "add_reading_source")}</p><Link className="yomi-button yomi-button-primary" to="/browse/extensions">{t("open_extensions")}</Link></div>}
   </div>;
 }

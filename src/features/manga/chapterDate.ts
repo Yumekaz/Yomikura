@@ -22,5 +22,5 @@ export function formatChapterDate(value: string | number): string {
   if (format === "iso") return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   return format === "long"
     ? date.toLocaleDateString(supportedLanguage(language), { year: "numeric", month: "long", day: "numeric" })
-    : date.toLocaleDateString();
+    : date.toLocaleDateString(supportedLanguage(language));
 }

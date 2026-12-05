@@ -1,17 +1,20 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { RestoreFlags, RestoreSelection } from "../../api/suwayomi/backupUpload";
+import { useTranslation } from "../../hooks/useTranslation";
+import type { TranslationKey } from "../../locales/translations";
 
-const sections: { key: keyof RestoreFlags; label: string; detail: string; requiresBooks?: true }[] = [
-  { key: "includeManga", label: "Books", detail: "Library entries and their book details." },
-  { key: "includeCategories", label: "Collections", detail: "Collection names and settings. Select Books to restore their assignments." },
-  { key: "includeChapters", label: "Chapters and progress", detail: "Chapter records, bookmarks and reading positions.", requiresBooks: true },
-  { key: "includeHistory", label: "Reading history", detail: "Last-read dates for matching chapters.", requiresBooks: true },
-  { key: "includeTracking", label: "Tracking links", detail: "Links between books and tracking services.", requiresBooks: true },
-  { key: "includeClientData", label: "Client metadata", detail: "Reading clients’ extra data stored on the server." },
-  { key: "includeServerSettings", label: "Server settings", detail: "Suwayomi preferences, including schedules and extension stores. Use settings from a backup you trust." },
+const sections: { key: keyof RestoreFlags; label: TranslationKey; detail: TranslationKey; requiresBooks?: true }[] = [
+  { key: "includeManga", label: "restore_books", detail: "restore_books_detail" },
+  { key: "includeCategories", label: "restore_categories", detail: "restore_collections_detail" },
+  { key: "includeChapters", label: "restore_chapters", detail: "book_chapters_detail", requiresBooks: true },
+  { key: "includeHistory", label: "restore_history_label", detail: "restore_history_detail", requiresBooks: true },
+  { key: "includeTracking", label: "restore_tracker_links", detail: "restore_trackers_detail", requiresBooks: true },
+  { key: "includeClientData", label: "restore_client_data", detail: "restore_client_detail" },
+  { key: "includeServerSettings", label: "restore_server_settings", detail: "restore_server_detail" },
 ];
 
 export default function RestoreBackupDialog({ fileName, onSelect }: { fileName: string; onSelect: (selection: RestoreSelection | null) => void }) {
+  const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const description = useId();
@@ -25,7 +28,7 @@ export default function RestoreBackupDialog({ fileName, onSelect }: { fileName: 
     includeHistory: choices.includeManga && choices.includeHistory,
     includeTracking: choices.includeManga && choices.includeTracking,
   };
-  const selected = sections.filter((section) => flags[section.key]).map((section) => section.label);
+  const selected = sections.filter((section) => flags[section.key]).map((section) => t(section.label));
 
   useEffect(() => {
     const element = dialog.current;
@@ -41,20 +44,20 @@ export default function RestoreBackupDialog({ fileName, onSelect }: { fileName: 
       if (selected.length) onSelect({ flags, sections: selected });
     }}>
       <div className="yomi-dialog-copy">
-        <h2 id={title}>Choose what to restore</h2>
-        <p id={description} className="break-all">Select the sections to restore from {fileName}.</p>
+        <h2 id={title}>{t("choose_restore_sections")}</h2>
+        <p id={description} className="break-all">{t("restore_select_from", { file: fileName })}</p>
       </div>
-      <fieldset className="grid gap-2" aria-label="Backup sections">
+      <fieldset className="grid gap-2" aria-label={t("backup_sections")}>
         {sections.map((section) => <label key={section.key} className="yomi-preference-toggle">
-          <span><strong>{section.label}</strong><small>{section.detail}{section.requiresBooks ? " Requires Books." : ""}</small></span>
-          <input type="checkbox" aria-label={section.label} checked={flags[section.key]}
+          <span><strong>{t(section.label)}</strong><small>{t(section.detail)}{section.requiresBooks && ` ${t("restore_requires_books")}`}</small></span>
+          <input type="checkbox" aria-label={t(section.label)} checked={flags[section.key]}
             disabled={section.requiresBooks && !flags.includeManga}
             onChange={(event) => setChoices({ ...choices, [section.key]: event.target.checked })} />
         </label>)}
       </fieldset>
       <div className="yomi-dialog-actions">
-        <button type="button" autoFocus className="yomi-button yomi-button-secondary" onClick={() => onSelect(null)}>Cancel</button>
-        <button type="submit" className="yomi-button yomi-button-primary" disabled={!selected.length}>Review restore</button>
+        <button type="button" autoFocus className="yomi-button yomi-button-secondary" onClick={() => onSelect(null)}>{t("cancel")}</button>
+        <button type="submit" className="yomi-button yomi-button-primary" disabled={!selected.length}>{t("review_restore")}</button>
       </div>
     </form>
   </dialog>;

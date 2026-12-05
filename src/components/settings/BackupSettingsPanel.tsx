@@ -6,6 +6,10 @@ import { SavedBackupsPanel } from "./SavedBackupsPanel";
 import { NotePortabilityPanel } from "./NotePortabilityPanel";
 import { Link } from "react-router-dom";
 import type { ManualBackupScope } from "../../api/suwayomi/backupStorage";
+import { discardExternalOpen, useExternalOpen } from "../../app/externalOpen";
+import { useTranslation } from "../../hooks/useTranslation";
+import { useProgressBackend } from "../../hooks/useProgressSynchronization";
+import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
 
 const DeviceRecoveryPanel = lazy(async () => ({ default: (await import("./DeviceRecoveryPanel")).DeviceRecoveryPanel }));
 
@@ -34,19 +38,50 @@ export function BackupSettingsPanel({
   restoreSavedBackup,
 }: BackupSettingsPanelProps) {
   const { mockMode, connectionStatus, backupIntervalHours, setBackupIntervalHours, lastScheduledBackupAt, scheduledBackupStatus, scheduledBackupError } = useSettingsStore();
+  const { t } = useTranslation();
   const [includeHost, setIncludeHost] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState("");
+  const request = useExternalOpen();
+  const backend = useProgressBackend();
   const backupUnavailable = creatingBackup || restoringBackup || mockMode || connectionStatus !== "connected";
+  const reviewOpenedBackup = async () => {
+    if (!request || request.kind !== "backup" || !backend?.libraryId || backupUnavailable || opening) return;
+    setOpening(true);
+    setOpenError("");
+    try {
+      const file = await request.read();
+      if (useExternalOpen.getState() === request && isSelectedLibrary(backend)) await restoreSavedBackup(file);
+    } catch {
+      if (useExternalOpen.getState() === request) setOpenError(t("opened_backup_error"));
+    } finally {
+      discardExternalOpen(request);
+      setOpening(false);
+    }
+  };
   return (
     <div className="rounded-md border border-white/10 bg-ink-900 p-6 shadow-panel space-y-6">
       <div>
         <h2 className="text-lg font-semibold text-white flex items-center gap-2">
           <Layout className="h-5 w-5 text-yomi-jade" />
-          Backup & Restore
+          {t("backup_restore")}
         </h2>
         <p className="mt-2 text-sm text-slate-400">
-          Create or restore a Suwayomi-compatible .tachibk backup.
+          {t("backup_restore_hint")}
         </p>
       </div>
+
+      {request?.kind === "backup" && <section className="yomi-content-surface space-y-2 p-4" aria-labelledby="opened-backup-title">
+        <h3 id="opened-backup-title" className="font-semibold">{t("opened_backup")}</h3>
+        <p className="break-all">{request.name}</p>
+        <p className="text-sm text-slate-400">{backupUnavailable || !backend?.libraryId
+          ? t("opened_backup_connect") : t("opened_backup_hint")}</p>
+        <div className="flex flex-wrap gap-2">
+          <button className="yomi-button yomi-button-primary" type="button" disabled={backupUnavailable || !backend?.libraryId || opening} onClick={() => void reviewOpenedBackup()}>{t("review_opened_backup")}</button>
+          <button className="yomi-button yomi-button-secondary" type="button" onClick={() => discardExternalOpen(request)}>{t("cancel")}</button>
+        </div>
+      </section>}
+      {openError && <p role="alert" className="text-sm text-red-400">{openError}</p>}
 
       <p className="text-sm text-slate-400">For automatic chapter checks, open <Link className="yomi-text-link" to="/settings/library">Library update preferences</Link>.</p>
 
@@ -115,12 +150,12 @@ export function BackupSettingsPanel({
           className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-yomi-jade px-4 py-3 font-semibold text-ink-950 hover:bg-yomi-jade/90 disabled:opacity-50 transition"
         >
           {creatingBackup ? <Loader2 className="h-5 w-5 animate-spin" /> : <Download className="h-5 w-5" />}
-          Create & Download Backup
+          {t("create_backup")}
         </button>
 
         <label className="flex-1 flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/5 px-4 py-3 font-semibold text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer transition disabled:opacity-50">
           {restoringBackup ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
-          Upload & Restore Backup
+          {t("upload_restore_backup")}
           <input
             type="file"
             accept=".tachibk"
@@ -135,7 +170,7 @@ export function BackupSettingsPanel({
 
       <button type="button" onClick={exportLibraryCsv} className="yomi-button yomi-button-secondary w-full sm:w-auto">Export library list as CSV</button>
       <SavedBackupsPanel busy={creatingBackup || restoringBackup} onRestore={restoreSavedBackup} />
-      <Suspense fallback={<p role="status" className="text-sm text-slate-400">Loading device recovery…</p>}><DeviceRecoveryPanel /></Suspense>
+      <Suspense fallback={<p role="status" className="text-sm text-slate-400">{t("loading_device_recovery")}</p>}><DeviceRecoveryPanel /></Suspense>
       <NotePortabilityPanel />
     </div>
   );

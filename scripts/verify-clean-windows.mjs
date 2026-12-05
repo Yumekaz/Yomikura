@@ -523,6 +523,18 @@ async function verifyInstalledJourney() {
     ? 'The installed managed setup verified and started the preseeded patch build using its pinned private Java.'
     : 'The user-facing wizard downloaded and started the pinned Java and Suwayomi on a clean profile without Java in the app environment.');
 
+  if (libraryJourney === 'locale-open-updates') {
+    const { prepareExternalOpenFixture, verifyNativeUpdatesAndExternalOpen } = await import('./fixtures/updates-external-open-journey.mjs');
+    const { verifyFullSetupLocales } = await import('./fixtures/full-setup-locales-journey.mjs');
+    const fixture = await prepareExternalOpenFixture({ backend: origin, rootDir: serverData, source: process.cwd(), evidenceDir: path.join(root, 'external-open') });
+    report.localeCoverage = await verifyFullSetupLocales(page, desktopOrigin, fixture);
+    console.log('Locale coverage ' + JSON.stringify(report.localeCoverage));
+    report.externalOpenAndUpdates = await verifyNativeUpdatesAndExternalOpen({ page, origin: desktopOrigin, backend: origin, fixture, executable, ps,
+      launch: async (args) => { await launch({}, args); return page; }, close: closeWindow,
+      keepRunning: (enabled) => setCloseToTray(desktopOrigin, enabled), tray: options => runTrayFixture(null, options) });
+    return;
+  }
+
   if (libraryJourney === 'reader-launch') {
     const { prepareNavigatorBook, verifyReaderNavigation } = await import('./fixtures/reader-navigation-journey.mjs');
     const { verifyInstalledLaunchShortcuts } = await import('./fixtures/launch-shortcuts.mjs');

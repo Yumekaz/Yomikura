@@ -230,7 +230,7 @@ export default function MangaDetailPage() {
   if (!manga || (isError && !isOfflineMode)) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-ink-950 text-slate-300">
-        <p className="text-lg">Failed to load manga details.</p>
+        <p className="text-lg">{t("book_unavailable")}</p>
         <BookBackLink className="mt-4 text-yomi-jade hover:underline">Go back</BookBackLink>
       </div>
     );
@@ -250,11 +250,11 @@ export default function MangaDetailPage() {
         <BookBackLink className="yomi-icon-button"><ArrowLeft aria-hidden="true" /></BookBackLink>
         <span className={stickyResume ? "" : "is-quiet"}>{manga.title}</span>
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {stickyResume && (firstUnreadChapter || continuation.first) && <Link to={`/reader/${(firstUnreadChapter || continuation.first)!.id}`} aria-label={`Resume ${manga.title}`} className="yomi-button yomi-button-primary"><Play />{firstUnreadChapter ? "Resume" : "Read again"}</Link>}
-          <button type="button" className="yomi-icon-button" aria-label="Refresh book and chapters" title={isOfflineMode ? "Reconnect to refresh this book and its chapters" : "Refresh book and chapters"} disabled={refreshing || isOfflineMode} onClick={() => void refreshBook()}><RefreshCw className={refreshing ? "animate-spin" : ""} /></button>
+          {stickyResume && (firstUnreadChapter || continuation.first) && <Link to={`/reader/${(firstUnreadChapter || continuation.first)!.id}`} aria-label={`Resume ${manga.title}`} className="yomi-button yomi-button-primary"><Play />{t(firstUnreadChapter ? "resume_reading" : "read_again")}</Link>}
+          <button type="button" className="yomi-icon-button" aria-label={t("refresh_book")} title={isOfflineMode ? "Reconnect to refresh this book and its chapters" : t("refresh_book")} disabled={refreshing || isOfflineMode} onClick={() => void refreshBook()}><RefreshCw className={refreshing ? "animate-spin" : ""} /></button>
           {sourceUrl && <>
-            <a className="yomi-icon-button" aria-label="Open book on source website" title="Open book on source website" href={sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /></a>
-            <button type="button" className="yomi-icon-button" aria-label="Copy book link" title="Copy book link" onClick={async () => { try { await navigator.clipboard.writeText(sourceUrl); notify("Book link copied.", "success"); } catch { notify("The link couldn’t be copied. Open the source website to share its address.", "error"); } }}><Copy /></button>
+            <a className="yomi-icon-button" aria-label={t("open_book_source")} title={t("open_book_source")} href={sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /></a>
+            <button type="button" className="yomi-icon-button" aria-label={t("copy_book_link")} title={t("copy_book_link")} onClick={async () => { try { await navigator.clipboard.writeText(sourceUrl); notify(t("book_link_copied"), "success"); } catch { notify("The link couldn’t be copied. Open the source website to share its address.", "error"); } }}><Copy /></button>
           </>}
         </div>
       </div>
@@ -307,7 +307,7 @@ export default function MangaDetailPage() {
                     className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 px-6 py-3 font-semibold text-slate-400 sm:flex-none"
                   >
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Loading chapters
+                    {t("loading_chapters")}
                   </button>
                 ) : firstUnreadChapter ? (
                   <Link
@@ -315,16 +315,16 @@ export default function MangaDetailPage() {
                     className="yomi-button yomi-button-primary flex-1 sm:flex-none"
                   >
                     <Play className="h-4 w-4 fill-current" />
-                    Resume
+                    {t("resume_reading")}
                   </Link>
                 ) : continuation.first ? (
-                  <Link to={`/reader/${continuation.first.id}`} className="yomi-button yomi-button-secondary flex-1 sm:flex-none"><Play className="h-4 w-4" />Read again</Link>
+                  <Link to={`/reader/${continuation.first.id}`} className="yomi-button yomi-button-secondary flex-1 sm:flex-none"><Play className="h-4 w-4" />{t("read_again")}</Link>
                 ) : (
                   <button
                     disabled
                     className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 px-6 py-3 font-semibold text-slate-400 sm:flex-none"
                   >
-                    No Chapters
+                    {t("no_chapters")}
                   </button>
                 )}
                 <button 
@@ -337,14 +337,14 @@ export default function MangaDetailPage() {
                       : "yomi-button-secondary text-yomi-jade"
                   }`}
                 >
-                  {manga.inLibrary ? "In Library" : "Add to Library"}
+                  {t(manga.inLibrary ? "in_library" : "add_to_library")}
                 </button>
                 {manga.inLibrary && !isOfflineMode && (
                   <button
                     onClick={() => setIsMigrationOpen(true)}
                     className="yomi-button yomi-button-secondary flex-1 sm:flex-none"
                   >
-                    Migrate Source
+                    {t("migrate_source")}
                   </button>
                 )}
               </div>
@@ -372,7 +372,7 @@ export default function MangaDetailPage() {
               {loadingDetails && <p className="mt-5 text-sm text-slate-400" role="status">Getting book details…</p>}
               {detailsFailed && <div className="mt-5 text-sm text-slate-400" role="status">Book details couldn’t be loaded. You can still read the available chapters. <button type="button" onClick={() => void retryDetails()} className="ml-1 text-yomi-jade underline underline-offset-4">Retry book details</button></div>}
               {manga.description && (
-                <div className="mt-6"><p id="book-synopsis" className={`whitespace-pre-line text-sm leading-relaxed text-slate-400 ${synopsisOpen ? "" : "line-clamp-3"}`}>{manga.description}</p>{manga.description.length > 280 && <button className="yomi-text-link mt-2 text-xs" aria-controls="book-synopsis" aria-expanded={synopsisOpen} onClick={() => setSynopsisOpen(!synopsisOpen)}>{synopsisOpen ? "Show less" : "Read synopsis"}</button>}</div>
+                <div className="mt-6"><p id="book-synopsis" className={`whitespace-pre-line text-sm leading-relaxed text-slate-400 ${synopsisOpen ? "" : "line-clamp-3"}`}>{manga.description}</p>{manga.description.length > 280 && <button className="yomi-text-link mt-2 text-xs" aria-controls="book-synopsis" aria-expanded={synopsisOpen} onClick={() => setSynopsisOpen(!synopsisOpen)}>{t(synopsisOpen ? "show_less" : "read_synopsis")}</button>}</div>
               )}
             </div>
           </div>

@@ -2,6 +2,9 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSettingsStore } from "../stores/useSettingsStore";
 import { validBookShortcutToken } from "../features/manga/bookShortcuts";
+import { openStoreInvitation, useExternalOpen } from "./externalOpen";
+
+type DesktopDestination = string | { book: string } | { store: string } | { backup: { name: string; id: number } };
 
 const destinations = new Map([
   ["library", "/library"], ["updates", "/updates"], ["history", "/history"],
@@ -26,10 +29,21 @@ export default function DesktopLaunch() {
       const openPending = () => {
         requests = requests.then(async () => {
           if (!mounted) return;
-          const destination = await invoke<string | { book: string } | null>("take_desktop_destination");
+          const destination = await invoke<DesktopDestination | null>("take_desktop_destination");
           if (!mounted || !destination) return;
-          const path = typeof destination === "string" ? destinations.get(destination)
-            : validBookShortcutToken(destination.book) ? `/open-book#${destination.book}` : undefined;
+          let path;
+          if (typeof destination === "string") path = destinations.get(destination);
+          else if ("backup" in destination) {
+            const { name, id } = destination.backup;
+            useExternalOpen.setState({
+              kind: "backup", name, read: async () => new File([await invoke<ArrayBuffer>("read_opened_backup", { id })], name),
+              discard: () => { void invoke("discard_opened_backup", { id }).catch(() => undefined); },
+            }, true);
+            path = "/settings/backup";
+          } else if ("store" in destination) {
+            useExternalOpen.setState(openStoreInvitation(destination.store), true);
+            path = "/extensions/repos";
+          } else if (validBookShortcutToken(destination.book)) path = `/open-book#${destination.book}`;
           if (path && route.current.pathname + route.current.hash !== path) route.current.navigate(path);
         }).catch(console.error);
       };

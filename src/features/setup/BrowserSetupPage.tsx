@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useHref, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowRight, BookOpen, Check, CheckCircle2, Download, ExternalLink, HardDrive, Laptop, Link2, Loader2, Monitor, Play, Puzzle, Search, Server, WifiOff } from "lucide-react";
 import { BrandLogo, ReadingSpirit } from "../../components/Brand";
 import { DesktopDownloadLink } from "../../components/onboarding/DesktopDownloadLink";
 import { DEFAULT_SERVER_BASE_URL, validateServerBaseUrl } from "../../config/server";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { useTranslation } from "../../hooks/useTranslation";
-import { browserSetupCopy } from "./browserSetupCopy";
+import { browserSetupCopy, type GuideMessages } from "./browserSetupCopy";
 import "./browserSetup.css";
 
 const SUWAYOMI_DOWNLOADS = "https://github.com/Suwayomi/Suwayomi-Server/releases/latest";
@@ -29,8 +30,13 @@ function Diagram({ label, children }: { label: string; children: ReactNode }) {
 
 export default function BrowserSetupPage() {
   const { t, language } = useTranslation();
-  const copy = browserSetupCopy(language);
-  const guideLanguage = language === "es" || language === "ja" ? language : "en";
+  const guide = useQuery({ queryKey: ["setup-guide", language], queryFn: () => browserSetupCopy(language), staleTime: Infinity });
+  if (!guide.data) return <div className="yomi-setup-guide" role="status" aria-busy="true"><h1>{t("setup_title")}</h1><p>{t("load_guide")}</p></div>;
+  return <BrowserSetupGuide copy={guide.data.copy} guideLanguage={guide.data.language} />;
+}
+
+function BrowserSetupGuide({ copy, guideLanguage }: { copy: GuideMessages; guideLanguage: string }) {
+  const { t, language } = useTranslation();
   const navigate = useNavigate();
   const guideHref = useHref("/setup");
   const connectionStatus = useSettingsStore((state) => state.connectionStatus);

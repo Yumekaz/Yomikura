@@ -362,12 +362,18 @@ export default function LibraryPage() {
     );
   }
 
+  const count = displayMangas.length;
+  const filtersApplied = searchQuery.trim() || metadataActive || activeCategoryId !== null || activeFilterCount > 0;
+  const countLabel = filtersApplied ? count === 1 ? "library_shown_one" : "library_shown_many"
+    : downloadedFallback ? count === 1 ? "library_saved_one" : "library_saved_many"
+    : count === 1 ? "library_collection_one" : "library_collection_many";
+
   return (
     <div className="yomi-library-page">
       <header className="yomi-library-header">
         <div>
           <h1>{t("library")}</h1>
-          <p>{isOfflineMode && activeCategoryId === "smart:on_server" ? "Reconnect to check server availability. Select On this device to read saved copies." : `${displayMangas.length} book${displayMangas.length === 1 ? "" : "s"}${searchQuery.trim() || metadataActive || activeCategoryId !== null || activeFilterCount > 0 ? " shown" : downloadedFallback ? " saved on this device" : " in your collection"}`}</p>
+          <p>{isOfflineMode && activeCategoryId === "smart:on_server" ? t("library_server_offline") : t(countLabel, { count })}</p>
         </div>
         <div className="yomi-library-header-actions"><label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={t("search_library") + "..."} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label><Link className="yomi-button yomi-button-primary" to="/browse/sources"><Plus aria-hidden="true" />{t("add_books")}</Link></div>
       </header>
@@ -405,7 +411,7 @@ export default function LibraryPage() {
       <div className="flex-1 overflow-visible">
         {isOfflineMode && (
           <div className="yomi-saved-library-notice">
-            <span>{downloadedFallback ? "Showing the chapters saved on this device." : "Your saved library is here. Downloaded chapters can be read without a connection."}</span>
+            <span>{t(downloadedFallback ? "library_showing_device" : "library_saved_offline")}</span>
             <button
               onClick={async () => {
                 await testConnection();

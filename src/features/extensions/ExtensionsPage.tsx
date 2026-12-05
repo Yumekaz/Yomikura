@@ -18,6 +18,7 @@ import {
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { getErrorMessage } from "../../api/suwayomi/errors";
+import { useTranslation } from "../../hooks/useTranslation";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { ExtensionVerificationError, performVerifiedExtensionAction, type VerifiedExtensionResult } from "./extensionLifecycle";
 import { useExtensionUpdates } from "./useExtensionUpdates";
@@ -46,6 +47,7 @@ function updateResult({ extension, outcome }: VerifiedExtensionResult) {
 const ALL_LANG_FILTER = "__all__";
 
 export default function ExtensionsPage() {
+  const { t } = useTranslation();
   const { confirm } = useFeedback();
   const { serverBaseUrl, showNsfw, setShowNsfw, mockMode } = useSettingsStore();
   const queryClient = useQueryClient();
@@ -254,7 +256,7 @@ export default function ExtensionsPage() {
       <div className="lg:sticky lg:top-0 z-20 border-b border-white/5 bg-ink-950/95 px-4 py-4 backdrop-blur-xl sm:px-6">
         <div className="max-w-6xl mx-auto flex flex-col gap-4">
           <div className="flex items-center justify-between">
-            <div><span className="yomi-eyebrow">Discover</span><h1 className="yomi-workspace-title mt-1"><Box />Extensions</h1></div>
+            <div><span className="yomi-eyebrow">{t("discover")}</span><h1 className="yomi-workspace-title mt-1"><Box aria-hidden="true" />{t("extensions")}</h1></div>
             <div className="flex items-center gap-2">
               {outdatedExtensions.length > 0 && (
                 <button
@@ -296,7 +298,7 @@ export default function ExtensionsPage() {
                 className="yomi-button yomi-button-secondary"
               >
                 <Settings className="h-4 w-4" />
-                <span className="hidden sm:inline">Stores</span>
+                <span className="hidden sm:inline">{t("extension_stores")}</span>
               </Link>
             </div>
           </div>

@@ -27,6 +27,8 @@ const DownloadsPage = lazy(() => import("../features/downloads/DownloadsPage"));
 const InsightsPage = lazy(() => import("../features/insights/InsightsPage"));
 const BrowserSetupPage = lazy(() => import("../features/setup/BrowserSetupPage"));
 const DesktopLaunch = lazy(() => import("./DesktopLaunch"));
+const BrowserExternalOpen = lazy(() => import("./BrowserExternalOpen"));
+const AmbientUnreadUpdates = lazy(() => import("../features/updates/AmbientUnreadUpdates"));
 const BookShortcutPage = lazy(() => import("../features/manga/BookShortcutPage"));
 
 const screens = {
@@ -57,13 +59,14 @@ function ReadingRoute({ parameter, children }: { parameter: "mangaId" | "chapter
 
 function App() {
   const storageWaiting = useBlockedStorageUpgrades((count) => count > 0);
-  const { language } = useTranslation();
+  const { language, t } = useTranslation();
   useLayoutEffect(() => { document.documentElement.lang = language; }, [language]);
   return (
     <QueryClientProvider client={queryClient}>
       <NavigationScroll />
       <PrivacyGuard><FeedbackProvider><BookNavigation>
-      {isTauri() && <Suspense fallback={null}><DesktopLaunch /></Suspense>}
+      <Suspense fallback={null}><AmbientUnreadUpdates /></Suspense>
+      <Suspense fallback={null}>{isTauri() ? <DesktopLaunch /> : <BrowserExternalOpen />}</Suspense>
       {storageWaiting && <aside className="yomi-content-surface fixed inset-x-4 bottom-24 z-50 mx-auto max-w-lg p-4 text-sm" role="status" aria-label="Saved data update">
         <strong>Saved data update is waiting</strong>
         <p>Close your other Yomikura tabs or windows. The update will continue here.</p>
@@ -71,6 +74,7 @@ function App() {
       <Suspense fallback={<div className="yomi-route-loading"><span className="yomi-skeleton h-8 w-40" /><span className="yomi-skeleton h-24 w-full" /></div>}>
       <Routes>
         <Route path="/" element={<Navigate to="/library" replace />} />
+        <Route path="/open-store" element={<p role="status" className="yomi-workspace">{t("opening_store_invitation")}</p>} />
         <Route element={<AppShell />}>
           {Object.entries(screens).map(([path, Screen]) => <Route key={path} path={path} element={<Screen />} />)}
           <Route path="/manga/:mangaId" element={<ReadingRoute parameter="mangaId"><MangaDetailPage /></ReadingRoute>} />

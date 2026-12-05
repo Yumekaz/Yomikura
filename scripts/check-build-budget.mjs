@@ -46,7 +46,9 @@ const limits = {
   desktopLaunchBytes: 2 * 1024,
   browserSetupPageBytes: 39 * 1024,
   bookShortcutBytes: 8 * 1024,
-  readingTranslationPerLanguageBytes: 13 * 1024,
+  readingTranslationPerLanguageBytes: 28 * 1024,
+  setupGuideTranslationBytes: 15 * 1024,
+  externalOpenAndBadgingBytes: 16 * 1024,
   largestJavaScriptBytes: 350 * 1024,
 };
 
@@ -101,14 +103,18 @@ try {
   const bookShortcutBytes = javascript.filter(({ file }) => /^(BookShortcutAction|BookShortcutPage|bookShortcuts)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readingTranslations = javascript.filter(({ file }) => /^reading-[a-z]{2}-[\w-]+\.js$/.test(path.basename(file)));
   const readingTranslationsBytes = readingTranslations.reduce((sum, item) => sum + item.bytes, 0);
+  const setupGuideTranslations = javascript.filter(({ file }) => /^guide-[a-z]{2}-[\w-]+\.js$/.test(path.basename(file)));
+  const setupGuideBytes = setupGuideTranslations.reduce((sum, item) => sum + item.bytes, 0);
+  const externalOpenAndBadgingBytes = javascript.filter(({ file }) => /^(AmbientUnreadUpdates|BrowserExternalOpen|externalOpen)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + libraryUpdateResultsBytes + insightsPageBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + bookShortcutBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
-  if (totalBytes - licenseNoticeBytes - lazyToolsBytes > limits.totalBytes) failures.push(`application output excluding lazy tools is ${totalBytes - licenseNoticeBytes - lazyToolsBytes} bytes`);
+  const optionalBytes = lazyToolsBytes + setupGuideBytes + externalOpenAndBadgingBytes;
+  if (totalBytes - licenseNoticeBytes - optionalBytes > limits.totalBytes) failures.push(`application output excluding lazy tools is ${totalBytes - licenseNoticeBytes - optionalBytes} bytes`);
   if (licenseNoticeBytes > limits.licenseNoticeBytes) failures.push(`runtime license notices are ${licenseNoticeBytes} bytes`);
   if (identityBytes > limits.identityBytes) failures.push(`identity artwork is ${identityBytes} bytes`);
-  if (javascriptBytes - lazyToolsBytes > limits.javascriptBytes) failures.push(`JavaScript output excluding lazy tools is ${javascriptBytes - lazyToolsBytes} bytes`);
+  if (javascriptBytes - optionalBytes > limits.javascriptBytes) failures.push(`JavaScript output excluding lazy tools is ${javascriptBytes - optionalBytes} bytes`);
   if (deviceRecoveryBytes > limits.deviceRecoveryBytes) failures.push(`device recovery is ${deviceRecoveryBytes} bytes`);
   if (restoreToolsBytes > limits.restoreToolsBytes) failures.push(`restore tools are ${restoreToolsBytes} bytes`);
   if (pageArchiveBytes > limits.pageArchiveBytes) failures.push(`CBZ export is ${pageArchiveBytes} bytes`);
@@ -132,6 +138,10 @@ try {
   if (readingTranslations.length !== 10 || readingTranslations.some(({ bytes }) => bytes > limits.readingTranslationPerLanguageBytes)) {
     failures.push(`Expected ten separate reading translations within ${limits.readingTranslationPerLanguageBytes} bytes each.`);
   }
+  if (setupGuideTranslations.length !== 9 || setupGuideTranslations.some(({ bytes }) => bytes > limits.setupGuideTranslationBytes)) {
+    failures.push(`Expected nine lazy setup translations within ${limits.setupGuideTranslationBytes} bytes each.`);
+  }
+  if (externalOpenAndBadgingBytes > limits.externalOpenAndBadgingBytes) failures.push(`External open and update badge support is ${externalOpenAndBadgingBytes} bytes`);
   if (readerPageBytes > limits.readerPageBytes) failures.push(`Reader route is ${readerPageBytes} bytes`);
   if (settingsPageBytes > limits.settingsPageBytes) failures.push(`Settings route is ${settingsPageBytes} bytes`);
   if (historyAndDownloadsBytes > limits.historyAndDownloadsBytes) failures.push(`History and Downloads routes are ${historyAndDownloadsBytes} bytes`);

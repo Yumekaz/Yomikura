@@ -185,20 +185,20 @@ export default function HistoryPage() {
   if (!query && entries.length === 0 && historyError) {
     return <EmptyHistory title="History is unavailable" detail="Check your connection and try again." technical={getErrorMessage(historyError)} action={<button className="yomi-button yomi-button-primary" onClick={retryHistory}>Try again</button>} />;
   }
-  if (!query && canSearchServer && serverHistory.isSuccess && entries.length === 0 && !canLoadOlder) return <EmptyHistory title="No reading history yet" detail="Open any chapter. Each comic appears here once, where you last stopped." />;
+  if (!query && canSearchServer && serverHistory.isSuccess && entries.length === 0 && !canLoadOlder) return <EmptyHistory title={t("history_empty")} detail={t("history_empty_hint")} />;
 
   return (
     <section className="yomi-page yomi-history">
       <header className="yomi-page-header">
-        <div><span className="yomi-eyebrow">Reading activity</span><h1>{t("history")}</h1><p>{items.length} comic{items.length === 1 ? "" : "s"} recently read</p></div>
+        <div><span className="yomi-eyebrow">{t("reading_activity")}</span><h1>{t("history")}</h1><p>{t(items.length === 1 ? "recently_read_one" : "recently_read_many", { count: items.length })}</p></div>
         <div className="flex w-full max-w-xs flex-col gap-2"><label className="yomi-search !w-full"><Search aria-hidden="true" /><span className="sr-only">{t("search_history")}</span><input type="search" maxLength={120} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} placeholder={language === "en" ? "Search history…" : t("search_history") + "…"} /></label>
-          {(!canSearchServer || historyError) && <p className="text-xs text-slate-400" role="status">Searching history saved on this device. {historyError && <button className="yomi-text-link" type="button" onClick={retryHistory}>Retry server history</button>}</p>}
+          {(!canSearchServer || historyError) && <p className="text-xs text-slate-400" role="status">{t("device_history_search")} {historyError && <button className="yomi-text-link" type="button" onClick={retryHistory}>{t("retry_server_history")}</button>}</p>}
           {canSearchServer && currentSearch && titleMatches.data?.capped && <p className="text-xs text-slate-400" role="status">Showing matches from the first 2,000 books. Use a longer title to narrow the search.</p>}
         </div>
       </header>
 
       <div className="yomi-timeline" aria-busy={searching}>
-        {items.length === 0 && (searching ? <p role="status">Searching library history…</p> : <div className="yomi-route-empty"><h2>{query ? "No comics match your search" : "No reading activity saved on this device"}</h2><p>{query ? "Try a comic title or the name of a chapter you read." : "Reconnect to see your library’s history."}</p>{query && <button className="yomi-button yomi-button-secondary" onClick={() => setView({ searchQuery: "" })}>Clear search</button>}</div>)}
+        {items.length === 0 && (searching ? <p role="status">{t("history_searching")}</p> : <div className="yomi-route-empty"><h2>{t(query ? "history_no_matches" : "history_device_empty")}</h2><p>{t(query ? "history_try_title" : "history_reconnect")}</p>{query && <button className="yomi-button yomi-button-secondary" onClick={() => setView({ searchQuery: "" })}>{t("clear_search")}</button>}</div>)}
         {groups.map((group) => (
           <section key={localDateKey(group.timestamp)} className="yomi-timeline-group">
             <div className="yomi-timeline-date"><Clock3 aria-hidden="true" /><span>{dateLabel(group.timestamp, language)}</span></div>
@@ -210,7 +210,7 @@ export default function HistoryPage() {
                   <article key={item.mangaId} className="yomi-history-row">
                     {item.isRead ? <button type="button" className="yomi-history-cover" disabled={openingNextId === item.id} onClick={() => void openNextChapter(item, true)} aria-label={`Continue ${item.manga.title}`}><LibraryCover src={cover} alt="" /><span><BookOpen /></span></button> : <Link to={`/reader/${item.id}`} className="yomi-history-cover" aria-label={`Continue ${item.manga.title}`}><LibraryCover src={cover} alt="" /><span><BookOpen /></span></Link>}
                     <div className="yomi-history-copy">
-                      <div className="yomi-history-meta"><time dateTime={new Date(item.readAt).toISOString()}>{new Date(item.readAt).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" })}</time>{item.isLocal && <span>saved locally</span>}</div>
+                      <div className="yomi-history-meta"><time dateTime={new Date(item.readAt).toISOString()}>{new Date(item.readAt).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" })}</time>{item.isLocal && <span>{t("history_saved_locally")}</span>}</div>
                       <BookLink bookId={item.manga.id} className="yomi-history-title">{item.manga.title}</BookLink>
                       <p>{item.name || `Chapter ${item.chapterNumber}`}</p>
                       {percentage !== undefined && <div className="yomi-progress-line"><span style={{ width: `${percentage}%` }} /></div>}
@@ -237,7 +237,8 @@ export default function HistoryPage() {
 }
 
 function EmptyHistory({ title, detail, technical, action }: { title: string; detail: string; technical?: string; action?: React.ReactNode }) {
-  return <div className="yomi-empty-state"><ReadingSpirit mood="resting" className="yomi-empty-spirit" /><h1>{title}</h1><p>{detail}</p>{action ?? <Link className="yomi-button yomi-button-primary" to="/library">Open library</Link>}{technical && <details className="yomi-error-details mt-5"><summary>Technical details</summary><pre>{technical}</pre></details>}</div>;
+  const { t } = useTranslation();
+  return <div className="yomi-empty-state"><ReadingSpirit mood="resting" className="yomi-empty-spirit" /><h1>{title}</h1><p>{detail}</p>{action ?? <Link className="yomi-button yomi-button-primary" to="/library">{t("open_library")}</Link>}{technical && <details className="yomi-error-details mt-5"><summary>Technical details</summary><pre>{technical}</pre></details>}</div>;
 }
 
 function HistorySkeleton() {

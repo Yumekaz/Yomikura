@@ -9,6 +9,16 @@
     }
   ],
   "start_url": "library",
+  "file_handlers": [
+    {
+      "action": "settings/backup",
+      "accept": { "application/gzip": [".tachibk"] },
+      "launch_type": "single-client"
+    }
+  ],
+  "protocol_handlers": [
+    { "protocol": "web+yomikura", "url": "open-store#%s" }
+  ],
   "shortcuts": [
     { "name": "Library", "url": "library" },
     { "name": "Updates", "url": "updates" },
