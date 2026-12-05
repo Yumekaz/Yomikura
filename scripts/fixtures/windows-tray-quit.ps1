@@ -1,10 +1,11 @@
 param(
     [Parameter(Mandatory)][int] $AppPid,
     [Parameter(Mandatory)][string] $Executable,
-    [Parameter(Mandatory)][int] $BackendPid,
+    [int] $BackendPid,
     [long] $HiddenWindowHandle,
     [switch] $HideOnly,
     [switch] $ShowOnly,
+    [switch] $InspectOnly,
     [ValidatePattern('^(Library|Updates( \([0-9]{1,2}\+?\))?|History|Discover|Extensions|Downloads)$')][string] $Destination,
     [ValidatePattern('^http://127\.0\.0\.1:\d+$')][string] $RestoreOrigin,
     [ValidatePattern('^\d+$')][string] $RestoreId
@@ -15,7 +16,8 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Use the installed tray fixture only on a disposable Windows runner.'
 }
 if ($ShowOnly -and (!$HiddenWindowHandle -or $HideOnly -or $RestoreId)) { throw 'Showing requires the recorded hidden window.' }
-if ($Destination -and !$ShowOnly) { throw 'A destination can only be chosen for the recorded hidden window.' }
+if ($InspectOnly -and (!$Destination -or $ShowOnly -or $HideOnly -or $RestoreId)) { throw 'A tray inspection needs one label and no other action.' }
+if ($Destination -and !$ShowOnly -and !$InspectOnly) { throw 'A destination can only be chosen for the recorded hidden window.' }
 $app = Get-Process -Id $AppPid
 if ($app.Path -ne $Executable -or (!$HiddenWindowHandle -and $app.MainWindowHandle -eq [IntPtr]::Zero)) {
     throw 'The installed test window could not be identified.'
@@ -102,22 +104,25 @@ public static class TrayFixture {
 }
 '@
 
-if ($HiddenWindowHandle) {
-    if ([TrayFixture]::IsWindowVisible([IntPtr]$HiddenWindowHandle) -or $app.HasExited) { throw 'The original app window must remain hidden until Quit.' }
-} else {
-    $main = $app.MainWindowHandle
-    if (!$app.CloseMainWindow()) { throw 'Could not send Close to the test window.' }
-    $deadline = [DateTime]::UtcNow.AddSeconds(8)
-    while ([TrayFixture]::IsWindowVisible($main) -and [DateTime]::UtcNow -lt $deadline) {
-        Start-Sleep -Milliseconds 100
+if (!$InspectOnly) {
+    if ($BackendPid -le 0) { throw 'Tray actions require the disposable library process.' }
+    if ($HiddenWindowHandle) {
+        if ([TrayFixture]::IsWindowVisible([IntPtr]$HiddenWindowHandle) -or $app.HasExited) { throw 'The original app window must remain hidden until Quit.' }
+    } else {
+        $main = $app.MainWindowHandle
+        if (!$app.CloseMainWindow()) { throw 'Could not send Close to the test window.' }
+        $deadline = [DateTime]::UtcNow.AddSeconds(8)
+        while ([TrayFixture]::IsWindowVisible($main) -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 100
+        }
+        if ([TrayFixture]::IsWindowVisible($main) -or $app.HasExited) { throw 'Close did not hide the running app.' }
     }
-    if ([TrayFixture]::IsWindowVisible($main) -or $app.HasExited) { throw 'Close did not hide the running app.' }
-}
-$null = Get-Process -Id $BackendPid
-Write-Output 'Close hid the app while its original managed server remained running.'
-if ($HideOnly) {
-    Write-Output ("Hidden window handle {0}" -f $main.ToInt64())
-    return
+    $null = Get-Process -Id $BackendPid
+    Write-Output 'Close hid the app while its original managed server remained running.'
+    if ($HideOnly) {
+        Write-Output ("Hidden window handle {0}" -f $main.ToInt64())
+        return
+    }
 }
 
 # tray-icon v0.25.1 uses this notification callback for a right-click.
@@ -137,6 +142,11 @@ if ($popup -eq [IntPtr]::Zero) { throw 'The test process did not open a visible 
 
 $label = if ($Destination) { $Destination } elseif ($ShowOnly) { 'Show Yomikura' } else { 'Quit Yomikura' }
 $item = [TrayFixture]::FindItem($popup, $label)
+if ($InspectOnly) {
+    $null = [TrayFixture]::PostMessage($popup, 0x001F, [UIntPtr]::Zero, [IntPtr]::Zero)
+    Write-Output "Verified the $label item in the native menu."
+    return
+}
 if ($RestoreId) {
     $body = @{
         query = 'query($id:String!){restoreStatus(id:$id){state mangaProgress totalManga}}'

@@ -309,9 +309,9 @@ async function setCloseToTray(desktopOrigin, enabled) {
   await expect(toggle).toBeEnabled();
 }
 
-async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, showOnly = false, destination } = {}) {
-  const managedPid = await backendPid();
-  assert.ok(Number.isSafeInteger(managedPid) && managedPid > 0);
+async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, showOnly = false, inspectOnly = false, destination } = {}) {
+  const managedPid = inspectOnly ? 0 : await backendPid();
+  assert.ok(inspectOnly || Number.isSafeInteger(managedPid) && managedPid > 0);
   const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const args = [
     '-NoProfile', '-NonInteractive', '-File', path.resolve('scripts/fixtures/windows-tray-quit.ps1'),
@@ -321,6 +321,7 @@ async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, s
   if (hiddenWindowHandle) args.push('-HiddenWindowHandle', hiddenWindowHandle);
   if (hideOnly) args.push('-HideOnly');
   if (showOnly) args.push('-ShowOnly');
+  if (inspectOnly) args.push('-InspectOnly');
   if (destination) args.push('-Destination', destination);
   const result = await exec(windowsPowerShell, args, { timeout: 45000, windowsHide: true }).catch((error) => {
     throw new Error([String(error), error.stdout, error.stderr].filter(Boolean).join('\n'));
@@ -531,7 +532,7 @@ async function verifyInstalledJourney() {
     console.log('Locale coverage ' + JSON.stringify(report.localeCoverage));
     report.externalOpenAndUpdates = await verifyNativeUpdatesAndExternalOpen({ page, origin: desktopOrigin, backend: origin, fixture, executable, ps,
       launch: async (args) => { await launch({}, args); return page; }, close: closeWindow,
-      keepRunning: (enabled) => setCloseToTray(desktopOrigin, enabled), tray: options => runTrayFixture(null, options), quit: () => quitFromTray() });
+      keepRunning: (enabled) => setCloseToTray(desktopOrigin, enabled), tray: options => runTrayFixture(null, options) });
     return;
   }
 

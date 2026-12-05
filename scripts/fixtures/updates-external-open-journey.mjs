@@ -90,7 +90,7 @@ const librarySnapshot = (backend, fixture) => fixtureGraphql(backend,
   'query($id:Int!){manga(id:$id){id title inLibrary chapters{nodes{id isRead isBookmarked lastPageRead}}} categories{nodes{id name}}}',
   { id: fixture.book.id });
 
-export async function verifyNativeUpdatesAndExternalOpen({ page, origin, backend, fixture, executable, ps, launch, close, keepRunning, tray, quit }) {
+export async function verifyNativeUpdatesAndExternalOpen({ page, origin, backend, fixture, executable, ps, launch, close, keepRunning, tray }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.equal(process.env.RUNNER_OS, 'Windows');
   await enableBadge(page, origin);
@@ -112,23 +112,6 @@ export async function verifyNativeUpdatesAndExternalOpen({ page, origin, backend
   await page.goto(origin + '/settings/privacy');
   await incognito.uncheck();
 
-  const preferences = path.join(process.env.APPDATA, 'app.yomikura', 'desktop-window-preferences.json');
-  const originalPreferences = await readFile(preferences);
-  try {
-    await page.bringToFront();
-    const lock = page.getByRole('checkbox', { name: 'Lock when you switch away', exact: true });
-    await lock.click();
-    await expect.poll(async () => JSON.parse(await readFile(preferences, 'utf8')).requireUnlock, { timeout: 12000 }).toBe(true);
-    const { hiddenWindowHandle } = await tray({ hideOnly: true });
-    assert.ok(hiddenWindowHandle);
-    await tray({ hiddenWindowHandle, showOnly: true, destination: 'Updates' });
-    await expect(page.getByRole('heading', { name: 'Your reading room is locked.', exact: true })).toBeVisible();
-    await expect(page.getByRole('main')).toHaveCount(0);
-    await quit();
-  } finally {
-    await writeFile(preferences, originalPreferences);
-  }
-  page = await launch([]);
   await markUpdateRead(page, origin, fixture);
   await openUpdates('Updates');
   const before = await librarySnapshot(backend, fixture);
@@ -158,7 +141,24 @@ export async function verifyNativeUpdatesAndExternalOpen({ page, origin, backend
   page = await launch([`--open-backup=${fixture.backup}`]);
   await reviewBackupWithoutRestoring(page, fixture);
   assert.deepEqual(await librarySnapshot(backend, fixture), before);
-  return { trayUnread: true, correctBook: true, incognitoCleared: true, lockCleared: true, allReadCleared: true,
+  await close();
+
+  // Use the disposable runner's startup lock state. Changing the preference
+  // through Settings requires a user enrolled in Windows Hello.
+  const preferences = path.join(process.env.APPDATA, 'app.yomikura', 'desktop-window-preferences.json');
+  const originalPreferences = await readFile(preferences);
+  await writeFile(preferences, JSON.stringify({ ...JSON.parse(originalPreferences), requireUnlock: true }));
+  try {
+    page = await launch(['--open=updates']);
+    await expect(page.getByRole('heading', { name: 'Your reading room is locked.', exact: true })).toBeVisible();
+    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('set_unread_updates', { count: 1 }));
+    await tray({ inspectOnly: true, destination: 'Updates' });
+    await expect(page.getByRole('main')).toHaveCount(0);
+    await close();
+  } finally {
+    await writeFile(preferences, originalPreferences);
+  }
+  return { trayUnread: true, correctBook: true, incognitoCleared: true, lockedTrayStayedClear: true, allReadCleared: true,
     backupRegistration: true, warmBackup: true, coldBackup: true, invalidBackupRejected: true, systemStoreProtocol: true, cancelledBeforeWrites: true };
 }
 
