@@ -134,7 +134,7 @@ async function cachedPageHashes(chapterId) {
 async function verifyAuthenticatedReading(browserControl, origin, originalHashes, title) {
   await page.getByRole('link', { name: 'Library', exact: true }).click();
   await page.getByRole('link', { name: 'Add books', exact: true }).click();
-  await page.getByRole('link', { name: 'Browse Local source', exact: true }).click();
+  await page.getByRole('link', { name: 'Browse Local source', exact: true }).first().click();
   const book = page.getByRole('link', { name: title, exact: true });
   await book.click({ timeout: 30000 });
   const cover = page.getByRole('img', { name: title, exact: true }).first();
