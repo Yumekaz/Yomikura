@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { openTrackerAuthorization, secureTrackerConnection, trackerLoginMethod, trackerSignIn, validateTrackerReply, type TrackerAccount } from "../../api/suwayomi/trackerLogin";
+import { withTrackingLock } from "../../api/suwayomi/trackingCoordination";
 import { isTauri } from "../../stores/useSettingsStore";
 
 const attemptTime = 10 * 60 * 1000;
@@ -27,6 +28,7 @@ export default function TrackerAccountSignIn({ backend, account, profileId, onCa
     let expired: ReturnType<typeof setTimeout> | undefined;
     let poll: ReturnType<typeof setTimeout> | undefined;
     let channel: BroadcastChannel | undefined;
+    const finished = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
     signal.addEventListener("abort", () => {
       clearTimeout(expired);
       clearTimeout(poll);
@@ -53,36 +55,41 @@ export default function TrackerAccountSignIn({ backend, account, profileId, onCa
       }
     };
     try {
-      const provider = await authorize.getAuthorization(account);
-      const desktop = isTauri();
-      if (!desktop && typeof BroadcastChannel !== "function") throw new Error();
-      let returnPage = new URL("tracker-return.html", document.baseURI);
-      if (desktop) {
-        const { invoke } = await import("@tauri-apps/api/core");
-        signal.throwIfAborted();
-        const address = await invoke<string>("begin_tracker_callback", { nonce, trackerId: account.id });
-        const cancel = () => { void invoke("cancel_tracker_callback", { nonce }).catch(() => undefined); };
-        if (signal.aborted) { cancel(); return; }
-        signal.addEventListener("abort", cancel, { once: true });
-        returnPage = new URL(address);
-        const collect = async () => {
-          if (signal.aborted || claimed) return;
-          try {
-            await receive(await invoke("take_tracker_callback", { nonce }));
-            if (!signal.aborted && !claimed) poll = setTimeout(() => void collect(), 500);
-          } catch {
-            if (!signal.aborted) { setLink(""); setError(signInError); controller.abort(); }
-          }
-        };
-        poll = setTimeout(() => void collect(), 500);
-      } else {
-        signal.throwIfAborted();
-        channel = new BroadcastChannel("yomikura-tracker-" + nonce);
-        channel.onmessage = (event) => { void receive(event.data); };
-      }
-      const url = openTrackerAuthorization(account.id, provider, returnPage, nonce);
       expired = setTimeout(() => { setLink(""); setError("This sign-in request expired. Start a new one."); controller.abort(); }, attemptTime);
-      setLink(url);
+      // Stock Suwayomi can replace MyAnimeList's verifier in a tracker status
+      // query. Keep Yomikura's progress retries out of the browser exchange.
+      await withTrackingLock(backend, async () => {
+        const provider = await authorize.getAuthorization(account);
+        const desktop = isTauri();
+        if (!desktop && typeof BroadcastChannel !== "function") throw new Error();
+        let returnPage = new URL("tracker-return.html", document.baseURI);
+        if (desktop) {
+          const { invoke } = await import("@tauri-apps/api/core");
+          signal.throwIfAborted();
+          const address = await invoke<string>("begin_tracker_callback", { nonce, trackerId: account.id });
+          const cancel = () => { void invoke("cancel_tracker_callback", { nonce }).catch(() => undefined); };
+          if (signal.aborted) { cancel(); return; }
+          signal.addEventListener("abort", cancel, { once: true });
+          returnPage = new URL(address);
+          const collect = async () => {
+            if (signal.aborted || claimed) return;
+            try {
+              await receive(await invoke("take_tracker_callback", { nonce }));
+              if (!signal.aborted && !claimed) poll = setTimeout(() => void collect(), 500);
+            } catch {
+              if (!signal.aborted) { setLink(""); setError(signInError); controller.abort(); }
+            }
+          };
+          poll = setTimeout(() => void collect(), 500);
+        } else {
+          signal.throwIfAborted();
+          channel = new BroadcastChannel("yomikura-tracker-" + nonce);
+          channel.onmessage = (event) => { void receive(event.data); };
+        }
+        setLink(openTrackerAuthorization(account.id, provider, returnPage, nonce));
+        setBusy(false);
+        await finished;
+      });
     } catch {
       if (!signal.aborted) { setError(signInError); controller.abort(); }
     } finally {

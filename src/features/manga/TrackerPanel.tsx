@@ -31,7 +31,7 @@ function BookTrackers({ backend, mangaId, mangaTitle }: { backend: ProgressBacke
     return () => { generation.current += 1; };
   }, [backend.key, mangaId]);
   const key = ["manga-trackers", mangaId, backend.key, backend.libraryId];
-  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: key, queryFn: ({ signal }) => sdk.GetMangaTrackers({ mangaId }, undefined, signal) });
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: key, queryFn: ({ signal }) => sdk.GetMangaTrackers({ mangaId }, undefined, signal), refetchOnWindowFocus: false });
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const run = async (action: () => Promise<unknown>, success?: () => void) => {
     const request = generation.current; setBusy(true); setErrorMsg("");

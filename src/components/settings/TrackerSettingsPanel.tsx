@@ -24,7 +24,8 @@ function TrackerAccounts({ backend, profileId }: { backend: ProgressBackend; pro
   const section = useRef<HTMLDivElement>(null);
   const { hash } = useLocation();
   const queryKey = ["global-trackers", backend.key, backend.libraryId];
-  const query = useQuery({ queryKey, queryFn: ({ signal }) => sdk.GetTrackers(undefined, undefined, AbortSignal.any([signal, AbortSignal.timeout(15000)])), retry: false });
+  const query = useQuery({ queryKey, queryFn: ({ signal }) => sdk.GetTrackers(undefined, undefined, AbortSignal.any([signal, AbortSignal.timeout(15000)])),
+    enabled: signingIn === undefined, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false });
   const refresh = () => Promise.all([client.invalidateQueries({ queryKey }), client.invalidateQueries({ queryKey: ["manga-trackers"] })]);
   useEffect(() => { if (hash === "#tracker-accounts" && query.isSuccess) section.current?.focus(); }, [hash, query.isSuccess]);
   const signOut = async (id: number, name: string) => {
