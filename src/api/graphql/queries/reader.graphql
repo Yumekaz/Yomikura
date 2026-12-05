@@ -1,4 +1,7 @@
-query GetChapter($id: Int!) {
+query GetChapter($id: Int!, $checkKoReader: Boolean! = false) {
+  koSyncStatus @include(if: $checkKoReader) {
+    isLoggedIn
+  }
   chapter(id: $id) {
     id
     url

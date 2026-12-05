@@ -28,7 +28,12 @@ export async function loadReaderChapterDetails(backend: ProgressBackend, id: num
   const observedVersion = progressHeadVersion(await getProgressHead(backend, id).catch(() => undefined));
   let details: ChapterDetails;
   let offline = false;
-  try { details = (await client(backend, signal).GetChapter({ id })).chapter; }
+  let beforePageLoad: ChapterDetails | undefined;
+  try {
+    const live = await client(backend, signal).GetChapter({ id, checkKoReader: !backend.isDemo });
+    details = live.chapter;
+    if (live.koSyncStatus?.isLoggedIn) beforePageLoad = details;
+  }
   catch (error) {
     if (signal?.aborted) throw error;
     const cached = await getCachedChapter(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "");
@@ -41,8 +46,7 @@ export async function loadReaderChapterDetails(backend: ProgressBackend, id: num
     offline = true;
   }
   const saved = await projectChapterProgress(backend, details, { offline, observedVersion });
-  const serverPosition = offline ? undefined : { isRead: details.isRead, lastPageRead: details.lastPageRead, lastReadAt: details.lastReadAt };
-  return { ...saved, serverPosition };
+  return { ...saved, beforePageLoad };
 }
 
 export async function loadReaderChapterPages(backend: ProgressBackend, id: number, details: ReaderChapterDetails, signal?: AbortSignal) {
@@ -59,7 +63,7 @@ export async function loadReaderChapterPages(backend: ProgressBackend, id: numbe
       }
       // Suwayomi can pull KOReader progress while resolving the images. Use
       // that observation, while still honoring newer or pending local writes.
-      const fresh = await projectChapterProgress(backend, { ...details, ...server }, { observedVersion, beforePageLoad: details.serverPosition });
+      const fresh = await projectChapterProgress(backend, { ...details, ...server }, { observedVersion, beforePageLoad: details.beforePageLoad });
       const reader = readerChapter(fresh, result.pages);
       const conflict = result.syncConflict;
       if (conflict && Number.isInteger(conflict.remotePage) && conflict.remotePage >= 0
@@ -77,7 +81,7 @@ export async function loadReaderChapterPages(backend: ProgressBackend, id: numbe
   return readerChapter(details, []);
 }
 
-export function readerChapter(details: ReaderChapterDetails, pages: string[]): ReaderChapter {
+function readerChapter(details: ReaderChapterDetails, pages: string[]): ReaderChapter {
   const uploadDate = typeof details.uploadDate === "string" || typeof details.uploadDate === "number" ? details.uploadDate : undefined;
   return { id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId,
     mangaTitle: details.manga?.title ?? "Unknown Manga", sourceOrder: details.sourceOrder, pages, uploadDate, localPath: progressChapterIdentity(details).localPath,

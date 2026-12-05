@@ -995,7 +995,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       {readingSequence.data?.offline && <p role="status" className="fixed bottom-3 left-3 z-30 rounded bg-ink-950/90 px-3 py-1 text-xs text-slate-300">{t("reader_saved_continuation")}</p>}
       {syncConflict && <section aria-label="KOReader" className="yomi-reader-sync-notice">
         <p>{t("reader_koreader_position", { device: syncConflict.deviceName, page: syncConflict.pageIndex + 1 })}</p>
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div>
           <button type="button" className="yomi-button yomi-button-secondary" onClick={() => reviewSync()}>{t("reader_stay_here")}</button>
           <button type="button" className="yomi-button yomi-button-primary" onClick={() => reviewSync(syncConflict.pageIndex)}>{t("reader_koreader_resume", { page: syncConflict.pageIndex + 1 })}</button>
         </div>

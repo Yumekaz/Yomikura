@@ -1131,10 +1131,11 @@ export type YomikuraProtectedLibraryQuery = { categories: { nodes: Array<{ id: n
 
 export type GetChapterQueryVariables = Exact<{
   id: number;
+  checkKoReader?: boolean;
 }>;
 
 
-export type GetChapterQuery = { chapter: { id: number, url: string, realUrl: string | null, name: string, chapterNumber: number, isRead: boolean, isBookmarked: boolean, scanlator: string | null, uploadDate: unknown, lastPageRead: number, lastReadAt: unknown, pageCount: number, sourceOrder: number, mangaId: number, manga: { title: string, sourceId: unknown } } };
+export type GetChapterQuery = { koSyncStatus?: { isLoggedIn: boolean }, chapter: { id: number, url: string, realUrl: string | null, name: string, chapterNumber: number, isRead: boolean, isBookmarked: boolean, scanlator: string | null, uploadDate: unknown, lastPageRead: number, lastReadAt: unknown, pageCount: number, sourceOrder: number, mangaId: number, manga: { title: string, sourceId: unknown } } };
 
 export type GetReadingChaptersQueryVariables = Exact<{
   mangaId: number;
@@ -2288,7 +2289,10 @@ export const YomikuraProtectedLibraryDocument = gql`
 }
     `;
 export const GetChapterDocument = gql`
-    query GetChapter($id: Int!) {
+    query GetChapter($id: Int!, $checkKoReader: Boolean! = false) {
+  koSyncStatus @include(if: $checkKoReader) {
+    isLoggedIn
+  }
   chapter(id: $id) {
     id
     url
