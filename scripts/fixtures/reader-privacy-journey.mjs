@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { expect } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
+import { stopSuwayomi as stopFixtureProcess, waitForFixture } from './hosted-suwayomi.mjs';
 
 export async function verifyWindowsCapture({ page, origin, capture }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
@@ -77,16 +79,52 @@ export async function verifyLockedTrayReturn({ origin, launch, tray }) {
   }
 }
 
-export async function verifyBrowserPrivacy({ page, origin, book }) {
+export async function verifyBrowserPrivacy({ origin, book, evidenceDir, executable = chromium.executablePath(), headless = false }) {
+  if (!headless) assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  const profile = await mkdtemp(path.join(evidenceDir, 'privacy-profile-'));
+  const chrome = spawn(executable, [
+    `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+    '--no-first-run', '--no-default-browser-check', '--no-sandbox', '--window-size=1280,900',
+    ...(headless ? ['--headless=new'] : []), 'about:blank',
+  ], { windowsHide: true, stdio: 'ignore' });
+  let failure, browser;
+  chrome.on('error', error => { failure = error; });
+  try {
+    const port = await waitForFixture('the disposable browser DevTools port', async () => {
+      if (failure) throw failure;
+      const [line] = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/);
+      return /^\d+$/.test(line) && Number(line) > 0 && Number(line) <= 65535 ? line : undefined;
+    }, 20000);
+    // This CDP connection leaves the real browser's focus and visibility alone.
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { noDefaults: true, timeout: 15000 });
+    const page = browser.contexts()[0].pages()[0];
+    await page.goto(origin + '/setup');
+    const connected = page.getByText('Your current library is connected.', { exact: true });
+    const address = page.getByRole('textbox', { name: 'Your Suwayomi address', exact: true });
+    await expect(address.or(connected).first()).toBeVisible();
+    if (!await connected.isVisible()) {
+      await address.fill(origin);
+      await page.getByRole('button', { name: 'Connect my library', exact: true }).click();
+    }
+    await expect(connected).toBeVisible();
+    return await verifyPrivacyTabs(page, origin, book);
+  } finally {
+    if (browser) {
+      const session = await browser.newBrowserCDPSession().catch(() => undefined);
+      await session?.send('Browser.close').catch(() => undefined);
+      await browser.close().catch(() => undefined);
+    }
+    await stopFixtureProcess(chrome);
+  }
+}
+
+async function verifyPrivacyTabs(page, origin, book) {
   await page.bringToFront();
   await page.goto(origin + '/settings/privacy');
   const setting = page.getByRole('checkbox', { name: 'Hide books when you switch away', exact: true });
   await setting.check();
   const context = page.context();
   const other = await context.newPage();
-  const cdp = await context.newCDPSession(page);
-  // Use the browser's actual tab/window focus lifecycle.
-  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   try {
     await page.bringToFront();
     await page.goto(origin + '/reader/' + book.chapters[0].id);
@@ -94,7 +132,7 @@ export async function verifyBrowserPrivacy({ page, origin, book }) {
     await expect(reader).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
     await other.bringToFront();
-    await expect.poll(() => page.evaluate(() => document.hidden || !document.hasFocus())).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.hidden || !document.hasFocus()), { timeout: 12000 }).toBe(true);
     await expect(page.getByRole('heading', { name: 'A moment of quiet.', exact: true })).toBeVisible();
     await expect(page.locator('.yomi-privacy-content')).toHaveAttribute('inert', '');
     await expect(reader).toHaveCount(0);
@@ -103,7 +141,6 @@ export async function verifyBrowserPrivacy({ page, origin, book }) {
     await expect(page.getByRole('heading', { name: 'A moment of quiet.', exact: true })).toHaveCount(0);
     return { actualTabSwitch: true, hiddenReaderInert: true, readerReturned: true };
   } finally {
-    await cdp.detach();
     await other.close();
     await page.bringToFront();
     await page.goto(origin + '/settings/privacy');

@@ -153,9 +153,11 @@ try {
     console.log("Reader locales " + JSON.stringify(readerLocales));
     const sharedTitles = await verifyWebSharedTitle(page, origin);
     console.log("Shared title " + JSON.stringify(sharedTitles));
-    const browserPrivacy = await verifyBrowserPrivacy({ page, origin, book });
-    console.log("Browser privacy " + JSON.stringify(browserPrivacy));
     const readerPower = await verifyReaderPower({ ...fixture, page, appOrigin: origin, desktop: false });
+    console.log("Browser reader power " + JSON.stringify(readerPower));
+    await browser.close();
+    const browserPrivacy = await verifyBrowserPrivacy({ origin, book, evidenceDir: root });
+    console.log("Browser privacy " + JSON.stringify(browserPrivacy));
     const report = { commit: build.commit, runtime: version, webZipSha256: build.sha256, readerLocales, sharedTitles, browserPrivacy, readerPower, result: "PASS" };
     await writePassReport(root, report);
     console.log(JSON.stringify(report));
