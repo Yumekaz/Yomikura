@@ -277,6 +277,19 @@ export enum KoreaderSyncConflictStrategy {
   Prompt = 'PROMPT'
 }
 
+export type LoginTrackerCredentialsInput = {
+  clientMutationId?: string | null | undefined;
+  password: string;
+  trackerId: number;
+  username: string;
+};
+
+export type LoginTrackerOAuthInput = {
+  callbackUrl: string;
+  clientMutationId?: string | null | undefined;
+  trackerId: number;
+};
+
 export type LogoutTrackerInput = {
   clientMutationId?: string | null | undefined;
   trackerId: number;
@@ -1341,6 +1354,20 @@ export type LogoutTrackerMutationVariables = Exact<{
 
 
 export type LogoutTrackerMutation = { logoutTracker: { tracker: { id: number, isLoggedIn: boolean } } };
+
+export type LoginTrackerCredentialsMutationVariables = Exact<{
+  input: LoginTrackerCredentialsInput;
+}>;
+
+
+export type LoginTrackerCredentialsMutation = { loginTrackerCredentials: { isLoggedIn: boolean, tracker: { id: number, isLoggedIn: boolean, isTokenExpired: boolean } } };
+
+export type LoginTrackerOAuthMutationVariables = Exact<{
+  input: LoginTrackerOAuthInput;
+}>;
+
+
+export type LoginTrackerOAuthMutation = { loginTrackerOAuth: { isLoggedIn: boolean, tracker: { id: number, isLoggedIn: boolean, isTokenExpired: boolean } } };
 
 export type GetUpdatesQueryVariables = Exact<{
   filter?: ChapterFilterInput | null | undefined;
@@ -2676,6 +2703,30 @@ export const LogoutTrackerDocument = gql`
   }
 }
     `;
+export const LoginTrackerCredentialsDocument = gql`
+    mutation LoginTrackerCredentials($input: LoginTrackerCredentialsInput!) {
+  loginTrackerCredentials(input: $input) {
+    isLoggedIn
+    tracker {
+      id
+      isLoggedIn
+      isTokenExpired
+    }
+  }
+}
+    `;
+export const LoginTrackerOAuthDocument = gql`
+    mutation LoginTrackerOAuth($input: LoginTrackerOAuthInput!) {
+  loginTrackerOAuth(input: $input) {
+    isLoggedIn
+    tracker {
+      id
+      isLoggedIn
+      isTokenExpired
+    }
+  }
+}
+    `;
 export const GetUpdatesDocument = gql`
     query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $first: Int, $after: Cursor) {
   chapters(filter: $filter, order: $order, first: $first, after: $after) {
@@ -2996,6 +3047,12 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     LogoutTracker(variables: LogoutTrackerMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<LogoutTrackerMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<LogoutTrackerMutation>({ document: LogoutTrackerDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'LogoutTracker', 'mutation', variables);
+    },
+    LoginTrackerCredentials(variables: LoginTrackerCredentialsMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<LoginTrackerCredentialsMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<LoginTrackerCredentialsMutation>({ document: LoginTrackerCredentialsDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'LoginTrackerCredentials', 'mutation', variables);
+    },
+    LoginTrackerOAuth(variables: LoginTrackerOAuthMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<LoginTrackerOAuthMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<LoginTrackerOAuthMutation>({ document: LoginTrackerOAuthDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'LoginTrackerOAuth', 'mutation', variables);
     },
     GetUpdates(variables?: GetUpdatesQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetUpdatesQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetUpdatesQuery>({ document: GetUpdatesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetUpdates', 'query', variables);

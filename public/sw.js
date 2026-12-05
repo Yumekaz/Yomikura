@@ -83,7 +83,8 @@ self.addEventListener("fetch", (event) => {
   }
   if (request.method !== "GET") return;
   const relativePath = url.pathname.slice(SCOPE.length);
-  if (relativePath.startsWith("api/") || relativePath === "sw.js" || relativePath === "login.html") return;
+  if (relativePath.startsWith("api/") || relativePath === "sw.js" ||
+      relativePath === "login.html" || relativePath === "tracker-return.html") return;
   if (request.mode === "navigate") {
     event.respondWith((async () => {
       // Keep index and lazy chunks in the same generation, including a never

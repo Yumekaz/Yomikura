@@ -46,6 +46,7 @@ const limits = {
   desktopLaunchBytes: 2 * 1024,
   browserSetupPageBytes: 39 * 1024,
   bookShortcutBytes: 8 * 1024,
+  trackerLoginBytes: 12 * 1024,
   readingTranslationPerLanguageBytes: 35 * 1024,
   setupGuideTranslationBytes: 15 * 1024,
   externalOpenAndBadgingBytes: 16 * 1024,
@@ -102,6 +103,7 @@ try {
   const browserSetupPageBytes = javascript.filter(({ file }) => /^BrowserSetupPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const bookShortcutBytes = javascript.filter(({ file }) => /^(BookShortcutAction|BookShortcutPage|bookShortcuts)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readingTranslations = javascript.filter(({ file }) => /^reading-[a-z]{2}-[\w-]+\.js$/.test(path.basename(file)));
+  const trackerLoginBytes = javascript.filter(({ file }) => /^(TrackerAccountSignIn-[\w-]+|tracker-return)\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readingTranslationsBytes = readingTranslations.reduce((sum, item) => sum + item.bytes, 0);
   const setupGuideTranslations = javascript.filter(({ file }) => /^guide-[a-z]{2}-[\w-]+\.js$/.test(path.basename(file)));
   const setupGuideBytes = setupGuideTranslations.reduce((sum, item) => sum + item.bytes, 0);
@@ -110,7 +112,7 @@ try {
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
-  const optionalBytes = lazyToolsBytes + setupGuideBytes + externalOpenAndBadgingBytes;
+  const optionalBytes = lazyToolsBytes + setupGuideBytes + externalOpenAndBadgingBytes + trackerLoginBytes;
   if (totalBytes - licenseNoticeBytes - optionalBytes > limits.totalBytes) failures.push(`application output excluding lazy tools is ${totalBytes - licenseNoticeBytes - optionalBytes} bytes`);
   if (licenseNoticeBytes > limits.licenseNoticeBytes) failures.push(`runtime license notices are ${licenseNoticeBytes} bytes`);
   if (identityBytes > limits.identityBytes) failures.push(`identity artwork is ${identityBytes} bytes`);
@@ -143,6 +145,7 @@ try {
   }
   if (externalOpenAndBadgingBytes > limits.externalOpenAndBadgingBytes) failures.push(`External open and update badge support is ${externalOpenAndBadgingBytes} bytes`);
   if (readerPageBytes > limits.readerPageBytes) failures.push(`Reader route is ${readerPageBytes} bytes`);
+  if (!trackerLoginBytes || trackerLoginBytes > limits.trackerLoginBytes) failures.push(`Tracker sign-in is ${trackerLoginBytes} bytes`);
   if (settingsPageBytes > limits.settingsPageBytes) failures.push(`Settings route is ${settingsPageBytes} bytes`);
   if (historyAndDownloadsBytes > limits.historyAndDownloadsBytes) failures.push(`History and Downloads routes are ${historyAndDownloadsBytes} bytes`);
   if (libraryRoutesBytes > limits.libraryRoutesBytes) failures.push(`Library and book details routes are ${libraryRoutesBytes} bytes`);
@@ -175,6 +178,7 @@ try {
   console.log(`Reader wake: ${readerWakeBytes} bytes (loaded when enabled)`);
   console.log(`Reader route: ${readerPageBytes} bytes (separate allowance for the lazy route)`);
   console.log(`Settings route: ${settingsPageBytes} bytes (separate allowance for the lazy route)`);
+  console.log(`Tracker sign-in: ${trackerLoginBytes} bytes (loaded on sign-in)`);
   console.log(`History and Downloads routes: ${historyAndDownloadsBytes} bytes`);
   console.log(`Library and book details routes: ${libraryRoutesBytes} bytes`);
   console.log(`Startup diagnostics: ${startupAttemptsBytes} bytes`);

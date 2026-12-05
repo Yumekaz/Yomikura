@@ -122,3 +122,17 @@ mutation LogoutTracker($input: LogoutTrackerInput!) {
     }
   }
 }
+
+mutation LoginTrackerCredentials($input: LoginTrackerCredentialsInput!) {
+  loginTrackerCredentials(input: $input) {
+    isLoggedIn
+    tracker { id isLoggedIn isTokenExpired }
+  }
+}
+
+mutation LoginTrackerOAuth($input: LoginTrackerOAuthInput!) {
+  loginTrackerOAuth(input: $input) {
+    isLoggedIn
+    tracker { id isLoggedIn isTokenExpired }
+  }
+}

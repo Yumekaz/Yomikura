@@ -42,6 +42,8 @@ This server version advertises a Date choice in Local-source search but applies 
 
 ## Local reliability verification
 
+Tracker sign-in is available in Settings → Advanced → Integrations for the six providers supplied by Suwayomi. OAuth opens the provider in your browser and returns to Yomikura. Kitsu and MangaUpdates use credentials sent to your connected Suwayomi library to verify the account. Sign-in requires trusted HTTPS or loopback. Accounts and linked works are shared across clients of the same library. Provider outages, rejected authorization and changes to the upstream login flow can prevent synchronization.
+
 The [reliability handoff](RELIABILITY_STATUS_2026-10-24.md), [completion report](RELIABILITY_COMPLETION_2026-10-24.md) and [installed beta.2 verification](BETA_VERIFICATION_2026-11-03.md) distinguish implemented behavior from verification limits. Windows installer upgrades, saved reading across an unavailable backend and app restart, progress replay, interrupted downloads and recovery have direct installed-app evidence. Fully offline web/PWA deep links have browser coverage. macOS/Linux interactive use, signed-in provider behavior and spoken screen-reader output remain unverified.
 
 The crop control is a fixed page magnification/clipping option, not automatic border detection. Remote/web import requires copying supported archives on the server; direct import is limited to a proven owned native Local directory.

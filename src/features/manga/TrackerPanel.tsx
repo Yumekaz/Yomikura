@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Link2, Link2Off, Loader2, RefreshCw } from "lucide-react";
+import { Link2, Link2Off, Loader2, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { createGraphqlClient } from "../../api/graphql/client";
-import { progressBackend } from "../../api/suwayomi/backendIdentity";
 import { editTrackerRecord, synchronizeLinkedTrackersNow, trackerExternalUrl, trackingErrorMessage, unlinkTrackerRecord, type BoundTrackerRecord } from "../../api/suwayomi/trackingActions";
 import { synchronizeTracking } from "../../api/suwayomi/trackingSync";
-import { useSettingsStore } from "../../stores/useSettingsStore";
+import { useProgressBackend } from "../../hooks/useProgressSynchronization";
+import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { TrackerWorkSearch } from "./TrackerWorkSearch";
 import { TrackerEditForm } from "./TrackerEditForm";
 
 export function TrackerPanel({ mangaId, mangaTitle }: { mangaId: number; mangaTitle: string }) {
-  const { serverBaseUrl, mockMode } = useSettingsStore();
-  const backend = useMemo(() => progressBackend(serverBaseUrl, mockMode), [serverBaseUrl, mockMode]);
+  const backend = useProgressBackend();
+  return backend ? <BookTrackers key={JSON.stringify([backend.key, backend.libraryId])}
+    backend={backend} mangaId={mangaId} mangaTitle={mangaTitle} /> : null;
+}
+
+function BookTrackers({ backend, mangaId, mangaTitle }: { backend: ProgressBackend; mangaId: number; mangaTitle: string }) {
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
   const client = useQueryClient();
   const { notify } = useFeedback();
@@ -26,8 +30,8 @@ export function TrackerPanel({ mangaId, mangaTitle }: { mangaId: number; mangaTi
     generation.current += 1; setEditing(undefined); setSearchingTracker(undefined); setBusy(false); setErrorMsg("");
     return () => { generation.current += 1; };
   }, [backend.key, mangaId]);
-  const key = ["manga-trackers", mangaId, backend.key];
-  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: key, queryFn: () => sdk.GetMangaTrackers({ mangaId }), enabled: !!serverBaseUrl });
+  const key = ["manga-trackers", mangaId, backend.key, backend.libraryId];
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: key, queryFn: ({ signal }) => sdk.GetMangaTrackers({ mangaId }, undefined, signal) });
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const run = async (action: () => Promise<unknown>, success?: () => void) => {
     const request = generation.current; setBusy(true); setErrorMsg("");
@@ -50,11 +54,10 @@ export function TrackerPanel({ mangaId, mangaTitle }: { mangaId: number; mangaTi
     <div className="grid gap-4 sm:grid-cols-2">{trackers.map((tracker) => {
       const record = records.find((item) => item.trackerId === tracker.id);
       const loggedIn = tracker.isLoggedIn && !tracker.isTokenExpired;
-      const authUrl = trackerExternalUrl(tracker.authUrl, backend.serverBaseUrl);
       const remoteUrl = trackerExternalUrl(record?.remoteUrl, backend.serverBaseUrl);
       return <section key={tracker.id} aria-label={tracker.name} className="flex flex-col rounded-lg border border-white/5 bg-ink-950/40 p-4">
         <div className="flex items-center justify-between gap-3"><h4 className="flex items-center gap-2 text-sm font-semibold text-slate-200"><Link2 aria-hidden="true" className="h-5 w-5 shrink-0 text-slate-400" />{tracker.name}</h4>
-          {!loggedIn ? authUrl ? <a href={authUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-yomi-jade underline">{tracker.isTokenExpired ? "Sign in again" : "Login"}<ExternalLink className="ml-1 inline h-3 w-3" /></a> : <Link to="/settings/advanced" className="text-xs text-yomi-jade underline">Tracker settings</Link>
+          {!loggedIn ? <Link to="/settings/advanced#tracker-accounts" className="text-xs text-yomi-jade underline">{tracker.isTokenExpired ? "Sign in again" : "Tracker settings"}</Link>
             : record ? <span className="rounded bg-yomi-jade/10 px-2 py-0.5 text-xs font-semibold text-yomi-jade">Linked</span> : <button type="button" aria-label={`Link ${tracker.name}`} disabled={busy} onClick={() => { setSearchingTracker(tracker.id); setEditing(undefined); setErrorMsg(""); }} className="yomi-button yomi-button-primary">Link Track</button>}
         </div>
         {record && <div className="mt-4 space-y-3 border-t border-white/5 pt-3">

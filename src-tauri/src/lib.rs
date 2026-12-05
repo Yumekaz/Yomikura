@@ -25,6 +25,7 @@ mod remote_auth;
 mod runtime_setup;
 mod staged_copy;
 mod startup_diagnostics;
+mod tracker_callback;
 mod unread_updates;
 mod window_layout;
 
@@ -1308,11 +1309,13 @@ pub fn run() {
                 .find_map(desktop_launch::Destination::from_arg),
         ))
         .manage(remote_auth::RemoteLibraryAuth::default())
+        .manage(tracker_callback::TrackerCallback::default())
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
                 webview
                     .state::<remote_auth::RemoteLibraryAuth>()
                     .clear_webview_sessions();
+                webview.state::<tracker_callback::TrackerCallback>().clear();
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1326,6 +1329,9 @@ pub fn run() {
             desktop_preferences::unlock_reading_room,
             reader_platform::set_reader_keep_awake,
             external_links::open_source_website,
+            tracker_callback::begin_tracker_callback,
+            tracker_callback::take_tracker_callback,
+            tracker_callback::cancel_tracker_callback,
             reader_exports::get_reader_export_directory,
             reader_exports::select_reader_export_directory,
             reader_exports::save_reader_export,
