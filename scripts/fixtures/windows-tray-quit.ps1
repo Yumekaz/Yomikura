@@ -5,7 +5,7 @@ param(
     [long] $HiddenWindowHandle,
     [switch] $HideOnly,
     [switch] $ShowOnly,
-    [switch] $InspectOnly,
+    [switch] $CheckMenuAndQuit,
     [ValidatePattern('^(Library|Updates( \([0-9]{1,2}\+?\))?|History|Discover|Extensions|Downloads)$')][string] $Destination,
     [ValidatePattern('^http://127\.0\.0\.1:\d+$')][string] $RestoreOrigin,
     [ValidatePattern('^\d+$')][string] $RestoreId
@@ -16,8 +16,8 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Use the installed tray fixture only on a disposable Windows runner.'
 }
 if ($ShowOnly -and (!$HiddenWindowHandle -or $HideOnly -or $RestoreId)) { throw 'Showing requires the recorded hidden window.' }
-if ($InspectOnly -and (!$Destination -or $ShowOnly -or $HideOnly -or $RestoreId)) { throw 'A tray inspection needs one label and no other action.' }
-if ($Destination -and !$ShowOnly -and !$InspectOnly) { throw 'A destination can only be chosen for the recorded hidden window.' }
+if ($CheckMenuAndQuit -and (!$Destination -or $ShowOnly -or $HideOnly -or $RestoreId)) { throw 'Checking the menu before Quit requires one label.' }
+if ($Destination -and !$ShowOnly -and !$CheckMenuAndQuit) { throw 'A destination can only be chosen for the recorded hidden window.' }
 $app = Get-Process -Id $AppPid
 if ($app.Path -ne $Executable -or (!$HiddenWindowHandle -and $app.MainWindowHandle -eq [IntPtr]::Zero)) {
     throw 'The installed test window could not be identified.'
@@ -104,7 +104,7 @@ public static class TrayFixture {
 }
 '@
 
-if (!$InspectOnly) {
+if (!$CheckMenuAndQuit) {
     if ($BackendPid -le 0) { throw 'Tray actions require the disposable library process.' }
     if ($HiddenWindowHandle) {
         if ([TrayFixture]::IsWindowVisible([IntPtr]$HiddenWindowHandle) -or $app.HasExited) { throw 'The original app window must remain hidden until Quit.' }
@@ -142,10 +142,10 @@ if ($popup -eq [IntPtr]::Zero) { throw 'The test process did not open a visible 
 
 $label = if ($Destination) { $Destination } elseif ($ShowOnly) { 'Show Yomikura' } else { 'Quit Yomikura' }
 $item = [TrayFixture]::FindItem($popup, $label)
-if ($InspectOnly) {
-    $null = [TrayFixture]::PostMessage($popup, 0x001F, [UIntPtr]::Zero, [IntPtr]::Zero)
+if ($CheckMenuAndQuit) {
     Write-Output "Verified the $label item in the native menu."
-    return
+    $label = 'Quit Yomikura'
+    $item = [TrayFixture]::FindItem($popup, $label)
 }
 if ($RestoreId) {
     $body = @{
@@ -158,6 +158,7 @@ if ($RestoreId) {
 }
 [TrayFixture]::Click($popup, $item)
 Write-Output "Clicked the $label item in the native menu."
+if ($CheckMenuAndQuit -and !$app.WaitForExit(15000)) { throw 'Quit did not close the locked app.' }
 if ($ShowOnly) {
     $deadline = [DateTime]::UtcNow.AddSeconds(8)
     while (![TrayFixture]::IsWindowVisible([IntPtr]$HiddenWindowHandle) -and [DateTime]::UtcNow -lt $deadline) {

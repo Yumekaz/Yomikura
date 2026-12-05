@@ -309,9 +309,9 @@ async function setCloseToTray(desktopOrigin, enabled) {
   await expect(toggle).toBeEnabled();
 }
 
-async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, showOnly = false, inspectOnly = false, destination } = {}) {
-  const managedPid = inspectOnly ? 0 : await backendPid();
-  assert.ok(inspectOnly || Number.isSafeInteger(managedPid) && managedPid > 0);
+async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, showOnly = false, checkMenuAndQuit = false, destination } = {}) {
+  const managedPid = checkMenuAndQuit ? 0 : await backendPid();
+  assert.ok(checkMenuAndQuit || Number.isSafeInteger(managedPid) && managedPid > 0);
   const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const args = [
     '-NoProfile', '-NonInteractive', '-File', path.resolve('scripts/fixtures/windows-tray-quit.ps1'),
@@ -321,7 +321,7 @@ async function runTrayFixture(restore, { hiddenWindowHandle, hideOnly = false, s
   if (hiddenWindowHandle) args.push('-HiddenWindowHandle', hiddenWindowHandle);
   if (hideOnly) args.push('-HideOnly');
   if (showOnly) args.push('-ShowOnly');
-  if (inspectOnly) args.push('-InspectOnly');
+  if (checkMenuAndQuit) args.push('-CheckMenuAndQuit');
   if (destination) args.push('-Destination', destination);
   const result = await exec(windowsPowerShell, args, { timeout: 45000, windowsHide: true }).catch((error) => {
     throw new Error([String(error), error.stdout, error.stderr].filter(Boolean).join('\n'));

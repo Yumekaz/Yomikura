@@ -152,9 +152,8 @@ export async function verifyNativeUpdatesAndExternalOpen({ page, origin, backend
     page = await launch(['--open=updates']);
     await expect(page.getByRole('heading', { name: 'Your reading room is locked.', exact: true })).toBeVisible();
     await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('set_unread_updates', { count: 1 }));
-    await tray({ inspectOnly: true, destination: 'Updates' });
     await expect(page.getByRole('main')).toHaveCount(0);
-    await close();
+    await tray({ checkMenuAndQuit: true, destination: 'Updates' });
   } finally {
     await writeFile(preferences, originalPreferences);
   }
