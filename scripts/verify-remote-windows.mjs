@@ -262,7 +262,9 @@ try {
       const chapterId = await verifyAuthenticatedReading(web, origin, originalHashes, `Protected Reading ${mode}`);
       verified.reading = { protectedCover: true, originalPage: true, serverProgress: true, downloadedPages: originalHashes.length };
 
-      await page.getByRole('link', { name: 'Settings', exact: true }).click();
+      const settings = page.getByRole('link', { name: 'Settings', exact: true });
+      if (!await settings.isVisible()) await page.getByRole('button', { name: 'More', exact: true }).click();
+      await settings.click();
       await page.getByRole('button', { name: 'Connection', exact: true }).click();
       const primaryProfile = await page.evaluate(() => {
         const { activeProfileId, profiles } = JSON.parse(localStorage.getItem('yomikura-settings')).state;
