@@ -16,4 +16,4 @@ The release workflow can build and publish unsigned platform artifacts, and the 
 
 ## SignPath Foundation application
 
-Yomikura is an independent open-source project applying to the SignPath Foundation for free code signing. If the application is accepted, qualifying Windows releases will be signed through that program and the release notes will identify the signing status. Until approval and workflow confirmation, Windows installers remain unsigned.
+Yomikura has identified the SignPath Foundation as a possible provider for Windows publisher signing. The project has not applied. Windows release notes identify the signing status of the published installers.

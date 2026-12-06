@@ -15,12 +15,22 @@ assert.equal(process.env.RUNNER_OS, 'Windows');
 assert.ok(process.env.RUNNER_TEMP && process.env.JAVA_HOME);
 const from = process.env.FROM_RELEASE;
 const candidate = process.env.YOMIKURA_CANDIDATE_INSTALLER;
+const stableTarget = process.env.YOMIKURA_STABLE_UPDATE_TARGET;
 const verifyStaleShell = process.env.YOMIKURA_WINDOWS_STALE_SHELL === '1';
 const verifyRollback = process.env.YOMIKURA_WINDOWS_ROLLBACK === '1';
-assert.ok(candidate ? from === 'v1.0.25' && path.isAbsolute(candidate) : ['v1.0.24', 'v1.0.25-beta.5'].includes(from));
+if (stableTarget) {
+  assert.ok(!candidate, 'Use the stable feed or a manual candidate installer in separate runs');
+  assert.equal(from, 'v1.0.25');
+  const version = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(stableTarget);
+  assert.ok(version, 'Provide a stable release tag such as v1.0.27');
+  const [major, minor, patch] = version.slice(1).map(Number);
+  assert.ok(major > 1 || major === 1 && (minor > 0 || patch > 25), 'The stable target must be newer than v1.0.25');
+} else {
+  assert.ok(candidate ? from === 'v1.0.25' && path.isAbsolute(candidate) : ['v1.0.24', 'v1.0.25-beta.5'].includes(from));
+}
 assert.ok(!(verifyStaleShell || verifyRollback) || candidate, 'The Windows upgrade journey requires a candidate installer');
 assert.ok(!verifyStaleShell || !verifyRollback, 'Run stale shell and rollback on separate profiles');
-const target = candidate ? process.env.YOMIKURA_TESTED_COMMIT || process.env.GITHUB_SHA : 'v1.0.25', run = promisify(execFile);
+const target = candidate ? process.env.YOMIKURA_TESTED_COMMIT || process.env.GITHUB_SHA : stableTarget || 'v1.0.25', run = promisify(execFile);
 const testNotes = from !== 'v1.0.24';
 const root = path.resolve('.cache/released-upgrade', from); await mkdir(root, { recursive: true });
 const report = { from, target, verificationCommit: process.env.GITHUB_SHA, checks: [], failures: [], boundaries: ['fresh GitHub Windows runner', candidate ? 'manual in-place installation of the candidate artifact' : 'official unmodified installers and real updater', 'synthetic Local source and original artwork', 'no third-party tracker authentication', 'WebView automation, not physical input'] };
@@ -143,14 +153,29 @@ async function checkFirstLaunch() {
 try {
   const old = await github('releases/tags/' + from), current = candidate ? undefined : await github('releases/latest');
   assert.equal(old.draft, false);
-  if (current) { assert.equal(current.tag_name, 'v1.0.25'); assert.equal(current.prerelease, false); }
+  let targetInstaller;
+  if (current) {
+    assert.equal(current.tag_name, target, 'GitHub latest must point at the expected stable release');
+    assert.equal(current.prerelease, false);
+    assert.equal(current.draft, false);
+    const response = await fetch('https://github.com/Yumekaz/Yomikura/releases/latest/download/latest.json', { signal: AbortSignal.timeout(15000) });
+    assert.equal(response.status, 200);
+    const feed = await response.json();
+    assert.equal(feed.version.replace(/^v/, ''), target.slice(1), 'The public feed must offer the expected stable version');
+    const windows = feed.platforms?.['windows-x86_64'];
+    assert.ok(windows?.signature?.trim(), 'The public feed must offer a signed Windows payload');
+    targetInstaller = current.assets.find(asset => asset.name.endsWith('_x64-setup.exe'));
+    assert.ok(targetInstaller);
+    assert.equal(windows.url, targetInstaller.browser_download_url, 'The feed must point at the published Windows installer');
+    assert.match(targetInstaller.digest, /^sha256:[a-f0-9]{64}$/);
+  }
   const installer = old.assets.find((asset) => asset.name.endsWith('_x64-setup.exe')); assert.ok(installer);
   assert.match(installer.digest, /^sha256:[a-f0-9]{64}$/);
   assert.ok(installer.browser_download_url.startsWith(`https://github.com/Yumekaz/Yomikura/releases/download/${from}/`));
   const response = await fetch(installer.browser_download_url); assert.equal(response.status, 200);
   const bytes = Buffer.from(await response.arrayBuffer()); assert.equal(hash(bytes), installer.digest.slice(7));
   const installerPath = path.join(root, 'old-setup.exe'); await writeFile(installerPath, bytes);
-  const targetArtifact = candidate ? { commit: target, sha256: hash(await readFile(candidate)) } : { tag: target, commit: current.target_commitish };
+  const targetArtifact = candidate ? { commit: target, sha256: hash(await readFile(candidate)) } : { tag: target, sha256: targetInstaller.digest.slice(7) };
   report.installer = { fromSha256: installer.digest.slice(7), target: targetArtifact };
   await writeFile(path.join(root, 'releases.json'), JSON.stringify({ old: { tag: from, digest: installer.digest, bytes: bytes.length }, target: targetArtifact }, null, 2));
   const jarPath = path.join(process.env.RUNNER_TEMP, 'yomikura-reliability-deps/Suwayomi-Server-v2.3.2243.jar'); await mkdir(path.dirname(jarPath), { recursive: true });
@@ -248,7 +273,7 @@ try {
   } else {
     // The original release probe continues to drive the public updater.
     await page.evaluate(() => window.dispatchEvent(new Event('yomikura-check-updates')));
-    const notice = page.getByRole('status').filter({ hasText: /v1\.0\.25.*available/ });
+    const notice = page.getByRole('status').filter({ hasText: new RegExp(target.replaceAll('.', '\\.') + '\\b.*available', 'i') });
     await expect(notice).toBeVisible({ timeout: 60000 });
     await notice.getByRole('button', { name: 'Update', exact: true }).click();
     await writeFile(path.join(root, 'update-started.json'), JSON.stringify({ time: new Date().toISOString(), from, target }));
@@ -256,7 +281,8 @@ try {
       const failure = page.isClosed() ? '' : await page.getByRole('alert').allTextContents().catch(() => []);
       if (String(failure).includes('Update failed')) throw new Error(String(failure));
       const output = await ps('(Get-Item -LiteralPath $env:UPGRADE_APP).VersionInfo.ProductVersion', { UPGRADE_APP: installed });
-      return output.startsWith('1.0.25') && !output.includes('beta');
+      const installedVersion = target.slice(1);
+      return output === installedVersion || output === installedVersion + '.0';
     }, 300000);
     await writeFile(path.join(root, 'target-file-verified.json'), JSON.stringify({ productVersion: target }));
     await browser?.close().catch(() => {});

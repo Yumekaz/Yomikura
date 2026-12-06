@@ -6,6 +6,11 @@ on:
       - .github/workflows/released-windows-reliability.yml
       - scripts/released-windows-upgrade.mjs
   workflow_dispatch:
+    inputs:
+      stable_target:
+        description: Expected public stable tag for an upgrade from v1.0.25. Leave empty to test the earlier paths into v1.0.25.
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -15,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: [v1.0.24, v1.0.25-beta.5]
+        from: ${{ fromJSON(inputs.stable_target && '["v1.0.25"]' || '["v1.0.24","v1.0.25-beta.5"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -49,6 +54,7 @@ jobs:
         run: node scripts/released-windows-upgrade.mjs
         env:
           FROM_RELEASE: ${{ matrix.from }}
+          YOMIKURA_STABLE_UPDATE_TARGET: ${{ inputs.stable_target }}
           GITHUB_TOKEN: ${{ github.token }}
       - name: Preserve synthetic test evidence
         if: always()
