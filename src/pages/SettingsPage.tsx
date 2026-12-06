@@ -1,4 +1,4 @@
-import { FormEvent, lazy, Suspense, useEffect, useState, useMemo } from "react";
+import { FormEvent, lazy, Suspense, useEffect, useState, useMemo, useRef, useLayoutEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
   Edit2,
   Server,
   AlertCircle,
+  X,
 } from "lucide-react";
 import { isTauri, useSettingsStore, ServerProfile } from "../stores/useSettingsStore";
 import { createGraphqlClient } from "../api/graphql/client";
@@ -47,6 +48,7 @@ import { normalizeCacheServerUrl } from "../api/suwayomi/offlineCache";
 import type { RestoreSelection } from "../api/suwayomi/backupUpload";
 import { progressBackend } from "../api/suwayomi/backendIdentity";
 import { verifyLibraryIdentity } from "../api/suwayomi/libraryIdentity";
+import { useModalFocus } from "../hooks/useModalFocus";
 import { hasDesktopAuth } from "../api/suwayomi/desktopAuth";
 
 const DesktopSignIn = lazy(() => import("../components/settings/DesktopSignIn"));
@@ -62,10 +64,13 @@ function describeMissing(kind: string, entries: { name: string }[]) {
   return `Missing ${kind} include ${names}${entries.length > 5 ? ` and ${entries.length - 5} more` : ""}.`;
 }
 
-function SettingsPage() {
+function SettingsPage({ windowed = false }: { windowed?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
+  const close = () => navigate(-1);
+  const modal = useModalFocus(windowed, close);
+  const content = useRef<HTMLDivElement>(null);
   const { section } = useParams<{ section?: string }>();
   const { confirm, notify } = useFeedback();
   const {
@@ -95,6 +100,10 @@ function SettingsPage() {
   const [restoreDraft, setRestoreDraft] = useState<RestoreDraft | null>(null);
   useEffect(() => setBackupMessage(null), [serverBaseUrl]);
 
+  useLayoutEffect(() => {
+    if (windowed && content.current && !location.hash) content.current.scrollTop = 0;
+  }, [activeTab, location.hash, windowed]);
+
   useEffect(() => {
     const tabId = "settings-tab-" + activeTab;
     const id = location.hash.slice(1) || (location.state?.settingsSectionFocus === activeTab ? tabId : "");
@@ -107,7 +116,7 @@ function SettingsPage() {
 
   const openSetting = (result: SettingResult) => {
     navigate({ pathname: "/settings/" + result.section, hash: result.id ? "#" + result.id : "" },
-      { state: result.id ? undefined : { settingsSectionFocus: result.section } });
+      { replace: windowed, state: { ...location.state, settingsSectionFocus: result.id ? undefined : result.section } });
   };
   
   const { 
@@ -424,15 +433,12 @@ function SettingsPage() {
     e.target.value = "";
   };
 
-  return (
+  const preferences = (
     <section className="yomi-page yomi-settings">
       <header className="yomi-page-header !items-start !mb-0">
-        <div>
-          <p className="yomi-eyebrow">Workspace</p>
-          <h1>{t("settings")}</h1>
-          <p>Make yourself at home.</p>
-        </div>
+        <h1>{t("settings")}</h1>
         <SettingsSearch onSelect={openSetting} />
+        {windowed && <button type="button" className="yomi-icon-button" aria-label={t("close")} onClick={close}><X aria-hidden="true" /></button>}
       </header>
 
         <div className="yomi-settings-tabs">
@@ -441,7 +447,7 @@ function SettingsPage() {
               key={tab}
               id={"settings-tab-" + tab}
               aria-current={activeTab === tab ? "page" : undefined}
-              onClick={() => navigate("/settings/" + tab)}
+              onClick={() => navigate("/settings/" + tab, { replace: windowed, state: windowed ? { settingsBackdrop: location.state?.settingsBackdrop } : undefined })}
               className={` ${
                 activeTab === tab
                   ? "is-active"
@@ -453,10 +459,8 @@ function SettingsPage() {
           ))}
         </div>
 
-      {activeTab === "connection" && <div className="mt-4"><SettingsStatusPanel connectionStatus={connectionStatus} mockMode={mockMode} /></div>}
-
-      <div className="mt-6">
-        {/* Main Content Area based on active tab */}
+      <div ref={content} className="yomi-settings-content">
+        {activeTab === "connection" && <div className="mb-4"><SettingsStatusPanel connectionStatus={connectionStatus} mockMode={mockMode} /></div>}
         <div className="space-y-6">
           {activeTab === "connection" && (
             <div className="space-y-6">
@@ -756,6 +760,9 @@ function SettingsPage() {
       </div>
     </section>
   );
+  return windowed ? <div className="yomi-settings-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+    <div {...modal} className="yomi-settings-window" role="dialog" aria-modal="true" aria-label={t("settings")}>{preferences}</div>
+  </div> : preferences;
 }
 
 export default SettingsPage;

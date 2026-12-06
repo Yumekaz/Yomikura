@@ -1,17 +1,36 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useEffect } from "react";
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { hasMetadataFilters, libraryMetadataChoices, normalizeLibraryText, type LibraryMetadataFilters as Filters, type SearchableBook } from "./libraryMetadataSearch";
 
 export function LibraryMetadataFilters({ value, books, onChange, offline }: {
   value: Filters; books?: SearchableBook[]; onChange: (patch: Partial<Filters>) => void; offline: boolean;
 }) {
-  const [open, setOpen] = useState(() => hasMetadataFilters(value));
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  const startsOpen = useRef(hasMetadataFilters(value));
+  useEffect(() => {
+    if (startsOpen.current && disclosure.current) disclosure.current.open = true;
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target;
+      if (disclosure.current?.open && target instanceof Element &&
+          !disclosure.current.contains(target) && !target.closest(".yomi-select-popup")) {
+        disclosure.current.open = false;
+      }
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
   const choices = useMemo(() => libraryMetadataChoices(books ?? []), [books]);
   const genreKey = normalizeLibraryText(value.genre);
   const selectedGenre = choices.genres.find((genre) => normalizeLibraryText(genre) === genreKey);
-  return <details className="yomi-content-surface mb-4 px-4 py-3" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer text-sm font-semibold">Filter by book details{hasMetadataFilters(value) && " · Active"}</summary>
-    <div className="mt-3 space-y-3">
+  return <details ref={disclosure} className="yomi-library-metadata" onKeyDown={(event) => {
+    if (event.key === "Escape" && event.currentTarget.open) {
+      event.currentTarget.open = false;
+      summary.current?.focus();
+    }
+  }}>
+    <summary ref={summary}>Filter by book details{hasMetadataFilters(value) && " · Active"}</summary>
+    <div className="yomi-filter-choices space-y-3">
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <label className="text-xs text-slate-300">Creator<input className="yomi-field mt-1 w-full" type="search" placeholder="Author or artist"
           value={value.creator} onChange={(event) => onChange({ creator: event.target.value })} disabled={!books} /></label>

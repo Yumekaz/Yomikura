@@ -8,6 +8,7 @@ export function NavigationScroll() {
   const positions = useRef(new Map<string, { x: number; y: number; book?: string }>());
   const current = useRef({ key: location.key, reader: location.pathname.startsWith("/reader/") });
   const restoring = useRef(false);
+  const viewingSettings = useRef(false);
   useEffect(() => {
     const previous = history.scrollRestoration; history.scrollRestoration = "manual";
     const save = (book?: string) => {
@@ -31,6 +32,9 @@ export function NavigationScroll() {
     };
   }, []);
   useLayoutEffect(() => {
+    const returningFromSettings = viewingSettings.current;
+    viewingSettings.current = location.pathname.startsWith("/settings") && !!location.state?.settingsBackdrop;
+    if (viewingSettings.current || returningFromSettings && navigation === "POP") return;
     current.current = { key: location.key, reader: location.pathname.startsWith("/reader/") };
     if (current.current.reader || /^\/settings(?:\/|$)/.test(location.pathname) && !!location.hash && location.hash !== "#main-content") return;
     const wanted = navigation === "POP" ? positions.current.get(location.key) : undefined;
@@ -51,6 +55,6 @@ export function NavigationScroll() {
     const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
     events.forEach((event) => window.addEventListener(event, stop, { passive: true }));
     return () => { stop(); events.forEach((event) => window.removeEventListener(event, stop)); };
-  }, [location.key, location.pathname, location.hash, navigation]);
+  }, [location.key, location.pathname, location.hash, location.state, navigation]);
   return null;
 }

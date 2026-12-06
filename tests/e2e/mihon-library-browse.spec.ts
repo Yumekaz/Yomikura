@@ -164,7 +164,7 @@ test("global search applies the language filter before calling extensions", asyn
 test("filter sheet fits a narrow viewport and supports keyboard dismissal", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await fixture(page); await page.goto("/library"); await openFilters(page);
   await expect(page.getByRole("checkbox", { name: "Completed series: any", exact: true })).toBeVisible();
-  const bounds = await page.locator(".yomi-filter-choices").boundingBox();
+  const bounds = await page.locator(".yomi-library-filter-panel .yomi-filter-choices").boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0); expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
   await page.getByRole("checkbox", { name: "Completed series: any", exact: true }).focus();
   await page.keyboard.press("Escape");

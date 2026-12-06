@@ -190,7 +190,7 @@ export default function MangaDetailPage() {
   const firstUnreadChapter = continuation.unread;
 
   const imageUrl = useMemo(() => {
-    if (!manga?.thumbnailUrl) return "placeholder-cover.svg";
+    if (!manga?.thumbnailUrl) return "identity/missing-cover.webp";
     return resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl);
   }, [manga?.thumbnailUrl, serverBaseUrl]);
 

@@ -200,7 +200,7 @@ export default function DownloadsPage() {
       ) : (
         <div className="yomi-surface">
           {queue.map((item, index) => {
-            const coverUrl = item.manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, item.manga.thumbnailUrl) : "placeholder-cover.svg";
+            const coverUrl = item.manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, item.manga.thumbnailUrl) : "identity/missing-cover.webp";
 
             return (
               <div

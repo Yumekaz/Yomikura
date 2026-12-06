@@ -51,21 +51,12 @@ function MangaCard({ manga, serverBaseUrl, onSaved }: { manga: MangaSearchResult
     <div className="flex w-28 flex-shrink-0 flex-col sm:w-32">
     <BookLink bookId={manga.id} className="group flex flex-col gap-1.5">
       <div className="aspect-[2/3] w-full overflow-hidden rounded-lg bg-ink-900 shadow-md border border-white/5 relative">
-        {thumbnailUrl ? (
-          <LibraryCover cache={false}
-            src={thumbnailUrl}
-            alt={manga.title}
-            className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-            loading="lazy"
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = "none";
-            }}
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-xs text-slate-500 bg-ink-900">
-            No Cover
-          </div>
-        )}
+        <LibraryCover cache={false}
+          src={thumbnailUrl}
+          alt={manga.title}
+          className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          loading="lazy"
+        />
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
       </div>
       <div className="flex flex-col px-0.5">

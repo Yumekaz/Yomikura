@@ -6,11 +6,16 @@ const backend = "http://127.0.0.1:45677";
 const evidence = ".cache/visual-upgrade-2026-10-24/screens";
 const longCollection = "Evening reading and chapters to pick up over the weekend";
 
-async function libraryFixture(page: Page, count: number, baseURL: string, theme = "dark") {
+async function libraryFixture(page: Page, count: number, baseURL: string, theme = "dark", missingCovers = false) {
   await page.addInitScript(({ backend, theme }) => {
     localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, themeMode: theme, connectionStatus: "connected", profiles: [{ id: "visual", name: "Reading room", url: backend }], activeProfileId: "visual" } }));
   }, { backend, theme });
   const books = Array.from({ length: count }, (_, index) => ({ id: index + 1, title: `Book ${String(index + 1).padStart(3, "0")}`, thumbnailUrl: `${baseURL}/demo/${index % 2 ? "paper-garden" : "moonlit-courier"}.webp`, unreadCount: index % 4, downloadCount: 0, lastReadChapter: null, categories: { nodes: count === 512 ? [{ id: 55 }] : [] } }));
+  if (missingCovers) {
+    Object.assign(books[0], { thumbnailUrl: "", unreadCount: 0 });
+    Object.assign(books[1], { thumbnailUrl: baseURL + "/missing-cover-fixture.webp" });
+    await page.route("**/missing-cover-fixture.webp", route => route.fulfill({ status: 404 }));
+  }
   await page.route("**/api/graphql", async (route) => {
     const { query, variables = {}, operationName } = route.request().postDataJSON();
     const name = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1];
@@ -141,4 +146,50 @@ test("compact Library keeps Collection and Sort readable with 512 books and a lo
   await lastBook.scrollIntoViewIfNeeded();
   await expect(lastBook).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test("desktop Library keeps its controls on screen and remembers the icon rail", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await libraryFixture(page, 200, baseURL!);
+  await page.mouse.move(800, 580);
+  await page.mouse.wheel(0, 1600);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
+  await expect(page.getByRole("searchbox", { name: "Search library" })).toBeInViewport();
+  await expect(page.getByRole("combobox", { name: "Sort library" })).toBeInViewport();
+  await expect(page.getByRole("combobox", { name: "Collection" })).toBeInViewport();
+  const rail = page.locator(".yomi-sidebar");
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  expect((await rail.boundingBox())!.width).toBeLessThan(100);
+  await expect(rail.getByRole("link", { name: "Downloads", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  expect((await rail.boundingBox())!.width).toBeGreaterThan(180);
+});
+
+test("missing and failed covers use the branded cover while real art stays intact", async ({ page, baseURL }) => {
+  await libraryFixture(page, 3, baseURL!, "dark", true);
+  for (const name of ["Book 001", "Book 002"]) {
+    const art = page.getByRole("link", { name, exact: true }).locator("img");
+    await expect(art).toHaveAttribute("src", /identity\/missing-cover\.webp$/);
+    await expect.poll(() => art.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  }
+  await expect(page.getByRole("link", { name: "Book 003", exact: true }).locator("img")).toHaveAttribute("src", /demo\/moonlit-courier\.webp$/);
+  await expect(page.getByText("Ready to read", { exact: true })).toHaveCount(0);
+});
+
+test("cold loading shows Yomikura artwork without motion when reduced motion is enabled", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let unblock = () => {};
+  const resume = new Promise<void>(resolve => { unblock = resolve; });
+  await page.route(/\/assets\/[^/]+\.js$/, async (route) => {
+    await resume;
+    await route.continue();
+  });
+  try {
+    await page.goto("/library", { waitUntil: "commit" });
+    const art = page.getByRole("status", { name: "Loading Yomikura", exact: true }).locator("img");
+    await expect(art).toBeVisible();
+    await expect(art).toHaveCSS("animation-name", "none");
+  } finally { unblock(); }
 });

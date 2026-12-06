@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus, RotateCcw, Search, ServerCrash, Settings } from "lucide-react";
+import { Plus, RotateCcw, Search, ServerCrash, Settings } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { useDownloadStore } from "../../stores/useDownloadStore";
@@ -375,11 +375,11 @@ export default function LibraryPage() {
           <h1>{t("library")}</h1>
           <p>{isOfflineMode && activeCategoryId === "smart:on_server" ? t("library_server_offline") : t(countLabel, { count })}</p>
         </div>
-        <div className="yomi-library-header-actions"><label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={t("search_library") + "..."} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label><Link className="yomi-button yomi-button-primary" to="/browse/sources"><Plus aria-hidden="true" />{t("add_books")}</Link></div>
+        <Link className="yomi-button yomi-button-primary" to="/browse/sources"><Plus aria-hidden="true" />{t("add_books")}</Link>
       </header>
-      {!isSelectMode && !searchQuery && !metadataActive && activeCategoryId === null && <ContinueReading offline={isOfflineMode} cachedChapterIds={cachedChapterIds} books={downloadedFallback ? [...new Map(cachedChapters.map((chapter) => [Number(chapter.mangaId), { id: Number(chapter.mangaId), title: chapter.mangaTitle }])).values()] : (libData?.mangas.nodes ?? []).map((manga) => ({ id: Number(manga.id), title: manga.title, thumbnailUrl: manga.thumbnailUrl }))} />}
-      {/* Filters Bar */}
       <LibraryFilters
+        search={<label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={t("search_library") + "…"} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label>}
+        bookDetails={<LibraryMetadataFilters value={metadata} books={libData?.mangas.nodes} onChange={changeMetadata} offline={isOfflineMode} />}
         filterChoices={filterChoices}
         onFilterChoicesChange={changeFilters}
         perCategorySort={experience.perCategorySort}
@@ -405,7 +405,8 @@ export default function LibraryPage() {
         onSortModeChange={changeSortMode}
         onSortDirectionChange={changeSortDirection}
       />
-      {!isSelectMode && <LibraryMetadataFilters value={metadata} books={libData?.mangas.nodes} onChange={changeMetadata} offline={isOfflineMode} />}
+
+      {!isSelectMode && !searchQuery && !metadataActive && activeCategoryId === null && <ContinueReading offline={isOfflineMode} cachedChapterIds={cachedChapterIds} books={downloadedFallback ? [...new Map(cachedChapters.map((chapter) => [Number(chapter.mangaId), { id: Number(chapter.mangaId), title: chapter.mangaTitle }])).values()] : (libData?.mangas.nodes ?? []).map((manga) => ({ id: Number(manga.id), title: manga.title, thumbnailUrl: manga.thumbnailUrl }))} />}
 
       {/* Main Grid Area */}
       <div className="flex-1 overflow-visible">
@@ -423,8 +424,8 @@ export default function LibraryPage() {
           </div>
         )}
         {isOfflineMode && filterChoices.completed !== "any" ? <div className="yomi-route-empty"><h2>Connect to check publication status</h2><p>Saved chapters don’t include a book’s current publication status.</p><button className="yomi-button yomi-button-secondary" onClick={() => changeFilters({ ...filterChoices, completed: "any" })}>Clear publication filter</button></div> : filterChoices.bookmarked !== "any" && !isOfflineMode && bookmarks.isError ? <div className="yomi-route-empty"><h2>Bookmarks couldn’t be checked</h2><p>Your filter is kept. Reconnect and try again.</p><button className="yomi-button yomi-button-secondary" onClick={() => void bookmarks.refetch()}>Retry bookmarks</button></div> : isLoading || filterChoices.bookmarked !== "any" && !isOfflineMode && bookmarks.isPending ? (
-          <div className="flex min-h-[400px] w-full items-center justify-center">
-            <Loader2 className="h-8 w-8 animate-spin text-yomi-jade/60" />
+          <div className="yomi-launch yomi-library-loading" role="status" aria-label="Loading library">
+            <img src="yomikura-logo.png" alt="" />
           </div>
         ) : (
           libraryViewMode === "grid" ? <LibraryGrid mangas={displayMangas} filtered={!!searchQuery || metadataActive || activeCategoryId !== null || activeFilterCount > 0} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} /> : <LibraryList mangas={displayMangas} filtered={!!searchQuery || metadataActive || activeCategoryId !== null || activeFilterCount > 0} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} />

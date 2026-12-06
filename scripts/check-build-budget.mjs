@@ -14,7 +14,8 @@ const remoteLibraryJournalAllowance = 3 * 1024;
 const limits = {
   // Original palette-aware branding and self-hosted display type ship offline.
   // Preserve beta.5's measured application allowance, plus bounded legal text.
-  totalBytes: 3 * 1024 * 1024 + 80 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance,
+  // Keep the workspace chrome and offline fallback cover within a bounded allowance.
+  totalBytes: 3 * 1024 * 1024 + 80 * 1024 + 22 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance,
   licenseNoticeBytes: 128 * 1024,
   identityBytes: 768 * 1024,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.

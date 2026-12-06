@@ -204,7 +204,7 @@ export default function HistoryPage() {
             <div className="yomi-timeline-date"><Clock3 aria-hidden="true" /><span>{dateLabel(group.timestamp, language)}</span></div>
             <div className="yomi-timeline-list">
               {group.items.map((item) => {
-                const cover = item.manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, item.manga.thumbnailUrl) : "placeholder-cover.svg";
+                const cover = item.manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, item.manga.thumbnailUrl) : "identity/missing-cover.webp";
                 const percentage = item.isRead ? 100 : item.pageCount && item.pageCount > 0 ? Math.min(100, Math.round(((item.lastPageRead + 1) / item.pageCount) * 100)) : undefined;
                 return (
                   <article key={item.mangaId} className="yomi-history-row">

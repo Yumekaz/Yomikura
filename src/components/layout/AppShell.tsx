@@ -1,6 +1,6 @@
 import { ThemedSelect } from "../ui/ThemedSelect";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { BookOpen, Server, ShieldCheck, ArrowRight, Loader2, Sparkles, FolderOpen, HardDrive, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal } from "lucide-react";
+import { BookOpen, Server, ShieldCheck, ArrowRight, Loader2, Sparkles, FolderOpen, HardDrive, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Link, NavLink, Outlet, useHref, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { primaryNav, utilityNav, type NavItem } from "../../app/navigation";
@@ -73,14 +73,8 @@ function BackendHealthBadge() {
   let textColor = "text-slate-400";
   let statusText = "Not connected";
 
-  if (mockMode) {
-    dotColor = "bg-yomi-jade";
-    statusText = "Demo library";
-  } else if (connectionStatus === "connected") {
-    dotColor = "bg-yomi-jade";
-    textColor = "text-yomi-mint";
-    statusText = "Ready to read";
-  } else if (connectionStatus === "testing") {
+  if (mockMode || connectionStatus === "connected") return null;
+  if (connectionStatus === "testing") {
     dotColor = "bg-blue-400 animate-pulse";
     textColor = "text-blue-400";
     statusText = "Connecting...";
@@ -128,6 +122,13 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   const queryClient = useQueryClient();
 
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState(() => {
+    try { return localStorage.getItem("yomikura-compact-rail") === "true"; } catch { return false; }
+  });
+  const toggleRail = () => {
+    setRailCollapsed(!railCollapsed);
+    try { localStorage.setItem("yomikura-compact-rail", String(!railCollapsed)); } catch { /* The rail can still be changed for this session. */ }
+  };
   const pureBlack = useSettingsStore((state) => state.experience.pureBlack);
   const [setupActive, setSetupActive] = useState(false);
   const [wasOffline, setWasOffline] = useState(connectionStatus === "error");
@@ -235,7 +236,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   const showOnboarding = !restoringLibrary && !mockMode && !isSettingsRoute && !isGuideRoute && (setupActive || isUnconnected && !canOpenOffline && !ownsLocalProfile);
 
   if (!hasHydrated || checkingOfflineCache) {
-    return <div className="yomi-route-loading" role="status" aria-label={checkingOfflineCache ? "Loading saved chapters" : "Loading saved settings"}><span className="yomi-skeleton h-8 w-40" /><span className="yomi-skeleton h-24 w-full" /></div>;
+    return <div className="yomi-launch" role="status" aria-label={checkingOfflineCache ? "Loading saved chapters" : "Loading saved settings"}><img src="yomikura-logo.png" alt="" /></div>;
   }
 
   if (showOnboarding) {
@@ -261,17 +262,23 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   }
 
   return (
-    <>{backgroundStartup}<div className="yomi-app-shell text-slate-100">
+    <>{backgroundStartup}<div className={"yomi-app-shell text-slate-100" + (railCollapsed ? " yomi-rail-compact" : "")}>
       <a href={mainContentHref} className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-ink-950">{t("skip_content")}</a>
       <aside className="yomi-sidebar">
-        <BrandLockup />
-        
+        <div className="yomi-rail-heading">
+          <BrandLockup />
+          <button type="button" className="yomi-icon-button" aria-controls="yomikura-rail-links" aria-expanded={!railCollapsed}
+            aria-label={railCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={railCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={toggleRail}>
+            {railCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+          </button>
+        </div>
+
         {/* Profile Switcher */}
         <div className="yomi-profile-switcher">
           <ProfileSwitcher />
         </div>
 
-        <nav className="yomi-primary-nav" aria-label="Primary navigation">
+        <nav className="yomi-primary-nav" id="yomikura-rail-links" aria-label="Primary navigation">
           {primaryNav.map((item) => (
             <ShellNavLink key={item.path} item={item} />
           ))}
@@ -762,7 +769,9 @@ export function WelcomeOnboarding({
 }
 
 function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
+  const settingsBackdrop = item.path === "/settings" && !onNavigate && !pathname.startsWith("/settings") ? location : undefined;
   const isDiscovery = item.path === "/browse/sources" && (/^\/browse(?:\/|$)/.test(pathname) || /^\/extensions(?:\/|$)/.test(pathname));
   const Icon = item.icon;
   const { t } = useTranslation();
@@ -773,6 +782,10 @@ function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => 
         `yomi-nav-link group ${isActive || isDiscovery ? "is-active" : ""}`
       }
       to={item.path}
+      state={settingsBackdrop ? { settingsBackdrop } : undefined}
+      data-settings-launch={settingsBackdrop ? "" : undefined}
+      aria-label={label}
+      title={label}
       onClick={onNavigate}
     >
       {({ isActive }) => (

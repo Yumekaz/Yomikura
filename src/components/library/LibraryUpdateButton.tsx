@@ -12,7 +12,7 @@ function formatIntervalHours(hours: number): string {
   return `${hours} hours`;
 }
 
-export function LibraryUpdateButton({ showLastCheck = false }: { showLastCheck?: boolean }) {
+export function LibraryUpdateButton({ showLastCheck = false, compact = false }: { showLastCheck?: boolean; compact?: boolean }) {
   const backend = useProgressBackend();
   const { isRunning, isStarting, isStopping, finishedJobs, totalJobs, startedAt, startUpdate, canUpdate, stopUpdate, error, statusError, retryStatus, statusLoading } =
     useLibraryUpdate();
@@ -56,7 +56,7 @@ export function LibraryUpdateButton({ showLastCheck = false }: { showLastCheck?:
       ) : (
         <RefreshCw className="h-3.5 w-3.5" />
       )}
-      <span className="hidden sm:inline">{label}</span>
+      {(!compact || isStarting || isRunning) && <span className="hidden sm:inline">{label}</span>}
     </button>{isRunning && <button type="button" className="yomi-button yomi-button-secondary" disabled={isStopping} onClick={stopUpdate}>{isStopping ? "Stopping…" : "Stop updates"}</button>}
     {statusError && <button type="button" className="yomi-text-link text-xs" onClick={retryStatus}>Retry update status</button>}
     {error && <span className="text-xs text-red-400" role="alert">The library couldn’t confirm that request. Check its status and try again.</span>}

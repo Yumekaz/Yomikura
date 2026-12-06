@@ -21,7 +21,7 @@ export function LibraryCover({ src, onError, loading, cache = true, bookId, ...p
   const [failed, setFailed] = useState<string>();
   const identity = JSON.stringify([serverBaseUrl, scope, src, revision, connectionStatus]);
   useEffect(() => {
-    if (!src || !ready || (!scope && !protectedSource) || /^(?:blob:|data:|\/?placeholder)/.test(src)) return;
+    if (!src || !ready || (!scope && !protectedSource) || /^(?:blob:|data:|identity\/missing-cover)/.test(src)) return;
     const objectUrls: string[] = [];
     const abort = new AbortController();
     const publish = (blob: Blob, set: typeof setSaved) => {
@@ -53,12 +53,12 @@ export function LibraryCover({ src, onError, loading, cache = true, bookId, ...p
     return () => { abort.abort(); objectUrls.forEach((url) => URL.revokeObjectURL(url)); };
   }, [src, scope, identity, serverBaseUrl, connectionStatus, protectedSource, ready]);
   const stored = saved?.identity === identity ? saved.url : undefined;
-  const displayed = failed === identity ? stored ?? "placeholder-cover.svg" : protectedSource
+  const displayed = failed === identity ? stored ?? "identity/missing-cover.webp" : protectedSource
     ? (live?.identity === identity ? live.url : stored)
-    : connectionStatus !== "connected" ? stored ?? src : src;
+    : (connectionStatus !== "connected" ? stored ?? src : src) || "identity/missing-cover.webp";
   const customUrl = custom && custom.url !== failedCustom ? custom.url : undefined;
   return <img ref={ref} draggable={false} {...props} loading={loading} src={customUrl ?? displayed} onError={(event) => {
-    if (customUrl) setFailedCustom(customUrl); else if (cache) setFailed(identity);
+    if (customUrl) setFailedCustom(customUrl); else setFailed(identity);
     onError?.(event);
   }} />;
 }
