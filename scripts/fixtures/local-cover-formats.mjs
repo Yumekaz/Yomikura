@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { expect } from '@playwright/test';
@@ -39,7 +39,7 @@ export async function verifyLocalCoverFormats({ page, appOrigin, backend, rootDi
     const book = fetchSourceManga.mangas.find((book) => book.title === entry.title);
     assert.ok(book);
     const coverFile = path.join(entry.dir, 'cover.jpg');
-    await assert.rejects(stat(coverFile), { code: 'ENOENT' });
+    await assert.rejects(readFile(coverFile), { code: 'ENOENT' });
     const url = new URL(book.thumbnailUrl, backend);
     assert.equal(url.origin, backend);
     const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
@@ -47,7 +47,7 @@ export async function verifyLocalCoverFormats({ page, appOrigin, backend, rootDi
     assert.match(response.headers.get('content-type'), /^image\/webp/);
     const coverHash = sha256(Buffer.from(await response.arrayBuffer()));
     assert.equal(coverHash, entry.explicit ? custom : original);
-    if (entry.explicit) await assert.rejects(stat(coverFile), { code: 'ENOENT' });
+    if (entry.explicit) await assert.rejects(readFile(coverFile), { code: 'ENOENT' });
     else assert.equal(sha256(await readFile(coverFile)), coverHash);
     await page.goto(appOrigin + '/manga/' + book.id);
     const chapter = page.locator('a.yomi-chapter-content').filter({ hasText: path.parse(entry.archive).name });

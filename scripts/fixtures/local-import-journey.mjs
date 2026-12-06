@@ -129,7 +129,7 @@ async function verifyImageFolder({ page, appOrigin, backend, title, fixtures, fo
     await form.getByRole('button', { name: 'Cancel import', exact: true }).click();
     await page.evaluate(() => window.releaseFixtureImage());
     await expect(form.getByRole('status').filter({ hasText: 'Chapter import cancelled.' })).toBeVisible();
-    await assert.rejects(stat(target), { code: 'ENOENT' });
+    await assert.rejects(readFile(target), { code: 'ENOENT' });
     await submit.click();
     await expect(form.getByRole('status').filter({ hasText: 'Chapter copied and verified.' })).toBeVisible({ timeout: 30000 });
     const original = sha256(await readFile(target));

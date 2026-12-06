@@ -45,7 +45,7 @@ export async function verifyWindowsStartup({ page, appOrigin, serverData, pidFil
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toHaveCount(0);
   await pause.click({ timeout: 5000 });
   await expect(page.getByRole('heading', { name: 'Library startup paused.', exact: true })).toBeVisible({ timeout: 5000 });
-  await assert.rejects(stat(pidFile), { code: 'ENOENT' });
+  await assert.rejects(readFile(pidFile), { code: 'ENOENT' });
   const [cancelled] = await attempts();
   assert.equal(cancelled.outcome, 'cancelled');
   assert.equal(await ps('if (Get-Process -Id ([int]$env:YOMIKURA_TEST_OLD_PID) -ErrorAction SilentlyContinue) { "alive" }', {

@@ -52,6 +52,7 @@ async function openSharedTitle(request) {
 }
 
 self.addEventListener("message", (event) => {
+  if (event.origin !== self.location.origin) return;
   const { type, token } = event.data ?? {};
   if (type !== "take-shared-title" || typeof token !== "string" || !event.ports[0] || !event.source?.url) return;
   const sender = new URL(event.source.url);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { expect } from '@playwright/test';
@@ -119,11 +119,15 @@ async function verifyTrackedRetry({ page, appOrigin, backend }, book, failedPage
 const md5 = (value) => createHash('md5').update(value).digest('hex');
 
 async function startKoReaderPeer() {
-  const username = 'reader-fixture', password = randomUUID();
+  const username = 'reader-fixture';
+  const fixtureSecret = randomBytes(32).toString('hex');
+  // KOReader's protocol requires an MD5 wire key. This is a random, disposable
+  // credential for the loopback fixture and is never stored as a password hash.
+  const expectedWireKey = md5(fixtureSecret);
   const documents = new Map(), received = [];
   const server = createServer(async (incoming, outgoing) => {
     const respond = (code, body) => outgoing.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-    if (incoming.headers['x-auth-user'] !== username || incoming.headers['x-auth-key'] !== md5(password)) return respond(401, {});
+    if (incoming.headers['x-auth-user'] !== username || incoming.headers['x-auth-key'] !== expectedWireKey) return respond(401, {});
     if (incoming.method === 'GET' && incoming.url === '/users/auth') return respond(200, { authorized: 'OK' });
     if (incoming.method === 'PUT' && incoming.url === '/syncs/progress') {
       try {
@@ -143,7 +147,7 @@ async function startKoReaderPeer() {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { server, username, password, documents, received, address: 'http://127.0.0.1:' + server.address().port };
+  return { server, username, fixtureSecret, documents, received, address: 'http://127.0.0.1:' + server.address().port };
 }
 
 export async function verifyKoReader({ page, appOrigin, backend }, book, binaryHash) {
@@ -164,7 +168,7 @@ export async function verifyKoReader({ page, appOrigin, backend }, book, binaryH
     await setPolicy('PROMPT', 'PROMPT');
     const { connectKoSyncAccount } = await fixtureGraphql(backend,
       'mutation($input:ConnectKoSyncAccountInput!){connectKoSyncAccount(input:$input){status{isLoggedIn}}}',
-      { input: { serverAddress: peer.address, username: peer.username, password: peer.password } });
+      { input: { serverAddress: peer.address, username: peer.username, password: peer.fixtureSecret } });
     assert.equal(connectKoSyncAccount.status.isLoggedIn, true);
     await page.goto(readerUrl);
     await expect(img(page, 1)).toHaveCSS('opacity', '1');
