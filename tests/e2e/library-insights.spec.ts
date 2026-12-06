@@ -95,15 +95,30 @@ test("a rejected category reorder leaves the saved order intact", async ({ page 
 });
 for (const light of [false, true]) test(`insights remain accessible in ${light ? "light" : "dark"} mode`, async ({ page }) => {
   await fixture(page, { light }); await page.goto("/upcoming"); await expect(page.getByText(/1 of 1 eligible books checked/)).toBeVisible();
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]); await page.setViewportSize({ width: 430, height: 932 });
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  const settingsLink = page.getByRole("link", { name: "Settings", exact: true });
+  await settingsLink.click();
+  const settingsWindow = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settingsWindow.getByRole("combobox", { name: "Search settings" }).fill("reading time");
+  await settingsWindow.getByRole("option", { name: "Statistics", exact: true }).click();
+  await expect(settingsWindow.getByRole("heading", { name: "Statistics", exact: true })).toBeVisible();
+  await expect(settingsWindow.getByText("Books in your library", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settingsLink).toBeFocused();
+  await expect(page).toHaveURL(/\/upcoming$/);
+
+  await page.setViewportSize({ width: 430, height: 932 });
   expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   const navigation = page.getByRole("navigation", { name: "Mobile navigation", exact: true });
   await expect(navigation.getByRole("link")).toHaveCount(4);
   await navigation.getByRole("button", { name: "More", exact: true }).click();
   const more = page.getByRole("dialog", { name: "More destinations", exact: true });
   expect((await new AxeBuilder({ page }).include("#compact-destinations").analyze()).violations).toEqual([]);
-  await more.getByRole("link", { name: "Statistics", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Your reading, in perspective.", exact: true })).toBeVisible();
+  await more.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Statistics", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Statistics", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Active reading time", exact: true })).toBeVisible();
+  await expect(page.getByText("Books in your library", { exact: true })).toBeVisible();
   expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('[aria-label="Mobile navigation"]').analyze()).violations).toEqual([]);
 });

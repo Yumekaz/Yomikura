@@ -7,7 +7,6 @@ import {
   History,
   Settings,
   Download,
-  ChartNoAxesCombined,
 } from "lucide-react";
 
 export type NavItem = {
@@ -27,6 +26,5 @@ export const browseNav: NavItem[] = [];
 
 export const utilityNav: NavItem[] = [
   { label: "history", path: "/history", icon: History },
-  { label: "statistics", path: "/statistics", icon: ChartNoAxesCombined },
   { label: "settings", path: "/settings", icon: Settings },
 ];

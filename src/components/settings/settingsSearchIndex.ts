@@ -1,7 +1,7 @@
 import { translations, type TranslationKey } from "../../locales/translations";
 
 export const SETTINGS_TAB_TRANSLATIONS = {
-  appearance: "appearance", reader: "reader", library: "library", privacy: "privacy", browse: "browse",
+  appearance: "appearance", reader: "reader", library: "library", statistics: "statistics", privacy: "privacy", browse: "browse",
   offline: "storage", backup: "backups", connection: "connection", advanced: "advanced", about: "about",
 } as const;
 export type SettingsSection = keyof typeof SETTINGS_TAB_TRANSLATIONS;
@@ -38,6 +38,7 @@ const descriptions: Record<SettingsSection, string> = {
   appearance: "theme accent cover color dark light",
   reader: "reader layout zoom shortcuts keyboard filters rotate crop presets",
   library: "library updates metadata collections category unread",
+  statistics: "stats reading time activity progress counts chapters genres",
   privacy: "incognito history hide library tracks privacy",
   browse: "browse discover sources nsfw mature extensions",
   offline: "disk storage cache downloads cleanup saved",

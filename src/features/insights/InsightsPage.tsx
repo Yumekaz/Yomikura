@@ -15,11 +15,20 @@ import { calendarDays, calendarKeyboardDay, libraryStatistics, localCalendarDay,
 import { readReadingTime, readingTimeScope, READING_TIME_CHANGED, setReadingTimeEnabled, useReadingTimeEnabled } from "./readingTime";
 type Backend = NonNullable<ReturnType<typeof useProgressBackend>>;
 
-export default function InsightsPage() {
-  const backend = useProgressBackend(), calendar = useLocation().pathname === "/upcoming";
-  return backend ? <LibraryInsights key={`${backend.key}:${backend.libraryId}:${calendar}`} backend={backend} calendar={calendar} /> : <div className="yomi-workspace"><h1>{calendar ? "Upcoming" : "Reading statistics"}</h1><p>Connect your library to see its reading activity.</p></div>;
+export default function InsightsPage({ embedded = false }: { embedded?: boolean }) {
+  const backend = useProgressBackend();
+  const { pathname } = useLocation();
+  const { t } = useTranslation();
+  const calendar = pathname === "/upcoming" && !embedded;
+  const Heading = embedded ? "h2" : "h1";
+  if (!backend) return <div className={embedded ? undefined : "yomi-workspace"}>
+    <Heading className={embedded ? "font-display text-2xl" : undefined}>{embedded ? t("statistics") : calendar ? "Upcoming" : "Reading statistics"}</Heading>
+    <p>Connect your library to see its reading activity.</p>
+  </div>;
+  return <LibraryInsights key={`${backend.key}:${backend.libraryId}:${calendar}`} backend={backend} calendar={calendar} embedded={embedded} />;
 }
-function LibraryInsights({ backend, calendar }: { backend: Backend; calendar: boolean }) {
+function LibraryInsights({ backend, calendar, embedded }: { backend: Backend; calendar: boolean; embedded: boolean }) {
+  const { t } = useTranslation();
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
   const library = useQuery({
     queryKey: ["library", backend.serverBaseUrl, backend.isDemo, backend.libraryId, calendar ? "calendar" : "statistics"],
@@ -32,9 +41,15 @@ function LibraryInsights({ backend, calendar }: { backend: Backend; calendar: bo
     staleTime: 60000,
     retry: false,
   });
-  return <div className="yomi-workspace">
-    <div className="yomi-workspace-head"><div><h1>{calendar ? "Upcoming" : "Your reading, in perspective."}</h1><p>{calendar ? "A little something to look forward to." : "A quiet look at the stories in your library."}</p></div><button type="button" className="yomi-icon-button" disabled={library.isFetching} aria-label="Refresh library insights" onClick={() => void library.refetch()}><RefreshCw className={library.isFetching ? "animate-spin" : ""} /></button></div>
-    <nav className="mb-6 flex gap-5 text-sm" aria-label="Reading insights"><Link className="yomi-text-link" aria-current={calendar ? "page" : undefined} to="/upcoming">Release calendar</Link><Link className="yomi-text-link" aria-current={!calendar ? "page" : undefined} to="/statistics">Statistics</Link></nav>
+  return <div className={embedded ? "yomi-settings-insights" : "yomi-workspace"}>
+    <header className={embedded ? "mb-5 flex items-center justify-between gap-4" : "yomi-workspace-head"}>
+      {embedded ? <h2 className="font-display text-2xl">{t("statistics")}</h2> : <div>
+        <h1>{calendar ? "Upcoming" : "Your reading, in perspective."}</h1>
+        <p>{calendar ? "A little something to look forward to." : "A quiet look at the stories in your library."}</p>
+      </div>}
+      <button type="button" className="yomi-icon-button shrink-0" disabled={library.isFetching} aria-label="Refresh library insights" onClick={() => void library.refetch()}><RefreshCw aria-hidden="true" className={library.isFetching ? "animate-spin" : ""} /></button>
+    </header>
+    {!embedded && <nav className="mb-6 flex gap-5 text-sm" aria-label="Reading insights"><Link className="yomi-text-link" aria-current={calendar ? "page" : undefined} to="/upcoming">Release calendar</Link><Link className="yomi-text-link" aria-current={!calendar ? "page" : undefined} to="/statistics">{t("statistics")}</Link></nav>}
     {!calendar && <ReadingTime scope={readingTimeScope(backend)} />}
     {library.isPending ? <p role="status">Opening your library…</p> : library.isError ? <div className="yomi-surface p-6" role="alert"><p>The complete library couldn’t be loaded. Your books and progress are safe.</p><button className="yomi-button yomi-button-secondary mt-4" onClick={() => void library.refetch()}>Retry library insights</button></div> : library.data.kind === "calendar" ? <ReleaseCalendar books={library.data.books} sdk={sdk} backendKey={`${backend.key}:${backend.libraryId}`} /> : <ReadingStatistics books={library.data.books} backend={backend} />}
   </div>;

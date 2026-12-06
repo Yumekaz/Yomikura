@@ -288,6 +288,7 @@ html.reduce-motion *::after {
 /* Desktop product system -------------------------------------------------- */
 .yomi-app-shell {
   --rail-width: 216px;
+  --rail-motion: 250ms var(--ease-out);
   min-height: 100vh;
   max-width: 100%;
   overflow-x: clip;
@@ -325,15 +326,28 @@ html.reduce-motion *::after {
 .yomi-nav-link:active { transform: scale(.98); }
 .yomi-sidebar-footer { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--line); }
 .yomi-rail-heading { display: flex; align-items: center; gap: 6px; }
-.yomi-rail-heading .yomi-brand { min-width: 0; padding: 0; margin-right: auto; }
-.yomi-rail-heading .yomi-icon-button { flex: none; }
+.yomi-rail-heading .yomi-brand { flex: 1; min-width: 0; padding: 0; overflow: clip; white-space: nowrap; }
+.yomi-rail-heading .yomi-brand-mark { flex: none; }
+.yomi-rail-heading .yomi-icon-button { flex: none; margin-left: auto; margin-right: var(--rail-toggle-inset, 0px); transition: margin-right var(--rail-motion), color 140ms ease, background-color 140ms ease, transform 120ms var(--ease-out); }
 .yomi-rail-heading .yomi-brand p { font-size: 15px; }
 .yomi-rail-heading .yomi-brand span { display: none; }
-.yomi-rail-compact { --rail-width: 70px; }
+.yomi-rail-compact { --rail-width: 70px; --rail-toggle-inset: 7.5px; }
 .yomi-rail-compact .yomi-sidebar { padding-inline: 9px; }
-.yomi-rail-compact .yomi-rail-heading { justify-content: center; }
-.yomi-rail-compact :is(.yomi-rail-heading .yomi-brand, .yomi-profile-switcher, .yomi-sidebar-companion, .yomi-nav-link > span, .yomi-engine-status) { display: none; }
-.yomi-rail-compact .yomi-nav-link { justify-content: center; padding-inline: 0; }
+.yomi-sidebar .yomi-nav-link > svg { flex: none; }
+.yomi-rail-compact .yomi-sidebar .yomi-nav-link { padding-inline: 16px 0; }
+.yomi-profile-switcher { display: grid; grid-template-rows: 1fr; overflow: clip; transition: grid-template-rows var(--rail-motion), margin var(--rail-motion); }
+.yomi-profile-switcher > div { min-height: 0; }
+.yomi-rail-compact .yomi-profile-switcher { grid-template-rows: 0fr; visibility: hidden; }
+.yomi-rail-compact .yomi-sidebar :is(.yomi-brand, .yomi-nav-link > span, .yomi-sidebar-companion, .yomi-engine-status) { display: none; opacity: 0; }
+@supports (transition-behavior: allow-discrete) {
+  .yomi-sidebar :is(.yomi-brand, .yomi-nav-link > span, .yomi-sidebar-companion, .yomi-engine-status) {
+    transition: opacity 130ms ease 50ms, display 180ms allow-discrete;
+  }
+  .yomi-rail-compact .yomi-sidebar :is(.yomi-brand, .yomi-nav-link > span, .yomi-sidebar-companion, .yomi-engine-status) { transition-delay: 0s; }
+  @starting-style {
+    .yomi-sidebar :is(.yomi-brand, .yomi-nav-link > span, .yomi-sidebar-companion, .yomi-engine-status) { opacity: 0; }
+  }
+}
 @media (max-height: 480px) {
   .yomi-rail-compact .yomi-sidebar { padding-block: 12px; }
   .yomi-rail-compact .yomi-primary-nav { margin-top: 14px; gap: 4px; }
@@ -346,9 +360,14 @@ html.reduce-motion *::after {
 }
 
 @media (min-width: 1024px) {
-  .yomi-sidebar { display: flex; flex-direction: column; }
-  .yomi-main { padding-left: var(--rail-width); padding-bottom: 24px; }
+  .yomi-sidebar { display: flex; flex-direction: column; transition: width var(--rail-motion), padding var(--rail-motion); }
+  .yomi-sidebar .yomi-primary-nav { transition: margin-top var(--rail-motion), gap var(--rail-motion); }
+  .yomi-main { padding-left: var(--rail-width); padding-bottom: 24px; transition: padding-left var(--rail-motion); }
 }
+@media (prefers-reduced-motion: reduce) {
+  .yomi-sidebar * { transition-delay: 0s !important; }
+}
+html.reduce-motion .yomi-sidebar * { transition-delay: 0s !important; }
 
 .yomi-page { width: min(100%, 1120px); margin: 0 auto; padding: 44px clamp(24px, 4vw, 56px) 80px; }
 .yomi-page-header { display: flex; align-items: end; justify-content: space-between; gap: 28px; margin-bottom: 34px; }
@@ -615,6 +634,7 @@ button:disabled { cursor: not-allowed; }
 .yomi-engine-status { margin: 24px 14px 0; font-size: 11px; font-weight: 450; gap: 7px; }
 .yomi-engine-status > span:last-child { color: var(--text-muted); }
 .yomi-profile-switcher:has(select) { margin: 22px 6px -14px; }
+.yomi-rail-compact .yomi-profile-switcher:has(select) { margin: 0; }
 .yomi-profile-switcher select { min-width: 0; }
 .yomi-demo-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px clamp(20px, 3.2vw, 48px); color: var(--text-muted); background: var(--ink-900); border-bottom: 1px solid var(--line); font-size: 11px; }
 .yomi-demo-notice > span { display: flex; align-items: center; gap: 7px; }
@@ -1018,6 +1038,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .yomi-brand span { margin-top: 4px; font-size: 9px; letter-spacing: .025em; color: var(--text-muted); }
 .yomi-primary-nav { margin-top: 30px; }
 .yomi-nav-link { font-weight: 450; transition: color 160ms ease, background-color 160ms ease, box-shadow 160ms ease, transform 120ms var(--ease-out); }
+.yomi-sidebar .yomi-nav-link { overflow: clip; white-space: nowrap; transition: padding var(--rail-motion), min-height var(--rail-motion), color 160ms ease, background-color 160ms ease, box-shadow 160ms ease, transform 120ms var(--ease-out); }
 .yomi-nav-link.is-active { background: rgba(var(--yomi-signature), .12); box-shadow: inset 2px 0 rgb(var(--yomi-signature)); }
 .yomi-nav-link.is-active > svg { color: rgb(var(--yomi-signature)); }
 .yomi-sidebar-footer { border-top: 0; padding-top: 0; }
@@ -1032,7 +1053,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .yomi-sidebar-scene .yomi-sidebar-scene-light { display: none; }
 .light-theme .yomi-sidebar-scene .yomi-sidebar-scene-dark { display: none; }
 .light-theme .yomi-sidebar-scene .yomi-sidebar-scene-light { display: block; }
-.yomi-sidebar-companion figcaption { position: relative; margin: 6px 22px 0; color: var(--text); font-family: var(--font-display); font-size: 14px; line-height: 1.5; font-style: italic; }
+.yomi-sidebar-companion figcaption { position: relative; overflow: clip; white-space: nowrap; margin: 6px 22px 0; color: var(--text); font-family: var(--font-display); font-size: 14px; line-height: 1.5; font-style: italic; }
 .yomi-reading-spirit { display: block; object-fit: contain; user-select: none; pointer-events: none; }
 .yomi-empty-spirit { width: 148px; height: 120px; margin: 0 auto 22px; }
 .yomi-library-header h1, .yomi-page-header h1, .yomi-workspace-head h1, .yomi-workspace-title, .yomi-manga-detail h1 { font-family: var(--font-display); font-size: 36px; font-weight: 550; line-height: 1.17; letter-spacing: -.035em; }
@@ -1144,6 +1165,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 }
 
 .yomi-statistics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.yomi-settings-insights .yomi-statistics-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
 .yomi-statistics-grid > div { padding: 24px 16px 24px 0; border-bottom: 1px solid var(--line); }
 .yomi-statistics-grid dt { color: var(--text-muted); font-size: 12px; line-height: 1.6; }
 .yomi-statistics-grid dd { margin-top: 10px; color: var(--text); font-family: 'Playfair Display Variable', serif; font-size: clamp(26px, 3vw, 38px); line-height: 1.2; font-variant-numeric: lining-nums tabular-nums; }

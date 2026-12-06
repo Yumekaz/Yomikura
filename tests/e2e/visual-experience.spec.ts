@@ -100,7 +100,8 @@ test("compact navigation keeps primary links wide and restores focus after dismi
   const dialog = page.getByRole("dialog", { name: "More destinations", exact: true });
   await more.press("Enter");
   await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
-  for (const name of ["History", "Statistics", "Settings"]) await expect(dialog.getByRole("link", { name, exact: true })).toBeVisible();
+  for (const name of ["History", "Settings"]) await expect(dialog.getByRole("link", { name, exact: true })).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Statistics", exact: true })).toHaveCount(0);
   await page.keyboard.press("Shift+Tab");
   await expect(dialog.getByRole("link", { name: "Settings", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -160,16 +161,35 @@ test("desktop Library keeps its controls on screen and remembers the icon rail",
   await expect(page.getByRole("combobox", { name: "Sort library" })).toBeInViewport();
   await expect(page.getByRole("combobox", { name: "Collection" })).toBeInViewport();
   const rail = page.locator(".yomi-sidebar");
-  await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  expect((await rail.boundingBox())!.width).toBeLessThan(100);
+  const toggle = rail.getByRole("button", { name: /sidebar$/ });
+  const confirmMotion = async (from: number, to: number) => {
+    const frames = await toggle.evaluate(async (button, target) => {
+      const rail = button.closest("aside")!;
+      const main = document.querySelector(".yomi-main")!;
+      const measure = () => ({ width: rail.getBoundingClientRect().width, inset: parseFloat(getComputedStyle(main).paddingLeft) });
+      const samples = [measure()];
+      (button as HTMLButtonElement).click();
+      for (let frame = 0; frame < 60 && samples.at(-1)!.width !== target; frame++) {
+        await new Promise(requestAnimationFrame);
+        samples.push(measure());
+      }
+      return samples;
+    }, to);
+    expect(frames[0].width).toBe(from);
+    expect(frames.some(({ width }) => width > Math.min(from, to) && width < Math.max(from, to))).toBe(true);
+    expect(frames.at(-1)?.width).toBe(to);
+    for (const { width, inset } of frames) expect(Math.abs(width - inset)).toBeLessThan(1);
+  };
+  await confirmMotion(216, 70);
   await expect(rail.locator(".yomi-sidebar-companion")).toBeHidden();
+  await expect(rail.getByRole("link", { name: "Statistics", exact: true })).toHaveCount(0);
   for (const height of [800, 600, 480, 420]) {
     await page.setViewportSize({ width: 1280, height });
     await expect.poll(() => rail.evaluate((element) => ({
       inline: element.scrollWidth - element.clientWidth,
       block: element.scrollHeight - element.clientHeight,
     }))).toEqual({ inline: 0, block: 0 });
-    for (const name of ["Library", "Discover", "Updates", "Downloads", "History", "Statistics", "Settings"]) {
+    for (const name of ["Library", "Discover", "Updates", "Downloads", "History", "Settings"]) {
       await expect(rail.getByRole("link", { name, exact: true })).toBeInViewport({ ratio: 1 });
     }
   }
@@ -181,8 +201,13 @@ test("desktop Library keeps its controls on screen and remembers the icon rail",
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.reload();
   await expect(page.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
-  expect((await rail.boundingBox())!.width).toBeGreaterThan(180);
+  await confirmMotion(70, 216);
+  await expect(rail.locator(".yomi-sidebar-companion")).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(() => rail.evaluate(element => parseFloat(getComputedStyle(element).transitionDuration))).toBeLessThan(0.01);
+  await toggle.press("Enter");
+  await expect(rail).toHaveCSS("width", "70px");
+  await expect(toggle).toBeFocused();
 });
 
 test("missing and failed covers use the branded cover while real art stays intact", async ({ page, baseURL }) => {

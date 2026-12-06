@@ -55,6 +55,7 @@ const DesktopSignIn = lazy(() => import("../components/settings/DesktopSignIn"))
 const RestoreBackupDialog = lazy(() => import("../components/settings/RestoreBackupDialog"));
 const LibraryIdentityPanel = lazy(() => import("../components/settings/LibraryIdentityPanel"));
 const SupportReport = lazy(() => import("../components/settings/SupportReport"));
+const ReadingInsights = lazy(() => import("../features/insights/InsightsPage"));
 
 type RestoreDraft = { file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string; libraryName: string };
 
@@ -721,6 +722,11 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
 
           {activeTab === "reader" && <ReaderSettingsPanel />}
           {activeTab === "library" && <LibrarySettingsPanel />}
+          {activeTab === "statistics" && (
+            <Suspense fallback={<p role="status">Opening statistics…</p>}>
+              <ReadingInsights embedded />
+            </Suspense>
+          )}
           {activeTab === "privacy" && <PrivacySettingsPanel />}
           {activeTab === "browse" && <BrowseSettingsPanel />}
 
