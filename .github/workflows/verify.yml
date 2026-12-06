@@ -95,20 +95,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: Suwayomi/Suwayomi-Server
           ref: 9f8cc818b5df6d0e7e10e0de415903635d2c04de
           path: upstream
           fetch-depth: 0
           persist-credentials: false
-      - uses: gradle/actions/wrapper-validation@v5
-      - uses: actions/setup-java@v5
+      - uses: gradle/actions/wrapper-validation@v6
+      - uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
       - name: Apply the patch and build the tested server
         working-directory: upstream
         run: |
@@ -146,7 +146,7 @@ jobs:
           recovery_digest="$(sha256sum patches/suwayomi/interrupted-download-pages.patch | cut -d' ' -f1)"
           jq -n --arg upstream "$upstream" --arg sha256 "$jar_digest" --arg patchSha256 "$patch_digest" --arg opdsPatchSha256 "$opds_digest" --arg coversPatchSha256 "$covers_digest" --arg queuePatchSha256 "$queue_digest" --arg progressPatchSha256 "$progress_digest" --arg downloadRecoveryPatchSha256 "$recovery_digest" \
             '{upstream: $upstream, sha256: $sha256, patchSha256: $patchSha256, opdsPatchSha256: $opdsPatchSha256, coversPatchSha256: $coversPatchSha256, queuePatchSha256: $queuePatchSha256, progressPatchSha256: $progressPatchSha256, downloadRecoveryPatchSha256: $downloadRecoveryPatchSha256}' > .cache/local-metadata-runtime/runtime.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: local-metadata-runtime
           path: .cache/local-metadata-runtime/
@@ -159,7 +159,7 @@ jobs:
           jar --create --file .cache/queue-fixture/queue-fixture.jar \
             -C upstream/server/build/classes/kotlin/test suwayomi/tachidesk/queuefixture
           sha256sum .cache/queue-fixture/queue-fixture.jar | cut -d' ' -f1 > .cache/queue-fixture/queue-fixture.sha256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: local-queue-fixture
           path: .cache/queue-fixture/
@@ -173,7 +173,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Export and validate the Mihon fixture on Android
         shell: bash
         run: |
@@ -199,7 +199,7 @@ jobs:
           fi
           python3 scripts/fixtures/export-mihon-backup.py "$RUNNER_TEMP/mihon-backup"
       - name: Preserve the verified fixture and its provenance
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mihon-migration-backup
           path: |
@@ -209,7 +209,7 @@ jobs:
           retention-days: 14
       - name: Preserve disposable emulator diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mihon-export-diagnostics
           path: |
@@ -223,11 +223,11 @@ jobs:
     if: ${{ !inputs.hosted_web_run && !inputs.clean_windows_run && inputs.mihon_migration != 'export' }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -254,7 +254,7 @@ jobs:
       - name: Check production bundle budget
         run: pnpm run check:bundle
       - name: Preserve GitHub-built browser preview
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: yomikura-web-preview
           path: dist/
@@ -271,7 +271,7 @@ jobs:
           pnpm exec playwright test tests/e2e/pwa-offline.spec.ts --grep 'asset-only deployment' --output .cache/web-shell-update/browser
       - name: Preserve asset-only web update evidence
         if: always() && inputs.web_asset_updates
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-shell-update-evidence
           path: |
@@ -292,7 +292,7 @@ jobs:
         run: pnpm run test:e2e
       - name: Preserve demo visual review screens
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: beta-visual-review
           path: |
@@ -305,7 +305,7 @@ jobs:
           retention-days: 7
       - name: Preserve browser failure evidence
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-failure-evidence
           path: test-results/
@@ -317,11 +317,11 @@ jobs:
     if: ${{ !inputs.hosted_web_run && !inputs.clean_windows_run && inputs.mihon_migration != 'export' }}
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -329,7 +329,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -355,11 +355,11 @@ jobs:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.hosted_web_run && !inputs.clean_windows_run && inputs.mihon_migration != 'export')
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.1.2
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -368,12 +368,12 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: installer
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
       - name: Cache current and baseline Suwayomi JARs
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/yomikura-smoke-deps
           key: ${{ runner.os }}-suwayomi-smoke-${{ hashFiles('scripts/smoke-test-installer.ps1') }}
@@ -435,7 +435,7 @@ jobs:
           node scripts/verify-library-identity.mjs "--jar=$backendJar" "--java=$javaBinary" "--candidate-jar=$candidateJar" "--candidate-version=$candidateVersion"
       - name: Preserve live identity evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: library-identity-live-evidence
           path: .cache/library-identity-live/**/*.log
@@ -443,7 +443,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload installer
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: yomikura-windows-installer
           path: src-tauri/target/release/bundle/nsis/*.exe
@@ -459,7 +459,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/release-sbom.mjs verify $installer
       - name: Preserve the exact Windows software inventory
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: yomikura-windows-sbom
           path: |
@@ -469,7 +469,7 @@ jobs:
           retention-days: 14
       - name: Upload the candidate's Tauri signature
         if: inputs.staging_updater || (inputs.staging_update_work && inputs.staging_update_work != 'off')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: yomikura-windows-updater-signature
           path: src-tauri/target/release/bundle/nsis/*-setup.exe.sig
@@ -477,7 +477,7 @@ jobs:
           retention-days: 7
       - name: Preserve the installer build's browser interface for migration
         if: inputs.extension_migration || inputs.release_journey || inputs.mihon_migration == 'verify'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: yomikura-extension-migration-web
           path: dist/
@@ -491,25 +491,25 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 24
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install chromium
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-migration-installer
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-extension-migration-web
           path: dist/
@@ -537,7 +537,7 @@ jobs:
           YOMIKURA_PRIVATE_JAVA: ${{ steps.private-runtime.outputs.java_home }}
       - name: Preserve original-fixture evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: extension-migration-evidence
           path: |
@@ -555,20 +555,20 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-candidate-installer
@@ -593,7 +593,7 @@ jobs:
           node scripts/released-windows-upgrade.mjs
       - name: Preserve candidate upgrade evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: candidate-upgrade-evidence
           path: |
@@ -622,7 +622,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Verify the source run for the existing installer
         if: inputs.clean_windows_run && !contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-interruption"]'), inputs.library_journey)
         id: installer-source
@@ -632,39 +632,39 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_RUN: ${{ inputs.clean_windows_run }}
         run: ./scripts/verify-installer-source.ps1
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         if: inputs.windows_stale_shell || inputs.windows_rollback || (inputs.clean_windows_run && inputs.hosting_journey) || contains(fromJSON('["notes-extensions-channel","offline-migration-restore","storage-search-calendar","runtime-transition","shared-library","source-site-session","cross-server-sync"]'), inputs.library_journey)
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         if: inputs.library_journey == 'language-accessibility'
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: ${{ !contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-interruption"]'), inputs.library_journey) }}
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-clean-installer
           run-id: ${{ inputs.clean_windows_run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.library_journey == 'windows-speech'
         with:
           name: candidate-web-evidence
           path: ${{ runner.temp }}/speech-web-artifact
           run-id: ${{ inputs.clean_windows_run }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.library_journey == 'schedule-reader-inventory' || inputs.library_journey == 'reset-navigation'
         with:
           name: yomikura-windows-sbom
@@ -689,21 +689,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_RUN: ${{ inputs.patched_runtime_run }}
         run: ./scripts/verify-installer-source.ps1 -PatchedRuntime
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue","retention-and-progress"]'), inputs.library_journey)
         with:
           name: local-metadata-runtime
           path: ${{ runner.temp }}/local-metadata-runtime
           run-id: ${{ inputs.patched_runtime_run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.library_journey == 'history-and-queue' || inputs.library_journey == 'retention-and-progress'
         with:
           name: local-queue-fixture
           path: ${{ runner.temp }}/local-queue-fixture
           run-id: ${{ inputs.patched_runtime_run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.library_journey == 'retention-and-progress' || inputs.library_journey == 'notes-extensions-channel' || inputs.library_journey == 'shared-library'
         with:
           name: candidate-web-evidence
@@ -750,7 +750,7 @@ jobs:
           $interruption = $env:YOMIKURA_RUNTIME_CASE -eq 'runtime-interruption'
           $folder = if ($transition) { 'yomikura-patched-installer' } else { 'yomikura-clean-installer' }
           ./scripts/build-patched-suwayomi-installer.ps1 -Destination (Join-Path $env:RUNNER_TEMP $folder) -TestRuntimeDownload:($transition -or $interruption) -TestJavaDownload:$interruption
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: contains(fromJSON('["opds","patched-chapter-metadata","patched-local-covers"]'), inputs.library_journey)
         with:
           python-version: '3.12'
@@ -765,7 +765,7 @@ jobs:
           foreach ($app in @('app.exe', 'Yomikura.exe')) {
             New-ItemProperty -Path $key -Name $app -Value '--remote-debugging-port=9237 --remote-debugging-address=127.0.0.1' -PropertyType String -Force | Out-Null
           }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.mihon_migration == 'verify'
         with:
           name: mihon-migration-backup
@@ -803,7 +803,7 @@ jobs:
           node scripts/released-windows-upgrade.mjs
       - name: Preserve Windows installation evidence
         if: always() && (inputs.windows_stale_shell || inputs.windows_rollback)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.windows_rollback && 'windows-rollback-evidence' || 'windows-stale-shell-evidence' }}
           path: .cache/released-upgrade/v1.0.25/result.json
@@ -812,7 +812,7 @@ jobs:
           retention-days: 14
       - name: Preserve sanitized Windows remote sign-in evidence
         if: always() && inputs.clean_windows_run && inputs.hosting_journey && !inputs.windows_stale_shell && !inputs.windows_rollback
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-remote-evidence
           path: .cache/remote-windows-verification/result.json
@@ -821,7 +821,7 @@ jobs:
           retention-days: 14
       - name: Preserve clean setup evidence
         if: always() && !inputs.windows_stale_shell && !inputs.windows_rollback && !(inputs.clean_windows_run && inputs.hosting_journey)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: clean-windows-evidence
           path: .cache/clean-windows/
@@ -850,7 +850,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Verify the source run for the existing web ZIP
         if: inputs.clean_windows_run
         id: web-source
@@ -860,26 +860,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_RUN: ${{ inputs.clean_windows_run }}
         run: ./scripts/verify-installer-source.ps1
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
       - name: Install the test browser
         run: pnpm exec playwright install --with-deps ${{ matrix.engine }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: ${{ !inputs.clean_windows_run }}
         with:
           name: yomikura-extension-migration-web
           path: dist/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.clean_windows_run
         with:
           name: candidate-web-evidence
@@ -898,28 +898,28 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_RUN: ${{ inputs.patched_runtime_run }}
         run: ./scripts/verify-installer-source.ps1 -PatchedRuntime
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: contains(fromJSON('["patched-chapter-metadata","patched-local-covers","runtime-transition","runtime-direct","runtime-interruption","runtime-compatibility","history-and-queue","retention-and-progress"]'), inputs.library_journey)
         with:
           name: local-metadata-runtime
           path: ${{ runner.temp }}/local-metadata-runtime
           run-id: ${{ inputs.patched_runtime_run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.library_journey == 'history-and-queue' || inputs.library_journey == 'retention-and-progress'
         with:
           name: local-queue-fixture
           path: ${{ runner.temp }}/local-queue-fixture
           run-id: ${{ inputs.patched_runtime_run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.mihon_migration == 'verify'
         with:
           name: mihon-migration-backup
           path: ${{ runner.temp }}/mihon-backup
           run-id: ${{ inputs.mihon_fixture_run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: contains(fromJSON('["opds","patched-chapter-metadata","patched-local-covers"]'), inputs.library_journey)
         with:
           python-version: '3.12'
@@ -961,7 +961,7 @@ jobs:
           fi
       - name: Preserve the matching web candidate and setup evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.engine == 'chromium' && 'candidate-web-evidence' || format('candidate-web-evidence-{0}', matrix.engine) }}
           path: |
@@ -991,22 +991,22 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           package-manager-cache: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: yomikura-windows-installer
           path: release-rehearsal/windows
           run-id: ${{ inputs.clean_windows_run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: clean-windows-evidence
           path: release-rehearsal/windows
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: candidate-web-evidence
           path: release-rehearsal/web
@@ -1034,7 +1034,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Verify the source run and its web package job
         id: source
         shell: bash
@@ -1055,20 +1055,20 @@ jobs:
           commit=$(jq -r .head_sha <<< "$run")
           [[ "$commit" =~ ^[a-f0-9]{40}$ ]]
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: candidate-web-evidence
           run-id: ${{ inputs.hosted_web_run }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/yomikura-hosted-candidate
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -1085,7 +1085,7 @@ jobs:
           YOMIKURA_HOSTING_JOURNEY: ${{ inputs.hosting_journey && '1' || '0' }}
       - name: Preserve sanitized HTTPS evidence
         if: always() && !inputs.web_upgrade
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hosted-web-evidence
           path: .cache/hosted-web-verification/result.json
@@ -1100,7 +1100,7 @@ jobs:
           YOMIKURA_HOSTED_ARTIFACT: ${{ runner.temp }}/yomikura-hosted-candidate/candidate-web
       - name: Preserve sanitized web upgrade evidence
         if: always() && inputs.web_upgrade
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-upgrade-evidence
           path: |
@@ -1118,7 +1118,7 @@ jobs:
           pnpm run test:e2e
       - name: Preserve exact-ZIP browser failure evidence
         if: failure() && !inputs.hosting_journey && !inputs.web_upgrade
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: exact-web-zip-browser-failure-evidence
           path: test-results/
@@ -1142,7 +1142,7 @@ jobs:
       matrix:
         work: ${{ fromJSON(inputs.staging_update_work == 'verify' && '["restore","download"]' || inputs.staging_update_work == 'off' && '["normal"]' || format('["{0}"]', inputs.staging_update_work)) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Verify the source run for the existing signed installer
         if: inputs.clean_windows_run
         id: installer-source
@@ -1152,10 +1152,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_RUN: ${{ inputs.clean_windows_run }}
         run: ./scripts/verify-installer-source.ps1
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -1164,18 +1164,18 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: installer
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/yomikura-signed-installer
           run-id: ${{ inputs.clean_windows_run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: yomikura-windows-updater-signature
           path: ${{ runner.temp }}/yomikura-signed-installer
@@ -1207,7 +1207,7 @@ jobs:
           node scripts/verify-clean-windows.mjs
       - name: Preserve signed-update evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.work == 'normal' && 'staging-updater-evidence' || format('staging-updater-{0}-evidence', matrix.work) }}
           path: .cache/clean-windows/
