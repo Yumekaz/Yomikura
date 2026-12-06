@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 import { checkoutRoot } from "./releases.mjs";
 import { patchedSuwayomi } from "../../scripts/fixtures/patched-suwayomi.mjs";
-import { olderRuntime, stockRuntime } from "../../scripts/fixtures/runtime-compatibility.mjs";
+import { olderRuntime, stockRuntime } from "../../scripts/fixtures/suwayomi-runtime-pins.mjs";
 
 const candidate = process.env.YOMIKURA_CANDIDATE_WEB === '1';
 const libraryJourney = candidate ? process.env.YOMIKURA_LIBRARY_JOURNEY : undefined;
