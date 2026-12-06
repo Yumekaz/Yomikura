@@ -57,23 +57,27 @@ export function LibraryFilters({ filterChoices, onFilterChoicesChange, perCatego
       </button>)}
     </div>
     <div className="yomi-shelf-controls">
-      <label className="sr-only" htmlFor="library-collection">Collection</label>
-      <ThemedSelect aria-label="Collection" id="library-collection" className="yomi-field yomi-collection-select" value={activeCategoryId !== null && !String(activeCategoryId).startsWith("smart:") ? String(activeCategoryId) : ""} onValueChange={(value) => onCategorySelect(value === "" ? null : value)}>
-        <option value="">Collections</option>{categories.map((cat) => <option key={cat.id} value={String(cat.id)}>{cat.name}</option>)}
-      </ThemedSelect>
-      <button className="yomi-icon-button" aria-label="Manage Categories" title="Manage collections" onClick={onManageCategories}><FolderEdit /></button>
-      <LibraryFilterChoices value={filterChoices} onChange={onFilterChoicesChange} perCategorySort={perCategorySort} onPerCategorySortChange={onPerCategorySortChange} />
-      <LibraryUpdateButton />
-      <span className="yomi-control-divider" aria-hidden="true" />
-      <ThemedSelect className="yomi-field yomi-sort-select" aria-label="Sort library" value={sortMode} onValueChange={(value) => onSortModeChange(value as LibrarySortMode)}>
-        <option value="title">Title</option><option value="unread">Unread</option><option value="status">Reading status</option><option value="last_read">Last read</option><option value="latest_update">Latest chapter</option><option value="date_added">Date added</option><option value="total_chapters">Total chapters</option>
-      </ThemedSelect>
-      <button className="yomi-icon-button" aria-label={sortDescending ? "Sort ascending" : "Sort descending"} title={sortDescending ? "Sort ascending" : "Sort descending"} onClick={() => onSortDirectionChange(!sortDescending)}>{sortDescending ? <ArrowDownAZ /> : <ArrowUpAZ />}</button>
-      <div className="yomi-view-switch" role="group" aria-label="Library view">
-        <button className="yomi-icon-button" aria-label="Grid view" aria-pressed={viewMode === "grid"} onClick={() => onViewModeChange("grid")}><Grid2X2 /></button>
-        <button className="yomi-icon-button" aria-label="List view" aria-pressed={viewMode === "list"} onClick={() => onViewModeChange("list")}><List /></button>
+      <div className="yomi-shelf-order">
+        <ThemedSelect aria-label="Collection" id="library-collection" className="yomi-field yomi-collection-select" value={activeCategoryId !== null && !String(activeCategoryId).startsWith("smart:") ? String(activeCategoryId) : ""} onValueChange={(value) => onCategorySelect(value === "" ? null : value)}>
+          <option value="">Collections</option>{categories.map((cat) => <option key={cat.id} value={String(cat.id)}>{cat.name}</option>)}
+        </ThemedSelect>
+        <div className="yomi-shelf-sort">
+          <ThemedSelect className="yomi-field yomi-sort-select" aria-label="Sort library" value={sortMode} onValueChange={(value) => onSortModeChange(value as LibrarySortMode)}>
+            <option value="title">Title</option><option value="unread">Unread</option><option value="status">Reading status</option><option value="last_read">Last read</option><option value="latest_update">Latest chapter</option><option value="date_added">Date added</option><option value="total_chapters">Total chapters</option>
+          </ThemedSelect>
+          <button type="button" className="yomi-icon-button" aria-label={sortDescending ? "Sort ascending" : "Sort descending"} title={sortDescending ? "Sort ascending" : "Sort descending"} onClick={() => onSortDirectionChange(!sortDescending)}>{sortDescending ? <ArrowDownAZ /> : <ArrowUpAZ />}</button>
+        </div>
       </div>
-      <button className="yomi-button yomi-button-secondary yomi-select-books" onClick={onStartSelect}>Select</button>
+      <div className="yomi-shelf-actions">
+        <LibraryFilterChoices value={filterChoices} onChange={onFilterChoicesChange} perCategorySort={perCategorySort} onPerCategorySortChange={onPerCategorySortChange} />
+        <button type="button" className="yomi-icon-button" aria-label="Manage Categories" title="Manage collections" onClick={onManageCategories}><FolderEdit /></button>
+        <LibraryUpdateButton />
+        <div className="yomi-view-switch" role="group" aria-label="Library view">
+          <button type="button" className="yomi-icon-button" aria-label="Grid view" aria-pressed={viewMode === "grid"} onClick={() => onViewModeChange("grid")}><Grid2X2 /></button>
+          <button type="button" className="yomi-icon-button" aria-label="List view" aria-pressed={viewMode === "list"} onClick={() => onViewModeChange("list")}><List /></button>
+        </div>
+        <button type="button" className="yomi-button yomi-button-secondary yomi-select-books" onClick={onStartSelect}>Select</button>
+      </div>
     </div>
   </div>;
 }

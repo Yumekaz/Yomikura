@@ -5,7 +5,12 @@ const title = `${"The Extraordinary Adventures of a Reader in Another World ".re
 const backend = "http://127.0.0.1:45675";
 const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#31574e"/></svg>';
 
-async function fixture(page: Page) {
+async function fixture(page: Page, count = 1) {
+  const chapters = Array.from({ length: count }, (_, index) => ({
+    id: 101 + index, name: "Chapter " + (index + 1), chapterNumber: index + 1, sourceOrder: index + 1,
+    isRead: false, lastPageRead: index ? 0 : 1, pageCount: 4, isBookmarked: false,
+    isDownloaded: false, uploadDate: "2026-11-03", scanlator: "Fixture",
+  }));
   await page.addInitScript(({ backend }) => localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { mockMode: false, serverBaseUrl: backend, connectionStatus: "connected", autoDownloadCount: 0, themeMode: "light", colorPalette: "moonstone" } })), { backend });
   await page.route("**/api/graphql", async (route) => {
     if (new URL(route.request().url()).origin !== backend) return route.abort("connectionrefused");
@@ -14,9 +19,9 @@ async function fixture(page: Page) {
     let data: unknown;
     if (operation === "GetMangaDetails") {
       const base = await mockSdk.GetMangaDetails({ id: 10001 });
-      data = { manga: { ...base.manga, id: 42, initialized: true, title, thumbnailUrl: "/covers/long-title.svg", realUrl: "https://source.example/series/long-title", author: "A Writer", artist: "An Artist", description: "A reader should be able to move vertically through this comic without moving the entire application sideways.", source: { name: "Fixture source" }, chapters: { nodes: [{ id: 101, name: "Chapter 1", chapterNumber: 1, sourceOrder: 1, isRead: false, lastPageRead: 0, pageCount: 2, isBookmarked: false, isDownloaded: false, uploadDate: "2026-11-03", scanlator: "Fixture" }] } } };
+      data = { manga: { ...base.manga, id: 42, initialized: true, title, thumbnailUrl: "/covers/long-title.svg", realUrl: "https://source.example/series/long-title", author: "A Writer", artist: "An Artist", description: "A reader should be able to move vertically through this comic without moving the entire application sideways.", source: { name: "Fixture source" }, chapters: { nodes: chapters } } };
     } else if (operation === "FetchChapters") {
-      data = { fetchChapters: { chapters: [{ id: 101, name: "Chapter 1", chapterNumber: 1, sourceOrder: 1, isRead: false, lastPageRead: 0, pageCount: 2, isBookmarked: false, isDownloaded: false, uploadDate: "2026-11-03", scanlator: "Fixture" }] } };
+      data = { fetchChapters: { chapters } };
     } else {
       const method = (mockSdk as unknown as Record<string, (input: unknown) => Promise<unknown>>)[operation];
       data = method ? await method(variables) : { __typename: "Query" };
@@ -73,3 +78,21 @@ for (const width of [1100, 390]) {
     await page.screenshot({ path: `.cache/reader-release-review/detail-overflow-light-${width}.png` });
   });
 }
+
+test("split details keep chapter search and progress usable in a 600-chapter book", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await fixture(page, 600);
+  const summary = page.locator(".yomi-book-overview");
+  const chapters = page.locator(".yomi-book-chapters");
+  const search = page.getByRole("searchbox", { name: "Search chapters" });
+  await expect(chapters.locator(".yomi-chapter-row")).toHaveCount(600);
+  const [bookRect, chaptersRect] = await Promise.all([summary.boundingBox(), chapters.boundingBox()]);
+  expect(chaptersRect!.x).toBeGreaterThanOrEqual(bookRect!.x + bookRect!.width);
+  expect(chaptersRect!.y).toBeCloseTo(bookRect!.y, 0);
+  await expect(chapters.locator(".yomi-chapter-row").first().locator(".yomi-chapter-progress")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 780 });
+  await search.fill("Chapter 600");
+  await expect(chapters.locator(".yomi-chapter-row")).toHaveCount(1);
+  await expect(chapters.getByRole("button", { name: "Actions for Chapter 600", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

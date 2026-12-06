@@ -249,3 +249,41 @@ test("screen wake requests are not duplicated by focus and are released on reade
   await page.getByRole("link", { name: "Back to manga details", exact: true }).click();
   await expect.poll(() => page.evaluate(() => { const counts = (window as any).parityWakeCounts; return counts.requests - counts.releases; })).toBe(0);
 });
+
+test("a compact overlay keeps its footer height and can seek inside a long chapter", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  const { writes } = await fixture(page, { count: 180 });
+  await page.goto("/reader/12");
+  const dock = page.locator(".yomi-reader-dock");
+  const layout = dock.getByRole("button", { name: "Layout", exact: true });
+  await expect(images(page).getByRole("img", { name: "Page 1", exact: true })).toHaveCSS("opacity", "1");
+  const height = (await dock.boundingBox())!.height;
+  await layout.click();
+  const region = dock.getByRole("region", { name: "Layout", exact: true });
+  await expect(region).toBeVisible();
+  expect((await dock.boundingBox())!.height).toBeCloseTo(height, 0);
+  const panel = (await region.boundingBox())!;
+  expect(panel.x).toBeGreaterThanOrEqual(0);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(391);
+  await expect(region).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(region.getByRole("combobox", { name: "Reading mode" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(region).toHaveCount(0);
+  await expect(layout).toBeFocused();
+
+  const seek = dock.getByRole("slider", { name: "Reading position", exact: true });
+  const strip = dock.getByRole("group", { name: "Reading position", exact: true });
+  const bar = (await seek.boundingBox())!;
+  expect(await strip.getByRole("button").count()).toBeLessThanOrEqual(11);
+  await page.mouse.move(bar.x + bar.width * .67, bar.y + bar.height / 2);
+  await page.mouse.down();
+  await expect.poll(async () => Number(await seek.inputValue())).toBeGreaterThan(80);
+  await expect(images(page).getByRole("img", { name: "Page 1", exact: true })).toBeVisible();
+  const targetPage = Number(await seek.inputValue()) + 1;
+  expect(writes.every((patch) => patch.lastPageRead !== targetPage - 1)).toBe(true);
+  await page.mouse.up();
+  await expect(images(page).getByRole("img", { name: "Page " + targetPage, exact: true })).toHaveCSS("opacity", "1");
+  await expect(seek).toHaveAttribute("aria-valuetext", new RegExp(String(targetPage)));
+  expect(await strip.getByRole("button").count()).toBeLessThanOrEqual(11);
+});

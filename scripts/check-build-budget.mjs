@@ -38,6 +38,7 @@ const limits = {
   extensionRoutesBytes: 33 * 1024,
   readerChapterActionsBytes: 4 * 1024,
   readerImagePreviewBytes: 3 * 1024,
+  readerImageFiltersBytes: 3 * 1024,
   libraryUpdateResultsBytes: 4 * 1024,
   insightsPageBytes: 16 * 1024,
   localImportBytes: 14 * 1024,
@@ -86,6 +87,7 @@ try {
   const migrationToolsBytes = javascript.filter(({ file }) => /^(BatchMigrationPanel|SourceMigrationDialog)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const extensionRoutesBytes = javascript.filter(({ file }) => /^(ExtensionsPage|ReposPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerChapterActionsBytes = javascript.filter(({ file }) => /^ReaderChapterActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const readerImageFiltersBytes = javascript.filter(({ file }) => /^ReaderImageFilters-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerImagePreviewBytes = javascript.filter(({ file }) => /^ReaderImagePreview-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const libraryUpdateResultsBytes = javascript.filter(({ file }) => /^LibraryUpdateResults-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const insightsPageBytes = javascript.filter(({ file }) => /^InsightsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
@@ -108,7 +110,7 @@ try {
   const setupGuideTranslations = javascript.filter(({ file }) => /^guide-[a-z]{2}-[\w-]+\.js$/.test(path.basename(file)));
   const setupGuideBytes = setupGuideTranslations.reduce((sum, item) => sum + item.bytes, 0);
   const externalOpenAndBadgingBytes = javascript.filter(({ file }) => /^(AmbientUnreadUpdates|BrowserExternalOpen|externalOpen)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + libraryUpdateResultsBytes + insightsPageBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + bookShortcutBytes;
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + readerImageFiltersBytes + libraryUpdateResultsBytes + insightsPageBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + bookShortcutBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
@@ -128,6 +130,7 @@ try {
   if (migrationToolsBytes > limits.migrationToolsBytes) failures.push(`Source migration tools are ${migrationToolsBytes} bytes`);
   if (extensionRoutesBytes > limits.extensionRoutesBytes) failures.push(`Extensions and Stores routes are ${extensionRoutesBytes} bytes`);
   if (readerChapterActionsBytes > limits.readerChapterActionsBytes) failures.push(`Reader chapter actions are ${readerChapterActionsBytes} bytes`);
+  if (!readerImageFiltersBytes || readerImageFiltersBytes > limits.readerImageFiltersBytes) failures.push("Reader image filters are " + readerImageFiltersBytes + " bytes");
   if (readerImagePreviewBytes > limits.readerImagePreviewBytes) failures.push(`Reader image preview is ${readerImagePreviewBytes} bytes`);
   if (libraryUpdateResultsBytes > limits.libraryUpdateResultsBytes) failures.push(`Library update results are ${libraryUpdateResultsBytes} bytes`);
   if (insightsPageBytes > limits.insightsPageBytes) failures.push(`Upcoming and Statistics routes are ${insightsPageBytes} bytes`);
@@ -170,6 +173,7 @@ try {
   console.log(`Source migration tools: ${migrationToolsBytes} bytes (loaded on demand)`);
   console.log(`Extensions and Stores routes: ${extensionRoutesBytes} bytes (loaded on demand)`);
   console.log(`Reader chapter actions: ${readerChapterActionsBytes} bytes (loaded with reader controls)`);
+  console.log("Reader image filters: " + readerImageFiltersBytes + " bytes (loaded when opening Filters)");
   console.log(`Reader image preview: ${readerImagePreviewBytes} bytes (loaded when opening an image)`);
   console.log(`Library update results: ${libraryUpdateResultsBytes} bytes (loaded when showing results)`);
   console.log(`Upcoming and Statistics: ${insightsPageBytes} bytes (separate allowance for the lazy route)`);

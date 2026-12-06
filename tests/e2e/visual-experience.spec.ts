@@ -4,16 +4,19 @@ import { mockSdk } from "../../src/api/graphql/mockSdk";
 
 const backend = "http://127.0.0.1:45677";
 const evidence = ".cache/visual-upgrade-2026-10-24/screens";
+const longCollection = "Evening reading and chapters to pick up over the weekend";
+
 async function libraryFixture(page: Page, count: number, baseURL: string, theme = "dark") {
   await page.addInitScript(({ backend, theme }) => {
     localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, themeMode: theme, connectionStatus: "connected", profiles: [{ id: "visual", name: "Reading room", url: backend }], activeProfileId: "visual" } }));
   }, { backend, theme });
-  const books = Array.from({ length: count }, (_, index) => ({ id: index + 1, title: `Book ${String(index + 1).padStart(3, "0")}`, thumbnailUrl: `${baseURL}/demo/${index % 2 ? "paper-garden" : "moonlit-courier"}.webp`, unreadCount: index % 4, downloadCount: 0, lastReadChapter: null, categories: { nodes: [] } }));
+  const books = Array.from({ length: count }, (_, index) => ({ id: index + 1, title: `Book ${String(index + 1).padStart(3, "0")}`, thumbnailUrl: `${baseURL}/demo/${index % 2 ? "paper-garden" : "moonlit-courier"}.webp`, unreadCount: index % 4, downloadCount: 0, lastReadChapter: null, categories: { nodes: count === 512 ? [{ id: 55 }] : [] } }));
   await page.route("**/api/graphql", async (route) => {
     const { query, variables = {}, operationName } = route.request().postDataJSON();
     const name = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1];
     let data: unknown;
-    if (name === "GetLibrary") data = { mangas: { nodes: books, pageInfo: { hasNextPage: false, endCursor: null } } };
+    if (name === "GetCategories" && count === 512) data = { categories: { nodes: Array.from({ length: 56 }, (_, id) => ({ id, name: id === 55 ? longCollection : "Collection " + id, order: id })) } };
+    else if (name === "GetLibrary") data = { mangas: { nodes: books, pageInfo: { hasNextPage: false, endCursor: null } } };
     else if (name === "GetHistory") data = { chapters: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } };
     else { const method = (mockSdk as unknown as Record<string, (input: unknown) => Promise<unknown>>)[name]; data = method ? await method(variables) : { __typename: "Query" }; }
     await route.fulfill({ json: { data } });
@@ -103,4 +106,39 @@ test("compact navigation keeps primary links wide and restores focus after dismi
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Appearance and theme", exact: true })).toBeVisible();
   await page.screenshot({ path: `${evidence}/settings-mobile.png` });
+});
+
+test("compact Library keeps Collection and Sort readable with 512 books and a long collection", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await libraryFixture(page, 512, baseURL!);
+  const collections = page.getByRole("combobox", { name: "Collection", exact: true });
+  const sort = page.getByRole("combobox", { name: "Sort library", exact: true });
+  for (const trigger of [collections, sort]) {
+    await expect(trigger).toBeVisible();
+    const label = await trigger.locator("span").first().evaluate((span) => ({ width: span.clientWidth, content: span.scrollWidth }));
+    expect(label.width).toBeGreaterThan(0);
+    expect(label.content).toBeLessThanOrEqual(label.width + 1);
+  }
+  expect(await page.getByRole("link", { name: /^Book / }).count()).toBeLessThan(512);
+  await collections.press("Enter");
+  const last = page.getByRole("option", { name: longCollection, exact: true });
+  await page.keyboard.press("End");
+  await expect(last).toBeFocused();
+  const popup = (await page.getByRole("listbox", { name: "Collection", exact: true }).boundingBox())!;
+  expect(popup.x).toBeGreaterThanOrEqual(0);
+  expect(popup.x + popup.width).toBeLessThanOrEqual(321);
+  await page.keyboard.press("Enter");
+  await expect(collections).toContainText(longCollection);
+  await expect(collections).toBeFocused();
+  await expect(page.getByRole("link", { name: "Book 001", exact: true })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search library" }).fill("Book 512");
+  await expect(page.getByRole("link", { name: "Book 512", exact: true })).toBeVisible();
+
+  await page.getByRole("searchbox", { name: "Search library" }).fill("");
+  await page.getByRole("button", { name: "List view", exact: true }).click();
+  const lastBook = page.getByRole("link", { name: /^Book 512\b/ });
+  await expect(lastBook.locator("img")).toHaveAttribute("loading", "lazy");
+  await lastBook.scrollIntoViewIfNeeded();
+  await expect(lastBook).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

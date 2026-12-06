@@ -60,25 +60,35 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
   const { filter, scanlator } = policy;
   const changePolicy = (patch: Partial<typeof policy>) => { if (patch.filter !== undefined && experience.downloadedOnly) updateExperience({ downloadedOnly: false }); if (backend && mangaId !== undefined) setChapterPolicy(mangaId, { ...policy, ...patch }, backend); };
   const localProgress = useQuery({ queryKey: ["progress-local", backend?.key], queryFn: () => getProgressHeads(backend!), enabled: !!backend, retry: false });
-  const sortedChapters = useMemo(() => chapters.map((chapter) => {
-    const saved = localProgress.data?.find((head) => head.chapter.chapterId === Number(chapter.id) && head.chapter.mangaId === mangaId
-      && head.chapter.mangaTitle === mangaTitle && head.chapter.chapterName === chapter.name && head.chapter.chapterNumber === chapter.chapterNumber);
-    return saved && (offline || backend?.isDemo || saved.sequence > saved.acknowledgedSequence) ? { ...chapter,
-      ...(saved.dirtyFields?.includes("isRead") ? { isRead: saved.patch.isRead } : {}),
-      ...(saved.dirtyFields?.includes("lastPageRead") || offline || backend?.isDemo ? { lastPageRead: saved.patch.lastPageRead } : {}),
-      ...(saved.patch.isBookmarked !== undefined ? { isBookmarked: saved.patch.isBookmarked } : {}) } : chapter;
-  }), [chapters, localProgress.data, mangaId, mangaTitle, offline, backend]);
+  const projectedChapters = useMemo(() => {
+    if (!localProgress.data?.length) return chapters;
+    const heads = new Map(localProgress.data.filter((head) =>
+      head.chapter.mangaId === mangaId && head.chapter.mangaTitle === mangaTitle
+    ).map((head) => [head.chapter.chapterId, head]));
+    return chapters.map((chapter) => {
+      const saved = heads.get(Number(chapter.id));
+      if (!saved || saved.chapter.chapterName !== chapter.name || saved.chapter.chapterNumber !== chapter.chapterNumber) return chapter;
+      if (!offline && !backend?.isDemo && saved.sequence <= saved.acknowledgedSequence) return chapter;
+      return {
+        ...chapter,
+        ...(saved.dirtyFields?.includes("isRead") ? { isRead: saved.patch.isRead } : {}),
+        ...(saved.dirtyFields?.includes("lastPageRead") || offline || backend?.isDemo ? { lastPageRead: saved.patch.lastPageRead } : {}),
+        ...(saved.patch.isBookmarked !== undefined ? { isBookmarked: saved.patch.isBookmarked } : {}),
+      };
+    });
+  }, [chapters, localProgress.data, mangaId, mangaTitle, offline, backend?.isDemo]);
   const scanlators = useMemo(() => [...new Set(chapters.map((chapter) => chapter.scanlator).filter((value): value is string => !!value))].sort(), [chapters]);
   // Device-only and retained listings may cover only part of the source list.
   const missingCount = useMemo(() => offline ? 0 : countPossibleMissingChapters(chapters), [chapters, offline]);
   const visibleChapters = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return selectChapters(sortedChapters, policy, cachedChapterIds).filter((chapter) => {
+    return selectChapters(projectedChapters, policy, cachedChapterIds).filter((chapter) => {
       if (normalized && !`${chapter.name} ${chapter.chapterNumber} ${chapter.scanlator || ""}`.toLowerCase().includes(normalized)) return false;
       return true;
     });
-  }, [cachedChapterIds, policy.sort, policy.descending, filter, query, scanlator, sortedChapters]);
-  const visibleIds = useMemo(() => [...new Set(visibleChapters.map((chapter) => Number(chapter.id)))], [visibleChapters]);
+  }, [cachedChapterIds, policy.sort, policy.descending, filter, query, scanlator, projectedChapters]);
+  const visibleById = useMemo(() => new Map(visibleChapters.map((chapter) => [Number(chapter.id), chapter])), [visibleChapters]);
+  const visibleIds = useMemo(() => [...visibleById.keys()], [visibleById]);
   const { selected, visible: visibleSelection, allVisible, toggle, toggleVisible, remove, clear } = useRangeSelection(visibleIds,
     JSON.stringify([query, filter, scanlator, policy.sort, policy.descending]));
   const hiddenSelectionCount = selected.size - visibleSelection.length;
@@ -94,7 +104,7 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
     try {
       const target = progressBackend(serverBaseUrl, mockMode);
       const results = await Promise.allSettled(ids.map(async (id) => {
-        const chapter = visibleChapters.find((item) => Number(item.id) === id);
+        const chapter = visibleById.get(id);
         if (!chapter) throw new Error("This chapter is no longer visible.");
         return writeChapterProgress(target, id, patch, { fallback: mangaId !== undefined && mangaTitle ? { chapterId: id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId, mangaTitle, pageCount: chapter.pageCount ?? 0, sourceOrder: chapter.sourceOrder } : undefined });
       }));
@@ -149,7 +159,7 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
           </div> : visibleChapters.length > 0 && <button type="button" disabled={bulkBusy} className="yomi-button yomi-button-secondary" onClick={() => setSelecting(true)}>{t("select_chapters")}</button>}
         </div>
         {selecting && <p className="text-xs text-slate-400">{t("chapter_range_hint")}</p>}
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_170px]">
+        <div className="yomi-chapter-filter-row">
           <label className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><span className="sr-only">{t("search_chapters")}</span><input className="yomi-field w-full !pl-10" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("search_chapters") + "…"} /></label>
           <ThemedSelect disabled={bulkBusy} className="yomi-field" aria-label={t("chapter_filter_status")} value={filter} onValueChange={(value) => changePolicy({ filter: value as ChapterFilter })}><option value="all">{t("all_chapters")}</option><option value="unread">{t("unread")}</option><option value="bookmarked">{t("chapter_bookmarked")}</option><option value="downloaded">{t("downloaded")}</option></ThemedSelect>
           <ThemedSelect disabled={bulkBusy} className="yomi-field" aria-label={t("chapter_filter_scanlator")} value={scanlator} onValueChange={(value) => changePolicy({ scanlator: value })}><option value="all">{t("all_scanlators")}</option>{scanlators.map((name) => <option key={name} value={name}>{name}</option>)}</ThemedSelect>
@@ -172,7 +182,11 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
           const isCached = cachedChapterIds.has(chapterId);
           const download = activeDownloads[chapterId];
           const progress = !chapter.isRead && chapterProgressLabel(chapter, t);
-          const content = <><span className={`block truncate font-medium ${chapter.isRead ? "text-slate-400" : "text-slate-200"}`}>{chapter.name}</span><span className="yomi-chapter-meta">{chapter.isRead && <span className="yomi-chapter-read"><Check aria-hidden="true" />{t("read_status")}</span>}{progress && <span>{progress}</span>}<span>{formatChapterDate(chapter.uploadDate)}</span>{chapter.scanlator && <><span aria-hidden="true">·</span><span className="truncate">{chapter.scanlator}</span></>}</span></>;
+          const pageCount = chapter.pageCount ?? 0;
+          const page = (chapter.lastPageRead ?? -1) + 1;
+          const content = <><span className={`block truncate font-medium ${chapter.isRead ? "text-slate-400" : "text-slate-200"}`}>{chapter.name}</span><span className="yomi-chapter-meta">{chapter.isRead && <span className="yomi-chapter-read"><Check aria-hidden="true" />{t("read_status")}</span>}{progress && <span>{progress}</span>}<span>{formatChapterDate(chapter.uploadDate)}</span>{chapter.scanlator && <><span aria-hidden="true">·</span><span className="truncate">{chapter.scanlator}</span></>}</span>
+            {progress && pageCount >= page && page > 0 && <span className="yomi-chapter-progress" aria-hidden="true"><span style={{ width: (page / pageCount) * 100 + "%" }} /></span>}
+          </>;
           return (
             <ChapterRowFrame key={chapter.id} name={chapter.name} selected={selected.has(chapterId)} selecting={selecting} read={chapter.isRead} bookmarked={chapter.isBookmarked} busy={bulkBusy}
               onRead={() => void updateSelected(chapter.isRead ? { isRead: false, lastPageRead: 0 } : { isRead: true }, [chapterId])} onBookmark={() => void updateSelected({ isBookmarked: !chapter.isBookmarked }, [chapterId])} onSelect={() => { if (!bulkBusy) { setSelecting(true); toggle(chapterId); } }}>

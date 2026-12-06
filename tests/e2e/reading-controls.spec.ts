@@ -34,7 +34,7 @@ test("chapter selection is deliberate, titles toggle selection, and Done returns
 });
 
 test("chapter actions remain inside the viewport and restore keyboard focus", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.setViewportSize({ width: 1280, height: 420 });
   await page.goto("/manga/10002");
   const trigger = page.getByRole("button", { name: "Actions for Chapter 1: The Journey Begins", exact: true });
   await trigger.scrollIntoViewIfNeeded();
@@ -42,7 +42,7 @@ test("chapter actions remain inside the viewport and restore keyboard focus", as
     window.scrollBy(0, element.getBoundingClientRect().bottom - (window.innerHeight - 16));
   });
   const anchor = await trigger.boundingBox();
-  expect(anchor!.y).toBeGreaterThan(320);
+  expect(anchor!.y).toBeGreaterThan(210);
   await trigger.click();
   const menu = page.getByRole("menu", { name: "Actions for Chapter 1: The Journey Begins", exact: true });
   await expect(menu).toBeVisible();
@@ -50,7 +50,7 @@ test("chapter actions remain inside the viewport and restore keyboard focus", as
   expect(rect!.x).toBeGreaterThanOrEqual(0);
   expect(rect!.y).toBeGreaterThanOrEqual(0);
   expect(rect!.x + rect!.width).toBeLessThanOrEqual(1280);
-  expect(rect!.y + rect!.height).toBeLessThanOrEqual(640);
+  expect(rect!.y + rect!.height).toBeLessThanOrEqual(420);
   try {
     await expect(menu.getByRole("menuitem", { name: "Mark read", exact: true })).toBeFocused();
   } catch (error) {

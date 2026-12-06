@@ -1,5 +1,5 @@
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Sliders, Play, Pause, BookOpen, Maximize, Minimize, Keyboard } from "lucide-react";
 import { FitMode, PageSpread, ReaderMode, type ImageFilters, useSettingsStore } from "../../stores/useSettingsStore";
@@ -8,6 +8,8 @@ import { ProgressSyncStatus } from "../../components/ProgressSyncStatus";
 import { StripPageGap } from "../../components/settings/StripPageGap";
 import { FIT_MODES, READER_MODES } from "../../stores/readerExperience";
 import { useTranslation } from "../../hooks/useTranslation";
+
+const ReaderImageFilters = lazy(() => import("./ReaderImageFilters"));
 
 const modeLabels = { LTR: "mode_ltr", RTL: "mode_rtl", VERTICAL: "mode_vertical", WEBTOON: "mode_strip" } as const;
 const fitLabels = { FIT_SCREEN: "scaling_screen", FIT_WIDTH: "scaling_width", FIT_HEIGHT: "scaling_height", ORIGINAL_SIZE: "scaling_original", SMART_FIT: "scaling_smart" } as const;
@@ -137,6 +139,28 @@ export function ReaderOverlay({
 }: ReaderOverlayProps) {
   const { t } = useTranslation();
   const [activeSubTab, setActiveSubTab] = useState<"layout" | "filters" | "scroll" | "none">("none");
+  const [seekPreview, setSeekPreview] = useState<number | null>(null);
+  const seeking = useRef(false);
+  const panelId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (activeSubTab !== "none") panel.current?.focus({ preventScroll: true });
+  }, [activeSubTab]);
+  const panelTrigger = useRef<HTMLButtonElement | null>(null);
+  const settleSeek = (page?: number) => {
+    const wasSeeking = seeking.current;
+    seeking.current = false;
+    setSeekPreview(null);
+    if (wasSeeking && page !== undefined && page !== currentPage) onJumpToPage(page);
+  };
+  // The seekbar reaches every page. Limit mounted thumbnail buttons for long chapters.
+  const firstPreview = totalPages > 80 ? Math.max(1, currentPage - 4) : 0;
+  const lastPreview = totalPages > 80 ? Math.min(totalPages - 2, currentPage + 4) : totalPages - 1;
+  const pageButtons = Array.from({ length: Math.max(0, lastPreview - firstPreview + 1) }, (_, index) => firstPreview + index);
+  if (totalPages > 80) {
+    pageButtons.unshift(0);
+    pageButtons.push(totalPages - 1);
+  }
 
   const {
     autoScrollSpeed,
@@ -169,12 +193,19 @@ export function ReaderOverlay({
       </div>
 
       {/* Bottom Nav */}
-      <div ref={onFooterRef} className="yomi-reader-bottom pointer-events-auto flex flex-col gap-3 p-4 pb-safe">
-        {zoomControls}
+      <div ref={onFooterRef} className="yomi-reader-bottom yomi-reader-dock pointer-events-auto" onKeyDown={(event) => {
+        if (event.key === "Escape" && activeSubTab !== "none") {
+          event.stopPropagation();
+          setActiveSubTab("none");
+          panelTrigger.current?.focus();
+        } else if (event.target === panel.current) {
+          event.stopPropagation();
+        }
+      }}>
         
         {/* Sub-tab panels */}
         {activeSubTab !== "none" && (
-          <div className="yomi-reader-panel mb-2 flex max-h-[52vh] flex-col gap-4 overflow-y-auto overscroll-contain p-4 animate-fade-in">
+          <div ref={panel} id={panelId} role="region" tabIndex={-1} aria-label={t(activeSubTab)} className="yomi-reader-panel yomi-reader-popover flex flex-col gap-3 overflow-y-auto overscroll-contain p-3 animate-fade-in">
             
             {/* 1. LAYOUT CONTROLS */}
             {activeSubTab === "layout" && (
@@ -236,7 +267,7 @@ export function ReaderOverlay({
                       onClick={onToggleOverride}
                       aria-label={t("reader_remember")}
                       aria-pressed={hasOverride}
-                      className="yomi-reader-remember-switch"
+                      className="yomi-reader-switch"
                     >
                       <span aria-hidden="true" />
                     </button>
@@ -245,52 +276,10 @@ export function ReaderOverlay({
               </div>
             )}
 
-            {/* 2. IMAGE FILTERS & CROP */}
-            {activeSubTab === "filters" && (
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-300">{t("reader_crop")}</span>
-                  <button
-                    type="button"
-                    onClick={() => setCropBorders(!cropBorders)}
-                    aria-label={t("reader_crop")}
-                    aria-describedby="border-crop-description"
-                    aria-pressed={cropBorders}
-                    className={`relative inline-flex h-5.5 w-10 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      cropBorders ? "bg-yomi-jade" : "bg-ink-950 border-white/10"
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                        cropBorders ? "translate-x-4.5 bg-ink-950" : "translate-x-0"
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                <p id="border-crop-description" className="text-xs text-slate-400">{t("reader_crop_hint")}</p>
-                {([
-                  ["grayscale", "reader_grayscale", 0, 100],
-                  ["invert", "reader_invert", 0, 100],
-                  ["brightness", "reader_brightness", 50, 150],
-                  ["contrast", "reader_contrast", 50, 150],
-                ] as const).map(([key, label, min, max]) => (
-                  <label className="flex flex-col gap-1.5" key={key}>
-                    <span className="flex items-center justify-between text-xs text-slate-400">
-                      {t(label)}<span aria-hidden="true">{imageFilters[key]}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={min}
-                      max={max}
-                      value={imageFilters[key]}
-                      onChange={(event) => setImageFilters({ [key]: event.currentTarget.valueAsNumber })}
-                      className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
-                    />
-                  </label>
-                ))}
-              </div>
-            )}
+            {activeSubTab === "filters" && <Suspense fallback={null}>
+              <ReaderImageFilters imageFilters={imageFilters} setImageFilters={setImageFilters}
+                cropBorders={cropBorders} setCropBorders={setCropBorders} />
+            </Suspense>}
 
             {/* 3. AUTO-SCROLL CONTROLS */}
             {activeSubTab === "scroll" && (
@@ -348,9 +337,25 @@ export function ReaderOverlay({
 
         {/* Thumbnail Page Navigator Dock */}
         {totalPages > 0 && (
-          <div className="flex flex-col gap-1 border-b border-white/5 pb-2">
-            <div className="flex gap-1.5 overflow-x-auto py-1 scrollbar-none">
-              {Array.from({ length: totalPages }).map((_, idx) => {
+          <div className="yomi-reader-page-controls">
+            <div className="yomi-reader-seek">
+              {totalPages > 1 && <input type="range" aria-label={t("reader_position")}
+                aria-valuetext={t("page_position", { page: (seekPreview ?? currentPage) + 1, total: totalPages })}
+                min={0} max={totalPages - 1} value={seekPreview ?? currentPage}
+                dir={readerMode === "RTL" ? "rtl" : "ltr"}
+                onPointerDown={() => { seeking.current = true; }}
+                onPointerUp={(event) => settleSeek(event.currentTarget.valueAsNumber)}
+                onPointerCancel={() => settleSeek()}
+                onBlur={() => settleSeek()}
+                onChange={(event) => {
+                  const page = event.currentTarget.valueAsNumber;
+                  if (seeking.current) setSeekPreview(page);
+                  else onJumpToPage(page);
+                }} />}
+              <span>{t("reader_pages_total", { page: (seekPreview ?? currentPage) + 1, total: totalPages })}</span>
+            </div>
+            <div className="yomi-reader-thumbnails" role="group" aria-label={t("reader_position")}>
+              {pageButtons.map((idx) => {
                 const isCurrent = idx === currentPage;
                 return (
                   <button
@@ -358,7 +363,7 @@ export function ReaderOverlay({
                     onClick={() => onJumpToPage(idx)}
                     aria-label={t("reader_go_to_page", { page: idx + 1 })}
                     aria-current={isCurrent ? "page" : undefined}
-                    className={`relative h-14 w-10 flex-shrink-0 overflow-hidden rounded border transition-[border-color,opacity,transform] duration-150 ${
+                    className={`relative h-8 w-7 flex-shrink-0 overflow-hidden rounded border transition-[border-color,opacity,transform] duration-150 ${
                       isCurrent
                         ? "border-yomi-jade opacity-100"
                         : "border-white/5 opacity-60 hover:opacity-100"
@@ -377,8 +382,7 @@ export function ReaderOverlay({
         )}
 
         {/* Progress Text & Settings Tabs Row */}
-        <div className="flex items-center justify-between">
-          
+        <div className="yomi-reader-actions">
           <ChapterLink id={prevChapterId} previous />
           <div className="flex items-center gap-1 rounded-lg bg-ink-900 p-0.5 border border-white/5">
             {([
@@ -386,7 +390,11 @@ export function ReaderOverlay({
               ["filters", Sliders],
               ["scroll", Play],
             ] as const).map(([tab, Icon]) => (
-              <button type="button" key={tab} aria-expanded={activeSubTab === tab} onClick={() => setActiveSubTab(activeSubTab === tab ? "none" : tab)}
+              <button type="button" key={tab} aria-expanded={activeSubTab === tab} aria-controls={activeSubTab === tab ? panelId : undefined}
+                onClick={(event) => {
+                  panelTrigger.current = event.currentTarget;
+                  setActiveSubTab(activeSubTab === tab ? "none" : tab);
+                }}
                 className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
                   activeSubTab === tab ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
                 }`}>
@@ -396,12 +404,7 @@ export function ReaderOverlay({
             ))}
           </div>
           <ChapterLink id={nextChapterId} />
-        </div>
-
-        {/* Bottom Status bar */}
-        <div className="mt-1 flex items-center justify-between border-t border-white/10 px-1 pt-2 text-xs font-semibold text-slate-400">
-          <span>{t("reader_pages_total", { page: currentPage + 1, total: totalPages })}</span>
-          <span>{t(modeLabels[readerMode])}</span>
+          {zoomControls}
         </div>
       </div>
     </div>

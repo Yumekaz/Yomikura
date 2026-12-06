@@ -795,7 +795,7 @@ function MobileNav() {
   const modal = useModalFocus(open, close);
   const moreActive = utilityNav.some(({ path }) => pathname === path || pathname.startsWith(path + "/"));
   const destinationClass = "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[11px] font-medium leading-tight focus-visible:outline focus-visible:outline-2 focus-visible:outline-yomi-jade";
-  const activeClass = (active: boolean) => active ? "bg-yomi-jade/15 text-yomi-jade" : "text-slate-400 hover:text-slate-200";
+  const activeClass = (active: boolean) => active ? "bg-yomi-jade/15 text-[var(--text-strong)]" : "text-[var(--text-muted)] hover:text-[var(--text-strong)]";
 
   useEffect(() => {
     const wide = window.matchMedia("(min-width: 1024px)");
@@ -806,7 +806,7 @@ function MobileNav() {
 
   return <>
     <nav
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-white/5 bg-ink-900/95 backdrop-blur-xl px-2 py-2 lg:hidden"
+      className="yomi-compact-navigation fixed inset-x-0 bottom-0 z-20 border-t px-2 pt-2 lg:hidden"
       aria-label="Mobile navigation"
     >
       <div className="grid grid-cols-5 gap-1">
