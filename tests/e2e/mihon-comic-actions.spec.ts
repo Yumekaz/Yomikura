@@ -32,19 +32,25 @@ async function fixture(page: Page) {
   });
   return { chapters, noteWrites, setNote: (text: string) => { note = text; }, setNotesOnline: (value: boolean) => { notesOnline = value; }, setWritesOnline: (value: boolean) => { writesOnline = value; }, refreshCount: () => refreshCount };
 }
-test("book details expose source actions, refresh, expandable synopsis and a sticky first-unread Resume", async ({ page }) => {
+test("book details expose source actions, refresh, synopsis and Resume while chapters scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   const state = await fixture(page); await page.goto("/manga/10002");
   await expect(page.getByRole("link", { name: "Open book on source website" })).toHaveAttribute("href", "https://example.com/book/fixture");
   await page.getByRole("button", { name: "Read synopsis", exact: true }).click();
   await expect(page.getByRole("button", { name: "Show less", exact: true })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "Refresh book and chapters", exact: true }).click();
   await expect.poll(state.refreshCount).toBe(1);
-  await page.locator(".yomi-chapter-row").last().scrollIntoViewIfNeeded();
-  const sticky = page.getByRole("link", { name: "Resume Comic actions fixture", exact: true });
-  await expect(sticky).toBeVisible(); await expect(sticky).toHaveAttribute("href", "/reader/51");
+  const chapters = page.getByRole("region", { name: "80 Chapters" });
+  await chapters.focus();
+  await chapters.press("End");
+  await expect(chapters.getByRole("button", { name: "Actions for Chapter 80", exact: true })).toBeInViewport();
+  const resume = page.locator(".yomi-book-overview").getByRole("link", { name: "Resume", exact: true });
+  await expect(resume).toBeInViewport();
+  await expect(resume).toHaveAttribute("href", "/reader/51");
 });
 
-test("Resume appears when a short action row leaves the space below the sticky toolbar", async ({ page }) => {
+test("Resume appears when the book overview scrolls past the sticky toolbar", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
   await fixture(page); await page.goto("/manga/10002");
   const action = page.locator(".yomi-detail-summary").getByRole("link", { name: "Resume", exact: true });
   const target = await action.evaluate((element) => element.parentElement!.getBoundingClientRect().bottom + window.scrollY - 55);
@@ -95,10 +101,12 @@ test("touch swipes change read and bookmark state without opening the chapter", 
   await page.setViewportSize({ width: 520, height: 900 });
   const state = await fixture(page); await page.goto("/manga/10002");
   const row = page.locator(".yomi-chapter-row").filter({ has: page.getByRole("button", { name: "Actions for Chapter 51", exact: true }) });
-  await row.scrollIntoViewIfNeeded(); const bounds = (await row.boundingBox())!;
   const session = await context.newCDPSession(page);
   const swipe = async (delta: number) => {
+    await row.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const bounds = (await row.boundingBox())!;
     const x = bounds.x + 190, y = bounds.y + bounds.height / 2;
+    expect(await row.evaluate((element, { x, y }) => element.contains(document.elementFromPoint(x, y)), { x, y })).toBe(true);
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
     for (const fraction of [0.25, 0.5, 0.75, 1]) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + delta * fraction, y }] });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });

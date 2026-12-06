@@ -394,6 +394,15 @@ html.reduce-motion *::after {
 .yomi-book-overview { margin-bottom: 24px; isolation: isolate; }
 .yomi-book-intro { display: grid; grid-template-columns: minmax(100px, 210px) minmax(0, 1fr); align-items: start; gap: clamp(13px, 3vw, 32px); }
 .yomi-book-intro-cover { min-width: 0; }
+.yomi-chapter-panel { display: flex; flex-direction: column; }
+.yomi-chapter-controls { flex: 0 0 auto; }
+.yomi-chapter-rows {
+  max-block-size: min(58dvh, 32rem);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  border-radius: 0 0 11px 11px;
+}
+.yomi-chapter-rows:focus-visible { outline: 2px solid rgb(var(--yomi-signature)); outline-offset: -2px; }
 .yomi-chapter-filter-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .yomi-chapter-filter-row > label { flex: 3 1 170px; min-width: 0; }
 .yomi-chapter-filter-row > .yomi-select-trigger { flex: 1 1 118px; min-width: 0; width: auto; }
@@ -405,6 +414,13 @@ html.reduce-motion *::after {
   .yomi-book-intro { grid-template-columns: minmax(0, 1fr); gap: 17px; }
   .yomi-book-intro-cover { max-width: 210px; }
 }
+@media (min-width: 1160px) and (min-height: 520px) {
+  .yomi-chapter-panel { max-block-size: calc(100dvh - var(--book-toolbar-height) - 34px); }
+  .yomi-chapter-rows { max-block-size: none; overscroll-behavior-y: contain; }
+}
+@media (max-width: 1023px) {
+  html:has(.yomi-manga-detail) { scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+}
 @media (max-width: 640px) {
   .yomi-book-layout { padding: 13px 15px 30px; }
   .yomi-book-intro { grid-template-columns: minmax(67px, 25%) minmax(0, 1fr); }
@@ -412,7 +428,7 @@ html.reduce-motion *::after {
   .yomi-book-intro .yomi-button { padding-inline: 8px; }
   .yomi-chapter-filter-row > .yomi-select-trigger { flex-basis: 110px; }
 }
-.yomi-manga-detail { background: var(--ink-950); min-width: 0; max-width: 100%; touch-action: pan-y; overscroll-behavior-x: none; }
+.yomi-manga-detail { --book-toolbar-height: 58px; background: var(--ink-950); min-width: 0; max-width: 100%; touch-action: pan-y; overscroll-behavior-x: none; }
 .yomi-manga-backdrop { opacity: .13; filter: saturate(.72) blur(32px); transform: scale(1.04); mask-image: linear-gradient(to bottom, black 12%, transparent 88%); }
 .yomi-manga-cover { border: 1px solid var(--line-strong); border-radius: 18px; box-shadow: 0 24px 64px rgba(0,0,0,.42), 0 2px 8px rgba(0,0,0,.34); }
 .yomi-content-surface { border: 1px solid var(--line); background: var(--ink-900); box-shadow: 0 18px 45px rgba(0,0,0,.2); }
@@ -878,7 +894,7 @@ html.reduce-motion .yomi-book-cover { transform: none !important; }
 .yomi-chapter-context-menu { position: fixed; right: auto; z-index: 80; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; }
 .yomi-context-menu > button { display: block; width: 100%; min-height: 38px; border-radius: 6px; padding: 9px 12px; text-align: left; color: var(--text); font-size: 12px; }
 .yomi-context-menu > button:hover, .yomi-context-menu > button:focus-visible { outline-offset: -2px; background: rgba(var(--yomi-signature), .10); }
-.yomi-book-toolbar { position: sticky; top: 0; z-index: 30; min-height: 58px; display: flex; align-items: center; gap: 14px; padding: 10px clamp(16px, 3vw, 36px); background: var(--ink-950); border-bottom: 1px solid var(--line); }
+.yomi-book-toolbar { position: sticky; top: 0; z-index: 30; min-height: var(--book-toolbar-height); display: flex; align-items: center; gap: 14px; padding: 10px clamp(16px, 3vw, 36px); background: var(--ink-950); border-bottom: 1px solid var(--line); }
 .yomi-book-toolbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); font-family: var(--font-editorial); font-size: 17px; }
 .yomi-book-toolbar .is-quiet { visibility: hidden; }
 .yomi-book-toolbar .yomi-button { min-height: 34px; padding: 6px 12px; font-size: 12px; }

@@ -79,7 +79,7 @@ for (const width of [1100, 390]) {
   });
 }
 
-test("split details keep chapter search and progress usable in a 600-chapter book", async ({ page }) => {
+test("600 chapters scroll independently while the overview and chapter tools stay visible", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await fixture(page, 600);
   const summary = page.locator(".yomi-book-overview");
@@ -90,6 +90,26 @@ test("split details keep chapter search and progress usable in a 600-chapter boo
   expect(chaptersRect!.x).toBeGreaterThanOrEqual(bookRect!.x + bookRect!.width);
   expect(chaptersRect!.y).toBeCloseTo(bookRect!.y, 0);
   await expect(chapters.locator(".yomi-chapter-row").first().locator(".yomi-chapter-progress")).toBeVisible();
+
+  const rows = page.getByRole("region", { name: "600 Chapters" });
+  const toolbar = chapters.locator(".yomi-chapter-controls");
+  const readScroll = () => rows.evaluate((list) => list.scrollTop);
+  const toolbarTop = (await toolbar.boundingBox())!.y;
+  expect(await rows.evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true);
+  await rows.hover();
+  await page.mouse.wheel(0, 850);
+  await expect.poll(readScroll).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect((await summary.boundingBox())!.y).toBeCloseTo(bookRect!.y, 0);
+  expect((await toolbar.boundingBox())!.y).toBeCloseTo(toolbarTop, 0);
+  await expect(search).toBeInViewport();
+
+  await rows.focus();
+  await rows.press("End");
+  await expect(chapters.getByRole("button", { name: "Actions for Chapter 600", exact: true })).toBeInViewport();
+  await search.fill("Chapter 6");
+  await expect.poll(readScroll).toBe(0);
+
   await page.setViewportSize({ width: 390, height: 780 });
   await search.fill("Chapter 600");
   await expect(chapters.locator(".yomi-chapter-row")).toHaveCount(1);

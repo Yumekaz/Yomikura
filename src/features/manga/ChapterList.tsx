@@ -1,5 +1,5 @@
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
-import { useMemo, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bookmark, Check, Download, HardDriveDownload, Loader2, Search, X } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -58,6 +58,11 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
   const policy = normalizeChapterPolicy(backend && mangaId !== undefined ? chapterPolicies[mangaReaderSettingsKey(backend, mangaId)] : undefined);
   if (experience.downloadedOnly) policy.filter = "downloaded";
   const { filter, scanlator } = policy;
+  const headingId = useId();
+  const chapterRows = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (chapterRows.current) chapterRows.current.scrollTop = 0;
+  }, [query, filter, scanlator, policy.sort, policy.descending]);
   const changePolicy = (patch: Partial<typeof policy>) => { if (patch.filter !== undefined && experience.downloadedOnly) updateExperience({ downloadedOnly: false }); if (backend && mangaId !== undefined) setChapterPolicy(mangaId, { ...policy, ...patch }, backend); };
   const localProgress = useQuery({ queryKey: ["progress-local", backend?.key], queryFn: () => getProgressHeads(backend!), enabled: !!backend, retry: false });
   const projectedChapters = useMemo(() => {
@@ -149,10 +154,10 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
   };
 
   return (
-    <div className="flex flex-col">
+    <div className="yomi-chapter-panel">
       <div className="yomi-chapter-controls space-y-3 border-b border-white/10 px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h3 className="text-lg font-semibold text-slate-100">{t(chapters.length === 1 ? "chapter_list_one" : "chapter_list_many", { count: chapters.length })}</h3>{missingCount > 0 && <p className="mt-1 text-xs text-amber-300">{t(missingCount === 1 ? "chapter_missing_one" : "chapter_missing_many", { count: missingCount })}</p>}</div>
+          <div><h3 id={headingId} className="text-lg font-semibold text-slate-100">{t(chapters.length === 1 ? "chapter_list_one" : "chapter_list_many", { count: chapters.length })}</h3>{missingCount > 0 && <p className="mt-1 text-xs text-amber-300">{t(missingCount === 1 ? "chapter_missing_one" : "chapter_missing_many", { count: missingCount })}</p>}</div>
           {selecting ? <div className="flex items-center gap-2" role="group" aria-label={t("chapter_selection")}>
             <button type="button" disabled={bulkBusy || !visibleIds.length} className="yomi-button yomi-button-secondary" onClick={toggleVisible}>{t(allVisible ? "chapter_deselect_visible" : "chapter_select_visible")}</button>
             <button type="button" disabled={bulkBusy} className="yomi-button yomi-button-primary" onClick={() => { setSelecting(false); clear(); }}>{t("chapter_selection_done")}</button>
@@ -176,7 +181,7 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
         </div>}
       </div>
 
-      <div className="flex flex-col divide-y divide-white/5">
+      <div ref={chapterRows} className="yomi-chapter-rows divide-y divide-white/5" role="region" aria-labelledby={headingId} tabIndex={0}>
         {visibleChapters.map((chapter) => {
           const chapterId = Number(chapter.id);
           const isCached = cachedChapterIds.has(chapterId);
