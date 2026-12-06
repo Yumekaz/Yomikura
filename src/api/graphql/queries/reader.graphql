@@ -1,6 +1,11 @@
-query GetChapter($id: Int!) {
+query GetChapter($id: Int!, $checkKoReader: Boolean! = false) {
+  koSyncStatus @include(if: $checkKoReader) {
+    isLoggedIn
+  }
   chapter(id: $id) {
     id
+    url
+    realUrl
     name
     chapterNumber
     isRead
@@ -14,6 +19,7 @@ query GetChapter($id: Int!) {
     mangaId
     manga {
       title
+      sourceId
     }
   }
 }

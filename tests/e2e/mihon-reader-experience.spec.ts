@@ -5,12 +5,12 @@ import type { ReaderExperience } from "../../src/stores/readerExperience";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 const backend = "http://127.0.0.1:45679";
-async function fixture(page: Page, options: { mode?: string; wide?: boolean; crop?: boolean; count?: number; reader?: Partial<ReaderExperience> } = {}) {
+async function fixture(page: Page, options: { mode?: string; wide?: boolean; crop?: boolean; count?: number; reader?: Partial<ReaderExperience>; navigation?: "edge" | "wide" | "disabled" } = {}) {
   const count = options.count ?? 3;
   const chapter = { id: 12, name: "Chapter 1", chapterNumber: 1, sourceOrder: 1, mangaId: 10002, isRead: false, isBookmarked: false, lastPageRead: 0, pageCount: count, scanlator: "A" };
   const writes: { isRead?: boolean; lastPageRead?: number }[] = [];
   await page.addInitScript(({ backend, options }) => {
-    if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, readerMode: options.mode ?? "LTR", fitMode: "FIT_SCREEN", pageSpread: "SINGLE", connectionStatus: "connected", infiniteChapterReading: false, autoDownloadCount: 0, cropBorders: options.crop ?? false, experience: { reader: { showReadingMode: false, ...options.reader } } } }));
+    if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, readerMode: options.mode ?? "LTR", fitMode: "FIT_SCREEN", pageSpread: "SINGLE", connectionStatus: "connected", infiniteChapterReading: false, autoDownloadCount: 0, cropBorders: options.crop ?? false, readerNavigationMode: options.navigation ?? "edge", experience: { reader: { showReadingMode: false, ...options.reader } } } }));
   }, { backend, options });
   await page.route("**/api/graphql", async (route) => {
     const { query, variables = {}, operationName } = route.request().postDataJSON();
@@ -29,6 +29,62 @@ async function fixture(page: Page, options: { mode?: string; wide?: boolean; cro
   return { chapter, writes };
 }
 const images = (page: Page) => page.locator('[id^="reader-page-"]');
+
+test("the wide tap guide matches mouse navigation at its labels and in the reader margin", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 850 });
+  await fixture(page, { navigation: "wide", reader: { showTapZones: true, doubleTapZoom: false } });
+  await page.goto("/reader/12");
+  const guide = page.locator(".yomi-tap-hints");
+  const next = guide.getByText("Next page", { exact: true });
+  await expect(next).toBeVisible();
+  const box = (await next.boundingBox())!;
+  expect(box.x).toBeCloseTo(1400 * .58, 0);
+  expect(box.width).toBeCloseTo(1400 * .42, 0);
+  await page.mouse.click(910, 330);
+  await expect(images(page).getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
+  await page.mouse.click(1380, 330);
+  await expect(images(page).getByRole("img", { name: "Page 3", exact: true })).toBeVisible();
+});
+
+test("manual scrolling cancels a queued tap before it can turn the page", async ({ page }) => {
+  await fixture(page, { reader: { doubleTapZoom: true } });
+  await page.goto("/reader/12");
+  const first = images(page).getByRole("img", { name: "Page 1", exact: true });
+  await expect(first).toHaveCSS("opacity", "1");
+  await page.clock.install();
+  await page.mouse.click(page.viewportSize()!.width - 20, 340);
+  await page.locator("[data-reader-session]").dispatchEvent("wheel", { deltaY: 16 });
+  await page.clock.runFor(300);
+  await expect(first).toBeVisible();
+  await page.mouse.click(page.viewportSize()!.width - 20, 340);
+  await page.clock.runFor(300);
+  await expect(images(page).getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
+});
+
+test.describe("touch navigation guide", () => {
+  test.use({ hasTouch: true, viewport: { width: 420, height: 820 } });
+  test("the vertical guide stays above the footer and its lower zone scrolls", async ({ page }) => {
+    await fixture(page, { mode: "WEBTOON", navigation: "wide", reader: { showTapZones: true, tapLayout: "vertical", webtoonTapNavigation: true, doubleTapZoom: false } });
+    await page.goto("/reader/12");
+    const lowerZone = page.locator(".yomi-tap-hints").getByText("Scroll down", { exact: true });
+    await expect(lowerZone).toBeVisible();
+    const box = (await lowerZone.boundingBox())!;
+    const footer = (await page.locator(".yomi-reader-bottom").boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(footer.y + 1);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(200);
+  });
+
+  test("vertical reading without tap navigation shows one controls zone", async ({ page }) => {
+    await fixture(page, { mode: "WEBTOON", navigation: "wide", reader: { showTapZones: true, tapLayout: "vertical", doubleTapZoom: false } });
+    await page.goto("/reader/12");
+    const guide = page.locator(".yomi-tap-hints");
+    await expect(guide.locator("span")).toHaveCount(1);
+    await expect(guide).toHaveText("Toggle controls");
+    await page.touchscreen.tap(380, 230);
+    await expect(page.getByRole("button", { name: "Reader shortcuts", exact: true })).toHaveCount(0);
+  });
+});
 
 test("chapter exports preserve image bytes and page order without advancing reading progress", async ({ page }) => {
   const state = await fixture(page); await page.goto("/reader/12");
@@ -58,6 +114,33 @@ test("cancelling a chapter export leaves no download and preserves the reader po
     await expect(page.getByText("Export cancelled.", { exact: true })).toBeVisible();
     expect(downloads).toBe(0); expect(state.chapter.isRead).toBe(false); expect(state.chapter.lastPageRead).toBe(0);
   } finally { release(); }
+});
+
+test("the original image can be shared where supported and closing it restores reader focus", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", { value: ({ files }: ShareData) => files?.length === 1 });
+    Object.defineProperty(navigator, "share", { value: async ({ files }: ShareData) => {
+      sessionStorage.setItem("shared-page", await files![0].text());
+    } });
+  });
+  const state = await fixture(page);
+  await page.goto("/reader/12");
+  await expect(images(page).getByRole("img", { name: "Page 1", exact: true })).toHaveCSS("opacity", "1");
+  const actions = page.getByRole("button", { name: "Page actions", exact: true });
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Open image", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Page 1 image", exact: true });
+  const image = dialog.getByRole("img", { name: "Original page 1", exact: true });
+  await expect(image).toHaveAttribute("src", /^blob:/);
+  const url = await image.getAttribute("src");
+  await dialog.getByRole("button", { name: "Share page", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("shared-page"))).toContain('fill="#264653"');
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(actions).toBeFocused();
+  expect(await page.evaluate(async (address) => fetch(address!).then(() => false, () => true), url)).toBe(true);
+  expect(state.chapter.isRead).toBe(false);
+  expect(state.chapter.lastPageRead).toBe(0);
 });
 test("paper background and persistent page numbers follow actual navigation", async ({ page }) => {
   await fixture(page, { reader: { background: "paper", showPageNumber: true, doubleTapZoom: false } }); await page.goto("/reader/12");
@@ -91,6 +174,23 @@ test("border cropping detects the actual blank strips and zoom/pan preserves nav
   const bounds = (await images(page).boundingBox())!; const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x - 80, y - 70, { steps: 8 }); await page.mouse.up();
   await expect(page).toHaveURL(/\/reader\/12$/); await page.getByRole("button", { name: "Fit page", exact: true }).click(); await expect(images(page)).toHaveAttribute("data-image-zoom", "1.00");
+});
+
+test("a displayed cross-origin page can be cropped when the anonymous image retry fails", async ({ page }) => {
+  await fixture(page, { crop: true, count: 1 });
+  let analysisRequest = false;
+  await page.route("**/api/v1/manga/*/chapter/*/page/*", async (route) => {
+    const request = route.request();
+    const headers = await request.allHeaders();
+    if (request.resourceType() === "image" && headers.origin) return route.abort("failed");
+    if (request.resourceType() === "fetch" && headers.origin) analysisRequest = true;
+    await route.fallback();
+  });
+  await page.goto("/reader/12");
+  const pageImage = images(page).getByRole("img", { name: "Page 1", exact: true });
+  await expect(pageImage).toHaveCSS("opacity", "1");
+  await expect(images(page)).toHaveAttribute("data-border-crop", "checked");
+  expect(analysisRequest).toBe(true);
 });
 test("fullscreen can be entered and is restored when leaving the reader", async ({ page }) => {
   await fixture(page); await page.goto("/reader/12"); await page.getByRole("button", { name: "Enter fullscreen", exact: true }).click();

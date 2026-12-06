@@ -1,0 +1,287 @@
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/opds/controller/OpdsV1Controller.kt b/server/src/main/kotlin/suwayomi/tachidesk/opds/controller/OpdsV1Controller.kt
+index d153f23..97cf307 100644
+--- a/server/src/main/kotlin/suwayomi/tachidesk/opds/controller/OpdsV1Controller.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/opds/controller/OpdsV1Controller.kt
+@@ -13,6 +13,7 @@ import suwayomi.tachidesk.server.JavalinSetup.Attribute
+ import suwayomi.tachidesk.server.JavalinSetup.future
+ import suwayomi.tachidesk.server.JavalinSetup.getAttribute
+ import suwayomi.tachidesk.server.user.requireUserWithBasicFallback
++import suwayomi.tachidesk.server.util.ServerSubpath
+ import suwayomi.tachidesk.server.util.handler
+ import suwayomi.tachidesk.server.util.pathParam
+ import suwayomi.tachidesk.server.util.queryParam
+@@ -24,7 +25,8 @@ import java.util.Locale
+  */
+ object OpdsV1Controller {
+     private const val OPDS_MIME = "application/xml;profile=opds-catalog;charset=UTF-8"
+-    private const val BASE_URL = "/api/opds/v1.2"
++    private val baseUrl: String
++        get() = ServerSubpath.maybeAddAsPrefix("/api/opds/v1.2")
+
+     /**
+      * Helper function to generate and send a library feed response.
+@@ -40,7 +42,7 @@ object OpdsV1Controller {
+         ctx.future {
+             future {
+                 OpdsFeedBuilder.getLibraryFeed(
+-                    BASE_URL,
++                    baseUrl,
+                     locale,
+                     criteria,
+                     isSearch,
+@@ -69,7 +71,7 @@ object OpdsV1Controller {
+             behaviorOf = { ctx, lang ->
+                 ctx.getAttribute(Attribute.TachideskUser).requireUserWithBasicFallback(ctx)
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+-                ctx.contentType(OPDS_MIME).result(OpdsFeedBuilder.getRootFeed(BASE_URL, locale))
++                ctx.contentType(OPDS_MIME).result(OpdsFeedBuilder.getRootFeed(baseUrl, locale))
+             },
+             withResults = { httpCode(HttpStatus.OK) },
+         )
+@@ -94,7 +96,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getHistoryFeed(BASE_URL, locale, pageNumber ?: 1)
++                        OpdsFeedBuilder.getHistoryFeed(baseUrl, locale, pageNumber ?: 1)
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+@@ -128,7 +130,7 @@ object OpdsV1Controller {
+                         <OutputEncoding>UTF-8</OutputEncoding>
+                         <Url type="${OpdsConstants.TYPE_ATOM_XML_FEED_ACQUISITION}"
+                             rel="results"
+-                            template="$BASE_URL/library/series?query={searchTerms}&amp;lang=${locale.toLanguageTag()}"/>
++                            template="$baseUrl/library/series?query={searchTerms}&amp;lang=${locale.toLanguageTag()}"/>
+                     </OpenSearchDescription>
+                     """.trimIndent(),
+                 )
+@@ -158,7 +160,7 @@ object OpdsV1Controller {
+                     val opdsSearchCriteria = OpdsSearchCriteria(query, author, title)
+                     ctx.future {
+                         future {
+-                            OpdsFeedBuilder.getSearchFeed(BASE_URL, locale, opdsSearchCriteria, pageNumber ?: 1)
++                            OpdsFeedBuilder.getSearchFeed(baseUrl, locale, opdsSearchCriteria, pageNumber ?: 1)
+                         }.thenApply { xml ->
+                             ctx.contentType(OPDS_MIME).result(xml)
+                         }
+@@ -189,7 +191,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getExploreSourcesFeed(BASE_URL, locale, pageNumber ?: 1)
++                        OpdsFeedBuilder.getExploreSourcesFeed(baseUrl, locale, pageNumber ?: 1)
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+@@ -216,7 +218,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getLibrarySourcesFeed(BASE_URL, locale, pageNumber ?: 1)
++                        OpdsFeedBuilder.getLibrarySourcesFeed(baseUrl, locale, pageNumber ?: 1)
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+@@ -243,7 +245,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getCategoriesFeed(BASE_URL, locale, pageNumber ?: 1)
++                        OpdsFeedBuilder.getCategoriesFeed(baseUrl, locale, pageNumber ?: 1)
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+@@ -270,7 +272,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getGenresFeed(BASE_URL, locale, pageNumber ?: 1)
++                        OpdsFeedBuilder.getGenresFeed(baseUrl, locale, pageNumber ?: 1)
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+@@ -297,7 +299,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getStatusFeed(BASE_URL, locale, pageNumber ?: 1)
++                        OpdsFeedBuilder.getStatusFeed(baseUrl, locale, pageNumber ?: 1)
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+@@ -324,7 +326,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getLanguagesFeed(BASE_URL, locale, pageNumber ?: 1)
++                        OpdsFeedBuilder.getLanguagesFeed(baseUrl, locale, pageNumber ?: 1)
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+@@ -351,7 +353,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getLibraryUpdatesFeed(BASE_URL, locale, pageNumber ?: 1)
++                        OpdsFeedBuilder.getLibraryUpdatesFeed(baseUrl, locale, pageNumber ?: 1)
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+@@ -380,7 +382,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getExploreSourceFeed(BASE_URL, locale, sourceId, pageNumber ?: 1, sort ?: "popular")
++                        OpdsFeedBuilder.getExploreSourceFeed(baseUrl, locale, sourceId, pageNumber ?: 1, sort ?: "popular")
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+@@ -527,7 +529,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getSeriesChaptersFeed(BASE_URL, locale, seriesId, pageNumber ?: 1, sort, filter)
++                        OpdsFeedBuilder.getSeriesChaptersFeed(baseUrl, locale, seriesId, pageNumber ?: 1, sort, filter)
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+@@ -558,7 +560,7 @@ object OpdsV1Controller {
+                 val locale: Locale = LocalizationHelper.ctxToLocale(ctx, lang)
+                 ctx.future {
+                     future {
+-                        OpdsFeedBuilder.getChapterMetadataFeed(BASE_URL, locale, seriesId, chapterIndex)
++                        OpdsFeedBuilder.getChapterMetadataFeed(baseUrl, locale, seriesId, chapterIndex)
+                     }.thenApply { xml ->
+                         ctx.contentType(OPDS_MIME).result(xml)
+                     }
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/opds/impl/OpdsEntryBuilder.kt b/server/src/main/kotlin/suwayomi/tachidesk/opds/impl/OpdsEntryBuilder.kt
+index 2393b9c..26cea61 100644
+--- a/server/src/main/kotlin/suwayomi/tachidesk/opds/impl/OpdsEntryBuilder.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/opds/impl/OpdsEntryBuilder.kt
+@@ -23,6 +23,7 @@ import suwayomi.tachidesk.opds.repository.NavigationRepository
+ import suwayomi.tachidesk.opds.util.OpdsDateUtil
+ import suwayomi.tachidesk.opds.util.OpdsStringUtil.formatFileSizeForOpds
+ import suwayomi.tachidesk.server.serverConfig
++import suwayomi.tachidesk.server.util.ServerSubpath
+ import java.util.Locale
+
+ /**
+@@ -31,6 +32,15 @@ import java.util.Locale
+ object OpdsEntryBuilder {
+     private fun currentFormattedTime() = OpdsDateUtil.formatCurrentInstantForOpds()
+
++    private fun chapterDownloadUrl(chapterId: Int): String =
++        ServerSubpath.maybeAddAsPrefix("/api/v1/chapter/$chapterId/download?markAsRead=${serverConfig.opdsMarkAsReadOnDownload.value}")
++
++    private fun chapterPageUrl(
++        mangaId: Int,
++        sourceOrder: Int,
++        page: String,
++    ): String = ServerSubpath.maybeAddAsPrefix("/api/v1/manga/$mangaId/chapter/$sourceOrder/page/$page")
++
+     /**
+      * Builds a concise summary for a manga entry, including status, source, and language.
+      * @param entry The manga data object.
+@@ -100,7 +110,7 @@ object OpdsEntryBuilder {
+         locale: Locale,
+         entry: OpdsMangaAcqEntry,
+     ): OpdsEntryXml {
+-        val displayThumbnailUrl = entry.thumbnailUrl?.let { proxyThumbnailUrl(entry.id) }
++        val displayThumbnailUrl = entry.thumbnailUrl?.let { ServerSubpath.maybeAddAsPrefix(proxyThumbnailUrl(entry.id)) }
+         val categoryScheme = if (entry.inLibrary) "$baseUrl/library/genres" else "$baseUrl/genres"
+
+         val links = mutableListOf<OpdsLinkXml>()
+@@ -239,7 +249,7 @@ object OpdsEntryBuilder {
+                 links.add(
+                     OpdsLinkXml(
+                         OpdsConstants.LINK_REL_ACQUISITION_OPEN_ACCESS,
+-                        "/api/v1/chapter/${chapter.id}/download?markAsRead=${serverConfig.opdsMarkAsReadOnDownload.value}",
++                        chapterDownloadUrl(chapter.id),
+                         serverConfig.opdsCbzMimetype.value.mediaType,
+                         MR.strings.opds_linktitle_download_cbz.localized(locale),
+                         length = chapter.cbzFileSize,
+@@ -250,7 +260,7 @@ object OpdsEntryBuilder {
+             // Provide Stream Link (OPDS-PSE) if page count is known
+             if (chapter.pageCount > 0) {
+                 val basePageHref =
+-                    "/api/v1/manga/${manga.id}/chapter/${chapter.sourceOrder}/page/{pageNumber}" +
++                    chapterPageUrl(manga.id, chapter.sourceOrder, "{pageNumber}") +
+                         "?updateProgress=${serverConfig.opdsEnablePageReadProgress.value}&opds=true"
+
+                 val titleRes =
+@@ -276,7 +286,7 @@ object OpdsEntryBuilder {
+                 links.add(
+                     OpdsLinkXml(
+                         rel = OpdsConstants.LINK_REL_IMAGE,
+-                        href = "/api/v1/manga/${manga.id}/chapter/${chapter.sourceOrder}/page/0",
++                        href = chapterPageUrl(manga.id, chapter.sourceOrder, "0"),
+                         type = OpdsConstants.TYPE_IMAGE_JPEG,
+                         title = MR.strings.opds_linktitle_chapter_cover.localized(locale),
+                     ),
+@@ -449,7 +459,7 @@ object OpdsEntryBuilder {
+             links.add(
+                 OpdsLinkXml(
+                     OpdsConstants.LINK_REL_ACQUISITION_OPEN_ACCESS,
+-                    "/api/v1/chapter/${chapter.id}/download?markAsRead=${serverConfig.opdsMarkAsReadOnDownload.value}",
++                    chapterDownloadUrl(chapter.id),
+                     serverConfig.opdsCbzMimetype.value.mediaType,
+                     MR.strings.opds_linktitle_download_cbz.localized(locale),
+                     length = cbzFileSize,
+@@ -458,7 +468,7 @@ object OpdsEntryBuilder {
+         }
+         if (chapter.pageCount > 0) {
+             val basePageHref =
+-                "/api/v1/manga/${manga.id}/chapter/${chapter.sourceOrder}/page/{pageNumber}" +
++                chapterPageUrl(manga.id, chapter.sourceOrder, "{pageNumber}") +
+                     "?updateProgress=${serverConfig.opdsEnablePageReadProgress.value}&opds=true"
+
+             val title: String =
+@@ -513,7 +523,7 @@ object OpdsEntryBuilder {
+             links.add(
+                 OpdsLinkXml(
+                     rel = OpdsConstants.LINK_REL_IMAGE,
+-                    href = "/api/v1/manga/${manga.id}/chapter/${chapter.sourceOrder}/page/0",
++                    href = chapterPageUrl(manga.id, chapter.sourceOrder, "0"),
+                     type = OpdsConstants.TYPE_IMAGE_JPEG,
+                     title = MR.strings.opds_linktitle_chapter_cover.localized(locale),
+                 ),
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/opds/impl/OpdsFeedBuilder.kt b/server/src/main/kotlin/suwayomi/tachidesk/opds/impl/OpdsFeedBuilder.kt
+index 3e58305..2b9287d 100644
+--- a/server/src/main/kotlin/suwayomi/tachidesk/opds/impl/OpdsFeedBuilder.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/opds/impl/OpdsFeedBuilder.kt
+@@ -20,6 +20,7 @@ import suwayomi.tachidesk.opds.repository.NavigationRepository
+ import suwayomi.tachidesk.opds.util.OpdsDateUtil
+ import suwayomi.tachidesk.opds.util.OpdsXmlUtil
+ import suwayomi.tachidesk.server.serverConfig
++import suwayomi.tachidesk.server.util.ServerSubpath
+ import java.util.Locale
+
+ /**
+@@ -371,7 +372,7 @@ object OpdsFeedBuilder {
+             } else {
+                 ((pageNum - 1) * serverConfig.opdsItemsPerPage.value + mangaEntries.size).toLong()
+             }
+-        builder.icon = sourceInfo?.second
++        builder.icon = sourceInfo?.second?.let(ServerSubpath::maybeAddAsPrefix)
+         OpdsEntryBuilder.addSourceSortFacets(builder, "$baseUrl/explore/source/$sourceId", locale, sort)
+         builder.entries.addAll(mangaEntries.map { OpdsEntryBuilder.mangaAcqEntryToEntry(baseUrl, locale, it) })
+         return OpdsXmlUtil.serializeFeedToString(builder.build())
+@@ -696,7 +697,7 @@ object OpdsFeedBuilder {
+                 currentFilter = currentFilter,
+             )
+         builder.totalResults = totalChapters
+-        mangaDetails.thumbnailUrl?.let { proxyThumbnailUrl(mangaDetails.id) }?.also {
++        mangaDetails.thumbnailUrl?.let { ServerSubpath.maybeAddAsPrefix(proxyThumbnailUrl(mangaDetails.id)) }?.also {
+             builder.icon = it
+             builder.links.add(OpdsLinkXml(OpdsConstants.LINK_REL_IMAGE, it, OpdsConstants.TYPE_IMAGE_JPEG))
+             builder.links.add(OpdsLinkXml(OpdsConstants.LINK_REL_IMAGE_THUMBNAIL, it, OpdsConstants.TYPE_IMAGE_JPEG))
+@@ -765,7 +766,7 @@ object OpdsFeedBuilder {
+                 pageNum = null,
+             )
+
+-        mangaDetails.thumbnailUrl?.let { proxyThumbnailUrl(mangaDetails.id) }?.also {
++        mangaDetails.thumbnailUrl?.let { ServerSubpath.maybeAddAsPrefix(proxyThumbnailUrl(mangaDetails.id)) }?.also {
+             builder.icon = it
+             builder.links.add(OpdsLinkXml(OpdsConstants.LINK_REL_IMAGE, it, OpdsConstants.TYPE_IMAGE_JPEG))
+             builder.links.add(OpdsLinkXml(OpdsConstants.LINK_REL_IMAGE_THUMBNAIL, it, OpdsConstants.TYPE_IMAGE_JPEG))

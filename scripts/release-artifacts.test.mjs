@@ -7,6 +7,8 @@ import path from "node:path";
 import { inspectUpdaterManifest } from "./verify-updater-manifest.mjs";
 import { reconcileChecksums } from "./reconcile-artifact-checksums.mjs";
 import { inspectReleaseOrigin, REQUIRED_RELEASE_BUILDS } from "./verify-release-origin.mjs";
+import { verifyReleasePackages } from "./verify-release-packages.mjs";
+import { resolveCargoRuntime, verifyReleaseSbom, windowsRuntimePins, writeReleaseSbom } from "./release-sbom.mjs";
 
 const run = promisify(execFile);
 const script = path.resolve("scripts/write-artifact-checksums.mjs");
@@ -28,13 +30,14 @@ test("checksums verify assets downloaded without the build directory structure",
   const { bundle, output } = await fixture();
   await asset(bundle, "nsis/Yomikura_setup.exe");
   await asset(bundle, "nsis/Yomikura_setup.exe.sig");
+  await asset(bundle, "nsis/Yomikura_setup.exe.spdx.json");
   await asset(bundle, "deb/staging/control.tar.gz");
   await asset(bundle, "deb/staging/data.tar.gz");
   await asset(bundle, "ignored.txt");
   await run(process.execPath, [script, bundle, output]);
   const lines = (await readFile(output, "utf8")).trim().split("\n").sort();
   const hello = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
-  assert.deepEqual(lines, [`${hello}  Yomikura_setup.exe`, `${hello}  Yomikura_setup.exe.sig`]);
+  assert.deepEqual(lines, [`${hello}  Yomikura_setup.exe`, `${hello}  Yomikura_setup.exe.sig`, `${hello}  Yomikura_setup.exe.spdx.json`]);
 });
 
 test("duplicate flattened names fail instead of publishing ambiguous checksums", async () => {
@@ -109,6 +112,33 @@ test("a failed or missing platform build cannot be substituted during finalizati
   assert.throws(() => inspectReleaseOrigin(run, release, jobs.slice(0, -1), tag, repository), /build gate did not pass/);
   assert.throws(() => inspectReleaseOrigin(run, release, jobs.map((job) => ({ ...job, conclusion: "failure" })), tag, repository), /build gate did not pass/);
 });
+
+test("promotion requires a passing report for each exact package and source commit", async () => {
+  const { bundle } = await fixture();
+  const version = "1.2.3";
+  const commit = "a".repeat(40);
+  const sha256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+  const options = { version, commit, installer: path.join(bundle, "Yomikura_1.2.3_x64-setup.exe"), webZip: path.join(bundle, "Yomikura-web-1.2.3.zip"),
+    windowsReport: path.join(bundle, "windows.json"), webReport: path.join(bundle, "web.json") };
+  await writeFile(options.installer, "hello");
+  await writeFile(options.webZip, "hello");
+  const windows = { result: "PASS", commit, installerSha256: sha256 };
+  const web = { result: "PASS", commit, webZipSha256: sha256 };
+  await writeFile(options.windowsReport, JSON.stringify(windows));
+  await assert.rejects(verifyReleasePackages(options), /ENOENT/);
+  await writeFile(options.webReport, JSON.stringify(web));
+  const verified = await verifyReleasePackages(options);
+  assert.equal(verified.windows.sha256, sha256);
+  assert.equal(verified.web.sha256, sha256);
+  await writeFile(options.windowsReport, JSON.stringify({ ...windows, result: "FAIL" }));
+  await assert.rejects(verifyReleasePackages(options), /did not pass/);
+  await writeFile(options.windowsReport, JSON.stringify(windows));
+  await writeFile(options.webReport, JSON.stringify({ ...web, commit: "b".repeat(40) }));
+  await assert.rejects(verifyReleasePackages(options), /different source commit/);
+  await writeFile(options.webReport, JSON.stringify(web));
+  await writeFile(options.webZip, "different build");
+  await assert.rejects(verifyReleasePackages(options), /Verified bytes differ/);
+});
 test("an unrelated repository or workflow cannot provide the release checksums", () => {
   const { run, release, jobs } = releaseOrigin();
   assert.throws(() => inspectReleaseOrigin({ ...run, head_repository: { full_name: "other/project" } }, release, jobs, tag, repository), /this repository/);
@@ -125,4 +155,48 @@ test("staging-only manifests and accidental staging uploads cannot pass", () => 
   const digest = "a".repeat(64), manifest = `${digest}  control.tar.gz\n`;
   assert.throws(() => reconcileChecksums(manifest, []), /No distributable build checksums/);
   assert.throws(() => reconcileChecksums(manifest, [{ name: "control.tar.gz", digest }]), /staging archive was uploaded/);
+});
+
+test("release SBOM identifies the exact web ZIP and its resolved production dependencies", async () => {
+  const { root: source, bundle } = await fixture();
+  const version = "1.2.3";
+  const name = `Yomikura-web-${version}.zip`, artifact = path.join(bundle, name), commit = "a".repeat(40);
+  await asset(source, "package.json", JSON.stringify({ version, dependencies: { "reader-runtime": "1.0.0" },
+    devDependencies: { "reader-test": "1.0.0" } }));
+  await asset(source, "node_modules/reader-runtime/package.json", JSON.stringify({ name: "reader-runtime", version: "1.0.0", dependencies: { "@fixture/image": "2.0.0" } }));
+  await asset(source, "node_modules/@fixture/image/package.json", JSON.stringify({ name: "@fixture/image", version: "2.0.0" }));
+  await asset(source, "node_modules/reader-test/package.json", JSON.stringify({ name: "reader-test", version: "1.0.0" }));
+  await asset(bundle, name, "web package bytes");
+  const inventory = await writeReleaseSbom({ source, artifact, kind: "web", commit });
+  assert.equal(inventory.documentDescribes[0], "SPDXRef-Distribution");
+  assert.deepEqual(inventory.packages.slice(1).map(({ externalRefs }) => externalRefs[0].referenceLocator),
+    ["pkg:npm/%40fixture/image@2.0.0", "pkg:npm/reader-runtime@1.0.0"]);
+  await verifyReleaseSbom(artifact, commit);
+  await assert.rejects(verifyReleaseSbom(artifact, "b".repeat(40)));
+  await asset(bundle, name, "altered bytes");
+  await assert.rejects(verifyReleaseSbom(artifact, commit));
+});
+
+test("release inventory reads the production setup pins and Windows dependency graph", async () => {
+  const pins = windowsRuntimePins(await readFile("src-tauri/src/lib.rs", "utf8"));
+  assert.equal(pins.length, 2);
+  for (const pin of pins) {
+    assert.match(pin.digest, /^[a-f0-9]{64}$/);
+    assert.ok(decodeURIComponent(pin.url).includes(pin.version));
+  }
+  const source = "registry+https://github.com/rust-lang/crates.io-index";
+  const cargoPackage = (name, version) => ({ id: name, name, version, source });
+  const dep = (pkg, kind = null) => ({ pkg, dep_kinds: [{ kind }] });
+  assert.deepEqual(resolveCargoRuntime({
+    version: 1,
+    packages: [cargoPackage("app", "1.0.26"), cargoPackage("sha2", "0.10.9"), cargoPackage("serde", "1.0.0"),
+      cargoPackage("builder", "2.0.0"), cargoPackage("test-only", "3.0.0")],
+    resolve: { root: "app", nodes: [
+      { id: "app", deps: [dep("sha2"), dep("builder", "build"), dep("test-only", "dev")] },
+      { id: "sha2", deps: [dep("serde")] },
+      { id: "serde", deps: [] },
+    ] },
+  }), [
+    { name: "sha2", version: "0.10.9" }, { name: "serde", version: "1.0.0" },
+  ]);
 });

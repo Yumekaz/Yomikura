@@ -1,12 +1,13 @@
 import { Link } from "react-router-dom";
 import type { MigrationData, MigrationReview } from "./mangaMigration";
 
-export function MigrationReviewPanel({ review, selected, onSelected, replace, onReplace, canReplace, onExecute, onRefresh, onSearch, data, onData, onShowEntry }: {
+export function MigrationReviewPanel({ review, selected, onSelected, replace, onReplace, canReplace, onExecute, onRefresh, onSearch, data, onData, onShowEntry, approveLabel }: {
   review: MigrationReview; selected: Set<number>; onSelected: (selected: Set<number>) => void;
   replace: boolean; onReplace: (replace: boolean) => void; canReplace: boolean;
   onExecute: () => void; onRefresh: () => void; onSearch: () => void;
   data: MigrationData; onData: (data: MigrationData) => void;
   onShowEntry: () => void;
+  approveLabel?: string;
 }) {
   const matches = review.rows.filter((row) => row.status === "matched").length;
   const unmatched = review.rows.filter((row) => row.status === "unmatched").length;
@@ -28,6 +29,6 @@ export function MigrationReviewPanel({ review, selected, onSelected, replace, on
     {review.notes.value && <details className="rounded-lg border border-white/10 p-3 text-sm text-slate-300"><summary>Notes to keep with the destination</summary><p className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap">{review.notes.value}</p><p className="mt-2 text-xs text-slate-400">Existing notes and unsynced versions are preserved together. The original note stays with its book.</p></details>}
     <label className="flex items-center gap-3 text-sm text-slate-300"><input type="checkbox" checked={replace} disabled={!canReplace} onChange={(event) => onReplace(event.target.checked)} />Replace original in library</label>
     {!canReplace && <p className="text-xs text-slate-400">Replacement requires every chapter to match and all saved chapter state to be selected and transferable. You can copy the available selection and keep the original.</p>}
-    <div className="flex flex-wrap gap-3"><button type="button" disabled={!canCopy} onClick={onExecute} className={`yomi-button ${replace ? "yomi-button-danger" : "yomi-button-primary"}`}>{replace ? "Copy and replace original" : "Copy and keep original"}</button><Link to={`/manga/${review.source.id}`} onClick={onShowEntry} className="yomi-button yomi-button-secondary">Show entry</Link><button type="button" onClick={onRefresh} className="yomi-button yomi-button-secondary">Refresh mapping</button><button type="button" onClick={onSearch} className="yomi-button yomi-button-secondary">Choose another title</button></div>
+    <div className="flex flex-wrap gap-3"><button type="button" disabled={!canCopy} onClick={onExecute} className={`yomi-button ${replace ? "yomi-button-danger" : "yomi-button-primary"}`}>{approveLabel ?? (replace ? "Copy and replace original" : "Copy and keep original")}</button><Link to={`/manga/${review.source.id}`} onClick={onShowEntry} className="yomi-button yomi-button-secondary">Show entry</Link><button type="button" onClick={onRefresh} className="yomi-button yomi-button-secondary">Refresh mapping</button><button type="button" onClick={onSearch} className="yomi-button yomi-button-secondary">Choose another title</button></div>
   </div>;
 }

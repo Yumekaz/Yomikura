@@ -1,0 +1,76 @@
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/ChapterMutation.kt b/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/ChapterMutation.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/ChapterMutation.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/ChapterMutation.kt
+@@ -56,5 +56,13 @@
+-    data class UpdateChapterInput(
+-        val clientMutationId: String? = null,
+-        val id: Int,
+-        val patch: UpdateChapterPatch,
++    data class ExpectedChapterProgress(
++        val isRead: Boolean,
++        val isBookmarked: Boolean,
++        val lastPageRead: Int,
++        val lastReadAt: String,
++    )
++
++    data class UpdateChapterInput(
++        val clientMutationId: String? = null,
++        val id: Int,
++        val patch: UpdateChapterPatch,
++        val expectedProgress: ExpectedChapterProgress? = null,
+     )
+@@ -117,2 +125,8 @@
+-        // Sync with KoreaderSync when progress is updated
++        pushReadingProgress(ids, patch)
++    }
++
++    private fun pushReadingProgress(
++        ids: List<Int>,
++        patch: UpdateChapterPatch,
++    ) {
+         if (patch.lastPageRead != null || patch.isRead == true) {
+@@ -127,3 +141,42 @@
+-    @RequireAuth
+-    fun updateChapter(input: UpdateChapterInput): UpdateChapterPayload? {
++    private fun updateChapterIfCurrent(
++        input: UpdateChapterInput,
++        expected: ExpectedChapterProgress,
++    ): UpdateChapterPayload? {
++        val (clientMutationId, id, patch) = input
++        val lastReadAt = expected.lastReadAt.toLongOrNull() ?: return null
++        if (patch.lastPageRead == null && patch.isRead == null && patch.isBookmarked == null) {
++            return null
++        }
++        val chapter = transaction {
++            val pageCount = ChapterTable
++                .select(ChapterTable.pageCount)
++                .where { ChapterTable.id eq id }
++                .firstOrNull()?.get(ChapterTable.pageCount) ?: return@transaction null
++            // Compare in the UPDATE itself, including writes from regular
++            // REST and GraphQL clients which do not send an expectation.
++            val changed = ChapterTable.update({
++                (ChapterTable.id eq id) and
++                    (ChapterTable.isRead eq expected.isRead) and
++                    (ChapterTable.isBookmarked eq expected.isBookmarked) and
++                    (ChapterTable.lastPageRead eq expected.lastPageRead) and
++                    (ChapterTable.lastReadAt eq lastReadAt) and
++                    (ChapterTable.pageCount eq pageCount)
++            }) { row ->
++                patch.isRead?.let { row[ChapterTable.isRead] = it }
++                patch.isBookmarked?.let { row[ChapterTable.isBookmarked] = it }
++                patch.lastPageRead?.let {
++                    row[ChapterTable.lastPageRead] = it.coerceAtMost(pageCount).coerceAtLeast(0)
++                    row[ChapterTable.lastReadAt] = Instant.now().epochSecond
++                }
++            }
++            if (changed != 1) return@transaction null
++            ChapterType(ChapterTable.selectAll().where { ChapterTable.id eq id }.first())
++        } ?: return null
++        pushReadingProgress(listOf(id), patch)
++        return UpdateChapterPayload(clientMutationId, chapter)
++    }
++
++    @RequireAuth
++    fun updateChapter(input: UpdateChapterInput): UpdateChapterPayload? {
++        input.expectedProgress?.let { return updateChapterIfCurrent(input, it) }
+         val (clientMutationId, id, patch) = input

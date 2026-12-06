@@ -7,7 +7,7 @@ const [root = "src-tauri/target/release/bundle", output = "SHA256SUMS.txt"] = pr
 async function collect(directory, depth = 0) {
   const entries = await readdir(directory, { withFileTypes: true });
   const files = [];
-  const artifactPattern = /\.(appimage|deb|dmg|exe|msi|rpm|tar\.gz|zip|sig)$/i;
+  const artifactPattern = /\.(appimage|deb|dmg|exe|msi|rpm|tar\.gz|zip|sig|spdx\.json)$/i;
   for (const entry of entries) {
     const fullPath = path.join(directory, entry.name);
     // Final bundles live directly under their packager directory. Deeper

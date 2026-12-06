@@ -1,3 +1,5 @@
+import type { FitMode } from "../../stores/readerExperience";
+
 export interface CropBounds { x: number; y: number; width: number; height: number }
 export const fullImageBounds = (width: number, height: number): CropBounds => ({ x: 0, y: 0, width, height });
 /** Conservative edge detection: only uniform near-white/black strips, at most 20% per edge. */
@@ -18,11 +20,25 @@ export function blankBorderBounds(pixels: Uint8ClampedArray, width: number, heig
   if (right - left < width * .5 || bottom - top < height * .5) return fullImageBounds(width, height);
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
-export function splitImageBounds(bounds: CropBounds, half: 0 | 1): CropBounds { return { ...bounds, x: bounds.x + bounds.width / 2 * half, width: bounds.width / 2 }; }
-export function imageFrame(bounds: CropBounds, availableWidth: number, availableHeight: number, fit: "FIT_SCREEN" | "FIT_WIDTH" | "FIT_HEIGHT", rotation: number) {
+/** Blank margins can be uneven. Keep the seam at the original spread's center. */
+export function splitImageBounds(bounds: CropBounds, sourceWidth: number, half: 0 | 1): CropBounds {
+  const seam = Math.floor(sourceWidth / 2);
+  return half === 0
+    ? { ...bounds, width: seam - bounds.x }
+    : { ...bounds, x: seam, width: bounds.x + bounds.width - seam };
+}
+export function imageFrame(bounds: CropBounds, availableWidth: number, availableHeight: number, fit: FitMode, rotation: number) {
   const rotated = Math.abs(rotation % 180) === 90;
   const width = rotated ? bounds.height : bounds.width, height = rotated ? bounds.width : bounds.height;
-  const scale = fit === "FIT_WIDTH" ? availableWidth / width : fit === "FIT_HEIGHT" ? availableHeight / height : Math.min(availableWidth / width, availableHeight / height);
+  const widthScale = availableWidth / width, heightScale = availableHeight / height;
+  let scale: number;
+  switch (fit) {
+    case "ORIGINAL_SIZE": scale = 1; break;
+    case "SMART_FIT": scale = height > width ? widthScale : heightScale; break;
+    case "FIT_WIDTH": scale = widthScale; break;
+    case "FIT_HEIGHT": scale = heightScale; break;
+    default: scale = Math.min(widthScale, heightScale);
+  }
   return { width: width * scale, height: height * scale, cropWidth: bounds.width * scale, cropHeight: bounds.height * scale, scale };
 }
 export function clampPan(value: number, viewport: number, content: number, zoom: number) { const limit = Math.max(0, (content * zoom - viewport) / 2); return Math.max(-limit, Math.min(limit, value)); }

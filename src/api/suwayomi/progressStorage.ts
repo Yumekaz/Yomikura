@@ -1,5 +1,7 @@
 import { chapterIdentityMatches, type ChapterProgressIdentity, type ProgressBackend } from "./backendIdentity";
 import { rememberedLibrary } from "./librarySession";
+import { assertDeviceDataAddress } from "./managedLibraryLocations";
+import { openDeviceDatabase } from "./deviceDatabase";
 
 export const PROGRESS_CHANGED_EVENT = "yomikura-progress-changed";
 const DATABASE = "yomikura-progress";
@@ -21,6 +23,7 @@ export type ProgressIntent = {
   recoveryBaseline?: { lastPageRead: number; isRead: boolean; isBookmarked: boolean; lastReadAt: string };
   trackCompletion?: boolean;
   duplicateOf?: { chapterId: number; epoch: number; sequence: number };
+  coalescedReading?: boolean;
 };
 export interface ProgressHead {
   libraryId?: string | null;
@@ -58,34 +61,24 @@ export interface ProgressOperation extends ProgressIntent {
   error?: string;
   fields: (keyof ProgressPatch)[];
 }
-type Lease = { key: string; owner: string; expires: number };
+type Lease = { key: string; owner: string; expires: number; browserLock?: boolean };
 const entityKey = (backend: ProgressBackend, chapterId: number) => JSON.stringify([backend.key, chapterId]);
 
 export function progressChanged(backend: ProgressBackend, kind: "queued" | "changed" | "error" | "tracking" = "changed") {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(PROGRESS_CHANGED_EVENT, { detail: { backendKey: backend.key, kind } }));
 }
 
-async function openProgressDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 2);
-    request.onupgradeneeded = (event) => {
-      const db = request.result;
-      if (event.oldVersion < 1) {
-        const heads = db.createObjectStore("heads", { keyPath: "entityKey" });
-        heads.createIndex("backend", "backend.key");
-        const operations = db.createObjectStore("operations", { keyPath: "sequence", autoIncrement: true });
-        operations.createIndex("backend", "backend.key");
-        operations.createIndex("entity", "entityKey");
-        db.createObjectStore("leases", { keyPath: "key" });
-      }
-      db.createObjectStore("recovered");
-    };
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("Close other Yomikura tabs to open progress storage."));
-    request.onsuccess = () => {
-      request.result.onversionchange = () => request.result.close();
-      resolve(request.result);
-    };
+function openProgressDB() {
+  return openDeviceDatabase(DATABASE, 2, (db, oldVersion) => {
+    if (oldVersion < 1) {
+      const heads = db.createObjectStore("heads", { keyPath: "entityKey" });
+      heads.createIndex("backend", "backend.key");
+      const operations = db.createObjectStore("operations", { keyPath: "sequence", autoIncrement: true });
+      operations.createIndex("backend", "backend.key");
+      operations.createIndex("entity", "entityKey");
+      db.createObjectStore("leases", { keyPath: "key" });
+    }
+    db.createObjectStore("recovered");
   });
 }
 
@@ -130,9 +123,12 @@ export function progressHeadVersion(head: ProgressHead | undefined) {
   return head ? `${head.sequence}:${head.acknowledgedSequence}:${head.epoch}:${head.serverRevision ?? 0}` : "none";
 }
 
+type ServerPosition = ProgressIntent["baseline"] & { lastReadAt?: number };
+
 /** Only a fresh response with no pending local edits may replace an observed server baseline. */
-export async function observeChapterProgress(backend: ProgressBackend, chapter: ChapterProgressIdentity, state: ProgressIntent["baseline"], expectedVersion?: string, serverReadAt?: number) {
+export async function observeChapterProgress(backend: ProgressBackend, chapter: ChapterProgressIdentity, state: ServerPosition, expectedVersion?: string, beforePageLoad?: ServerPosition) {
   return transaction(["heads"], "readwrite", async (tx) => {
+    if (!backend.isDemo) assertDeviceDataAddress(backend.serverBaseUrl, backend.libraryId);
     const store = tx.objectStore("heads");
     const head = await read<ProgressHead | undefined>(store.get(entityKey(backend, chapter.chapterId)));
     if (head && !backend.isDemo && head.libraryId !== rememberedLibrary(backend.serverBaseUrl)?.marker) return { head, stale: false };
@@ -142,13 +138,20 @@ export async function observeChapterProgress(backend: ProgressBackend, chapter: 
     const acknowledgedReadAt = head.lastAcknowledged?.lastReadAt;
     // An immediate server stop can roll back a confirmed write. Compare the
     // server's own timestamps so a newer rewind or reset remains authoritative.
-    if (!identityChanged && head.libraryId && state.lastPageRead !== head.patch.lastPageRead &&
-        serverReadAt !== undefined && acknowledgedReadAt !== undefined && serverReadAt < acknowledgedReadAt) {
+    // FetchChapterPages can intentionally roll back the position to an older
+    // KOReader page. Require the live pre-load response to match our last
+    // acknowledgment before accepting that change on the verified library.
+    const confirmedPull = backend.libraryId === head.libraryId && beforePageLoad?.lastPageRead === head.patch.lastPageRead
+      && beforePageLoad.isRead === head.patch.isRead && state.isRead === beforePageLoad.isRead
+      && beforePageLoad.lastReadAt === acknowledgedReadAt;
+    if (!identityChanged && head.libraryId && !confirmedPull && state.lastPageRead !== head.patch.lastPageRead &&
+        state.lastReadAt !== undefined && acknowledgedReadAt !== undefined && state.lastReadAt < acknowledgedReadAt) {
       return { head, stale: true };
     }
     const changed = identityChanged || head.patch.isRead !== state.isRead || head.patch.lastPageRead !== state.lastPageRead;
     if (!changed) return { head, stale: false };
-    const next: ProgressHead = { ...head, chapter, patch: { ...head.patch, ...state }, baseline: state, lastAcknowledged: state,
+    const baseline = { isRead: state.isRead, lastPageRead: state.lastPageRead };
+    const next: ProgressHead = { ...head, chapter, patch: { ...head.patch, ...baseline }, baseline, lastAcknowledged: state,
       epoch: head.epoch + (identityChanged || head.patch.isRead && !state.isRead ? 1 : 0),
       serverRevision: (head.serverRevision ?? 0) + 1,
       ...(identityChanged ? { hasActivity: false, activityAt: undefined, hideHistory: true, dirtyFields: [] } : {}),
@@ -161,6 +164,7 @@ export async function observeChapterProgress(backend: ProgressBackend, chapter: 
 
 export async function setProgressHistoryHidden(backend: ProgressBackend, chapterId: number) {
   await transaction(["heads"], "readwrite", async (tx) => {
+    if (!backend.isDemo) assertDeviceDataAddress(backend.serverBaseUrl, backend.libraryId);
     const store = tx.objectStore("heads");
     const head = await read<ProgressHead | undefined>(store.get(entityKey(backend, chapterId)));
     if (head) store.put({ ...head, hideHistory: true });
@@ -175,10 +179,40 @@ export async function getProgressOperations(backend: ProgressBackend) {
   });
 }
 
+/** Attach a verified Local identity while the old chapter metadata is still available. */
+export async function bindLegacyLocalProgress(backend: ProgressBackend, snapshot: ProgressHead, verified: ChapterProgressIdentity, stillSelected: () => boolean) {
+  const libraryId = backend.libraryId;
+  const localPath = verified.localPath;
+  if (backend.isDemo || !libraryId || !localPath) return false;
+  const matches = (saved: ChapterProgressIdentity) => (!saved.localPath || saved.localPath === localPath)
+    && saved.chapterName === verified.chapterName && saved.chapterNumber === verified.chapterNumber
+    && saved.sourceOrder !== undefined && saved.sourceOrder === verified.sourceOrder
+    && saved.pageCount > 0 && saved.pageCount === verified.pageCount && chapterIdentityMatches(saved, verified);
+  if (snapshot.chapter.localPath || !matches(snapshot.chapter)) return false;
+
+  return transaction(["heads", "operations"], "readwrite", async (tx) => {
+    const heads = tx.objectStore("heads"), operations = tx.objectStore("operations");
+    const key = entityKey(backend, verified.chapterId);
+    const head = await read<ProgressHead | undefined>(heads.get(key));
+    if (!head || head.libraryId !== libraryId || head.backend.key !== backend.key || head.chapter.localPath
+      || head.sequence <= head.acknowledgedSequence || progressHeadVersion(head) !== progressHeadVersion(snapshot) || !matches(head.chapter)) return false;
+    const queued = await read<ProgressOperation[]>(operations.index("entity").getAll(key));
+    if (!queued.some((operation) => operation.sequence === head.sequence)
+      || queued.some((operation) => operation.libraryId !== libraryId || operation.backend.key !== backend.key || operation.status === "sending" || !matches(operation.chapter))
+      || !stillSelected()) return false;
+    assertDeviceDataAddress(backend.serverBaseUrl, libraryId);
+
+    heads.put({ ...head, chapter: { ...head.chapter, localPath } });
+    for (const operation of queued) operations.put({ ...operation, chapter: { ...operation.chapter, localPath } });
+    return true;
+  });
+}
+
 export async function enqueueProgress(backend: ProgressBackend, intent: ProgressIntent) {
   const libraryId = backend.isDemo ? undefined : Object.prototype.hasOwnProperty.call(intent, "libraryId") ? intent.libraryId : rememberedLibrary(backend.serverBaseUrl)?.marker;
   const storeNames = ["heads", "operations", ...(intent.recoveryKey ? ["recovered"] : [])];
   const result = await transaction(storeNames, "readwrite", async (tx) => {
+    if (!backend.isDemo) assertDeviceDataAddress(backend.serverBaseUrl, libraryId);
     const heads = tx.objectStore("heads");
     const operations = tx.objectStore("operations");
     const key = entityKey(backend, intent.chapter.chapterId);
@@ -220,15 +254,18 @@ export async function enqueueProgress(backend: ProgressBackend, intent: Progress
       if (operation.status !== "sending" && !(intent.kind === "reading" && operation.kind === "explicit")) operations.delete(operation.sequence);
     }
     const createdAt = Date.now();
-    const deleteAfterAck = intent.kind === "reading" && patch.isRead && (intent.deleteAfterAck && !(sameChapter ? previous.patch.isRead : baseline.isRead)
-      || older.some((item) => item.epoch === epoch && item.deleteAfterAck));
     const fields = [...new Set([...(Object.keys(intent.patch) as (keyof ProgressPatch)[]), ...(pending ? previous.dirtyFields ?? ["isRead", "lastPageRead"] as (keyof ProgressPatch)[] : [])])];
     // Bookmark-only edits may coalesce an unsent completion, but must retain
     // its tracker work without becoming a new read/reset fence themselves.
     const bookmarkOnly = intent.kind === "explicit" && !resetsReader && intent.patch.isBookmarked !== undefined;
     const trackCompletion = intent.trackCompletion || bookmarkOnly && patch.isRead && older.some((item) => item.epoch === epoch && (item.kind === "reading" && !item.duplicateOf || item.trackCompletion) && item.patch.isRead);
     const duplicateOf = intent.duplicateOf ?? (bookmarkOnly ? older.find((item) => item.epoch === epoch && item.duplicateOf)?.duplicateOf : undefined);
-    const operation = { ...intent, libraryId, duplicateOf, trackCompletion, backend, entityKey: key, patch, epoch, createdAt, status: "pending", deleteAfterAck, fields };
+    const coalescedReading = bookmarkOnly && older.some((item) => item.epoch === epoch && (item.kind === "reading" || item.coalescedReading));
+    const deleteAfterAck = (intent.kind === "reading" || coalescedReading) && patch.isRead && (
+      intent.deleteAfterAck && !(sameChapter ? previous.patch.isRead : baseline.isRead)
+      || older.some((item) => item.epoch === epoch && item.deleteAfterAck)
+    );
+    const operation = { ...intent, libraryId, duplicateOf, coalescedReading, trackCompletion, backend, entityKey: key, patch, epoch, createdAt, status: "pending", deleteAfterAck, fields };
     const sequence = Number(await read(operations.add(operation)));
     const head: ProgressHead = {
       entityKey: key, backend, libraryId, chapter: intent.chapter, epoch, sequence,
@@ -257,14 +294,43 @@ export async function enqueueProgress(backend: ProgressBackend, intent: Progress
   return result;
 }
 
-export async function acquireProgressLease(backend: ProgressBackend, owner: string, exclusiveBrowserLock = false) {
+/** Keep the acknowledged baseline, order and review rules of the original queued writes. */
+export async function moveManagedProgress(from: string, to: string, marker: string) {
+  const fromKey = JSON.stringify(["live", from]);
+  const backend: ProgressBackend = { key: JSON.stringify(["live", to]), serverBaseUrl: to, isDemo: false, libraryId: marker };
+  await transaction(["heads", "operations"], "readwrite", async (tx) => {
+    const heads = tx.objectStore("heads");
+    const operations = tx.objectStore("operations");
+    for (const head of await read<ProgressHead[]>(heads.index("backend").getAll(fromKey))) {
+      if (head.libraryId !== marker || head.backend.serverBaseUrl !== from || head.backend.isDemo) continue;
+      const key = entityKey(backend, head.chapter.chapterId);
+      const pending = await read<ProgressOperation[]>(operations.index("entity").getAll(head.entityKey));
+      // Preserve a destination head or op from either library for explicit review.
+      if (await read(heads.getKey(key)) !== undefined
+        || await read(operations.index("entity").getKey(key)) !== undefined
+        || pending.some((operation) => operation.libraryId !== marker || operation.backend.key !== fromKey)) continue;
+      await read(heads.add({ ...head, backend, entityKey: key }));
+      for (const operation of pending) {
+        await read(operations.put({
+          ...operation, backend, entityKey: key,
+          status: operation.status === "sending" ? "pending" : operation.status,
+        }));
+      }
+      await read(heads.delete(head.entityKey));
+    }
+  });
+}
+
+export async function acquireProgressLease(backend: ProgressBackend, owner: string, exclusiveBrowserLock: boolean | "recover-browser" = false) {
   return transaction(["leases"], "readwrite", async (tx) => {
     const store = tx.objectStore("leases");
     const lease = await read<Lease | undefined>(store.get(backend.key));
     // A granted Web Lock proves the previous tab/process no longer owns the worker.
-    // Recover its durable lease immediately instead of waiting for a crash timeout.
-    if (!exclusiveBrowserLock && lease && lease.owner !== owner && lease.expires > Date.now()) return false;
-    store.put({ key: backend.key, owner, expires: Date.now() + 60_000 });
+    // Cleanup can recover its own lock-backed leases after a reload while
+    // allowing a client from an older build to finish a live cleanup.
+    const canRecover = exclusiveBrowserLock === true || exclusiveBrowserLock === "recover-browser" && lease?.browserLock;
+    if (!canRecover && lease && lease.owner !== owner && lease.expires > Date.now()) return false;
+    store.put({ key: backend.key, owner, expires: Date.now() + 60_000, browserLock: !!exclusiveBrowserLock });
     return true;
   });
 }
@@ -281,7 +347,7 @@ export async function markProgressOperation(operation: ProgressOperation, owner:
     const lease = await read<Lease | undefined>(tx.objectStore("leases").get(operation.backend.key));
     if (lease?.owner !== owner || lease.expires <= Date.now()) return false;
     const existing = await read<ProgressOperation | undefined>(tx.objectStore("operations").get(operation.sequence));
-    if (!existing) return false;
+    if (!existing || existing.entityKey !== operation.entityKey) return false;
     tx.objectStore("operations").put({ ...existing, status, error });
     return true;
   });
@@ -291,7 +357,8 @@ export async function acknowledgeProgress(operation: ProgressOperation, owner: s
   return transaction(["heads", "operations", "leases"], "readwrite", async (tx) => {
     const lease = await read<Lease | undefined>(tx.objectStore("leases").get(operation.backend.key));
     if (lease?.owner !== owner || lease.expires <= Date.now()) return false;
-    const head = await read<ProgressHead>(tx.objectStore("heads").get(operation.entityKey));
+    const head = await read<ProgressHead | undefined>(tx.objectStore("heads").get(operation.entityKey));
+    if (!head) return false;
     if (operation.sequence > head.acknowledgedSequence) {
       const isLatest = head.sequence === operation.sequence;
       const completed = (operation.kind === "reading" && !operation.duplicateOf || operation.trackCompletion) && acknowledged.isRead && head.patch.isRead && operation.epoch === head.epoch

@@ -1,10 +1,21 @@
 query GetLibraryUpdateStatus {
+  lastUpdateTimestamp { timestamp }
   libraryUpdateStatus {
     jobsInfo {
       isRunning
       finishedJobs
       totalJobs
       skippedMangasCount
+    }
+  }
+}
+
+query GetLibraryUpdateResults {
+  libraryUpdateStatus {
+    jobsInfo { isRunning skippedMangasCount }
+    mangaUpdates {
+      status
+      manga { id title }
     }
   }
 }

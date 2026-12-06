@@ -4,18 +4,29 @@ use std::time::{Duration, Instant};
 use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::path::BaseDirectory;
 use tauri::tray::TrayIconBuilder;
+use tauri::webview::PageLoadEvent;
 use tauri::Emitter;
 use tauri::WindowEvent;
 use tauri::{Manager, State};
+#[cfg(windows)]
+mod clipboard_title;
+mod data_reset;
+mod desktop_launch;
 mod desktop_lock;
 mod desktop_preferences;
 mod external_links;
 mod local_import;
+mod managed_storage;
 #[cfg(target_os = "windows")]
 mod native_folders;
 mod reader_exports;
 mod reader_platform;
+mod remote_auth;
 mod runtime_setup;
+mod staged_copy;
+mod startup_diagnostics;
+mod tracker_callback;
+mod unread_updates;
 mod window_layout;
 
 #[derive(serde::Serialize)]
@@ -26,8 +37,38 @@ struct DownloadedPage {
 }
 
 struct BackendState {
-    backend: Arc<Mutex<Option<RunningBackend>>>,
+    backend: Arc<Mutex<ManagedBackend>>,
+    startup_gate: Mutex<()>,
     verified_jar: Mutex<Option<VerifiedJar>>,
+}
+
+#[derive(Default)]
+struct ManagedBackend {
+    owner: Option<String>,
+    running: Option<RunningBackend>,
+    closed: bool,
+}
+
+impl ManagedBackend {
+    fn check_owner(&self, attempt: &str) -> Result<(), String> {
+        if self.closed || self.owner.as_deref() != Some(attempt) {
+            Err("Suwayomi startup was cancelled.".to_string())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn close(&mut self) {
+        self.closed = true;
+        self.owner = None;
+        if let Some(mut running) = self.running.take() {
+            let _ = running.child.kill();
+            let _ = running.child.wait();
+            if !running.ready {
+                running.finish_startup(startup_diagnostics::Outcome::Cancelled, None);
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -41,6 +82,17 @@ struct RunningBackend {
     child: Child,
     port: u16,
     data_path: std::path::PathBuf,
+    canonical_data_path: std::path::PathBuf,
+    startup: startup_diagnostics::Attempt,
+    started: Instant,
+    ready: bool,
+}
+
+impl RunningBackend {
+    fn finish_startup(&mut self, outcome: startup_diagnostics::Outcome, code: Option<i32>) {
+        self.startup.finish(self.started, outcome, code);
+        let _ = self.startup.save(&self.canonical_data_path);
+    }
 }
 
 // The Windows updater clears Tauri resources and exits without a RunEvent::Exit.
@@ -48,7 +100,7 @@ struct RunningBackend {
 // before the updated app opens the same library.
 #[cfg(windows)]
 struct ManagedBackendExit {
-    backend: Arc<Mutex<Option<RunningBackend>>>,
+    backend: Arc<Mutex<ManagedBackend>>,
     pid_file: Option<std::path::PathBuf>,
 }
 
@@ -59,12 +111,9 @@ impl tauri::Resource for ManagedBackendExit {}
 impl Drop for ManagedBackendExit {
     fn drop(&mut self) {
         let mut state = self.backend.lock().unwrap_or_else(|err| err.into_inner());
-        if let Some(mut running) = state.take() {
-            let _ = running.child.kill();
-            let _ = running.child.wait();
-            if let Some(path) = &self.pid_file {
-                let _ = std::fs::remove_file(path);
-            }
+        state.close();
+        if let Some(path) = &self.pid_file {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -80,6 +129,7 @@ const MANAGED_STORAGE_MARKER_CONTENT: &str = "YOMIKURA_MANAGED_STORAGE_V1";
 const MANAGED_STORAGE_RECORD: &str = "managed-storage-path.txt";
 const BACKEND_PID_RECORD: &str = "backend.pid";
 const PATCHED_JRE_DIR: &str = "jre-21.0.13.1";
+const RECOVERY_JRE_DIR: &str = "jre-21.0.13.1-recovery";
 static JRE_INSTALL_LOCK: Mutex<()> = Mutex::new(());
 const MAX_PAGE_DOWNLOAD_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -240,15 +290,6 @@ fn verify_sha256(path: &std::path::Path, expected: &str) -> Result<(), String> {
     }
 }
 
-fn log_tail(path: &std::path::Path, max_lines: usize) -> String {
-    std::fs::read_to_string(path)
-        .map(|contents| {
-            let lines: Vec<_> = contents.lines().collect();
-            lines[lines.len().saturating_sub(max_lines)..].join("\n")
-        })
-        .unwrap_or_else(|_| "No backend log output was written.".to_string())
-}
-
 fn storage_marker_path(data_dir: &std::path::Path) -> std::path::PathBuf {
     data_dir.join(MANAGED_STORAGE_MARKER)
 }
@@ -259,46 +300,14 @@ fn has_valid_storage_marker(data_dir: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
-fn is_legacy_yomikura_storage(data_dir: &std::path::Path) -> bool {
-    data_dir.join("server.conf").is_file()
-        && (data_dir.join("database.mv.db").is_file()
-            || data_dir.join("database.mv.db.mv.db").is_file())
-}
-
 fn prepare_managed_storage(
     app_handle: &tauri::AppHandle,
     data_dir: &std::path::Path,
 ) -> Result<(), String> {
-    if data_dir.exists() && !data_dir.is_dir() {
-        return Err(format!(
-            "Selected storage path is not a directory: {}",
-            data_dir.display()
-        ));
-    }
-
-    if data_dir.exists()
-        && !has_valid_storage_marker(data_dir)
-        && !is_legacy_yomikura_storage(data_dir)
-    {
-        let has_entries = std::fs::read_dir(data_dir)
-            .map_err(|e| format!("Failed to inspect selected storage folder: {}", e))?
-            .next()
-            .is_some();
-        if has_entries {
-            return Err(
-                "Selected storage folder is not empty. Choose an empty folder or an existing Yomikura storage folder."
-                    .to_string(),
-            );
-        }
-    }
-
-    std::fs::create_dir_all(data_dir)
-        .map_err(|e| format!("Failed to create storage directory: {}", e))?;
-
-    let marker = storage_marker_path(data_dir);
-    std::fs::write(&marker, MANAGED_STORAGE_MARKER_CONTENT)
-        .map_err(|e| format!("Failed to mark Yomikura storage directory: {}", e))?;
-
+    use std::io::Write;
+    static STORAGE_SETUP: Mutex<()> = Mutex::new(());
+    let _setup = STORAGE_SETUP.lock().map_err(|error| error.to_string())?;
+    let marked = managed_storage::validate(data_dir)?;
     let config_dir = app_handle
         .path()
         .app_config_dir()
@@ -306,16 +315,45 @@ fn prepare_managed_storage(
     std::fs::create_dir_all(&config_dir)
         .map_err(|e| format!("Failed to create app config directory: {}", e))?;
     let record_path = config_dir.join(MANAGED_STORAGE_RECORD);
-    let existing_records = std::fs::read_to_string(&record_path).unwrap_or_default();
+    let existing_records = if managed_storage::ordinary_path(&record_path, false)? {
+        std::fs::read_to_string(&record_path)
+            .map_err(|error| format!("Could not read the registered library folders: {error}"))?
+    } else {
+        String::new()
+    };
     let current_record = data_dir.to_string_lossy();
-    if !existing_records.lines().any(|line| line == current_record) {
-        let mut records = existing_records.trim_end().to_string();
-        if !records.is_empty() {
-            records.push('\n');
+    let register = !existing_records.lines().any(|line| line == current_record);
+    std::fs::create_dir_all(data_dir)
+        .map_err(|error| format!("Failed to create the library folder: {error}"))?;
+    let marker = storage_marker_path(data_dir);
+    if !marked {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&marker)
+            .map_err(|error| format!("Failed to mark the library folder: {error}"))?;
+        let written = file.write_all(MANAGED_STORAGE_MARKER_CONTENT.as_bytes());
+        drop(file);
+        if let Err(error) = written {
+            let _ = std::fs::remove_file(&marker);
+            return Err(format!("Failed to mark the library folder: {error}"));
         }
-        records.push_str(&current_record);
-        std::fs::write(&record_path, records)
-            .map_err(|e| format!("Failed to record Yomikura storage directory: {}", e))?;
+    }
+    if register {
+        let temporary =
+            config_dir.join(format!("managed-storage-{}.pending", uuid::Uuid::new_v4()));
+        let previous = existing_records.trim_end();
+        let separator = if previous.is_empty() { "" } else { "\n" };
+        let records = format!("{previous}{separator}{current_record}");
+        if let Err(error) = std::fs::write(&temporary, records)
+            .and_then(|_| std::fs::rename(&temporary, &record_path))
+        {
+            let _ = std::fs::remove_file(temporary);
+            if !marked {
+                let _ = std::fs::remove_file(marker);
+            }
+            return Err(format!("Failed to register the library folder: {error}"));
+        }
     }
 
     Ok(())
@@ -444,15 +482,18 @@ fn resolve_jar_path(
     )
 }
 
-fn get_available_port(start_port: u16) -> u16 {
-    let mut port = start_port;
-    while port < 65535 {
-        if std::net::TcpListener::bind(format!("127.0.0.1:{}", port)).is_ok() {
-            return port;
-        }
-        port += 1;
-    }
-    start_port
+fn get_available_port(preferred: Option<u16>, reserved: &[u16]) -> Result<u16, String> {
+    let reserved: std::collections::HashSet<_> = reserved.iter().copied().collect();
+    preferred
+        .into_iter()
+        .filter(|port| *port >= 4567)
+        .chain(4567..=u16::MAX)
+        .find(|port| {
+            !reserved.contains(port)
+                && std::net::TcpListener::bind(std::net::SocketAddr::from(([127, 0, 0, 1], *port)))
+                    .is_ok()
+        })
+        .ok_or_else(|| "No port is available for this local library.".to_string())
 }
 
 #[tauri::command]
@@ -463,6 +504,15 @@ async fn select_directory(app_handle: tauri::AppHandle) -> Result<Option<String>
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn validate_library_folder(data_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        managed_storage::validate(std::path::Path::new(&data_path)).map(|_| ())
+    })
+    .await
+    .map_err(|error| format!("The library folder could not be checked: {error}"))?
 }
 
 fn folder_dialog_owner(_app: &tauri::AppHandle) -> isize {
@@ -584,22 +634,34 @@ fn find_java_binary(dir: &std::path::Path) -> Option<std::path::PathBuf> {
 }
 
 #[tauri::command]
-fn check_java_installed(data_path: Option<String>) -> bool {
-    supported_backend_java(data_path.as_deref().map(std::path::Path::new)).is_some()
+async fn check_java_installed(data_path: Option<String>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let data_dir = data_path.as_deref().map(std::path::Path::new);
+        if let Some(path) = data_dir {
+            managed_storage::validate(path)?;
+        }
+        Ok(supported_backend_java(data_dir).is_some())
+    })
+    .await
+    .map_err(|error| format!("Java check could not finish: {error}"))?
 }
 
-fn supported_backend_java(data_dir: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+fn supported_backend_java(
+    data_dir: Option<&std::path::Path>,
+) -> Option<(std::path::PathBuf, [u32; 4])> {
     if let Some(data_dir) = data_dir {
-        for name in [PATCHED_JRE_DIR, "jre"] {
-            if let Some(binary) = find_java_binary(&data_dir.join(name))
-                .filter(|binary| runtime_setup::compatible_java(binary))
-            {
-                return Some(binary);
+        for name in [PATCHED_JRE_DIR, RECOVERY_JRE_DIR, "jre"] {
+            if let Some(binary) = find_java_binary(&data_dir.join(name)) {
+                if let Some(version) = runtime_setup::compatible_java_version(&binary) {
+                    return Some((binary, version));
+                }
             }
         }
     }
-    let java = std::path::PathBuf::from("java");
-    runtime_setup::compatible_java(&java).then_some(java)
+    runtime_setup::system_java_candidates().find_map(|java| {
+        let version = runtime_setup::compatible_java_version(&java)?;
+        Some((java, version))
+    })
 }
 
 #[tauri::command]
@@ -649,12 +711,17 @@ fn download_and_install_jre_sync(
     let _install = JRE_INSTALL_LOCK.lock().map_err(|_| {
         "Java installation could not be resumed. Restart Yomikura and retry.".to_string()
     })?;
-    let jre_dir = data_dir.join(PATCHED_JRE_DIR);
-    if find_java_binary(&jre_dir).is_some_and(|binary| runtime_setup::compatible_java(&binary)) {
+    if supported_backend_java(Some(&data_dir)).is_some() {
         return Ok(());
     }
-    if jre_dir.exists() {
-        return Err(format!("The patched Java folder is already present but unusable: {}. Move it aside and retry setup.", jre_dir.display()));
+    let jre_dir = data_dir.join(PATCHED_JRE_DIR);
+    let jre_dir = if std::fs::symlink_metadata(&jre_dir).is_ok() {
+        data_dir.join(RECOVERY_JRE_DIR)
+    } else {
+        jre_dir
+    };
+    if std::fs::symlink_metadata(&jre_dir).is_ok() {
+        return Err(format!("The private Java folders are still present. To retry setup, move the unusable recovery folder aside: {}", jre_dir.display()));
     }
 
     let timestamp = std::time::SystemTime::now()
@@ -700,32 +767,101 @@ fn install_verified_jre(
 }
 
 #[tauri::command]
-fn start_backend(
+fn begin_backend_start(
     app_handle: tauri::AppHandle,
     state: State<'_, BackendState>,
     data_path: String,
-) -> Result<u16, String> {
-    let data_dir = std::path::PathBuf::from(&data_path);
+) -> Result<String, String> {
     let mut lock = state.backend.lock().unwrap();
-
-    if let Some(existing) = lock.as_mut() {
+    if lock.closed {
+        return Err("Yomikura is closing the local library.".to_string());
+    }
+    if let Some(existing) = lock.running.as_mut() {
         match existing.child.try_wait() {
-            Ok(None) if existing.data_path == data_dir => return Ok(existing.port),
+            Ok(None) if existing.data_path == std::path::Path::new(&data_path) => {}
             Ok(None) => {
-                return Err(format!(
-                    "A local Suwayomi server is already running from '{}'. Stop it before changing the storage location.",
-                    existing.data_path.display()
-                ));
+                return Err(
+                    "Stop the current local library before switching its storage folder."
+                        .to_string(),
+                );
             }
-            Ok(Some(_)) | Err(_) => {
-                // The child has exited (or can no longer be queried), so it is safe to start a replacement.
-                *lock = None;
+            Ok(Some(status)) => {
+                if !existing.ready {
+                    existing.finish_startup(startup_diagnostics::Outcome::EarlyExit, status.code());
+                }
+                lock.running = None;
+                clear_backend_pid(&app_handle);
+            }
+            Err(error) => {
+                return Err(format!(
+                    "Could not check the current Suwayomi process: {error}"
+                ))
             }
         }
     }
-    drop(lock);
+    let attempt = uuid::Uuid::new_v4().to_string();
+    lock.owner = Some(attempt.clone());
+    Ok(attempt)
+}
 
-    prepare_managed_storage(&app_handle, &data_dir)?;
+#[tauri::command]
+async fn start_backend(
+    app_handle: tauri::AppHandle,
+    data_path: String,
+    attempt: Option<String>,
+    preferred_port: Option<u16>,
+    reserved_ports: Option<Vec<u16>>,
+) -> Result<u16, String> {
+    let owner = match attempt {
+        Some(owner) => owner,
+        // An older cached frontend may call this command during an upgrade.
+        None => begin_backend_start(app_handle.clone(), app_handle.state(), data_path.clone())?,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        start_backend_sync(
+            &app_handle,
+            data_path,
+            &owner,
+            preferred_port,
+            &reserved_ports.unwrap_or_default(),
+        )
+    })
+    .await
+    .map_err(|error| format!("Suwayomi startup worker failed: {error}"))?
+}
+
+fn spawn_backend(
+    app_handle: &tauri::AppHandle,
+    data_dir: std::path::PathBuf,
+    attempt: &str,
+    preferred_port: Option<u16>,
+    reserved_ports: &[u16],
+) -> Result<u16, String> {
+    let state = app_handle.state::<BackendState>();
+    let _gate = state.startup_gate.lock().unwrap();
+    {
+        let lock = state.backend.lock().unwrap();
+        lock.check_owner(attempt)?;
+        if let Some(running) = &lock.running {
+            if running.data_path == data_dir {
+                return Ok(running.port);
+            }
+            return Err("A different local library is already running.".to_string());
+        }
+    }
+    prepare_managed_storage(app_handle, &data_dir)?;
+    let canonical_data_path = std::fs::canonicalize(&data_dir)
+        .map_err(|error| format!("Failed to verify the managed library folder: {error}"))?;
+    // Suwayomi keeps incomplete pages under java.io.tmpdir. Give each
+    // managed library its own cache, even when they use the same sources.
+    let runtime_temp = data_dir.join("runtime-temp");
+    std::fs::create_dir_all(&runtime_temp)
+        .map_err(|error| format!("Could not prepare the library's temporary folder: {error}"))?;
+    let canonical_temp = std::fs::canonicalize(&runtime_temp)
+        .map_err(|error| format!("Could not verify the library's temporary folder: {error}"))?;
+    if canonical_temp != canonical_data_path.join("runtime-temp") || !canonical_temp.is_dir() {
+        return Err("The temporary folder must be inside the managed library.".to_string());
+    }
     let local_jar = data_dir.join(SUWAYOMI_JAR_NAME);
     let jar_path = state
         .verified_jar
@@ -735,20 +871,23 @@ fn start_backend(
         .filter(|verified| verified_jar_is_unchanged(verified, &local_jar))
         .map(|verified| verified.path.clone())
         .map(Ok)
-        .unwrap_or_else(|| resolve_jar_path(&app_handle, &data_dir))?;
+        .unwrap_or_else(|| resolve_jar_path(app_handle, &data_dir))?;
 
-    let port = get_available_port(4567);
-
-    let log_path = data_dir.join("suwayomi.log");
-    let log_file = std::fs::File::create(&log_path)
-        .map_err(|e| format!("Failed to create log file: {}", e))?;
+    let port = get_available_port(preferred_port, reserved_ports)?;
 
     #[cfg(windows)]
     use std::os::windows::process::CommandExt;
 
-    let java_program = supported_backend_java(Some(&data_dir)).ok_or_else(|| {
+    let (java_program, java) = supported_backend_java(Some(&data_dir)).ok_or_else(|| {
         "A patched Java runtime is required to start the local library. Run library setup again to download it, or install an updated Java 21 or 25 runtime.".to_string()
     })?;
+    let mut lock = state.backend.lock().unwrap();
+    lock.check_owner(attempt)?;
+    let mut startup = startup_diagnostics::Attempt::new(SUWAYOMI_JAR_NAME, java, port);
+    let started = Instant::now();
+    let log_path = data_dir.join("suwayomi.log");
+    let log_file = std::fs::File::create(&log_path)
+        .map_err(|e| format!("Failed to create log file: {}", e))?;
 
     let mut cmd = Command::new(java_program);
     #[cfg(windows)]
@@ -760,6 +899,10 @@ fn start_backend(
         cmd.arg("-Djavax.net.ssl.trustStoreType=Windows-ROOT");
     }
 
+    cmd.arg(format!(
+        "-Djava.io.tmpdir={}",
+        runtime_temp.to_string_lossy()
+    ));
     cmd.arg(format!(
         "-Dsuwayomi.tachidesk.config.server.rootDir={}",
         data_dir.to_string_lossy()
@@ -776,79 +919,145 @@ fn start_backend(
     .arg("-Dsuwayomi.tachidesk.config.server.kcefEnabled=false")
     .arg("-jar")
     .arg(jar_path)
-    .stdout(std::process::Stdio::from(log_file.try_clone().unwrap()))
+    .stdout(std::process::Stdio::from(
+        log_file.try_clone().map_err(|error| error.to_string())?,
+    ))
     .stderr(std::process::Stdio::from(log_file));
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Failed to start Suwayomi process: {}", e))?;
-    if let Err(err) = record_backend_pid(&app_handle, child.id()) {
+    let mut child = cmd.spawn().map_err(|error| {
+        startup.finish(started, startup_diagnostics::Outcome::LaunchFailed, None);
+        let _ = startup.save(&canonical_data_path);
+        format!("Failed to start Suwayomi process: {error}")
+    })?;
+    if let Err(err) = record_backend_pid(app_handle, child.id()) {
         let _ = child.kill();
         let _ = child.wait();
         return Err(format!("Failed to record Suwayomi process: {}", err));
     }
-    {
-        let mut backend = state.backend.lock().unwrap();
-        *backend = Some(RunningBackend {
-            child,
-            port,
-            data_path: data_dir,
-        });
-    }
+    let _ = startup.save(&canonical_data_path);
+    lock.running = Some(RunningBackend {
+        child,
+        port,
+        data_path: data_dir,
+        canonical_data_path,
+        startup,
+        started,
+        ready: false,
+    });
+    Ok(port)
+}
 
+fn start_backend_sync(
+    app_handle: &tauri::AppHandle,
+    data_path: String,
+    attempt: &str,
+    preferred_port: Option<u16>,
+    reserved_ports: &[u16],
+) -> Result<u16, String> {
+    let port = spawn_backend(
+        app_handle,
+        data_path.into(),
+        attempt,
+        preferred_port,
+        reserved_ports,
+    )?;
+    let state = app_handle.state::<BackendState>();
     let deadline = Instant::now() + Duration::from_secs(75);
     loop {
-        let process_status = {
-            let mut backend = state.backend.lock().unwrap();
-            match backend.as_mut() {
-                Some(running) => running.child.try_wait(),
-                None => return Err("Suwayomi startup was cancelled.".to_string()),
-            }
-        };
-        match process_status {
-            Ok(Some(status)) => {
-                *state.backend.lock().unwrap() = None;
-                clear_backend_pid(&app_handle);
-                return Err(format!(
-                    "Suwayomi exited before it became ready ({status}).\n\nRecent log output:\n{}",
-                    log_tail(&log_path, 18)
-                ));
-            }
-            Err(err) => {
-                clear_backend_pid(&app_handle);
-                return Err(format!("Could not monitor Suwayomi startup: {err}"));
-            }
-            Ok(None) => {}
-        }
-
-        if std::net::TcpStream::connect_timeout(
+        let listening = std::net::TcpStream::connect_timeout(
             &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
             Duration::from_millis(250),
         )
-        .is_ok()
+        .is_ok();
         {
-            return Ok(port);
+            let mut lock = state.backend.lock().unwrap();
+            lock.check_owner(attempt)?;
+            let running = lock
+                .running
+                .as_mut()
+                .ok_or("Suwayomi startup was cancelled.")?;
+            let (outcome, code, error) = match running.child.try_wait() {
+                Ok(None) if listening => return Ok(port),
+                Ok(None) if Instant::now() < deadline => {
+                    drop(lock);
+                    std::thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
+                Ok(None) => (
+                    startup_diagnostics::Outcome::PortTimeout,
+                    None,
+                    format!("Suwayomi did not open port {port} within 75 seconds."),
+                ),
+                Ok(Some(status)) => (
+                    startup_diagnostics::Outcome::EarlyExit,
+                    status.code(),
+                    format!("Suwayomi exited before it became ready ({status})."),
+                ),
+                Err(error) => (
+                    startup_diagnostics::Outcome::MonitorFailed,
+                    None,
+                    format!("Could not monitor Suwayomi startup: {error}"),
+                ),
+            };
+            let _ = running.child.kill();
+            let _ = running.child.wait();
+            running.finish_startup(outcome, code);
+            lock.running = None;
+            clear_backend_pid(app_handle);
+            return Err(error);
         }
-
-        if Instant::now() >= deadline {
-            if let Some(mut running) = state.backend.lock().unwrap().take() {
-                let _ = running.child.kill();
-                let _ = running.child.wait();
-            }
-            clear_backend_pid(&app_handle);
-            return Err(format!(
-                "Suwayomi did not open port {port} within 75 seconds.\n\nRecent log output:\n{}",
-                log_tail(&log_path, 18)
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(250));
     }
 }
 
+/// Prove which data directory belongs to the child Yomikura started.
 #[tauri::command]
-fn stop_backend(
+fn managed_backend_location(
     app_handle: tauri::AppHandle,
     state: State<'_, BackendState>,
+    port: u16,
+) -> Result<(String, bool), String> {
+    let mut backend = state.backend.lock().map_err(|error| error.to_string())?;
+    let running = backend
+        .running
+        .as_mut()
+        .filter(|child| child.port == port)
+        .ok_or("Yomikura does not own a local engine on this port.")?;
+    if !matches!(running.child.try_wait(), Ok(None))
+        || !has_valid_storage_marker(&running.data_path)
+    {
+        return Err("The managed library could not be verified.".to_string());
+    }
+    let root = std::fs::canonicalize(&running.data_path).map_err(|error| error.to_string())?;
+    if root != running.canonical_data_path {
+        return Err("The managed library folder changed after the engine started.".to_string());
+    }
+    let record = app_handle
+        .path()
+        .app_config_dir()
+        .map_err(|error| error.to_string())?
+        .join(MANAGED_STORAGE_RECORD);
+    let registered = std::fs::read_to_string(record).map_err(|error| error.to_string())?;
+    let sole_registered_root = registered.lines().any(|line| !line.trim().is_empty())
+        && registered
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .all(|line| {
+                std::fs::canonicalize(line.trim())
+                    .as_ref()
+                    .is_ok_and(|path| path == &root)
+            });
+    let root = root
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "The managed library folder could not be represented.".to_string())?;
+    Ok((root, sole_registered_root))
+}
+
+#[tauri::command]
+async fn stop_backend(
+    app_handle: tauri::AppHandle,
+    attempt: Option<String>,
+    health_check_failed: Option<bool>,
 ) -> Result<(), String> {
     // React may mount and clean up its startup effect more than once in a
     // headless WebView. During the installer smoke test, the native bootstrap
@@ -856,34 +1065,74 @@ fn stop_backend(
     if ci_smoke_autostart_enabled() {
         return Ok(());
     }
-    let mut lock = state.backend.lock().unwrap();
-    if let Some(mut backend) = lock.take() {
-        if let Ok(None) = backend.child.try_wait() {
-            backend
-                .child
-                .kill()
-                .map_err(|e| format!("Failed to stop backend process: {}", e))?;
-            let _ = backend.child.wait();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app_handle.state::<BackendState>();
+        let mut lock = state.backend.lock().unwrap();
+        if attempt
+            .as_deref()
+            .is_some_and(|owner| lock.owner.as_deref() != Some(owner))
+        {
+            return Ok(());
         }
+        if let Some(running) = lock.running.as_mut() {
+            if !matches!(running.child.try_wait(), Ok(Some(_))) {
+                running
+                    .child
+                    .kill()
+                    .map_err(|error| format!("Failed to stop Suwayomi: {error}"))?;
+                let _ = running.child.wait();
+            }
+            if !running.ready {
+                let outcome = if health_check_failed == Some(true) {
+                    startup_diagnostics::Outcome::HealthCheckFailed
+                } else {
+                    startup_diagnostics::Outcome::Cancelled
+                };
+                running.finish_startup(outcome, None);
+            }
+        }
+        lock.owner = None;
+        lock.running = None;
+        clear_backend_pid(&app_handle);
+        Ok(())
+    })
+    .await
+    .map_err(|error| format!("Suwayomi stop worker failed: {error}"))?
+}
+
+#[tauri::command]
+fn complete_backend_start(state: State<'_, BackendState>, attempt: String) -> Result<(), String> {
+    let mut lock = state.backend.lock().unwrap();
+    lock.check_owner(&attempt)?;
+    let running = lock.running.as_mut().ok_or("Suwayomi did not start.")?;
+    if !matches!(running.child.try_wait(), Ok(None)) {
+        return Err("Suwayomi stopped before the library was ready.".to_string());
     }
-    clear_backend_pid(&app_handle);
+    if !running.ready {
+        running.ready = true;
+        running.finish_startup(startup_diagnostics::Outcome::Ready, None);
+    }
     Ok(())
+}
+
+#[tauri::command]
+fn get_backend_startup_attempts(data_path: String) -> Vec<startup_diagnostics::Attempt> {
+    let root = std::path::Path::new(&data_path);
+    if !has_valid_storage_marker(root) {
+        return Vec::new();
+    }
+    startup_diagnostics::read(root)
 }
 
 #[tauri::command]
 fn get_backend_status(state: State<'_, BackendState>) -> String {
     let mut lock = state.backend.lock().unwrap();
-    if let Some(ref mut backend) = *lock {
+    if let Some(backend) = lock.running.as_mut() {
         match backend.child.try_wait() {
-            Ok(None) => "running".to_string(),
-            Ok(Some(status)) => {
-                *lock = None;
-                format!("exited: {}", status)
-            }
-            Err(_) => {
-                *lock = None;
-                "error".to_string()
-            }
+            Ok(None) if backend.ready => "running".to_string(),
+            Ok(None) => "starting".to_string(),
+            Ok(Some(status)) => format!("exited: {status}"),
+            Err(_) => "error".to_string(),
         }
     } else {
         "stopped".to_string()
@@ -891,32 +1140,50 @@ fn get_backend_status(state: State<'_, BackendState>) -> String {
 }
 
 #[tauri::command]
-fn wipe_all_data(
-    app_handle: tauri::AppHandle,
-    state: State<'_, BackendState>,
-) -> Result<(), String> {
-    let mut lock = state.backend.lock().unwrap();
-    if let Some(mut backend) = lock.take() {
-        let _ = backend.child.kill();
-        std::thread::sleep(std::time::Duration::from_millis(500));
+fn owned_backend_port(state: State<'_, BackendState>) -> Result<Option<u16>, String> {
+    let mut backend = state.backend.lock().map_err(|error| error.to_string())?;
+    let Some(backend) = backend.running.as_mut() else {
+        return Ok(None);
+    };
+    match backend.child.try_wait() {
+        Ok(None) => Ok(Some(backend.port)),
+        Ok(Some(_)) => Ok(None),
+        Err(error) => Err(error.to_string()),
     }
+}
 
-    let config_dir = app_handle
-        .path()
-        .app_config_dir()
-        .map_err(|e| e.to_string())?;
-    let data_dir = app_handle
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?;
+#[tauri::command]
+async fn wipe_all_data(app_handle: tauri::AppHandle) -> Result<(), String> {
+    let worker = app_handle.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = worker.state::<BackendState>();
+        let _gate = state.startup_gate.lock().unwrap();
+        let config = worker.path().app_config_dir().map_err(|e| e.to_string())?;
+        let data = worker
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?;
+        let targets = data_reset::wipe_targets(&config, &data)?;
+        let window = worker
+            .get_webview_window("main")
+            .ok_or("The reading window was not available.")?;
 
-    if config_dir.exists() {
-        std::fs::remove_dir_all(&config_dir).map_err(|e| e.to_string())?;
-    }
-    if data_dir.exists() {
-        std::fs::remove_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    }
-
+        state.backend.lock().unwrap().close();
+        clear_backend_pid(&worker);
+        let result = (|| {
+            let staged = data_reset::StagedWipe::stage(&targets)?;
+            if let Err(error) = data_reset::clear_webview(&window) {
+                return Err(staged.restore_after(error));
+            }
+            staged.remove()
+        })();
+        if result.is_err() {
+            state.backend.lock().unwrap().closed = false;
+        }
+        result
+    })
+    .await
+    .map_err(|error| format!("Reset could not finish: {error}"))??;
     app_handle.restart()
 }
 
@@ -963,7 +1230,8 @@ fn start_ci_smoke_backend(app_handle: tauri::AppHandle, data_path: String) -> Re
         .ok_or_else(|| "Verified Suwayomi JAR disappeared before startup.".to_string())?;
     let state: State<'_, BackendState> = app_handle.state();
     *state.verified_jar.lock().unwrap() = Some(fingerprint);
-    start_backend(app_handle.clone(), state, data_path)
+    let attempt = begin_backend_start(app_handle.clone(), state, data_path.clone())?;
+    start_backend_sync(&app_handle, data_path, &attempt, None, &[])
 }
 
 #[tauri::command]
@@ -974,8 +1242,6 @@ fn get_portable_data_path() -> Result<String, String> {
         .parent()
         .ok_or_else(|| "Executable has no parent directory.".to_string())?;
     let portable = parent.join("YomikuraPortable");
-    std::fs::create_dir_all(&portable)
-        .map_err(|e| format!("Failed to create portable folder: {}", e))?;
     Ok(portable.to_string_lossy().replace('\\', "/"))
 }
 
@@ -1012,45 +1278,86 @@ fn open_logs_folder(data_path: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }))
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let destination = argv
+                .iter()
+                .skip(1)
+                .find_map(desktop_launch::Destination::from_arg);
+            desktop_launch::show_main_window(app, destination);
+        }));
+    #[cfg(windows)]
+    let builder = builder.plugin(
+        tauri::plugin::Builder::<tauri::Wry>::new("desktop-shell")
+            .js_init_script(include_str!("desktop_shell.js"))
+            .build(),
+    );
+    let app = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(BackendState {
-            backend: Arc::new(Mutex::new(None)),
+            backend: Arc::new(Mutex::new(ManagedBackend::default())),
+            startup_gate: Mutex::new(()),
             verified_jar: Mutex::new(None),
         })
         .manage(desktop_preferences::DesktopState::default())
+        .manage(desktop_launch::PendingDestination::new(
+            std::env::args_os()
+                .skip(1)
+                .find_map(desktop_launch::Destination::from_arg),
+        ))
+        .manage(remote_auth::RemoteLibraryAuth::default())
+        .manage(tracker_callback::TrackerCallback::default())
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
+                webview
+                    .state::<remote_auth::RemoteLibraryAuth>()
+                    .clear_webview_sessions();
+                webview.state::<tracker_callback::TrackerCallback>().clear();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            desktop_launch::take_desktop_destination,
+            desktop_launch::read_opened_backup,
+            desktop_launch::discard_opened_backup,
+            unread_updates::set_unread_updates,
+            desktop_launch::save_book_shortcut,
             desktop_preferences::get_desktop_preferences,
             desktop_preferences::set_desktop_preferences,
             desktop_preferences::unlock_reading_room,
             reader_platform::set_reader_keep_awake,
             external_links::open_source_website,
+            tracker_callback::begin_tracker_callback,
+            tracker_callback::take_tracker_callback,
+            tracker_callback::cancel_tracker_callback,
             reader_exports::get_reader_export_directory,
             reader_exports::select_reader_export_directory,
             reader_exports::save_reader_export,
             wipe_all_data,
             select_directory,
+            validate_library_folder,
             check_java_installed,
+            begin_backend_start,
             start_backend,
+            managed_backend_location,
             stop_backend,
+            complete_backend_start,
+            get_backend_startup_attempts,
             get_backend_status,
+            owned_backend_port,
             download_and_install_jre,
             download_suwayomi_jar,
             get_portable_data_path,
             open_logs_folder,
             fetch_local_page,
+            remote_auth::sign_in_suwayomi,
+            remote_auth::clear_suwayomi_session,
+            remote_auth::request_suwayomi,
             local_import::get_local_import_target,
-            local_import::import_local_archives
+            local_import::import_local_archives,
+            local_import::import_local_image_chapter
         ])
         .setup(|app| {
             #[cfg(windows)]
@@ -1100,20 +1407,25 @@ pub fn run() {
             // Set up System Tray Menu
             let show_i = MenuItem::with_id(app, "show", "Show Yomikura", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit Yomikura", true, None::<&str>)?;
+            let updates_i = MenuItem::with_id(app, "open-updates", "Updates", true, None::<&str>)?;
 
             let menu = MenuBuilder::new(app)
                 .item(&show_i)
                 .separator()
-                .item(&quit_i)
-                .build()?;
+                .text("open-library", "Library")
+                .item(&updates_i)
+                .text("open-history", "History")
+                .text("open-discover", "Discover")
+                .text("open-extensions", "Extensions")
+                .text("open-downloads", "Downloads");
+            #[cfg(windows)]
+            let menu = menu.text("search-copied-title", "Search copied title");
+            let menu = menu.separator().item(&quit_i).build()?;
 
             app.on_menu_event(|app_handle, event| match event.id().as_ref() {
                 "quit_menu" => {
                     let state: State<'_, BackendState> = app_handle.state();
-                    let mut lock = state.backend.lock().unwrap();
-                    if let Some(mut backend) = lock.take() {
-                        let _ = backend.child.kill();
-                    }
+                    state.backend.lock().unwrap().close();
                     clear_backend_pid(app_handle);
                     app_handle.exit(0);
                 }
@@ -1126,29 +1438,28 @@ pub fn run() {
             });
 
             if let Some(icon) = app.default_window_icon() {
-                let _tray = TrayIconBuilder::new()
+                let _tray = TrayIconBuilder::with_id("reading-room")
                     .icon(icon.clone())
                     .menu(&menu)
                     .show_menu_on_left_click(false)
                     .on_menu_event(|app, event| match event.id().as_ref() {
-                        "show" => {
-                            if let Some(window) = app.get_webview_window("main") {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
-                        }
+                        "show" => desktop_launch::show_main_window(app, None),
+                        #[cfg(windows)]
+                        "search-copied-title" => desktop_launch::search_copied_title(app),
                         "quit" => {
                             let state: State<'_, BackendState> = app.state();
-                            let mut lock = state.backend.lock().unwrap();
-                            if let Some(mut backend) = lock.take() {
-                                let _ = backend.child.kill();
-                            }
+                            state.backend.lock().unwrap().close();
                             clear_backend_pid(app);
                             app.exit(0);
                         }
-                        _ => {}
+                        id => {
+                            if let Some(destination) = desktop_launch::Destination::from_menu(id) {
+                                desktop_launch::show_main_window(app, Some(destination));
+                            }
+                        }
                     })
                     .build(app)?;
+                app.manage(unread_updates::UnreadUpdatesMenu(updates_i));
                 app.state::<desktop_preferences::DesktopState>()
                     .tray_available
                     .store(true, std::sync::atomic::Ordering::Release);
@@ -1171,11 +1482,7 @@ pub fn run() {
                     return;
                 }
                 let state: State<'_, BackendState> = window.app_handle().state();
-                let mut lock = state.backend.lock().unwrap();
-                if let Some(mut backend) = lock.take() {
-                    let _ = backend.child.kill();
-                    let _ = backend.child.wait();
-                }
+                state.backend.lock().unwrap().close();
                 clear_backend_pid(window.app_handle());
                 window.app_handle().exit(0);
             }
@@ -1186,10 +1493,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
             let state: State<'_, BackendState> = app_handle.state();
-            let mut lock = state.backend.lock().unwrap();
-            if let Some(mut backend) = lock.take() {
-                let _ = backend.child.kill();
-            }
+            state.backend.lock().unwrap().close();
             clear_backend_pid(app_handle);
         }
     });

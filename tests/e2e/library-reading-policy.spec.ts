@@ -3,16 +3,17 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 import { chapterConnection } from "./fixtures/chapterConnection";
 const first = "http://127.0.0.1:45677", second = "http://127.0.0.1:45678";
-async function fixture(page: Page) {
+async function fixture(page: Page, beforeProgress?: () => Promise<void>) {
   const historyTime = Date.now() - 20_000;
   const queued: number[] = [];
+  const collectionWrites: number[] = [];
   const chapters = [
     { id: 12, name: "Read chapter A", chapterNumber: 1, sourceOrder: 1, isRead: true, scanlator: "A", isBookmarked: false },
     { id: 13, name: "Duplicate chapter B", chapterNumber: 2, sourceOrder: 2, isRead: false, scanlator: "B", isBookmarked: false },
     { id: 14, name: "Selected chapter A", chapterNumber: 2, sourceOrder: 3, isRead: false, scanlator: "A", isBookmarked: true },
     { id: 15, name: "Special chapter A", chapterNumber: -1, sourceOrder: 4, isRead: false, scanlator: "A", isBookmarked: true },
   ].map((chapter) => ({ ...chapter, mangaId: 42, isDownloaded: false, lastPageRead: 0, pageCount: 2, uploadDate: "1000" }));
-  const mangas = [42, 43, 44, 45].map((id, index) => ({ id, title: ["Device only", "Server only", "Both copies", "No downloads"][index], downloadCount: index === 1 || index === 2 ? 1 : 0, unreadCount: 4, lastReadChapter: null, thumbnailUrl: null, categories: { nodes: [] } }));
+  const mangas = [42, 43, 44, 45].map((id, index) => ({ id, title: ["Device only", "Server only", "Both copies", "No downloads"][index], downloadCount: index === 1 || index === 2 ? 1 : 0, unreadCount: 4, lastReadChapter: null, thumbnailUrl: null, categories: { nodes: [] as { id: number }[] } }));
   await page.addInitScript(({ first, second }) => {
     if (localStorage.getItem("yomikura-settings")) return;
     localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: first, mockMode: false, connectionStatus: "connected", readerMode: "LTR", pageSpread: "SINGLE", autoDownloadCount: 0, autoDeleteReadChapters: false, infiniteChapterReading: false, pageTransition: "none", activeProfileId: "first", profiles: [{ id: "first", name: "First", url: first }, { id: "second", name: "Second", url: second }] } }));
@@ -22,14 +23,35 @@ async function fixture(page: Page) {
     const chapter = chapters.find((chapter) => chapter.id === (variables.id ?? variables.input?.id ?? variables.input?.chapterId));
     let data: unknown;
     if (name === "GetLibrary") data = { mangas: { nodes: mangas, pageInfo: { hasNextPage: false, endCursor: null } } };
-    else if (name === "GetMangaDetails") { const original = await mockSdk.GetMangaDetails({ id: 42 }); data = { manga: { ...original.manga, title: "Device only", chapters: { nodes: chapters, edges: [chapters[0], chapters[chapters.length - 1]].map((node) => ({ node })) } } }; }
+    else if (name === "GetMangaDetails") {
+      const original = await mockSdk.GetMangaDetails({ id: 42 });
+      const manga = mangas.find(({ id }) => id === variables.id)!;
+      const entries = manga.id === 42 ? chapters : [{ ...chapters[1], id: manga.id * 100 + 1, mangaId: manga.id }];
+      data = { manga: { ...original.manga, ...manga, inLibrary: true, chapters: { nodes: entries, edges: [entries[0], entries.at(-1)].map((node) => ({ node })) } } };
+    }
+    else if (name === "GetMigrationManga") data = { manga: { ...mangas.find(({ id }) => id === variables.id), inLibrary: true } };
+    else if (name === "GetCategories") data = { categories: { nodes: [{ id: 2, name: "Weekend shelf", order: 1 }] } };
+    else if (name === "UpdateMangaCategories") {
+      const { id, patch } = variables.input;
+      const manga = mangas.find((book) => book.id === id)!;
+      const next = new Set(manga.categories.nodes.map((category) => category.id));
+      for (const id of patch.addToCategories) next.add(id);
+      for (const id of patch.removeFromCategories) next.delete(id);
+      manga.categories.nodes = [...next].map((id) => ({ id }));
+      collectionWrites.push(id);
+      data = { updateMangaCategories: { manga: { id } } };
+    }
     else if (name === "GetHistory") data = { chapters: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: chapters.map((chapter) => ({ ...chapter, lastReadAt: String(historyTime + (chapter.id === 14 ? 10_000 : chapter.id)), manga: { id: 42, title: "Device only", thumbnailUrl: null } })), edges: [chapters[0], chapters[chapters.length - 1]].map((node) => ({ node })) } };
     else if (name === "EnqueueChapterDownload") { queued.push(variables.input.id); data = await mockSdk.EnqueueChapterDownload(variables); }
     else if (name === "FetchChapters") data = { fetchChapters: { chapters } };
     else if (name === "GetReadingChapters") data = chapterConnection(42, chapters);
     else if (name === "GetChapter") data = { chapter: { ...chapter, manga: { title: "Device only", chapters: { edges: chapters.map((node) => ({ node })) } } } };
     else if (name === "FetchChapterPages") data = { fetchChapterPages: { pages: [0, 1].map((index) => `${new URL(route.request().url()).origin}/api/v1/manga/42/chapter/${chapter!.sourceOrder}/page/${index}`) } };
-    else if (name === "UpdateChapterProgress") { Object.assign(chapter!, variables.input.patch); data = { updateChapter: { chapter } }; }
+    else if (name === "UpdateChapterProgress") {
+      await beforeProgress?.();
+      Object.assign(chapter!, variables.input.patch);
+      data = { updateChapter: { chapter } };
+    }
     else { const method = (mockSdk as unknown as Record<string, (input: unknown) => Promise<unknown>>)[name!]; data = method ? await method(variables) : { __typename: "Query" }; }
     await route.fulfill({ json: { data } });
   });
@@ -43,7 +65,7 @@ async function fixture(page: Page) {
     }); } finally { db.close(); }
   }, { first });
   await page.reload(); await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
-  return { mangas, chapters, queued };
+  return { mangas, chapters, queued, collectionWrites };
 }
 test("library download views cover all four combinations with correct title counts", async ({ page }) => {
   const { mangas } = await fixture(page);
@@ -87,6 +109,63 @@ test("bulk library downloads include unread middle chapters when edges contain o
   await page.locator(".yomi-bookshelf").getByRole("link", { name: "Device only", exact: true }).click({ button: "right" });
   await page.getByRole("button", { name: "Download", exact: true }).click();
   await expect.poll(() => state.queued).toEqual([13, 14, 15]);
+});
+test("chapter download is visibly unavailable during a pending bookmark update", async ({ page }) => {
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  const state = await fixture(page, () => hold);
+  await page.goto("/manga/42");
+  const download = page.getByRole("button", { name: "Download Duplicate chapter B through Suwayomi", exact: true });
+  await expect(download).toBeEnabled();
+  try {
+    await page.getByRole("button", { name: "Actions for Duplicate chapter B", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Bookmark", exact: true }).click();
+    await expect(download).toBeDisabled();
+    expect(state.queued).toEqual([]);
+  } finally { release(); }
+  await expect(download).toBeEnabled();
+  await download.click();
+  await expect.poll(() => state.queued).toEqual([13]);
+});
+test("library grid range follows the displayed order and bulk collections exclude hidden titles", async ({ page }) => {
+  const state = await fixture(page);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.getByRole("button", { name: "Both copies", exact: true }).click();
+  await page.getByRole("button", { name: "No downloads", exact: true }).click({ modifiers: ["Shift"] });
+  await expect(page.getByRole("button", { name: "Device only", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("searchbox", { name: "Search library" }).fill("No downloads");
+  await expect(page.getByRole("status").filter({ hasText: "2 hidden and excluded from actions" })).toBeVisible();
+  await page.getByRole("button", { name: "Categories", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Bulk Categories" });
+  await expect(dialog.getByText("Applying to 1 selected title", { exact: true })).toBeVisible();
+  await dialog.getByRole("checkbox", { name: "Weekend shelf", exact: true }).check();
+  await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => state.collectionWrites).toEqual([45]);
+});
+test("a list range stays keyboard operable and a filtered bulk download only uses visible titles", async ({ page }) => {
+  const state = await fixture(page);
+  await page.getByRole("button", { name: "List view", exact: true }).click();
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.getByRole("button", { name: "Server only", exact: true }).press("Space");
+  await page.getByRole("button", { name: "Both copies", exact: true }).press("Shift+Space");
+  await expect(page.getByRole("button", { name: "No downloads", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("searchbox", { name: "Search library" }).fill("Device only");
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await expect.poll(() => state.queued).toEqual([13, 14, 15]);
+});
+test("chapter ranges follow the filter and omit hidden chapters from bulk actions", async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto("/manga/42");
+  await page.getByRole("button", { name: "Select chapters", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Select Read chapter A", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Select Selected chapter A", exact: true }).press("Shift+Space");
+  await expect(page.getByRole("checkbox", { name: "Select Duplicate chapter B", exact: true })).toBeChecked();
+  await chooseOption(page.getByLabel("Filter scanlator"), "A");
+  await expect(page.getByRole("status").filter({ hasText: "1 hidden and excluded from actions" })).toBeVisible();
+  await page.getByRole("button", { name: "Mark read", exact: true }).click();
+  await expect.poll(() => state.chapters.find(({ id }) => id === 14)!.isRead).toBe(true);
+  expect(state.chapters.find(({ id }) => id === 13)!.isRead).toBe(false);
 });
 test("history presents one latest entry from the complete chapter collection", async ({ page }) => {
   await fixture(page); await page.goto("/manga/42");

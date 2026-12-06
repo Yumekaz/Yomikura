@@ -7,7 +7,11 @@ export function isUnmetered(preferences: DownloadExperience, connection = connec
   return connection?.type === "wifi" || connection?.type === "ethernet";
 }
 export function allowDeviceDownload(preferences: DownloadExperience, connection = connectionInformation()): boolean { return !preferences.unmeteredOnly || isUnmetered(preferences, connection); }
-export function allowedPreloadPages(preferences: DownloadExperience, connection = connectionInformation()): number { return connection?.saveData || preferences.preloadUnmeteredOnly && !isUnmetered(preferences, connection) ? 0 : preferences.preloadPages; }
+export function allowedPreloadPages(preferences: DownloadExperience, connection = connectionInformation()): number {
+  if (connection?.saveData || preferences.preloadUnmeteredOnly && !isUnmetered(preferences, connection)) return 0;
+  const slow = connection?.effectiveType === "slow-2g" || connection?.effectiveType === "2g" || connection?.effectiveType === "3g";
+  return slow ? Math.min(preferences.preloadPages, 1) : preferences.preloadPages;
+}
 
 export function waitForDownloadNetwork(allowed: () => boolean, subscribe: (listener: () => void) => () => void, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(new DOMException("Download cancelled", "AbortError"));

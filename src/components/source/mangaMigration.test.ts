@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { bookNoteScope, getBookNoteDraft, saveBookNoteDraft } from "../../features/manga/bookNoteStorage";
+import { readBookNote } from "../../features/manga/bookNoteSync";
 import { progressBackend } from "../../api/suwayomi/backendIdentity";
 import { getProgressHeads } from "../../api/suwayomi/progressStorage";
 import { writeChapterProgress } from "../../api/suwayomi/progressSync";
@@ -8,7 +9,7 @@ import { canReplaceMigration, executeMangaMigration, MigrationError, prepareMang
 
 const mocks = vi.hoisted(() => ({ settings: { serverBaseUrl: "http://fixture.example", mockMode: false }, sdk: {
   RefreshMigrationTarget: vi.fn(), GetMigrationManga: vi.fn(), GetMigrationChapters: vi.fn(), ToggleMangaLibrary: vi.fn(), UpdateMangaCategories: vi.fn(),
-  GetMangaNotes: vi.fn(), SaveMangaNote: vi.fn(),
+  GetMangaNotes: vi.fn(), SaveBookNoteRevision: vi.fn(),
 } }));
 vi.mock("../../api/graphql/client", () => ({ createGraphqlClient: vi.fn(() => mocks.sdk) }));
 vi.mock("../../stores/useSettingsStore", () => ({ useSettingsStore: { getState: () => mocks.settings } }));
@@ -24,8 +25,15 @@ const selected = () => new Set([101, 102]);
 beforeEach(() => {
   vi.resetAllMocks(); mocks.settings.serverBaseUrl = backend.serverBaseUrl; mocks.settings.mockMode = false; events = [];
   vi.stubGlobal("indexedDB", new IDBFactory()); notes = new Map();
-  mocks.sdk.GetMangaNotes.mockImplementation(async ({ id }) => ({ manga: { id, meta: [{ key: "yomikura.notes.v1", value: notes.get(id) ?? "" }] } }));
-  mocks.sdk.SaveMangaNote.mockImplementation(async ({ input }) => { notes.set(input.meta.mangaId, input.meta.value); return { setMangaMeta: { meta: input.meta } }; });
+  const revisions = new Map<number, { key: string; value: string }[]>();
+  mocks.sdk.GetMangaNotes.mockImplementation(async ({ id }) => ({ manga: {
+    id, meta: [{ key: "yomikura.notes.v1", value: notes.get(id) ?? "" }, ...(revisions.get(id) ?? [])],
+  } }));
+  mocks.sdk.SaveBookNoteRevision.mockImplementation(async ({ input }) => {
+    const { mangaIds: [mangaId], metas } = input.items[0];
+    revisions.set(mangaId, [...(revisions.get(mangaId) ?? []), ...metas]);
+    return { setMangaMetas: { metas: metas.map((row: { key: string; value: string }) => ({ mangaId, ...row })) } };
+  });
   titles = new Map([
     [1, { id: 1, title: "Original", sourceId: "old", inLibrary: true, categories: { edges: [{ node: { id: 0 } }, { node: { id: 5 } }] }, chapters: [chapter(101, 1, 1, { isRead: true }), chapter(102, 1, 2, { isBookmarked: true, lastPageRead: 3 })] }],
     [2, { id: 2, title: "Destination", sourceId: "new", inLibrary: false, categories: { edges: [{ node: { id: 8 } }] }, chapters: [chapter(201, 2, 1), chapter(202, 2, 2)] }],
@@ -83,7 +91,8 @@ describe("migration review and safety", () => {
     const review = await prepareMangaMigration(backend, 1, 2);
     expect(review.notes.value).toContain("Destination thought"); expect(review.notes.value).toContain("Device thought");
     await executeMangaMigration(review, selected(), "replace");
-    expect(notes.get(1)).toBe("Original thought"); expect(notes.get(2)).toBe(review.notes.value);
+    expect(notes.get(1)).toBe("Original thought");
+    expect((await readBookNote(mocks.sdk, 2)).versions).toEqual([review.notes.value]);
     expect(await getBookNoteDraft(bookNoteScope(backend, 2, "Destination"))).toMatchObject({ value: review.notes.value, pending: false });
     expect(titles.get(1)!.inLibrary).toBe(false);
   });
@@ -92,7 +101,7 @@ describe("migration review and safety", () => {
     await expect(executeMangaMigration(review, selected(), "replace")).rejects.toThrow("notes changed");
     expect(titles.get(1)!.inLibrary).toBe(true);
     review = await prepareMangaMigration(backend, 1, 2);
-    mocks.sdk.SaveMangaNote.mockResolvedValueOnce({ setMangaMeta: { meta: { mangaId: 2, key: "yomikura.notes.v1", value: "" } } });
+    mocks.sdk.SaveBookNoteRevision.mockResolvedValueOnce({ setMangaMetas: { metas: [] } });
     await expect(executeMangaMigration(review, selected(), "replace")).rejects.toThrow("did not confirm");
     expect(titles.get(1)!.inLibrary).toBe(true);
     expect(await getBookNoteDraft(bookNoteScope(backend, 2, "Destination"))).toMatchObject({ value: "New thought", pending: true });

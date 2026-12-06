@@ -10,7 +10,7 @@ export function useModalFocus(open: boolean, onClose: () => void) {
     (focusable()[0] ?? ref.current).focus();
     const guard = (event: FocusEvent) => { if (isTop() && event.target instanceof Node && !ref.current?.contains(event.target)) (focusable()[0] ?? ref.current)?.focus(); };
     document.addEventListener("focusin", guard);
-    return () => { document.removeEventListener("focusin", guard); if (previous?.isConnected) previous.focus(); };
+    return () => { document.removeEventListener("focusin", guard); if (previous?.isConnected) previous.focus({ preventScroll: true }); };
   }, [open]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!isTop() || event.defaultPrevented) return;

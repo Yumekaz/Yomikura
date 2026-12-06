@@ -332,8 +332,9 @@ try {
         await page.goto(`${origin}/settings/backup`);
         await expect(page.getByLabel('Upload & Restore Backup')).toBeEnabled();
         await page.getByLabel('Upload & Restore Backup').setInputFiles({ name: 'fixture.tachibk', mimeType: 'application/gzip', buffer: backup });
+        await page.getByRole('button', { name: 'Review restore', exact: true }).click();
         await page.getByRole('alertdialog').getByRole('button', { name: 'Back up and restore' }).click();
-        await expect(page.getByText(/Backup restored successfully/).first()).toBeVisible({ timeout: 60000 });
+        await expect(page.getByText(/^Backup restored[ .]/).first()).toBeVisible({ timeout: 60000 });
         assert.notEqual(await libraryMarker(), marker);
 
         const lookup = await graphql('query($source:LongString!){mangas(first:2,condition:{sourceId:$source,inLibrary:true}){nodes{id title}}}', { source: source.id });

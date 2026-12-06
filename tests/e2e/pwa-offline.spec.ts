@@ -5,6 +5,7 @@ import { resolve, extname, sep } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 const backend = "http://127.0.0.1:45679";
 let server: Server, origin: string, revision = "first", failNewAsset = false;
+let shellPackage: string | undefined;
 test.beforeAll(async () => {
   const dist = resolve("dist");
   server = createServer(async (request, response) => {
@@ -12,10 +13,11 @@ test.beforeAll(async () => {
       const pathname = new URL(request.url!, "http://localhost").pathname;
       if (pathname.startsWith("/api/")) { response.writeHead(503); response.end(); return; }
       if (failNewAsset && revision !== "first" && /ReaderPage.*\.js$/.test(pathname)) { response.writeHead(503); response.end(); return; }
-      const file = resolve(dist, `.${pathname}`); if (file !== dist && !file.startsWith(`${dist}${sep}`)) { response.writeHead(403); response.end(); return; }
-      const target = pathname === "/" || !extname(pathname) ? resolve(dist, "index.html") : file;
+      const root = shellPackage ?? dist;
+      const file = resolve(root, `.${pathname}`); if (file !== root && !file.startsWith(`${root}${sep}`)) { response.writeHead(403); response.end(); return; }
+      const target = pathname === "/" || !extname(pathname) ? resolve(root, "index.html") : file;
       let bytes = await readFile(target);
-      if (pathname === "/sw.js") bytes = Buffer.from(bytes.toString().replace(/const BUILD_ID = "([^"]+)";/, `const BUILD_ID = "$1-${revision}";`));
+      if (pathname === "/sw.js" && !shellPackage) bytes = Buffer.from(bytes.toString().replace(/(\bBUILD_ID\s*=\s*")([^"]+)"/, `$1$2-${revision}"`));
       const type: Record<string, string> = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
       response.writeHead(200, { "content-type": type[extname(target)] ?? "application/octet-stream", "cache-control": "no-store" }); response.end(bytes);
     } catch { response.writeHead(404); response.end(); }
@@ -24,7 +26,7 @@ test.beforeAll(async () => {
   origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 test.afterAll(async () => { await new Promise<void>((resolve) => server.close(() => resolve())); });
-test.beforeEach(() => { revision = "first"; failNewAsset = false; });
+test.beforeEach(() => { revision = "first"; failNewAsset = false; shellPackage = undefined; });
 async function prepare(page: Page, light = false) {
   await page.addInitScript(({ backend, light }) => { if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, connectionStatus: "disconnected", themeMode: light ? "light" : "dark", colorPalette: light ? "moonstone" : "ember", readerMode: "LTR", pageSpread: "SINGLE", autoDownloadCount: 0, autoDeleteReadChapters: false } })); }, { backend, light });
   await page.goto(`${origin}/settings/offline`);
@@ -121,3 +123,57 @@ test("a fresh browser installation has no waiting-update notice", async ({ page 
   expect(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())!.waiting)).toBe(false);
   await expect(page.getByText(/An app update is ready/)).toHaveCount(0);
 });
+
+if (process.env.YOMIKURA_TEST_WEB_SHELL_UPDATES === "1") {
+  const packages = resolve(".cache/web-shell-update/extracted");
+  const versions = [
+    { folder: "html", asset: "/index.html", marker: "html-updated" },
+    { folder: "cover", asset: "/placeholder-cover.svg", marker: "cover-updated" },
+  ];
+  for (const { folder, asset, marker } of versions) {
+    test(`asset-only deployment refreshes ${asset} and preserves the offline reader`, async ({ page, context }) => {
+      test.setTimeout(65_000);
+      shellPackage = resolve(packages, "baseline");
+      await prepare(page);
+      const shellNames = (tab: Page) => tab.evaluate(async () => (await caches.keys()).filter((name) => name.startsWith("yomikura-shell-")));
+      const [previous] = await shellNames(page);
+      expect(previous).toBeTruthy();
+      const readAsset = (tab: Page) => tab.evaluate(async (url) => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Shell asset returned ${response.status}`);
+        return response.text();
+      }, asset);
+      const openReader = async (tab: Page) => {
+        await tab.goto(`${origin}/reader/12`);
+        const image = tab.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 1", exact: true });
+        await expect(image).toHaveAttribute("src", /^blob:/, { timeout: 12000 });
+        await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(600);
+      };
+      const reader = await context.newPage();
+      await openReader(reader);
+      const original = await readAsset(reader);
+      expect(original).not.toContain(marker);
+
+      shellPackage = resolve(packages, folder);
+      await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });
+      await expect(page.getByText(/An app update is ready/)).toBeVisible({ timeout: 15000 });
+      expect(await readAsset(reader)).toBe(original);
+      await page.close();
+      expect(await reader.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state)).toBe("installed");
+      await reader.close();
+
+      const reopened = await context.newPage();
+      await reopened.goto(`${origin}/settings/offline`);
+      await expect.poll(() => shellNames(reopened)).toEqual([expect.not.stringMatching(previous)]);
+      await context.setOffline(true);
+      try {
+        await openReader(reopened);
+        expect(await readAsset(reopened)).toContain(marker);
+        if (folder === "html") await expect(reopened.locator('meta[name="yomikura-shell-probe"]')).toHaveAttribute("content", marker);
+        expect(await reopened.evaluate(async () => (await caches.keys()).includes("unrelated-fixture-cache"))).toBe(true);
+      } finally {
+        await context.setOffline(false);
+      }
+    });
+  }
+}

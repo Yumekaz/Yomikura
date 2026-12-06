@@ -22,6 +22,8 @@ Yomikura does not control extension repositories or source websites. A source ma
 
 The local engine disables Suwayomi's optional KCEF browser provider so first launch does not silently download a separate Chromium runtime. Sources that require an interactive embedded browser challenge are therefore not supported in local-engine mode.
 
+When a source requires sign-in, Yomikura can open the WebView on the connected Suwayomi server if its WebView is enabled. Complete the source's sign-in there, return to the catalog or chapter, and choose Retry. The external source website opens in your normal browser and has its own session.
+
 Managed Yomikura storage also disables Suwayomi's fallback browser auto-open. Existing storage receives this setting the next time Yomikura starts its local engine.
 
 ## Platform coverage
@@ -40,6 +42,8 @@ This server version advertises a Date choice in Local-source search but applies 
 
 ## Local reliability verification
 
-The [reliability handoff](RELIABILITY_STATUS_2026-10-24.md), [completion report](RELIABILITY_COMPLETION_2026-10-24.md) and [installed beta.2 verification](BETA_VERIFICATION_2026-11-03.md) distinguish implemented behavior from verification limits. Windows installer upgrades, saved reading across an unavailable backend and app restart, progress replay, interrupted downloads and recovery have direct installed-app evidence. Fully offline web/PWA deep links have browser coverage. macOS/Linux interactive use, signed-in provider behavior and spoken screen-reader output remain unverified.
+Tracker sign-in is available in Settings → Advanced → Integrations for the six providers supplied by Suwayomi. OAuth opens the provider in your browser and returns to Yomikura. Kitsu and MangaUpdates use credentials sent to your connected Suwayomi library to verify the account. Sign-in requires trusted HTTPS or loopback. Accounts and linked works are shared across clients of the same library. Provider outages, rejected authorization and changes to the upstream login flow can prevent synchronization. A live MyAnimeList account passed sign-in, linking and progress recovery in the browser. The isolated Windows build passed the live MyAnimeList browser return and confirmed a reading update. The exact Windows installer and web ZIP were also tested with controlled provider responses. The other providers still need live-account checks.
+
+The [reliability handoff](RELIABILITY_STATUS_2026-10-24.md), [completion report](RELIABILITY_COMPLETION_2026-10-24.md) and [installed beta.2 verification](BETA_VERIFICATION_2026-11-03.md) distinguish implemented behavior from verification limits. Windows installer upgrades, saved reading across an unavailable backend and app restart, progress replay, interrupted downloads and recovery have direct installed-app evidence. Fully offline web/PWA deep links have browser coverage. macOS/Linux interactive use and spoken screen-reader output remain unverified.
 
 The crop control is a fixed page magnification/clipping option, not automatic border detection. Remote/web import requires copying supported archives on the server; direct import is limited to a proven owned native Local directory.

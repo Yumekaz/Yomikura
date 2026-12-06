@@ -5,9 +5,11 @@ import App from "./app/App";
 import "./fonts.css";
 import "./styles.css";
 import { applyPalette, legacyPalette, paletteFor } from "./theme/palettes";
+import { prepareReadingCopy, supportedLanguage } from "./locales/translations";
 
 // Apply saved appearance before the first React paint. Native recovery can
 // refine it later; local storage remains the authoritative immediate mirror.
+let initialLanguage = "en";
 try {
   const saved = JSON.parse(localStorage.getItem("yomikura-settings") || "null")?.state;
   const dark = saved?.themeMode !== "light" && (saved?.themeMode !== "system" || matchMedia("(prefers-color-scheme: dark)").matches);
@@ -15,12 +17,14 @@ try {
   document.documentElement.classList.toggle("reduce-motion", saved?.reducedMotion === true);
   document.documentElement.classList.toggle("high-contrast", saved?.highContrastMode === true);
   applyPalette(document.documentElement, paletteFor(saved?.colorPalette ?? legacyPalette(saved?.accentColor)).id, dark, saved?.experience?.pureBlack === true);
+  initialLanguage = supportedLanguage(saved?.language);
 } catch { applyPalette(document.documentElement, "ember", true); }
 
 const runningInTauri = "__TAURI_INTERNALS__" in window;
 
-// The website can use a service worker. The desktop bundle must never do so:
-// an old worker can serve a stale UI after the native app has been upgraded.
+// Only the website uses a service worker. Windows already retires any worker
+// controlling this navigation before starting the app. Clean up leftover
+// registrations and obsolete shell caches while keeping saved chapter pages.
 if ("serviceWorker" in navigator && runningInTauri) {
   void navigator.serviceWorker.getRegistrations().then((registrations) => {
     registrations.forEach((registration) => void registration.unregister());
@@ -33,7 +37,7 @@ if ("serviceWorker" in navigator && runningInTauri) {
 } else if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
-      .register("/sw.js", { updateViaCache: "none" })
+      .register("sw.js", { updateViaCache: "none" })
       .then((reg) => {
         console.log("ServiceWorker registered successfully: ", reg.scope);
         window.dispatchEvent(new Event("yomikura:sw-ready"));
@@ -44,10 +48,13 @@ if ("serviceWorker" in navigator && runningInTauri) {
   });
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+const mountApp = () => ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={new URL(document.baseURI).pathname}>
       <App />
     </BrowserRouter>
   </React.StrictMode>,
 );
+const initialReadingCopy = prepareReadingCopy(initialLanguage);
+if (initialReadingCopy) void initialReadingCopy.then(mountApp);
+else mountApp();

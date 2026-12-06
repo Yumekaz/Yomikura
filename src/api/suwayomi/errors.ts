@@ -4,7 +4,7 @@ export type SourceProblem = {
   title: string;
   detail: string;
   owner: "source" | "network" | "server" | "app";
-  kind: "dns" | "cloudflare" | "source-down" | "access-denied" | "rate-limit" | "not-found" | "certificate" | "timeout" | "browser-runtime" | "app-network" | "unknown";
+  kind: "dns" | "cloudflare" | "source-down" | "source-missing" | "access-denied" | "rate-limit" | "not-found" | "certificate" | "timeout" | "browser-runtime" | "app-network" | "unknown";
 };
 
 function getDiagnosticMessage(error: unknown): string {
@@ -27,6 +27,15 @@ function getDiagnosticMessage(error: unknown): string {
 export function classifySourceProblem(error: unknown): SourceProblem {
   const message = getDiagnosticMessage(error);
   const lower = message.toLowerCase();
+
+  if (/\b(?:source not installed|missing source):? \d+\b/.test(lower)) {
+    return {
+      title: "This title’s source is missing",
+      detail: "Suwayomi needs the original extension to load chapters from this source.",
+      owner: "server",
+      kind: "source-missing",
+    };
+  }
 
   if (lower.includes("certificate") || lower.includes("pkix") || lower.includes("ssl") || lower.includes("tls") || lower.includes("handshake")) {
     return {
@@ -150,6 +159,8 @@ export function getSourceRecoveryHints(problem?: SourceProblem | null): string[]
   }
 
   switch (problem.kind) {
+    case "source-missing":
+      return ["Open Extensions to check for the matching source.", "If it’s unavailable, look for the same title in another installed source."];
     case "dns":
       return [
         "Try another installed source for this title.",

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
+import { useTranslation } from "../../hooks/useTranslation";
 
 const releases = "https://github.com/Yumekaz/Yomikura/releases/latest";
 type ReleaseAsset = { name: string; browser_download_url: string };
@@ -11,6 +12,7 @@ export function desktopInstaller(assets: ReleaseAsset[], platform: string): stri
   try { const url = new URL(asset.browser_download_url); return url.protocol === "https:" && url.hostname === "github.com" && url.pathname.startsWith("/Yumekaz/Yomikura/releases/download/") ? url.href : undefined; } catch { return undefined; }
 }
 export function DesktopDownloadLink() {
+  const { t } = useTranslation();
   const download = useQuery({
     queryKey: ["desktop-installer"], staleTime: 3_600_000, retry: false,
     queryFn: async ({ signal }) => {
@@ -20,5 +22,5 @@ export function DesktopDownloadLink() {
       return desktopInstaller(release.assets ?? [], navigator.platform);
     },
   });
-  return <a href={download.data || releases} target="_blank" rel="noreferrer" className="yomi-button yomi-button-primary yomi-welcome-primary"><span>Download Yomikura Desktop</span><Download aria-hidden="true" /></a>;
+  return <a href={download.data || releases} target="_blank" rel="noreferrer" className="yomi-button yomi-button-primary yomi-welcome-primary"><span>{t("download_desktop")}</span><Download aria-hidden="true" /></a>;
 }

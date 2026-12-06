@@ -29,9 +29,15 @@ async function fixture(page: Page, options: { allRead?: boolean; marathon?: bool
       { id: 10002, title: "Fixture comic", thumbnailUrl: null, unreadCount: chapters.filter((chapter) => !chapter.isRead).length, downloadCount: 0, lastReadChapter: null, categories: { nodes: [] } },
       { id: 20002, title: "Another comic", thumbnailUrl: null, unreadCount: 1, downloadCount: 0, lastReadChapter: null, categories: { nodes: [] } },
     ] } };
-    else if (name === "GetHistory") {
-      seenCursors.push(variables.after);
-      const ordered = [...history].sort((a, b) => Number(b.lastReadAt) - Number(a.lastReadAt));
+    else if (name === "FindHistoryBookIds") {
+      const ids = new Set(history.filter((entry) => entry.manga.title.toLowerCase().includes(variables.title.toLowerCase())).map((entry) => entry.mangaId));
+      data = { mangas: { nodes: [...ids].map((id) => ({ id })), pageInfo: { hasNextPage: false, endCursor: null } } };
+    } else if (name === "GetHistory") {
+      const filters = variables.filter?.or;
+      if (!filters) seenCursors.push(variables.after);
+      const ordered = history.filter((entry) => !filters || filters.some((filter: { name?: { includesInsensitive: string }; mangaId?: { in: number[] } }) =>
+        filter.name && entry.name.toLowerCase().includes(filter.name.includesInsensitive) || filter.mangaId?.in.includes(entry.mangaId)))
+        .sort((a, b) => Number(b.lastReadAt) - Number(a.lastReadAt));
       const offset = Number(variables.after ?? 0), size = variables.first ?? 40;
       data = { chapters: { nodes: ordered.slice(offset, offset + size), pageInfo: { hasNextPage: offset + size < ordered.length, endCursor: offset + size < ordered.length ? String(offset + size) : null } } };
     } else if (name === "FetchChapters") data = { fetchChapters: { chapters } };
@@ -122,6 +128,20 @@ test("history removal survives older backend pages and searching keeps a usable 
   await expect(page.getByRole("heading", { name: "No comics match your search", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Clear search", exact: true }).click();
   await expect(page.locator("article.yomi-history-row")).toHaveCount(1);
+});
+
+test("History searches an older comic without paginating the unfiltered list", async ({ page }) => {
+  const state = await fixture(page, { marathon: true });
+  await page.goto("/history");
+  await expect.poll(() => state.seenCursors.length).toBe(5);
+  const older = page.getByRole("link", { name: "Another comic", exact: true });
+  await expect(older).toHaveCount(0);
+  const search = page.getByRole("searchbox", { name: "Search reading history", exact: true });
+  await search.fill("another comic");
+  await expect(older).toBeVisible();
+  await search.fill("other chapter");
+  await expect(older).toBeVisible();
+  expect(state.seenCursors).toEqual([undefined, "40", "80", "120", "160"]);
 });
 
 test("a fully read book offers Read again rather than pretending it has no chapters", async ({ page }) => {

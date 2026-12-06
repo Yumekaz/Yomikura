@@ -10,7 +10,7 @@ pnpm run test:e2e
 ```
 
 The release verification command runs TypeScript checks, unit tests, a production build, and a bundle-size budget check. CI additionally runs the production dependency audit and the Windows installer lifecycle test.
-Tag-triggered builds repeat the release verification and browser interaction suite, and reject tags that do not match the synchronized application version. They create a draft release for review. Publish that draft only after all release jobs succeed, the notes reflect actual platform coverage, and the installed candidate has been checked.
+Tag-triggered builds repeat release verification and the browser interaction suite. The release workflow creates a draft and verifies the uploaded Windows installer and the extracted web ZIP against the tag's commit. Review the notes and platform evidence before promoting the draft through the workflow.
 
 Pushes to `codex/reading-room` also run Verify and upload the Windows installer as the `yomikura-windows-installer` workflow artifact after the installer smoke test. This test build does not create a GitHub release. Verify can also be manually dispatched against the branch. Artifacts expire after seven days.
 
@@ -66,7 +66,7 @@ Record the result and the exact user-facing recovery message. A passing build is
 - Checksum entries use the flat filenames downloaded from GitHub. The final job downloads the attached assets and verifies every checksum before review.
 - The scanner includes final packager outputs, not nested staging contents. Recovery from older manifests excludes only the two known Debian intermediates (`control.tar.gz` and `data.tar.gz`), refuses to treat those files as release downloads, and still requires all actual packages and signatures.
 - Architecture suffixes added to updater archives are reconciled by their original build digest. Missing, changed or ambiguous uploaded files fail verification; hashes are not regenerated from unverified uploads.
-- A failed final artifact job can be resumed with the publish workflow's manual verification mode. It accepts an existing draft tag and original build run, verifies matching source commits and all build gates, then uses that run's original checksum artifacts. It does not rebuild the app or publish the draft. Published releases cannot use this recovery mode.
+- Run the publish workflow from `main` with the draft tag and original build run to retry verification or promote a reviewed draft. The workflow uses the original package reports and checksums. Enable **Publish the draft after verifying the exact Windows installer and web ZIP** when the release is approved. The promotion step checks both asset digests on GitHub before publishing.
 - The final job checks updater versions and repository/tag URLs, compares embedded and attached signatures, and verifies the payload signatures against the configured public key with Minisign. See the [Tauri updater contract](https://v2.tauri.app/plugin/updater/) and [Minisign verification instructions](https://jedisct1.github.io/minisign/).
 - The security workflow runs CodeQL, dependency review, secret scanning, and produces an SPDX JSON SBOM artifact. Dependabot tracks npm, Cargo, and workflow-action updates.
 - Mark artifacts as unsigned until platform signing and notarization are configured.
@@ -78,8 +78,27 @@ Windows and macOS platform trust still depend on external signing credentials. A
 
 The configured updater endpoint follows GitHub's latest stable release. Draft and beta releases do not replace that stable channel. Beta testers should download the newer beta installer manually; an “up to date” result describes the stable channel. Forward automatic installation still requires a newer published stable version to exercise the production endpoint end to end.
 
+The Windows updater skips prerelease versions and manifests explicitly marked as previews. If a check fails, use **Retry update check** in the banner or **Check for Updates** in Settings. The reader remains available while the update feed is unreachable.
+
 For an unpublished candidate, **Verify** accepts **staging_updater** to exercise the production-signed installer with a temporary HTTPS feed. The fresh Windows runner builds an older bootstrap using the existing updater public key. The test first checks rejection of changed installer bytes and then serves the original signed payload. The temporary trust root and bootstrap stay on the runner.
 
 The [control run](https://github.com/Yumekaz/Yomikura/actions/runs/45619257996/job/139227631055) relaunched the app but left its old managed Suwayomi process running. The [corrected rehearsal](https://github.com/Yumekaz/Yomikura/actions/runs/45620000599/job/139228571549) kept the library running after a signature failure, stopped the previous backend on a verified install, and reopened the book at the saved position with its note and download present. The correction is in the app running the updater, so it applies when that app receives a future update. For the already-published v1.0.25, closing the app and installing v1.0.26 in place is the verified transition. Its production-feed update still needs its own check after publication.
 
 The [in-place upgrade](https://github.com/Yumekaz/Yomikura/actions/runs/45620000599/job/139228571450) started from the official v1.0.25 installer and preserved progress, bookmarks, an unsynced note, settings, and saved-page hashes. It then recorded 144 decoded page visits across 48 chapter visits in 10 minutes and 12 seconds, including a separate cancellation, simulated storage-quota failure, retry, and offline restart check. The candidate run also passed 565 unit, 264 browser, and 27 native tests.
+
+### Review a Suwayomi runtime change
+
+Keep the previous runtime and a verified library backup while reviewing a runtime change. Record the upstream revision, patch checksums, and JAR SHA-256 for the proposed runtime. Use the Windows installer and web ZIP built from the same candidate commit for these checks.
+
+1. Run **Verify** with `release_journey=true` to build the candidate installer and matching web ZIP.
+2. Run **Verify** with that build's `clean_windows_run` and `library_journey=runtime-transition`. It verifies the proposed JAR against the pinned source and patch checksums. If you supply `patched_runtime_run`, use the run that built the same JAR from those sources.
+3. Confirm both package reports pass and record the tested commit, installer checksum, web ZIP checksum, and both runtime checksums. The transition checks library identity, a Local bookmark and note, queued reading progress, device page hashes, the installed fixture extension and its catalog, and the bytes of a server download with its source unavailable. The same fixture checks these after returning to the original runtime. Windows also verifies the staged runtime download.
+4. Run `library_journey=runtime-compatibility` against the supported server versions and the proposed runtime. Use the migration and authenticated hosting journeys when the change affects the database, source loading, or sessions. For a schema change that prevents an in-place downgrade, verify recovery from the pre-upgrade data and record the restore procedure before changing the runtime pin.
+
+Use the runtime and package reports from the reviewed candidate when deciding whether the runtime is ready for distribution.
+
+### Windows recovery after installing an older client
+
+An older installer can replace Yomikura even when reading progress uses a newer storage format. In the verified downgrade, v1.0.25 could open the app but its reader could not read the upgraded progress journal.
+
+Close the older app and reinstall the same newer Windows version over the existing installation. Keep Yomikura’s app data and Suwayomi library folder in place. In the test, this recovered the newer note and saved chapter offline and synchronized the pending reading position when the original server returned. The test kept Suwayomi at the same version throughout. [Windows recovery verification](https://github.com/Yumekaz/Yomikura/actions/runs/46610710434/job/142514927357)

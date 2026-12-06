@@ -1,11 +1,12 @@
 import { PALETTES } from "../theme/palettes";
 import { normalizeDownloadExperience } from "./downloadExperience";
-import { normalizeReaderExperience } from "./readerExperience";
+import { FIT_MODES, normalizeReaderExperience, READER_MODES } from "./readerExperience";
 import type { useSettingsStore } from "./useSettingsStore";
+import { readerKeyActions } from "../features/reader/readerKeyboard";
 
 const options = {
-  readerMode: ["WEBTOON", "LTR", "RTL"],
-  fitMode: ["FIT_SCREEN", "FIT_WIDTH", "FIT_HEIGHT"],
+  readerMode: READER_MODES,
+  fitMode: FIT_MODES,
   pageSpread: ["SINGLE", "DOUBLE", "DOUBLE_COVER"],
   colorPalette: PALETTES.map(({ id }) => id),
   coverDensity: ["compact", "normal", "spacious"],
@@ -15,7 +16,6 @@ const options = {
   libraryViewMode: ["grid", "list"],
 } as const;
 const toggles = ["showReadingSpirit", "cropBorders", "highContrastMode", "reducedMotion", "infiniteChapterReading", "coverDynamicTheme", "librarySortDescending"] as const;
-const keyActions = ["prevPage", "nextPage", "toggleOverlay", "cycleFit", "cycleSpread"] as const;
 type Settings = ReturnType<typeof useSettingsStore.getState>;
 type PortableKeys = keyof typeof options | typeof toggles[number] | "customKeybinds" | "imageFilters";
 export type RecoveryPreferences = Partial<Pick<Settings, PortableKeys>> & {
@@ -38,7 +38,7 @@ export function parseRecoveryPreferences(value: unknown): RecoveryPreferences {
     ...toggles.filter((key) => typeof input[key] === "boolean").map((key) => [key, input[key]]),
   ]) as Partial<Pick<Settings, PortableKeys>>;
   const keys = record(input.customKeybinds);
-  const customKeybinds = Object.fromEntries(keyActions.flatMap((action) => {
+  const customKeybinds = Object.fromEntries(readerKeyActions.flatMap((action) => {
     const entries = keys[action];
     return Array.isArray(entries) && entries.length <= 20 && entries.every((key) => typeof key === "string" && key.length <= 40) ? [[action, entries]] : [];
   }));

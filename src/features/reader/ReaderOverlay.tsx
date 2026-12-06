@@ -1,21 +1,62 @@
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Sliders, Settings, Play, Pause, Eye, BookOpen, RefreshCw, Maximize, Minimize } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Sliders, Play, Pause, BookOpen, Maximize, Minimize, Keyboard } from "lucide-react";
 import { FitMode, PageSpread, ReaderMode, type ImageFilters, useSettingsStore } from "../../stores/useSettingsStore";
 import { useReaderImageSource } from "./useReaderImageSource";
 import { ProgressSyncStatus } from "../../components/ProgressSyncStatus";
+import { StripPageGap } from "../../components/settings/StripPageGap";
+import { FIT_MODES, READER_MODES } from "../../stores/readerExperience";
+import { useTranslation } from "../../hooks/useTranslation";
+
+const modeLabels = { LTR: "mode_ltr", RTL: "mode_rtl", VERTICAL: "mode_vertical", WEBTOON: "mode_strip" } as const;
+const fitLabels = { FIT_SCREEN: "scaling_screen", FIT_WIDTH: "scaling_width", FIT_HEIGHT: "scaling_height", ORIGINAL_SIZE: "scaling_original", SMART_FIT: "scaling_smart" } as const;
 
 function ReaderThumbnail({ url, number }: { url: string; number: number }) {
-  const { url: resolvedUrl } = useReaderImageSource(url);
+  const { t } = useTranslation();
+  const { url: resolvedUrl, failed, ref } = useReaderImageSource(url, true);
   const [failedUrl, setFailedUrl] = useState<string>();
-  if (failedUrl && failedUrl === resolvedUrl) return <span role="img" aria-label={`Page ${number} preview unavailable`} className="grid h-full w-full place-items-center bg-ink-900 text-xs text-slate-400">{number}</span>;
-  return <img src={resolvedUrl || undefined} alt={`Page ${number}`} className="h-full w-full object-cover" loading="lazy" draggable={false} onError={() => setFailedUrl(resolvedUrl)} />;
+  if (failed || (failedUrl && failedUrl === resolvedUrl)) return <span role="img" aria-label={t("reader_preview_unavailable", { page: number })} className="grid h-full w-full place-items-center bg-ink-900 text-xs text-slate-400">{number}</span>;
+  return <img ref={ref} src={resolvedUrl || undefined} alt={t("page_number", { page: number })} className="h-full w-full object-cover" loading="lazy" draggable={false} onError={() => setFailedUrl(resolvedUrl)} />;
+}
+
+function LayoutChoices<T extends string>({ label, value, onChange, options }: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: readonly [T, string][];
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2" role="group" aria-label={label}>
+      <span className="text-xs font-semibold text-slate-300">{label}</span>
+      <div className="flex flex-wrap items-center gap-1 rounded-lg bg-ink-950 p-1">
+        {options.map(([option, name]) => (
+          <button key={option} type="button" aria-pressed={option === value} onClick={() => onChange(option)}
+            className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
+              option === value ? "bg-yomi-jade text-ink-950 shadow-sm" : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+            }`}>{name}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ChapterLink({ id, previous }: { id?: number; previous?: boolean }) {
+  const { t } = useTranslation();
+  const contents = previous
+    ? <><ChevronLeft aria-hidden="true" className="h-4 w-4" /> {t("reader_previous_short")}</>
+    : <>{t("reader_next_short")} <ChevronRight aria-hidden="true" className="h-4 w-4" /></>;
+  const base = "flex items-center gap-1 p-2 text-xs font-semibold";
+  return id
+    ? <Link to={`/reader/${id}`} title={t(previous ? "reader_previous_chapter" : "reader_end_next")} className={`${base} text-slate-300 hover:text-white`}>{contents}</Link>
+    : <span className={`${base} text-slate-400`} aria-disabled="true">{contents}</span>;
 }
 
 interface ReaderOverlayProps {
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
+  onOpenShortcuts: () => void;
+  chapterActions?: ReactNode;
   pageTools?: ReactNode;
   zoomControls?: ReactNode;
   show: boolean;
@@ -24,12 +65,15 @@ interface ReaderOverlayProps {
   mangaTitle: string;
   currentPage: number;
   totalPages: number;
+  previewRadius: number;
   readerMode: ReaderMode;
   onModeChange: (mode: ReaderMode) => void;
   fitMode: FitMode;
   onFitModeChange: (mode: FitMode) => void;
   pageSpread: PageSpread;
   onPageSpreadChange: (spread: PageSpread) => void;
+  stripPageGap: number;
+  onStripPageGapChange: (gap: number) => void;
   imageFilters: ImageFilters;
   onImageFiltersChange: (filters: Partial<ImageFilters>) => void;
   cropBorders: boolean;
@@ -53,6 +97,8 @@ interface ReaderOverlayProps {
 export function ReaderOverlay({
   fullscreen,
   onToggleFullscreen,
+  onOpenShortcuts,
+  chapterActions,
   pageTools,
   zoomControls,
   show,
@@ -61,12 +107,15 @@ export function ReaderOverlay({
   mangaTitle,
   currentPage,
   totalPages,
+  previewRadius,
   readerMode,
   onModeChange,
   fitMode,
   onFitModeChange,
   pageSpread,
   onPageSpreadChange,
+  stripPageGap,
+  onStripPageGapChange,
   imageFilters,
   onImageFiltersChange: setImageFilters,
   cropBorders,
@@ -86,6 +135,7 @@ export function ReaderOverlay({
   isAutoScrolling,
   onToggleAutoScroll,
 }: ReaderOverlayProps) {
+  const { t } = useTranslation();
   const [activeSubTab, setActiveSubTab] = useState<"layout" | "filters" | "scroll" | "none">("none");
 
   const {
@@ -98,21 +148,24 @@ export function ReaderOverlay({
   return (
     <div className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-between select-none">
       {/* Top Nav */}
-      <div ref={onHeaderRef} className="yomi-reader-top pointer-events-auto flex items-center justify-between px-4 py-3">
-        <div className="flex items-center gap-4">
+      <div ref={onHeaderRef} className="yomi-reader-top pointer-events-auto px-4 py-3">
+        <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <Link
             to={mangaId ? `/manga/${mangaId}` : "/library"}
-            aria-label="Back to manga details"
-            className="rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white"
+            aria-label={t("back_to_book")}
+            className="shrink-0 rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white"
           >
             <ArrowLeft className="h-5 w-5" />
           </Link>
-          <div className="flex flex-col">
+          <div className="flex min-w-0 flex-col">
             <span className="text-xs sm:text-xs text-slate-400 line-clamp-1">{mangaTitle}</span>
             <span className="text-xs sm:text-sm font-semibold text-slate-200 line-clamp-1">{chapterName}</span>
           </div>
         </div>
-        <div className="flex items-center gap-2"><ProgressSyncStatus />{pageTools}{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={fullscreen ? "Leave fullscreen" : "Enter fullscreen"} onClick={onToggleFullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</button>}</div>
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label={t("reader_shortcuts")} title={t("reader_shortcuts")} onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={t(fullscreen ? "reader_leave_fullscreen" : "reader_enter_fullscreen")} onClick={onToggleFullscreen}>{fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}</button>}</div>
+        </div>
+        <ProgressSyncStatus />
       </div>
 
       {/* Bottom Nav */}
@@ -126,93 +179,45 @@ export function ReaderOverlay({
             {/* 1. LAYOUT CONTROLS */}
             {activeSubTab === "layout" && (
               <div className="flex flex-col gap-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-300">Reading Direction</span>
-                  <div className="flex items-center gap-1 rounded-lg bg-ink-950 p-1">
-                    {(["WEBTOON", "LTR", "RTL"] as ReaderMode[]).map((mode) => (
-                      <button
-                        key={mode}
-                        aria-pressed={readerMode === mode}
-                        onClick={() => onModeChange(mode)}
-                        className={`rounded px-3 py-1.5 text-xs font-semibold transition ${
-                          readerMode === mode
-                            ? "bg-yomi-jade text-ink-950 shadow-sm"
-                            : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
-                        }`}
-                      >
-                        {mode}
-                      </button>
-                    ))}
-                  </div>
+                <div className="yomi-reader-setting-row">
+                  <span className="text-xs font-semibold text-slate-300">{t("reader_mode")}</span>
+                  <ThemedSelect aria-label={t("reader_mode")} value={readerMode} onValueChange={(value) => onModeChange(value as ReaderMode)} className="yomi-select">
+                    {READER_MODES.map((mode) => <option key={mode} value={mode}>{t(modeLabels[mode])}</option>)}
+                  </ThemedSelect>
                 </div>
 
-                {readerMode !== "WEBTOON" && (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-300">Page Scaling</span>
-                      <div className="flex items-center gap-1 rounded-lg bg-ink-950 p-1">
-                        {(["FIT_SCREEN", "FIT_WIDTH", "FIT_HEIGHT"] as FitMode[]).map((mode) => (
-                          <button
-                            key={mode}
-                            aria-pressed={fitMode === mode}
-                            onClick={() => onFitModeChange(mode)}
-                            className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
-                              fitMode === mode
-                                ? "bg-yomi-jade text-ink-950 shadow-sm"
-                                : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
-                            }`}
-                          >
-                            {mode === "FIT_SCREEN" ? "Screen" : mode === "FIT_WIDTH" ? "Width" : "Height"}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                {readerMode === "WEBTOON" && <StripPageGap value={stripPageGap} onChange={onStripPageGapChange} />}
 
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-300">Page Spread</span>
-                      <div className="flex items-center gap-1 rounded-lg bg-ink-950 p-1">
-                        {(["SINGLE", "DOUBLE", "DOUBLE_COVER"] as PageSpread[]).map((spread) => (
-                          <button
-                            key={spread}
-                            aria-pressed={pageSpread === spread}
-                            onClick={() => onPageSpreadChange(spread)}
-                            className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
-                              pageSpread === spread
-                                ? "bg-yomi-jade text-ink-950 shadow-sm"
-                                : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
-                            }`}
-                          >
-                            {spread === "SINGLE" ? "Single" : spread === "DOUBLE" ? "Double" : "Spread"}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                )}
+                {readerMode !== "WEBTOON" && <>
+                  <LayoutChoices label={t("reader_scaling")} value={fitMode} onChange={onFitModeChange}
+                    options={FIT_MODES.map((mode) => [mode, t(fitLabels[mode])])} />
+                  <LayoutChoices label={t("reader_spread")} value={pageSpread} onChange={onPageSpreadChange}
+                    options={[["SINGLE", t("spread_single")], ["DOUBLE", t("spread_double")], ["DOUBLE_COVER", t("spread_cover")]]} />
+                </>}
 
                 <div className="yomi-reader-setting-row border-t border-white/5 pt-3">
-                  <span className="text-xs font-semibold text-slate-300">Page transition</span>
+                  <span className="text-xs font-semibold text-slate-300">{t("reader_transition")}</span>
                   <ThemedSelect
-                    aria-label="Page transition"
+                    aria-label={t("reader_transition")}
                     value={pageTransition}
                     onValueChange={(value) => setPageTransition(value as "fade" | "slide" | "none")}
                     className="yomi-select min-w-24"
                   >
-                    <option value="none">None</option>
-                    <option value="fade">Fade</option>
-                    <option value="slide">Slide</option>
+                    <option value="none">{t("transition_none")}</option>
+                    <option value="fade">{t("transition_fade")}</option>
+                    <option value="slide">{t("transition_slide")}</option>
                   </ThemedSelect>
                 </div>
 
                 <div className="yomi-reader-setting-row">
-                  <span className="text-xs font-semibold text-slate-300">Auto-download ahead</span>
+                  <span className="text-xs font-semibold text-slate-300">{t("reader_auto_download")}</span>
                   <ThemedSelect
-                    aria-label="Auto-download ahead"
+                    aria-label={t("reader_auto_download")}
                     value={autoDownloadCount}
                     onValueChange={(value) => setAutoDownloadCount(parseInt(value, 10))}
                     className="yomi-select min-w-24"
                   >
-                    <option value={0}>Off</option>
+                    <option value={0}>{t("reader_off")}</option>
                     <option value={1}>1</option>
                     <option value={3}>3</option>
                     <option value={5}>5</option>
@@ -223,13 +228,13 @@ export function ReaderOverlay({
                 {mangaId !== undefined && (
                   <div className="flex items-center justify-between border-t border-white/5 pt-3">
                     <div className="flex flex-col">
-                      <span className="text-xs font-semibold text-slate-300">Remember for this manga</span>
-                      <span className="text-xs text-slate-500">Save custom reader configuration overrides</span>
+                      <span className="text-xs font-semibold text-slate-300">{t("reader_remember_visible")}</span>
+                      <span className="text-xs text-slate-500">{t("reader_remember_hint")}</span>
                     </div>
                     <button
                       type="button"
                       onClick={onToggleOverride}
-                      aria-label="Remember reader settings for this manga"
+                      aria-label={t("reader_remember")}
                       aria-pressed={hasOverride}
                       className="yomi-reader-remember-switch"
                     >
@@ -244,11 +249,11 @@ export function ReaderOverlay({
             {activeSubTab === "filters" && (
               <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-300">Crop blank borders</span>
+                  <span className="text-xs font-semibold text-slate-300">{t("reader_crop")}</span>
                   <button
                     type="button"
                     onClick={() => setCropBorders(!cropBorders)}
-                    aria-label="Crop blank borders"
+                    aria-label={t("reader_crop")}
                     aria-describedby="border-crop-description"
                     aria-pressed={cropBorders}
                     className={`relative inline-flex h-5.5 w-10 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
@@ -263,74 +268,27 @@ export function ReaderOverlay({
                   </button>
                 </div>
 
-                <p id="border-crop-description" className="text-xs text-slate-400">Removes detected blank edges. Pages that cannot be checked stay intact.</p>
-                {/* Grayscale Slider */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>Grayscale Effect</span>
-                    <span>{imageFilters.grayscale}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Grayscale effect"
-                    min="0"
-                    max="100"
-                    value={imageFilters.grayscale}
-                    onChange={(e) => setImageFilters({ grayscale: parseInt(e.target.value) })}
-                    className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
-                  />
-                </div>
-
-                {/* Inversion Slider */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>Invert Colors</span>
-                    <span>{imageFilters.invert}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Invert colors"
-                    min="0"
-                    max="100"
-                    value={imageFilters.invert}
-                    onChange={(e) => setImageFilters({ invert: parseInt(e.target.value) })}
-                    className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
-                  />
-                </div>
-
-                {/* Brightness Slider */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>Brightness Adjust</span>
-                    <span>{imageFilters.brightness}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Brightness"
-                    min="50"
-                    max="150"
-                    value={imageFilters.brightness}
-                    onChange={(e) => setImageFilters({ brightness: parseInt(e.target.value) })}
-                    className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
-                  />
-                </div>
-
-                {/* Contrast Slider */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>Contrast Adjust</span>
-                    <span>{imageFilters.contrast}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Contrast"
-                    min="50"
-                    max="150"
-                    value={imageFilters.contrast}
-                    onChange={(e) => setImageFilters({ contrast: parseInt(e.target.value) })}
-                    className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
-                  />
-                </div>
+                <p id="border-crop-description" className="text-xs text-slate-400">{t("reader_crop_hint")}</p>
+                {([
+                  ["grayscale", "reader_grayscale", 0, 100],
+                  ["invert", "reader_invert", 0, 100],
+                  ["brightness", "reader_brightness", 50, 150],
+                  ["contrast", "reader_contrast", 50, 150],
+                ] as const).map(([key, label, min, max]) => (
+                  <label className="flex flex-col gap-1.5" key={key}>
+                    <span className="flex items-center justify-between text-xs text-slate-400">
+                      {t(label)}<span aria-hidden="true">{imageFilters[key]}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      value={imageFilters[key]}
+                      onChange={(event) => setImageFilters({ [key]: event.currentTarget.valueAsNumber })}
+                      className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
+                    />
+                  </label>
+                ))}
               </div>
             )}
 
@@ -339,8 +297,8 @@ export function ReaderOverlay({
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col">
-                    <span className="text-xs font-semibold text-slate-300">Auto-Scroll Mode</span>
-                    <span className="text-xs text-slate-500">Only active in vertical webtoon mode</span>
+                    <span className="text-xs font-semibold text-slate-300">{t("reader_auto_scroll")}</span>
+                    <span className="text-xs text-slate-500">{t("reader_auto_scroll_hint")}</span>
                   </div>
                   <button
                     onClick={() => {
@@ -356,12 +314,12 @@ export function ReaderOverlay({
                     {isAutoScrolling ? (
                       <>
                         <Pause className="h-4 w-4 fill-current" />
-                        Pause Scroll
+                        {t("reader_pause_scroll")}
                       </>
                     ) : (
                       <>
                         <Play className="h-4 w-4 fill-current" />
-                        Start Scroll
+                        {t("reader_start_scroll")}
                       </>
                     )}
                   </button>
@@ -369,12 +327,12 @@ export function ReaderOverlay({
 
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>Scrolling Speed</span>
+                    <span>{t("reader_scroll_speed")}</span>
                     <span>{autoScrollSpeed}x</span>
                   </div>
                   <input
                     type="range"
-                    aria-label="Scrolling speed"
+                    aria-label={t("reader_scroll_speed")}
                     min="1"
                     max="10"
                     step="1"
@@ -398,7 +356,7 @@ export function ReaderOverlay({
                   <button
                     key={idx}
                     onClick={() => onJumpToPage(idx)}
-                    aria-label={`Go to page ${idx + 1}`}
+                    aria-label={t("reader_go_to_page", { page: idx + 1 })}
                     aria-current={isCurrent ? "page" : undefined}
                     className={`relative h-14 w-10 flex-shrink-0 overflow-hidden rounded border transition-[border-color,opacity,transform] duration-150 ${
                       isCurrent
@@ -406,7 +364,8 @@ export function ReaderOverlay({
                         : "border-white/5 opacity-60 hover:opacity-100"
                     }`}
                   >
-                    <ReaderThumbnail url={buildPageUrl(idx)} number={idx + 1} />
+                    {Math.abs(idx - currentPage) <= previewRadius &&
+                      <ReaderThumbnail url={buildPageUrl(idx)} number={idx + 1} />}
                     <div className="yomi-reader-thumbnail-index absolute inset-x-0 bottom-0 py-0.2 text-xs font-semibold text-center">
                       {idx + 1}
                     </div>
@@ -420,47 +379,29 @@ export function ReaderOverlay({
         {/* Progress Text & Settings Tabs Row */}
         <div className="flex items-center justify-between">
           
-          {/* Sibling Chapters navigation */}
-          {prevChapterId ? <Link to={`/reader/${prevChapterId}`} className="flex items-center gap-1 p-2 text-xs font-semibold text-slate-300 hover:text-white"><ChevronLeft className="h-4 w-4" /> Prev</Link> : <span className="flex items-center gap-1 p-2 text-xs font-semibold text-slate-400" aria-disabled="true"><ChevronLeft className="h-4 w-4" /> Prev</span>}
-
-          {/* Sub-tab Switchers Group */}
+          <ChapterLink id={prevChapterId} previous />
           <div className="flex items-center gap-1 rounded-lg bg-ink-900 p-0.5 border border-white/5">
-            <button
-              onClick={() => setActiveSubTab(activeSubTab === "layout" ? "none" : "layout")}
-              className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
-                activeSubTab === "layout" ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <BookOpen className="h-3 w-3" />
-              Layout
-            </button>
-            <button
-              onClick={() => setActiveSubTab(activeSubTab === "filters" ? "none" : "filters")}
-              className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
-                activeSubTab === "filters" ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Sliders className="h-3 w-3" />
-              Filters
-            </button>
-            <button
-              onClick={() => setActiveSubTab(activeSubTab === "scroll" ? "none" : "scroll")}
-              className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
-                activeSubTab === "scroll" ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Play className="h-3 w-3" />
-              Scroll
-            </button>
+            {([
+              ["layout", BookOpen],
+              ["filters", Sliders],
+              ["scroll", Play],
+            ] as const).map(([tab, Icon]) => (
+              <button type="button" key={tab} aria-expanded={activeSubTab === tab} onClick={() => setActiveSubTab(activeSubTab === tab ? "none" : tab)}
+                className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
+                  activeSubTab === tab ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                }`}>
+                <Icon className="h-3 w-3" />
+                {t(tab)}
+              </button>
+            ))}
           </div>
-
-          {nextChapterId ? <Link to={`/reader/${nextChapterId}`} className="flex items-center gap-1 p-2 text-xs font-semibold text-slate-300 hover:text-white">Next <ChevronRight className="h-4 w-4" /></Link> : <span className="flex items-center gap-1 p-2 text-xs font-semibold text-slate-400" aria-disabled="true">Next <ChevronRight className="h-4 w-4" /></span>}
+          <ChapterLink id={nextChapterId} />
         </div>
 
         {/* Bottom Status bar */}
         <div className="mt-1 flex items-center justify-between border-t border-white/10 px-1 pt-2 text-xs font-semibold text-slate-400">
-          <span>{currentPage + 1} of {totalPages} pages</span>
-          <span>{readerMode} Mode</span>
+          <span>{t("reader_pages_total", { page: currentPage + 1, total: totalPages })}</span>
+          <span>{t(modeLabels[readerMode])}</span>
         </div>
       </div>
     </div>

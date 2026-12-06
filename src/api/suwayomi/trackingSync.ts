@@ -63,3 +63,10 @@ export function synchronizeTracking(backend: ProgressBackend, options: { force?:
   void job.finally(() => { if (inFlight.get(backend.key) === task) inFlight.delete(backend.key); }).catch(() => undefined);
   return job;
 }
+
+export async function retryTrackingAfterSignIn(backend: ProgressBackend) {
+  const { experience } = useSettingsStore.getState();
+  if (current(backend) && !experience?.incognito && experience?.trackingPolicies?.[backend.key]?.automaticProgress !== false) {
+    await synchronizeTracking(backend, { force: true });
+  }
+}

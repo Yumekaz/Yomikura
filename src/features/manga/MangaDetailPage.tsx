@@ -1,11 +1,11 @@
-import { useMemo, useState, useEffect, useRef } from "react";
+import { lazy, Suspense, useMemo, useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LibraryGraphqlTransport, gql } from "../../api/graphql/transport";
 import { ArrowLeft, Copy, ExternalLink, Loader2, Play, RefreshCw } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { applyCoverAccentFromImage, useCoverAccentEnabled } from "../../hooks/useCoverAccent";
 import { createGraphqlClient } from "../../api/graphql/client";
+import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { SourceRecoveryPanel } from "../../components/source/SourceRecoveryPanel";
 import { ChapterList, Chapter } from "./ChapterList";
 import { MangaCategoryModal } from "./MangaCategoryModal";
@@ -21,50 +21,18 @@ import { refreshBookFromSource, safeSourceUrl } from "./bookActions";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { AddToLibraryDialog } from "../../components/library/AddToLibraryDialog";
 import { LibraryCover } from "../../components/library/LibraryCover";
-import { isMetadataSnapshot } from "../../api/suwayomi/libraryMetadata";
+import { isProtectedLibraryImage, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
+import { isMetadataSnapshot, metadataScope } from "../../api/suwayomi/libraryMetadata";
+import { BookBackLink } from "../../app/BookNavigation";
+import { metadataSearchLink } from "../library/libraryMetadataSearch";
+import { useCustomCover } from "../../hooks/useCustomCover";
+import { useTranslation } from "../../hooks/useTranslation";
 
-
-const FETCH_CHAPTERS_DOCUMENT = gql`
-  mutation FetchChapters($input: FetchChaptersInput!) {
-    fetchChapters(input: $input) {
-      chapters {
-        id
-        name
-        chapterNumber
-        sourceOrder
-        isRead
-        isBookmarked
-        isDownloaded
-        uploadDate
-        scanlator
-        lastPageRead
-        pageCount
-      }
-    }
-  }
-`;
-
-type ChapterNode = {
-  id: number;
-  name: string;
-  chapterNumber: number;
-  sourceOrder?: number;
-  isRead: boolean;
-  isBookmarked: boolean;
-  isDownloaded: boolean;
-  uploadDate: string | number;
-  scanlator?: string | null;
-  lastPageRead?: number;
-  pageCount?: number;
-};
-
-type FetchChaptersResponse = {
-  fetchChapters?: {
-    chapters: ChapterNode[];
-  } | null;
-};
+const CoverActions = lazy(() => import("./CoverActions"));
+const BookShortcutAction = lazy(() => import("./BookShortcutAction"));
 
 export default function MangaDetailPage() {
+  const { t } = useTranslation();
   const { mangaId } = useParams<{ mangaId: string }>();
   const { serverBaseUrl, mockMode, chapterPolicies, experience, connectionStatus } = useSettingsStore();
   const coverAccentEnabled = useCoverAccentEnabled();
@@ -141,6 +109,7 @@ export default function MangaDetailPage() {
         artist: null,
         status: "UNKNOWN",
         source: { name: "Saved on this device" },
+        sourceId: undefined,
         genre: [],
         description: "Viewing in offline mode. Only cached chapters are available.",
         categories: { nodes: [] },
@@ -150,19 +119,21 @@ export default function MangaDetailPage() {
     return data?.manga;
   }, [data?.manga, isOfflineMode, offlineChapters, parsedMangaId]);
 
-  const { data: fetchedChaptersData, isLoading: chaptersLoading } = useQuery({
-    queryKey: ["manga-chapters", mangaId, serverBaseUrl, mockMode],
-    queryFn: async ({ signal }) => {
-      if (mockMode) {
-        return { fetchChapters: null };
-      }
-      const client = new LibraryGraphqlTransport(graphqlEndpoint, { signal });
-      return client.request<FetchChaptersResponse>(FETCH_CHAPTERS_DOCUMENT, {
-        input: { mangaId: parseInt(mangaId!) },
-      });
-    },
-    enabled: !!graphqlEndpoint && !!mangaId && !!manga && !isOfflineMode && !mockMode,
+  const { isLoading: chaptersLoading } = useQuery({
+    queryKey: ["manga-chapter-discovery", mangaId, serverBaseUrl],
+    // Initial discovery can fetch from the source. Later state changes read
+    // the stored chapter list, including changes triggered by download cleanup.
+    enabled: !!data?.manga && !data.manga.chapters?.nodes?.length && !isOfflineMode && !mockMode,
+    refetchOnWindowFocus: false,
+    retry: false,
     staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      const result = await sdk.FetchChapters({ input: { mangaId: parsedMangaId } }, undefined, signal);
+      if (result.fetchChapters?.chapters.length) {
+        await queryClient.invalidateQueries({ queryKey: ["manga", mangaId, serverBaseUrl, false], exact: true });
+      }
+      return result;
+    },
   });
 
   const currentCategoryIds = useMemo(() => {
@@ -189,13 +160,7 @@ export default function MangaDetailPage() {
       }));
     }
 
-    const fetchedChapters = fetchedChaptersData?.fetchChapters?.chapters ?? [];
-    const cachedChaptersFromManga = manga?.chapters?.nodes
-      ?.filter((node): node is NonNullable<typeof node> => node != null) ?? [];
-
-    const sourceChapters = fetchedChapters.length > 0 ? fetchedChapters : cachedChaptersFromManga;
-
-    return sourceChapters
+    return (manga?.chapters?.nodes ?? []).filter((node): node is NonNullable<typeof node> => node != null)
       .map((c) => ({
         id: c.id,
         name: c.name,
@@ -208,7 +173,7 @@ export default function MangaDetailPage() {
         scanlator: c.scanlator,
         lastPageRead: c.lastPageRead, pageCount: c.pageCount,
       }));
-  }, [fetchedChaptersData, manga, isOfflineMode, offlineChapters, data]);
+  }, [manga, offlineChapters, data]);
 
   const isChaptersLoading = isOfflineMode ? false : chaptersLoading;
 
@@ -225,15 +190,21 @@ export default function MangaDetailPage() {
   const firstUnreadChapter = continuation.unread;
 
   const imageUrl = useMemo(() => {
-    if (!manga?.thumbnailUrl) return "/placeholder-cover.svg";
-    return manga.thumbnailUrl.startsWith("http")
-      ? manga.thumbnailUrl
-      : `${serverBaseUrl.replace(/\/$/, "")}${manga.thumbnailUrl.startsWith("/") ? "" : "/"}${manga.thumbnailUrl}`;
+    if (!manga?.thumbnailUrl) return "placeholder-cover.svg";
+    return resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl);
   }, [manga?.thumbnailUrl, serverBaseUrl]);
 
+  const authRevision = useDesktopAuthRevision();
+  let coverScope: string | undefined;
+  try { coverScope = !mockMode && manga ? metadataScope(serverBaseUrl) : undefined; } catch { /* Invalid profiles remain editable. */ }
+  const customCover = useCustomCover(coverScope, manga?.id);
+  const [decodedCover, setDecodedCover] = useState<{ key: string; url: string }>();
+  const coverKey = JSON.stringify([imageUrl, serverBaseUrl, authRevision]);
+  const needsAuth = !mockMode && isProtectedLibraryImage(imageUrl, serverBaseUrl);
+  const coverArt = customCover?.url ?? (needsAuth ? decodedCover?.key === coverKey ? decodedCover.url : "" : imageUrl);
   useEffect(() => {
-    return applyCoverAccentFromImage(imageUrl, coverAccentEnabled);
-  }, [imageUrl, coverAccentEnabled]);
+    return applyCoverAccentFromImage(coverArt, coverAccentEnabled);
+  }, [coverArt, coverAccentEnabled]);
   useEffect(() => { setSynopsisOpen(false); setStickyResume(false); }, [mangaId, policyBackend.key]);
   useEffect(() => {
     const node = actionsRef.current; if (!node) return;
@@ -243,7 +214,7 @@ export default function MangaDetailPage() {
   const sourceUrl = safeSourceUrl(data?.manga?.realUrl);
   const refreshBook = async () => {
     setRefreshing(true);
-    try { await refreshBookFromSource(sdk, parsedMangaId); await Promise.all([queryClient.invalidateQueries({ queryKey: ["manga", mangaId, serverBaseUrl, mockMode] }), queryClient.invalidateQueries({ queryKey: ["manga-chapters", mangaId, serverBaseUrl, mockMode] }), queryClient.invalidateQueries({ queryKey: ["library"] })]); notify("Book details and chapters refreshed.", "success"); }
+    try { await refreshBookFromSource(sdk, parsedMangaId); await Promise.all([queryClient.invalidateQueries({ queryKey: ["manga", mangaId, serverBaseUrl, mockMode] }), queryClient.invalidateQueries({ queryKey: ["library"] })]); notify("Book details and chapters refreshed.", "success"); }
     catch { notify("The source couldn’t refresh this book. Your saved progress is kept.", "error"); }
     finally { setRefreshing(false); }
   };
@@ -259,10 +230,8 @@ export default function MangaDetailPage() {
   if (!manga || (isError && !isOfflineMode)) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-ink-950 text-slate-300">
-        <p className="text-lg">Failed to load manga details.</p>
-        <Link to="/library" className="mt-4 text-yomi-jade hover:underline">
-          Return to Library
-        </Link>
+        <p className="text-lg">{t("book_unavailable")}</p>
+        <BookBackLink className="mt-4 text-yomi-jade hover:underline">Go back</BookBackLink>
       </div>
     );
   }
@@ -278,14 +247,14 @@ export default function MangaDetailPage() {
   return (
     <div className="yomi-manga-detail min-h-screen overflow-x-clip pb-20 lg:pb-0">
       <div className="yomi-book-toolbar">
-        <Link to="/library" className="yomi-icon-button" aria-label="Back to library" title="Back to library"><ArrowLeft /></Link>
+        <BookBackLink className="yomi-icon-button"><ArrowLeft aria-hidden="true" /></BookBackLink>
         <span className={stickyResume ? "" : "is-quiet"}>{manga.title}</span>
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {stickyResume && (firstUnreadChapter || continuation.first) && <Link to={`/reader/${(firstUnreadChapter || continuation.first)!.id}`} aria-label={`Resume ${manga.title}`} className="yomi-button yomi-button-primary"><Play />{firstUnreadChapter ? "Resume" : "Read again"}</Link>}
-          <button type="button" className="yomi-icon-button" aria-label="Refresh book and chapters" title={isOfflineMode ? "Reconnect to refresh this book and its chapters" : "Refresh book and chapters"} disabled={refreshing || isOfflineMode} onClick={() => void refreshBook()}><RefreshCw className={refreshing ? "animate-spin" : ""} /></button>
+          {stickyResume && (firstUnreadChapter || continuation.first) && <Link to={`/reader/${(firstUnreadChapter || continuation.first)!.id}`} aria-label={`Resume ${manga.title}`} className="yomi-button yomi-button-primary"><Play />{t(firstUnreadChapter ? "resume_reading" : "read_again")}</Link>}
+          <button type="button" className="yomi-icon-button" aria-label={t("refresh_book")} title={isOfflineMode ? "Reconnect to refresh this book and its chapters" : t("refresh_book")} disabled={refreshing || isOfflineMode} onClick={() => void refreshBook()}><RefreshCw className={refreshing ? "animate-spin" : ""} /></button>
           {sourceUrl && <>
-            <a className="yomi-icon-button" aria-label="Open book on source website" title="Open book on source website" href={sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /></a>
-            <button type="button" className="yomi-icon-button" aria-label="Copy book link" title="Copy book link" onClick={async () => { try { await navigator.clipboard.writeText(sourceUrl); notify("Book link copied.", "success"); } catch { notify("The link couldn’t be copied. Open the source website to share its address.", "error"); } }}><Copy /></button>
+            <a className="yomi-icon-button" aria-label={t("open_book_source")} title={t("open_book_source")} href={sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /></a>
+            <button type="button" className="yomi-icon-button" aria-label={t("copy_book_link")} title={t("copy_book_link")} onClick={async () => { try { await navigator.clipboard.writeText(sourceUrl); notify(t("book_link_copied"), "success"); } catch { notify("The link couldn’t be copied. Open the source website to share its address.", "error"); } }}><Copy /></button>
           </>}
         </div>
       </div>
@@ -294,15 +263,20 @@ export default function MangaDetailPage() {
         {/* Blurred background */}
         <div
           className="yomi-manga-backdrop absolute inset-0 z-0 h-full w-full bg-cover bg-center"
-          style={{ backgroundImage: `url(${imageUrl})` }}
+          style={{ backgroundImage: coverArt ? `url(${coverArt})` : undefined }}
         />
 
         {/* Content Container */}
         <div className="yomi-detail-summary relative z-10 mx-auto max-w-6xl px-6 pb-8 pt-2 lg:px-10 lg:pt-4">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:gap-8">
             {/* Cover Image */}
-            <div className="yomi-manga-cover relative mx-auto w-44 aspect-[2/3] shrink-0 overflow-hidden sm:mx-0 sm:w-48 md:w-52">
-              <LibraryCover src={imageUrl} alt={manga.title} className="absolute inset-0 h-full w-full object-cover" />
+            <div className="mx-auto w-44 shrink-0 sm:mx-0 sm:w-48 md:w-52">
+              <div className="yomi-manga-cover relative aspect-[2/3] overflow-hidden">
+                <LibraryCover src={customCover?.url ?? imageUrl} alt={manga.title} className="absolute inset-0 h-full w-full object-cover" onLoad={needsAuth && !customCover ? (event) => setDecodedCover({ key: coverKey, url: event.currentTarget.currentSrc }) : undefined} />
+              </div>
+              {coverScope && <Suspense fallback={null}>
+                <CoverActions key={`${coverScope}:${manga.id}`} scope={coverScope} book={manga.id} title={manga.title} source={manga.thumbnailUrl ? imageUrl : undefined} custom={customCover?.blob} />
+              </Suspense>}
             </div>
 
             {/* Manga Info */}
@@ -312,16 +286,17 @@ export default function MangaDetailPage() {
               </h1>
 
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-medium text-slate-300">
-                {manga.author && <span>{manga.author}</span>}
-                {manga.artist && manga.artist.trim().toLocaleLowerCase() !== manga.author?.trim().toLocaleLowerCase() && <span>Art: {manga.artist}</span>}
+                {manga.author && <Link className="yomi-text-link" to={metadataSearchLink("creator", manga.author)}>{manga.author}</Link>}
+                {manga.artist && manga.artist.trim().toLocaleLowerCase() !== manga.author?.trim().toLocaleLowerCase() &&
+                  <Link className="yomi-text-link" to={metadataSearchLink("creator", manga.artist)}>Art: {manga.artist}</Link>}
                 {manga.status && manga.status !== "UNKNOWN" && (
                   <span className="rounded bg-white/10 px-2 py-0.5 text-xs text-slate-200">
                     {manga.status.replace(/_/g, " ")}
                   </span>
                 )}
-                {manga.source?.name && (
-                  <span className="text-yomi-jade/80">{manga.source.name}</span>
-                )}
+                {manga.source?.name && (manga.sourceId != null
+                  ? <Link className="yomi-text-link" to={metadataSearchLink("source", String(manga.sourceId))}>{manga.source.name}</Link>
+                  : <span>{manga.source.name}</span>)}
               </div>
 
               {/* Action Buttons */}
@@ -332,7 +307,7 @@ export default function MangaDetailPage() {
                     className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 px-6 py-3 font-semibold text-slate-400 sm:flex-none"
                   >
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Loading chapters
+                    {t("loading_chapters")}
                   </button>
                 ) : firstUnreadChapter ? (
                   <Link
@@ -340,16 +315,16 @@ export default function MangaDetailPage() {
                     className="yomi-button yomi-button-primary flex-1 sm:flex-none"
                   >
                     <Play className="h-4 w-4 fill-current" />
-                    Resume
+                    {t("resume_reading")}
                   </Link>
                 ) : continuation.first ? (
-                  <Link to={`/reader/${continuation.first.id}`} className="yomi-button yomi-button-secondary flex-1 sm:flex-none"><Play className="h-4 w-4" />Read again</Link>
+                  <Link to={`/reader/${continuation.first.id}`} className="yomi-button yomi-button-secondary flex-1 sm:flex-none"><Play className="h-4 w-4" />{t("read_again")}</Link>
                 ) : (
                   <button
                     disabled
                     className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 px-6 py-3 font-semibold text-slate-400 sm:flex-none"
                   >
-                    No Chapters
+                    {t("no_chapters")}
                   </button>
                 )}
                 <button 
@@ -362,28 +337,33 @@ export default function MangaDetailPage() {
                       : "yomi-button-secondary text-yomi-jade"
                   }`}
                 >
-                  {manga.inLibrary ? "In Library" : "Add to Library"}
+                  {t(manga.inLibrary ? "in_library" : "add_to_library")}
                 </button>
                 {manga.inLibrary && !isOfflineMode && (
                   <button
                     onClick={() => setIsMigrationOpen(true)}
                     className="yomi-button yomi-button-secondary flex-1 sm:flex-none"
                   >
-                    Migrate Source
+                    {t("migrate_source")}
                   </button>
                 )}
               </div>
+
+              {!isOfflineMode && (
+                <Suspense fallback={null}><BookShortcutAction key={`${policyBackend.key}:${manga.id}`} id={manga.id} title={manga.title} /></Suspense>
+              )}
 
               {/* Genres */}
               {manga.genre && manga.genre.length > 0 && (
                 <div className="mt-6 flex flex-wrap gap-2">
                   {manga.genre.map((g) => (
-                    <span
+                    <Link
                       key={g}
+                      to={metadataSearchLink("genre", g)}
                       className="rounded-full border border-white/5 bg-ink-850 px-3 py-1.5 text-xs text-slate-300 hover:border-white/10 hover:text-white transition duration-200"
                     >
                       {g}
-                    </span>
+                    </Link>
                   ))}
                 </div>
               )}
@@ -392,7 +372,7 @@ export default function MangaDetailPage() {
               {loadingDetails && <p className="mt-5 text-sm text-slate-400" role="status">Getting book details…</p>}
               {detailsFailed && <div className="mt-5 text-sm text-slate-400" role="status">Book details couldn’t be loaded. You can still read the available chapters. <button type="button" onClick={() => void retryDetails()} className="ml-1 text-yomi-jade underline underline-offset-4">Retry book details</button></div>}
               {manga.description && (
-                <div className="mt-6"><p id="book-synopsis" className={`whitespace-pre-line text-sm leading-relaxed text-slate-400 ${synopsisOpen ? "" : "line-clamp-3"}`}>{manga.description}</p>{manga.description.length > 280 && <button className="yomi-text-link mt-2 text-xs" aria-controls="book-synopsis" aria-expanded={synopsisOpen} onClick={() => setSynopsisOpen(!synopsisOpen)}>{synopsisOpen ? "Show less" : "Read synopsis"}</button>}</div>
+                <div className="mt-6"><p id="book-synopsis" className={`whitespace-pre-line text-sm leading-relaxed text-slate-400 ${synopsisOpen ? "" : "line-clamp-3"}`}>{manga.description}</p>{manga.description.length > 280 && <button className="yomi-text-link mt-2 text-xs" aria-controls="book-synopsis" aria-expanded={synopsisOpen} onClick={() => setSynopsisOpen(!synopsisOpen)}>{t(synopsisOpen ? "show_less" : "read_synopsis")}</button>}</div>
               )}
             </div>
           </div>
@@ -410,15 +390,15 @@ export default function MangaDetailPage() {
           ) : chapters.length === 0 ? (
             <div className="p-5">
               <SourceRecoveryPanel
-                title="No chapters from this source."
-                detail="The title loaded, but this source did not return a readable chapter list. Try the same title from another installed source."
+                title={t("source_no_chapters")}
+                detail={t("recovery_other_source")}
                 sourceName={manga.source?.name}
                 searchedTitle={manga.title}
                 className="border-white/5 bg-ink-950/40 shadow-none"
               />
             </div>
           ) : (
-            <ChapterList chapters={chapters} mangaTitle={manga.title} mangaId={parsedMangaId} offline={isOfflineMode} />
+            <ChapterList key={parsedMangaId} chapters={chapters} mangaTitle={manga.title} mangaId={parsedMangaId} offline={isOfflineMode} />
           )}
         </div>
 

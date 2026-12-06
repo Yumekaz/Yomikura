@@ -39,6 +39,24 @@ describe("shared reader chapter resolution", () => {
     expect((await loadReaderChapter(backend, 1)).pages).toEqual(["/1/0", "/1/1"]);
   });
 
+  it("resumes from the reading position fetched alongside the chapter pages", async () => {
+    transport.get.mockResolvedValue({ chapter: remote(1) });
+    transport.pages.mockResolvedValue({ fetchChapterPages: {
+      pages: ["/1/0", "/1/1"], chapter: { ...remote(1), lastPageRead: 1 },
+    } });
+    expect(await loadReaderChapter(backend, 1)).toMatchObject({
+      lastPageRead: 1, isRead: false, syncedPosition: true, progressBaseline: { lastPageRead: 1, isRead: false },
+    });
+  });
+
+  it("discards an out-of-range KOReader conflict", async () => {
+    transport.get.mockResolvedValue({ chapter: remote(1) });
+    transport.pages.mockResolvedValue({ fetchChapterPages: {
+      pages: ["/1/0", "/1/1"], chapter: remote(1), syncConflict: { deviceName: "Fixture", remotePage: 2 },
+    } });
+    expect((await loadReaderChapter(backend, 1)).syncConflict).toBeUndefined();
+  });
+
   it("does not turn cancellation into a successful offline chapter load", async () => {
     await saveCachedChapter(cached(1)); transport.get.mockRejectedValue(new Error("cancelled"));
     const controller = new AbortController(); controller.abort();

@@ -51,3 +51,11 @@ mutation DequeueChapterDownload($input: DequeueChapterDownloadInput!) {
     }
   }
 }
+
+mutation MoveServerDownload($input: ReorderChapterDownloadInput!) {
+  reorderChapterDownload(input: $input) {
+    downloadStatus {
+      queue { state position chapter { id } }
+    }
+  }
+}

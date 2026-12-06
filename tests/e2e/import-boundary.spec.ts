@@ -10,9 +10,9 @@ for (const path of ["/srv/remote-library/local", ""]) test(`web import gives ser
   });
   await page.goto("/settings/advanced");
   const importer = page.locator('section[aria-labelledby="local-import-heading"]');
-  await expect(importer).toContainText("The web app cannot write to a server's filesystem.");
-  await expect(importer).toContainText("PDF is not supported");
+  await expect(importer.getByRole("region", { name: "Server folder instructions" })).toContainText("Manga Title/Chapter 02/001.jpg");
+  await expect(importer).toContainText("For CBR/RAR");
   await expect(importer.locator('input[type="file"]')).toHaveCount(0);
   await expect(importer.getByRole("button", { name: "Import to Local source", exact: true })).toHaveCount(0);
-  if (path) await expect(importer).toContainText(path); else await expect(importer).toContainText("No directory could be confirmed");
+  if (path) await expect(importer).toContainText(path); else await expect(importer).toContainText("The local folder in Suwayomi");
 });

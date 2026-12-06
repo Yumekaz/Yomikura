@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 export const REQUIRED_RELEASE_BUILDS = [
-  "Release preflight", "Release installer smoke (Windows)",
+  "Release preflight", "Release installer smoke (Windows)", "Release web package",
   "publish-tauri (macos-latest)", "publish-tauri (ubuntu-22.04)", "publish-tauri (windows-latest)",
 ];
 

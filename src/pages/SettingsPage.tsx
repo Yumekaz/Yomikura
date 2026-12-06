@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState, useMemo } from "react";
+import { FormEvent, lazy, Suspense, useEffect, useState, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -15,21 +15,22 @@ import {
   Server,
   AlertCircle,
 } from "lucide-react";
-import { useSettingsStore, ServerProfile } from "../stores/useSettingsStore";
+import { isTauri, useSettingsStore, ServerProfile } from "../stores/useSettingsStore";
 import { createGraphqlClient } from "../api/graphql/client";
+import { validateServerBaseUrl } from "../config/server";
 import { getErrorMessage } from "../api/suwayomi/errors";
 import { useDownloadStore } from "../stores/useDownloadStore";
-import { useTranslation } from "../hooks/useTranslation";
 import { AboutSettingsPanel } from "../components/settings/AboutSettingsPanel";
 import { SettingsStatusPanel } from "../components/settings/SettingsStatusPanel";
 import { OfflineSettingsPanel } from "../components/settings/OfflineSettingsPanel";
 import { EarlierLibraryData } from "../components/settings/EarlierLibraryData";
-import { LibraryIdentityPanel } from "../components/settings/LibraryIdentityPanel";
-import { beginLibraryRestore, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
+import { beginLibraryRestore, checkRestoreCanStart, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
 import { BackupSettingsPanel, type BackupMessage } from "../components/settings/BackupSettingsPanel";
 import { useFeedback } from "../components/ui/FeedbackProvider";
-import { useNavigate, useParams } from "react-router-dom";
-import { SettingsSearch, type SettingsSection } from "../components/settings/SettingsSearch";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { SettingsSearch } from "../components/settings/SettingsSearch";
+import { SETTINGS_TABS, SETTINGS_TAB_TRANSLATIONS, settingsControls, type SettingResult, type SettingsSection } from "../components/settings/settingsSearchIndex";
+import { useTranslation } from "../hooks/useTranslation";
 import { AdvancedSettingsPanel } from "../components/settings/AdvancedSettingsPanel";
 import { AppearanceSettingsPanel } from "../components/settings/AppearanceSettingsPanel";
 import { BrowseSettingsPanel } from "../components/settings/BrowseSettingsPanel";
@@ -38,22 +39,34 @@ import { ReaderSettingsPanel } from "../components/settings/ReaderSettingsPanel"
 import { LibrarySettingsPanel } from "../components/settings/LibrarySettingsPanel";
 import { PrivacySettingsPanel } from "../components/settings/PrivacySettingsPanel";
 import { validateBackupFile } from "../components/settings/backupValidation";
-import { waitForRestoreStatus } from "../components/settings/backupRestore";
+import { RESTORE_BACKUP_MUTATION_KEY, waitForRestoreStatus } from "../components/settings/backupRestore";
 import { fetchAllLibrary } from "../api/library/fetchAllLibrary";
-import { backupErrorMessage, LibraryBackupError } from "../api/suwayomi/backupStorage";
+import { backupErrorMessage, LibraryBackupError, type ManualBackupScope } from "../api/suwayomi/backupStorage";
 import { createLibraryBackup, exportLibraryBackup, restoreWithSafetyBackup } from "../api/suwayomi/libraryBackups";
 import { normalizeCacheServerUrl } from "../api/suwayomi/offlineCache";
-import { restoreBackupUpload } from "../api/suwayomi/backupUpload";
+import type { RestoreSelection } from "../api/suwayomi/backupUpload";
 import { progressBackend } from "../api/suwayomi/backendIdentity";
+import { verifyLibraryIdentity } from "../api/suwayomi/libraryIdentity";
+import { hasDesktopAuth } from "../api/suwayomi/desktopAuth";
 
-type SettingsTab = SettingsSection;
-const SETTINGS_TABS: SettingsTab[] = ["appearance", "reader", "library", "privacy", "browse", "offline", "backup", "connection", "advanced", "about"];
-const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = { appearance: "Appearance", reader: "Reader", library: "Library", privacy: "Privacy", browse: "Browsing", offline: "Storage", backup: "Backups", connection: "Connection", advanced: "Advanced", about: "About" };
+const DesktopSignIn = lazy(() => import("../components/settings/DesktopSignIn"));
+const RestoreBackupDialog = lazy(() => import("../components/settings/RestoreBackupDialog"));
+const LibraryIdentityPanel = lazy(() => import("../components/settings/LibraryIdentityPanel"));
+const SupportReport = lazy(() => import("../components/settings/SupportReport"));
+
+type RestoreDraft = { file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string; libraryName: string };
+
+function describeMissing(kind: string, entries: { name: string }[]) {
+  if (!entries.length) return "";
+  const names = entries.slice(0, 5).map(({ name }) => name || "Unnamed").join(", ");
+  return `Missing ${kind} include ${names}${entries.length > 5 ? ` and ${entries.length - 5} more` : ""}.`;
+}
 
 function SettingsPage() {
-  const navigate = useNavigate();
-  const { section } = useParams<{ section?: string }>();
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { section } = useParams<{ section?: string }>();
   const { confirm, notify } = useFeedback();
   const {
     serverBaseUrl,
@@ -77,16 +90,24 @@ function SettingsPage() {
 
 
   const [localUrl, setLocalUrl] = useState(serverBaseUrl);
-  const routeTab = SETTINGS_TABS.includes(section as SettingsTab) ? section as SettingsTab : "appearance";
-  const [activeTab, setActiveTab] = useState<SettingsTab>(routeTab);
+  const activeTab = SETTINGS_TABS.includes(section as SettingsSection) ? section as SettingsSection : "appearance";
   const [backupMessage, setBackupMessage] = useState<BackupMessage | null>(null);
+  const [restoreDraft, setRestoreDraft] = useState<RestoreDraft | null>(null);
   useEffect(() => setBackupMessage(null), [serverBaseUrl]);
 
-  useEffect(() => setActiveTab(routeTab), [routeTab]);
+  useEffect(() => {
+    const tabId = "settings-tab-" + activeTab;
+    const id = location.hash.slice(1) || (location.state?.settingsSectionFocus === activeTab ? tabId : "");
+    if (id !== tabId && !settingsControls.some((entry) => entry.id === id && entry.section === activeTab)) return;
+    const target = document.getElementById(id);
+    const focus = target && !target.matches(":disabled,[aria-disabled='true']") ? target : document.getElementById(tabId);
+    focus?.focus({ preventScroll: true });
+    (target ?? focus)?.scrollIntoView({ block: "center", behavior: "instant" });
+  }, [activeTab, location.hash, location.key, location.state]);
 
-  const selectSettingsTab = (tab: SettingsTab) => {
-    setActiveTab(tab);
-    navigate(`/settings/${tab}`);
+  const openSetting = (result: SettingResult) => {
+    navigate({ pathname: "/settings/" + result.section, hash: result.id ? "#" + result.id : "" },
+      { state: result.id ? undefined : { settingsSectionFocus: result.section } });
   };
   
   const { 
@@ -110,11 +131,12 @@ function SettingsPage() {
   const queryClient = useQueryClient();
 
   const graphqlEndpoint = useMemo(() => {
-    const cleanUrl = serverBaseUrl.replace(/\/$/, "");
-    return `${cleanUrl}/api/graphql`;
+    const address = validateServerBaseUrl(serverBaseUrl);
+    return address.valid ? `${address.normalizedUrl}/api/graphql` : "";
   }, [serverBaseUrl]);
 
-  const sdk = useMemo(() => createGraphqlClient(graphqlEndpoint), [graphqlEndpoint]);
+  const sdk = useMemo(() => graphqlEndpoint || mockMode
+    ? createGraphqlClient(graphqlEndpoint, undefined, mockMode ? "demo" : "live") : undefined, [graphqlEndpoint, mockMode]);
 
   // Sync local state if store changes outside
   useEffect(() => {
@@ -171,9 +193,9 @@ function SettingsPage() {
 
   // Mutation: Create Backup
   const { mutate: createBackup, isPending: creatingBackup } = useMutation({
-    mutationFn: async () => {
-      if (mockMode) throw new LibraryBackupError("Connect to Suwayomi before creating a backup.");
-      const backup = await createLibraryBackup(sdk, serverBaseUrl, "manual");
+    mutationFn: async (scope: ManualBackupScope) => {
+      if (mockMode || !sdk) throw new LibraryBackupError("Connect to Suwayomi before creating a backup.");
+      const backup = await createLibraryBackup(sdk, serverBaseUrl, "manual", { scope });
       try { await exportLibraryBackup(backup.serverBaseUrl, backup.id); }
       catch (error) { throw new LibraryBackupError(`The backup is retained in Saved backups, but export could not start. Export “${backup.fileName}” again from the list.`, { cause: error }); }
       return backup;
@@ -195,39 +217,73 @@ function SettingsPage() {
 
   // Mutation: Restore Backup
   const { mutateAsync: restoreBackup, isPending: restoringBackup } = useMutation({
-    mutationFn: async ({ file, server, endpoint, client }: { file: File; server: string; endpoint: string; client: typeof sdk }) => {
-      if (useSettingsStore.getState().mockMode) throw new LibraryBackupError("Connect to Suwayomi before restoring a backup.");
+    mutationKey: RESTORE_BACKUP_MUTATION_KEY,
+    mutationFn: async ({ file, server, endpoint, client, marker, libraryName, selection }: RestoreDraft & { selection: RestoreSelection }) => {
+      const checkSelectedLibrary = () => {
+        const current = useSettingsStore.getState();
+        if (current.mockMode || normalizeCacheServerUrl(current.serverBaseUrl) !== normalizeCacheServerUrl(server)) {
+          throw new LibraryBackupError("The selected server changed. Select the backup again for the current server.");
+        }
+      };
+      checkSelectedLibrary();
+      checkRestoreCanStart();
+      if (hasDesktopAuth(server)) throw new LibraryBackupError("Open the signed-in Suwayomi web interface to upload and restore a backup.");
+      await verifyLibraryIdentity(server, { marker });
+      const { restoreBackupUpload, validateBackupUpload } = await import("../api/suwayomi/backupUpload");
+      const validation = await validateBackupUpload(endpoint, file);
+      const { flags, sections } = selection;
+      const warnings = [
+        flags.includeManga && describeMissing("sources", validation.missingSources),
+        flags.includeTracking && describeMissing("trackers", validation.missingTrackers),
+      ].filter(Boolean).join(" ");
+      checkSelectedLibrary();
+      if (!await confirm({
+        title: t(warnings ? "restore_confirm_missing" : "restore_confirm"),
+        detail: t("restore_confirm_detail", { sections: sections.join(", "), file: file.name, library: libraryName }) + (warnings ? ` ${warnings} ${t("restore_warning_providers")}` : ""),
+        confirmLabel: t(warnings ? "restore_accept_missing" : "restore_accept"),
+        cancelLabel: t("cancel"),
+        danger: true,
+      })) return null;
+      checkSelectedLibrary();
+      await verifyLibraryIdentity(server, { marker });
+      setBackupMessage({ kind: "info", text: "Saving and verifying a safety backup before restore…" });
       return restoreWithSafetyBackup(
         () => createLibraryBackup(client, server, "safety"),
         async (safetyBackup) => {
-          if (!safetyBackup.libraryId) throw new LibraryBackupError("The safety copy has no verified library identity. Restore stopped.");
-          const { verifyLibraryIdentity } = await import("../api/suwayomi/libraryIdentity");
-          await verifyLibraryIdentity(server, { marker: safetyBackup.libraryId });
+          checkSelectedLibrary();
+          if (safetyBackup.libraryId !== marker) throw new LibraryBackupError("The safety copy belongs to a different library. Restore stopped.");
+          await verifyLibraryIdentity(server, { marker });
+          checkSelectedLibrary();
           if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) === normalizeCacheServerUrl(server)) {
             setBackupMessage({ kind: "info", text: "Safety backup saved and verified. Restoring the selected file…" });
           }
-          const token = beginLibraryRestore(server);
-          const restore = await restoreBackupUpload(endpoint, file);
+          const retainedMarker = flags.includeManga || flags.includeClientData ? undefined : marker;
+          const token = beginLibraryRestore(server, retainedMarker);
+          const restore = await restoreBackupUpload(endpoint, file, undefined, flags);
           recordLibraryRestore(server, token, restore.id);
-          const result = await waitForRestoreStatus((id) => client.GetRestoreStatus({ id }), restore.id);
+          const result = await waitForRestoreStatus((id) => client.GetRestoreStatus({ id }, undefined, AbortSignal.timeout(10000)), restore.id);
           if (result.completed) { await finishLibraryRestore(server, token); if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) === normalizeCacheServerUrl(server) && !useSettingsStore.getState().mockMode) useSettingsStore.setState({ connectionStatus: "connected", errorMessage: "" }); }
           return result;
         },
       );
     },
     onMutate: () => {
-      setBackupMessage({ kind: "info", text: "Saving and verifying a safety backup before restore…" });
+      setBackupMessage({ kind: "info", text: "Checking the backup with Suwayomi…" });
     },
-    onSuccess: ({ result, safetyBackup }) => {
+    onSuccess: (restored) => {
+      if (!restored) { setBackupMessage(null); return; }
+      const { result, safetyBackup } = restored;
       if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) !== safetyBackup.serverBaseUrl) return;
       setBackupMessage({
         kind: result.completed ? "success" : "info",
         text: result.completed
           ? `Backup restored successfully${result.status?.totalManga ? ` (${result.status.mangaProgress}/${result.status.totalManga} titles processed)` : ""}. The safety backup is retained in Saved backups.`
-          : "Restore is still running in Suwayomi. Keep the server running; refresh the library after it completes. The safety backup is retained in Saved backups.",
+          : result.status
+            ? "Restore is still running in Suwayomi. Keep the server running. The safety backup is retained in Saved backups."
+            : "Suwayomi no longer has a restore result. Review the current library in Restore recovery. The safety backup is retained in Saved backups.",
       });
       if (result.completed) queryClient.invalidateQueries();
-      if (result.completed) notify("Backup restored successfully. Earlier device updates are kept separate; the safety backup is retained.", "success");
+      if (result.completed) notify("Backup restored. Your safety copy is in Saved backups.", "success");
     },
     onError: (err) => {
       setBackupMessage({
@@ -238,22 +294,29 @@ function SettingsPage() {
   });
 
   const requestBackupRestore = async (file: File) => {
+    if (restoreDraft || restoringBackup) return;
+    if (!sdk || mockMode) {
+      setBackupMessage({ kind: "error", text: "Connect to Suwayomi before restoring a backup." });
+      return;
+    }
     const server = serverBaseUrl;
     const validationError = await validateBackupFile(file);
     if (validationError) {
       setBackupMessage({ kind: "error", text: validationError });
       return;
     }
-
-    const confirmRestore = await confirm({ title: "Restore this backup?", detail: `Check that “${file.name}” is the backup you intend to restore. A server address can be reused by a different library. Yomikura will first save and verify a safety backup on this device. Library, history, and categories may change.`, confirmLabel: "Back up and restore", danger: true });
-
-    if (confirmRestore) {
-      if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) !== normalizeCacheServerUrl(server)) {
-        setBackupMessage({ kind: "error", text: "The selected server changed. Select the backup again for the current server." });
-        return;
-      }
-      await restoreBackup({ file, server, endpoint: graphqlEndpoint, client: sdk }).catch(() => undefined);
+    const marker = progressBackend(server).libraryId;
+    if (!marker) {
+      setBackupMessage({ kind: "error", text: "Reconnect to verify the library before restoring a backup." });
+      return;
     }
+
+    setRestoreDraft({ file, server, endpoint: graphqlEndpoint, client: sdk, marker, libraryName: activeProfile?.name || server });
+  };
+
+  const selectRestoreSections = (selection: RestoreSelection | null) => {
+    if (selection && restoreDraft) void restoreBackup({ ...restoreDraft, selection }).catch(() => undefined);
+    setRestoreDraft(null);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -264,6 +327,7 @@ function SettingsPage() {
 
   const exportLibraryCsv = async () => {
     try {
+      if (!sdk) throw new Error("Connect to Suwayomi before exporting the library.");
       const mangas = await fetchAllLibrary(sdk, { inLibrary: { equalTo: true } });
       const escape = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
       const rows = [["Title", "Unread chapters", "Downloaded chapters"], ...mangas.filter(Boolean).map((manga) => [manga!.title, manga!.unreadCount, manga!.downloadCount])];
@@ -365,24 +429,26 @@ function SettingsPage() {
       <header className="yomi-page-header !items-start !mb-0">
         <div>
           <p className="yomi-eyebrow">Workspace</p>
-          <h1>Settings</h1>
+          <h1>{t("settings")}</h1>
           <p>Make yourself at home.</p>
         </div>
-        <SettingsSearch onSelect={selectSettingsTab} />
+        <SettingsSearch onSelect={openSetting} />
       </header>
 
         <div className="yomi-settings-tabs">
           {SETTINGS_TABS.map((tab) => (
             <button
               key={tab}
-              onClick={() => selectSettingsTab(tab)}
+              id={"settings-tab-" + tab}
+              aria-current={activeTab === tab ? "page" : undefined}
+              onClick={() => navigate("/settings/" + tab)}
               className={` ${
                 activeTab === tab
                   ? "is-active"
                   : ""
               }`}
             >
-              {SETTINGS_TAB_LABELS[tab]}
+              {t(SETTINGS_TAB_TRANSLATIONS[tab])}
             </button>
           ))}
         </div>
@@ -398,7 +464,7 @@ function SettingsPage() {
               <div className="rounded-md border border-white/10 bg-ink-900 p-6 shadow-panel">
                 <h2 className="text-lg font-semibold text-white flex items-center gap-2">
                   <Server className="h-5 w-5 text-yomi-jade" />
-                  Server Profiles
+                  {t("server_profiles")}
                 </h2>
                 <p className="mt-2 text-sm text-slate-400">
                   Switch between local, home, or cloud Suwayomi instances.
@@ -540,7 +606,7 @@ function SettingsPage() {
               <div className="rounded-md border border-white/10 bg-ink-900 p-6 shadow-panel">
                 <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
                   <Activity className="h-4.5 w-4.5 text-yomi-jade animate-pulse" />
-                  Test Connection: {activeProfile?.name}
+                  {t("test_connection_for", { profile: activeProfile?.name ?? "" })}
                 </h3>
                 <p className="mt-1 text-xs text-slate-400">
                   Verify the reachability of the currently active Suwayomi server.
@@ -550,6 +616,7 @@ function SettingsPage() {
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center justify-between">
                     <span className="text-xs font-medium text-slate-300 break-all">{activeProfile?.url}</span>
                     <button
+                      id="connection-test"
                       onClick={async (e) => {
                         e.preventDefault();
                         await testConnection();
@@ -560,12 +627,12 @@ function SettingsPage() {
                       {connectionStatus === "testing" ? (
                         <>
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          <span>Testing...</span>
+                          <span>{t("testing_connection")}</span>
                         </>
                       ) : (
                         <>
                           <Activity className="h-3.5 w-3.5" />
-                          <span>Test Connection</span>
+                          <span>{t("test_connection")}</span>
                         </>
                       )}
                     </button>
@@ -592,25 +659,28 @@ function SettingsPage() {
                     <div className="mt-2 flex items-start gap-3 rounded-md border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-400">
                       <ServerCrash className="mt-0.5 h-4.5 w-4.5 shrink-0" />
                       <div>
-                        <p className="font-semibold text-red-300">Connection Failed</p>
-                        <p className="mt-1">{errorMessage}</p>
+                        <p className="font-semibold text-red-300">{t("connection_failed")}</p>
+                        <p lang="en" className="mt-1">{errorMessage}</p>
                       </div>
                     </div>
                   )}
+                  {connectionStatus === "error" && <Suspense fallback={null}><SupportReport stage="connection" /></Suspense>}
 
                   {connectionStatus === "connected" && (
                     <div className="mt-2 flex items-start gap-3 rounded-md border border-yomi-jade/20 bg-yomi-jade/10 p-3 text-xs text-yomi-jade">
                       <CheckCircle2 className="mt-0.5 h-4.5 w-4.5 shrink-0" />
                       <div>
-                        <p className="font-semibold text-yomi-jade">Connected Successfully</p>
-                        <p className="mt-1 opacity-90">Your Suwayomi server is reachable and responding.</p>
+                        <p className="font-semibold text-yomi-jade">{t("connection_success")}</p>
+                        <p className="mt-1 opacity-90">{t("connection_available")}</p>
                       </div>
                     </div>
                   )}
                 </div>
+                {isTauri() && !mockMode && /^https:\/\//i.test(serverBaseUrl) &&
+                  <Suspense fallback={null}><DesktopSignIn key={activeProfileId + serverBaseUrl} profileId={activeProfileId} address={serverBaseUrl} /></Suspense>}
               </div>
 
-              <LibraryIdentityPanel />
+              <Suspense fallback={null}><LibraryIdentityPanel key={serverBaseUrl} /></Suspense>
               {/* Portability: Backup Server Profiles */}
               <div className="rounded-md border border-white/10 bg-ink-900 p-6 shadow-panel">
                 <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
@@ -652,10 +722,11 @@ function SettingsPage() {
 
           {activeTab === "backup" && (
             <BackupSettingsPanel
+              key={serverBaseUrl}
               backupMessage={backupMessage}
               creatingBackup={creatingBackup}
               restoringBackup={restoringBackup}
-              createBackup={() => createBackup()}
+              createBackup={createBackup}
               handleFileChange={handleFileChange}
               exportLibraryCsv={() => void exportLibraryCsv()}
               restoreSavedBackup={requestBackupRestore}
@@ -677,6 +748,9 @@ function SettingsPage() {
           {activeTab === "advanced" && <AdvancedSettingsPanel />}
 
           {activeTab === "about" && <AboutSettingsPanel />}
+          {restoreDraft && <Suspense fallback={<p role="status">{t("opening_restore_options")}</p>}>
+            <RestoreBackupDialog fileName={restoreDraft.file.name} onSelect={selectRestoreSections} />
+          </Suspense>}
         </div>
 
       </div>

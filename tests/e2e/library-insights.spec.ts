@@ -1,18 +1,19 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
+import { chooseOption } from "./fixtures/themedSelect";
 test.use({ serviceWorkers: "block" });
 const server = "http://127.0.0.1:45677";
 async function fixture(page: Page, options: { incomplete?: boolean; rejectOrder?: boolean; light?: boolean } = {}) {
   await page.clock.setFixedTime(new Date("2026-10-10T12:00:00Z"));
   const categories = [{ id: 1, name: "Reading", order: 1 }, { id: 2, name: "Favorites", order: 2 }];
-  const book = { id: 10001, title: "Weekly Lantern", thumbnailUrl: "/demo/paper-garden.webp", status: "ONGOING", genre: ["Fantasy"], unreadCount: 40, downloadCount: 3, chapters: { totalCount: 100 }, trackRecords: { totalCount: 1 }, categories: { nodes: [{ id: 1, name: "Reading" }] } };
+  const book = { id: 10001, title: "Weekly Lantern", thumbnailUrl: "/demo/paper-garden.webp", status: "ONGOING", genre: ["Fantasy"], unreadCount: 40, downloadCount: 3, lastReadChapter: { id: 20001 }, chapters: { totalCount: 100 }, trackRecords: { totalCount: 1 }, categories: { nodes: [{ id: 1, name: "Reading" }] } };
   const books = [book, { ...book, id: 10002, title: "Finished Garden", status: "COMPLETED", chapters: { totalCount: 20 }, unreadCount: 0, downloadCount: 0, trackRecords: { totalCount: 0 }, categories: { nodes: [{ id: 2, name: "Favorites" }] } }];
   const samples: number[] = [], moves: unknown[] = [];
   await page.addInitScript(({ server, light }) => { localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: server, mockMode: false, connectionStatus: "connected", themeMode: light ? "light" : "dark", colorPalette: light ? "moonstone" : "ember", profiles: [{ id: "one", name: "Reading library", url: server }], activeProfileId: "one" } })); }, { server, light: options.light });
   await page.route("**/api/graphql", async (route) => {
     const { operationName, query, variables = {} } = route.request().postDataJSON(), name = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1]; let data: unknown;
-    if (name === "GetLibraryInsights") data = { mangas: { nodes: options.incomplete ? [book] : books, totalCount: 2, pageInfo: { hasNextPage: !!options.incomplete, endCursor: options.incomplete ? "repeated" : null } } };
+    if (name === "GetLibraryInsights" || name === "GetLibrary") data = { mangas: { nodes: options.incomplete ? [book] : books, totalCount: 2, pageInfo: { hasNextPage: !!options.incomplete, endCursor: options.incomplete ? "repeated" : null } } };
     else if (name === "GetReleaseSample") { samples.push(variables.id); data = { chapters: { nodes: ["2026-10-08", "2026-10-01", "2026-09-24", "2026-09-17"].map((date, index) => ({ chapterNumber: 4 - index, uploadDate: `${date}T08:00:00Z` })) } }; }
     else if (name === "GetUpdates") data = { chapters: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ id: 20001, mangaId: 10001, name: "Chapter 4", chapterNumber: 4, isRead: false, lastPageRead: 3, pageCount: 20, isDownloaded: true, fetchedAt: "2026-10-10T11:00:00Z", uploadDate: "2026-10-08T08:00:00Z", scanlator: "Original source", manga: { ...book, inLibraryAt: "2026-01-01T00:00:00Z" } }] } };
     else if (name === "GetCategories") data = { categories: { nodes: [{ id: 0, name: "Default", order: 0 }, ...categories] } };
@@ -27,7 +28,8 @@ test("statistics use the entire library and keep server and device counts separa
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Chapters read" }) }).locator("dd")).toHaveText("80");
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Saved on the server" }) }).locator("dd")).toHaveText("3");
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Saved on this device" }) }).locator("dd")).toHaveText("0");
-  await expect(page.getByText("Reading time and comparable tracker ratings aren’t supplied by this library.", { exact: false })).toBeVisible();
+  await expect(grid.locator("div").filter({ has: page.getByText("Books in Reading", { exact: true }) }).locator("dd")).toHaveText("1");
+  await expect(grid.locator("div").filter({ has: page.getByText("Books in Completed", { exact: true }) }).locator("dd")).toHaveText("1");
 });
 test("calendar estimates are selectable, filterable and exclude completed publications", async ({ page }) => {
   const data = await fixture(page); await page.goto("/upcoming"); const day = page.getByRole("button", { name: /Thursday, October 15, 2026, 1 estimated releases/ });
@@ -40,6 +42,47 @@ test("an incomplete library never becomes a false statistics total", async ({ pa
 });
 test("updates show partial progress and truthful server availability", async ({ page }) => {
   await fixture(page); await page.goto("/updates"); await expect(page.getByText("Page 4 of 20", { exact: true })).toBeVisible(); await expect(page.getByText("On server", { exact: true })).toBeVisible(); await expect(page.getByText("On this device", { exact: true })).toHaveCount(0);
+});
+
+test.describe("Updates across a local clock change", () => {
+  test.use({ timezoneId: "America/New_York" });
+  test("local day labels roll over and empty filters preserve pagination and book results", async ({ page }) => {
+    await fixture(page);
+    await page.clock.install({ time: new Date("2026-03-09T03:59:00Z") });
+    await page.route("**/api/graphql", async (route) => {
+      const request = route.request().postDataJSON();
+      const entry = (id: number, title: string, fetchedAt: string, isRead = false) => ({
+        id, name: "Chapter 1", chapterNumber: 1, mangaId: id, isRead, lastPageRead: 0, pageCount: 3, isDownloaded: false,
+        fetchedAt, uploadDate: fetchedAt, manga: { id, title, inLibraryAt: "2026-01-01T00:00:00Z" },
+      });
+      if (request.operationName === "GetUpdates") {
+        const older = !!request.variables?.after;
+        const nodes = older ? [entry(10003, "Older finished title", "2026-03-01T16:00:00Z", true)] : [
+          entry(10001, "Sunday after midnight", "2026-03-08T05:15:00Z"),
+          entry(10002, "Late Saturday", "2026-03-08T04:40:00Z"),
+        ];
+        await route.fulfill({ json: { data: { chapters: { nodes, pageInfo: { hasNextPage: !older, endCursor: older ? null : "older" } } } } });
+      } else if (request.operationName === "GetLibraryUpdateResults") {
+        await route.fulfill({ json: { data: { libraryUpdateStatus: { jobsInfo: { isRunning: false, skippedMangasCount: 1 },
+          mangaUpdates: [{ manga: { id: 10002, title: "Late Saturday" }, status: "FAILED" }],
+        } } } });
+      } else await route.fallback();
+    });
+    await page.goto("/updates");
+    const group = (name: string) => page.getByRole("region", { name, exact: true });
+    await expect(group("Today")).toContainText("Sunday after midnight");
+    await expect(group("Yesterday")).toContainText("Late Saturday");
+    await page.clock.fastForward(70_000);
+    await expect(group("Yesterday")).toContainText("Sunday after midnight");
+    await expect(group("Last 7 days")).toContainText("Late Saturday");
+    await chooseOption(page.getByRole("combobox", { name: "Reading status", exact: true }), "read");
+    await expect(page.getByRole("heading", { name: "No matching chapters in the loaded pages" })).toBeVisible();
+    await page.getByText("Library check results", { exact: true }).click();
+    await expect(page.getByRole("list", { name: "Results by book" })).toContainText("Failed");
+    await expect(page.getByText("1 book skipped by library rules.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Load older chapters", exact: true }).click();
+    await expect(group("Older")).toContainText("Older finished title");
+  });
 });
 test("category order has keyboard accessible controls and confirmed backend positions", async ({ page }) => {
   const data = await fixture(page); await page.goto("/library"); await page.getByRole("button", { name: "Manage Categories", exact: true }).click();
@@ -55,8 +98,11 @@ for (const light of [false, true]) test(`insights remain accessible in ${light ?
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]); await page.setViewportSize({ width: 430, height: 932 });
   expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   const navigation = page.getByRole("navigation", { name: "Mobile navigation", exact: true });
-  await expect(navigation.getByRole("link")).toHaveCount(7);
-  await navigation.getByRole("link", { name: "Statistics", exact: true }).click();
+  await expect(navigation.getByRole("link")).toHaveCount(4);
+  await navigation.getByRole("button", { name: "More", exact: true }).click();
+  const more = page.getByRole("dialog", { name: "More destinations", exact: true });
+  expect((await new AxeBuilder({ page }).include("#compact-destinations").analyze()).violations).toEqual([]);
+  await more.getByRole("link", { name: "Statistics", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your reading, in perspective.", exact: true })).toBeVisible();
   expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('[aria-label="Mobile navigation"]').analyze()).violations).toEqual([]);

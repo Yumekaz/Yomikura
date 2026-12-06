@@ -1,15 +1,21 @@
+import { LibraryCover } from "../../components/library/LibraryCover";
 import { useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Download, Play, Pause, Trash2, CheckCircle2, RefreshCw, BookOpen, X } from "lucide-react";
+import { ArrowUp, Loader2, Download, Play, Pause, Trash2, CheckCircle2, RefreshCw, BookOpen, Wrench, X } from "lucide-react";
 import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { getErrorMessage } from "../../api/suwayomi/errors";
+import { useTranslation } from "../../hooks/useTranslation";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
-import { useDownloadStore } from "../../stores/useDownloadStore";
+import { canSaveBrowserChapters, useDownloadStore } from "../../stores/useDownloadStore";
 import type { CachedChapter } from "../../api/suwayomi/offlineCache";
+import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { ReadingSpirit } from "../../components/Brand";
+import { assertLibrarySession } from "../../api/suwayomi/librarySession";
+import { isCurrentProgressBackend } from "../../api/suwayomi/progressSync";
+import { canMoveQueuedDownload, moveQueuedDownloadUp } from "./serverQueuePriority";
 
 const downloadClient = (backend: ProgressBackend) => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live");
 
@@ -31,8 +37,9 @@ interface DownloadItem {
 }
 
 export default function DownloadsPage() {
+  const { t } = useTranslation();
   const { confirm, notify } = useFeedback();
-  const { cachedChapters, activeDownloads, loadCachedChapters, deleteChapter, cancelDownload, retryDownload, restoreDownloadJobs, recoveryError } = useDownloadStore();
+  const { cachedChapters, activeDownloads, loadCachedChapters, deleteChapter, cancelDownload, retryDownload, repairChapter, restoreDownloadJobs, recoveryError } = useDownloadStore();
   const savedBytes = cachedChapters.reduce((sum, chapter) => sum + chapter.totalSizeBytes, 0);
   const { serverBaseUrl, connectionStatus, mockMode } = useSettingsStore();
   const queryClient = useQueryClient();
@@ -43,7 +50,7 @@ export default function DownloadsPage() {
 
   // Fetch Download Queue and Downloader state
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["downloads", target.key],
+    queryKey: ["downloads", target.key, target.libraryId],
     queryFn: ({ signal }) => createGraphqlClient(`${target.serverBaseUrl}/api/graphql`, { signal, libraryId: target.libraryId ?? null }, target.isDemo ? "demo" : "live").GetDownloadStatus(),
     enabled: !!serverBaseUrl && !isUnconnected,
     refetchInterval: isUnconnected ? undefined : 3000, // Poll every 3 seconds while active
@@ -84,8 +91,22 @@ export default function DownloadsPage() {
     },
   });
 
-  const isActionPending = starting || stopping || clearing || dequeuing;
-  const saved = <><SavedDownloads chapters={cachedChapters} activeDownloads={activeDownloads} onCancel={(id) => cancelDownload(id, target)} onRetry={(id) => retryDownload(id, undefined, target).catch((error) => { notify(error instanceof Error ? error.message : "Download retry could not start.", "error"); })} onDelete={async (chapter) => {
+  const priority = useMutation({
+    mutationFn: async ({ backend, chapterId, aheadOf }: { backend: ProgressBackend; chapterId: number; aheadOf: number }) => {
+      await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
+      await moveQueuedDownloadUp(downloadClient(backend), chapterId, aheadOf, () => isCurrentProgressBackend(backend));
+    },
+    onSuccess: (_, { backend }) => { if (isCurrentProgressBackend(backend)) notify("Download moved up.", "success"); },
+    onError: (problem, { backend }) => {
+      if (isCurrentProgressBackend(backend)) notify(problem instanceof Error ? problem.message : getErrorMessage(problem), "error");
+    },
+    onSettled: (_, __, { backend }) => queryClient.invalidateQueries({ queryKey: ["downloads", backend.key, backend.libraryId] }),
+  });
+  const isActionPending = starting || stopping || clearing || dequeuing || priority.isPending;
+  const saved = <><SavedDownloads chapters={cachedChapters} activeDownloads={activeDownloads}
+    repairAvailable={mockMode || connectionStatus === "connected" && !!target.libraryId && (isTauri() || canSaveBrowserChapters())}
+    onRepair={(chapter) => repairChapter(chapter.id, chapter.mangaTitle, target).catch((error) => { notify(error instanceof Error ? error.message : "Repair could not start.", "error"); })}
+    onCancel={(id) => cancelDownload(id, target)} onRetry={(id) => retryDownload(id, undefined, target).catch((error) => { notify(error instanceof Error ? error.message : "Download retry could not start.", "error"); })} onDelete={async (chapter) => {
     if (await confirm({ title: "Remove saved chapter?", detail: `Delete the offline pages for “${chapter.name}”?`, confirmLabel: "Remove download", danger: true })) {
       try { await deleteChapter(chapter.id, target); } catch (error) { notify(error instanceof Error ? error.message : "Saved chapter could not be removed.", "error"); }
     }
@@ -112,14 +133,14 @@ export default function DownloadsPage() {
 
   if (isLoading) {
     return (
-      <div className="yomi-workspace space-y-7"><DownloadsHeader savedCount={cachedChapters.length} savedBytes={savedBytes} />{saved}<div className="flex min-h-[20vh] items-center justify-center" role="status"><Loader2 className="h-8 w-8 animate-spin text-yomi-jade" /><span className="ml-3 text-sm text-slate-400">Loading the server queue…</span></div></div>
+      <div className="yomi-workspace space-y-7"><DownloadsHeader savedCount={cachedChapters.length} savedBytes={savedBytes} />{saved}<div className="flex min-h-[20vh] items-center justify-center" role="status"><Loader2 className="h-8 w-8 animate-spin text-yomi-jade" /><span className="ml-3 text-sm text-slate-400">{t("loading_server_queue")}</span></div></div>
     );
   }
 
   if (isError) {
     return (
       <div className="yomi-workspace space-y-7"><DownloadsHeader savedCount={cachedChapters.length} savedBytes={savedBytes} />{saved}<div className="yomi-route-empty"><div>
-        <Download /><h2>Server downloads could not load</h2><p>{getErrorMessage(error)}</p>
+        <Download /><h2>{t("queue_unavailable")}</h2><p>{getErrorMessage(error)}</p>
         <button onClick={() => refetch()} className="yomi-button yomi-button-primary mt-5"><RefreshCw />Retry</button>
       </div></div></div>
     );
@@ -128,7 +149,7 @@ export default function DownloadsPage() {
   return (
     <div className="yomi-workspace space-y-7">
       <div className="yomi-workspace-head">
-        <div><h1>Downloads</h1><p>Keep your next chapter close.</p></div>
+        <div><h1>{t("downloads")}</h1><p>{t("downloads_hint")}</p></div>
         {queue.length > 0 && <div className="flex items-center gap-2 shrink-0">
           {downloaderState === "STARTED" ? (
             <button
@@ -173,18 +194,13 @@ export default function DownloadsPage() {
       </div>
 
       <section className="space-y-3" aria-labelledby="server-queue-title">
-        <div className="flex items-end justify-between gap-4"><div><span className="yomi-eyebrow">Suwayomi engine</span><h2 id="server-queue-title" className="text-lg font-semibold text-slate-100">Server queue</h2></div><span className="text-sm text-slate-400">{queue.length} active item{queue.length === 1 ? "" : "s"}</span></div>
+        <div className="flex items-end justify-between gap-4"><div><span className="yomi-eyebrow">Suwayomi engine</span><h2 id="server-queue-title" className="text-lg font-semibold text-slate-100">{t("server_queue")}</h2></div><span className="text-sm text-slate-400">{queue.length} active item{queue.length === 1 ? "" : "s"}</span></div>
       {queue.length === 0 ? (
-        <div className="yomi-surface p-5"><div className="flex items-center gap-4"><div className="yomi-catalog-icon"><CheckCircle2 /></div><div><h3 className="text-sm font-semibold text-slate-100">No queued chapters</h3><p className="mt-1 text-sm text-slate-400">Server-managed chapter downloads will appear here. Locally saved chapters stay above.</p></div></div></div>
+        <div className="yomi-surface p-5"><div className="flex items-center gap-4"><div className="yomi-catalog-icon"><CheckCircle2 /></div><div><h3 className="text-sm font-semibold text-slate-100">{t("no_queued_chapters")}</h3><p className="mt-1 text-sm text-slate-400">Server-managed chapter downloads will appear here. Locally saved chapters stay above.</p></div></div></div>
       ) : (
         <div className="yomi-surface">
-          {queue.map((item) => {
-            let coverUrl = "/placeholder-cover.svg";
-            if (item.manga.thumbnailUrl) {
-              coverUrl = item.manga.thumbnailUrl.startsWith("http")
-                ? item.manga.thumbnailUrl
-                : `${serverBaseUrl.replace(/\/$/, "")}${item.manga.thumbnailUrl}`;
-            }
+          {queue.map((item, index) => {
+            const coverUrl = item.manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, item.manga.thumbnailUrl) : "placeholder-cover.svg";
 
             return (
               <div
@@ -196,7 +212,7 @@ export default function DownloadsPage() {
                   to={`/manga/${item.manga.id}`}
                   className="yomi-cover-sm"
                 >
-                  <img src={coverUrl} alt={item.manga.title} className="h-full w-full object-cover" />
+                  <LibraryCover cache={false} loading="lazy" src={coverUrl} alt={item.manga.title} className="h-full w-full object-cover" />
                 </Link>
 
                 {/* Info & Progress */}
@@ -230,7 +246,13 @@ export default function DownloadsPage() {
                   </div>
                 </div>
 
-                {/* Dequeue Button */}
+                <button type="button" className="yomi-icon-button shrink-0 aria-disabled:opacity-40" aria-label={"Move up " + item.chapter.name}
+                  aria-disabled={isActionPending || target.isDemo || !target.libraryId || !canMoveQueuedDownload(queue, index)}
+                  title="Move queued download up"
+                  onClick={() => {
+                    if (isActionPending || target.isDemo || !target.libraryId || !canMoveQueuedDownload(queue, index)) return;
+                    priority.mutate({ backend: target, chapterId: Number(item.chapter.id), aheadOf: Number(queue[index - 1].chapter.id) });
+                  }}><ArrowUp aria-hidden="true" /></button>
                 <button
                   onClick={async () => {
                     if (await confirm({ title: "Remove this download?", detail: `Remove “${item.chapter.name}” from the server queue?`, confirmLabel: "Remove", danger: true })) dequeueChapter({ chapterId: item.chapter.id, backend: target });
@@ -251,18 +273,28 @@ export default function DownloadsPage() {
 }
 
 function DownloadsHeader({ savedCount, savedBytes }: { savedCount: number; savedBytes: number }) {
-  return <div className="yomi-workspace-head"><div><span className="yomi-eyebrow">Offline reading</span><h1 className="yomi-workspace-title"><Download />Downloads</h1><p className="yomi-workspace-subtitle">Your saved chapters are ready whenever you are.</p></div><span className="yomi-status-chip">{savedCount} saved · {formatBytes(savedBytes)}</span></div>;
+  const { t } = useTranslation();
+  return <div className="yomi-workspace-head"><div><span className="yomi-eyebrow">{t("offline_reading_label")}</span><h1 className="yomi-workspace-title"><Download />{t("downloads")}</h1><p className="yomi-workspace-subtitle">{t("saved_reading_hint")}</p></div><span className="yomi-status-chip">{savedCount} saved · {formatBytes(savedBytes)}</span></div>;
 }
 
-function SavedDownloads({ chapters, activeDownloads, onCancel, onRetry, onDelete }: { chapters: CachedChapter[]; activeDownloads: ReturnType<typeof useDownloadStore.getState>["activeDownloads"]; onCancel: (id: number) => void; onRetry: (id: number) => Promise<void>; onDelete: (chapter: CachedChapter) => Promise<void> }) {
+function SavedDownloads({ chapters, activeDownloads, repairAvailable, onRepair, onCancel, onRetry, onDelete }: {
+  chapters: CachedChapter[];
+  activeDownloads: ReturnType<typeof useDownloadStore.getState>["activeDownloads"];
+  repairAvailable: boolean;
+  onRepair: (chapter: CachedChapter) => Promise<void>;
+  onCancel: (id: number) => void;
+  onRetry: (id: number) => Promise<void>;
+  onDelete: (chapter: CachedChapter) => Promise<void>;
+}) {
+  const { t } = useTranslation();
   const active = Object.entries(activeDownloads);
   return <section className="space-y-3" aria-labelledby="saved-downloads-title">
-    <div className="flex items-end justify-between gap-4"><div><span className="yomi-eyebrow">On this device</span><h2 id="saved-downloads-title" className="text-lg font-semibold text-slate-100">Saved chapters</h2></div><span className="text-sm text-slate-400">{chapters.length} available offline</span></div>
+    <div className="flex items-end justify-between gap-4"><div><span className="yomi-eyebrow">{t("on_device")}</span><h2 id="saved-downloads-title" className="text-lg font-semibold text-slate-100">{t("saved_chapters")}</h2></div><span className="text-sm text-slate-400">{t("offline_count", { count: chapters.length })}</span></div>
     {active.map(([id, progress]) => {
       const label = [progress.mangaTitle, progress.chapterName].filter(Boolean).join(" · ") || "Chapter download";
-      return <div key={id} className="yomi-commandbar"><div className="yomi-commandbar-copy"><span className={`status ${progress.status === "error" ? "is-error" : progress.status === "queued" ? "is-idle" : ""}`} /><div><strong>{progress.waitingForNetwork ? "Waiting for an unmetered connection" : progress.status === "queued" ? "Queued" : progress.status === "error" ? "Download needs attention" : "Saving"} · {label}</strong><span>{progress.total ? `${progress.progress} of ${progress.total} pages` : "Preparing pages"}{progress.attempts ? ` · attempt ${progress.attempts}` : ""}{progress.error ? ` · ${progress.error}` : ""}</span></div></div><div className="flex items-center gap-2">{progress.status === "error" && <button className="yomi-button yomi-button-secondary" onClick={() => void onRetry(Number(id))}>Retry</button>}<button className="yomi-icon-button danger" aria-label={`Cancel download · ${label}`} onClick={() => onCancel(Number(id))}><X /></button></div></div>;
+      return <div key={id} className="yomi-commandbar"><div className="yomi-commandbar-copy"><span className={`status ${progress.status === "error" ? "is-error" : progress.status === "queued" ? "is-idle" : ""}`} /><div><strong>{progress.waitingForNetwork ? "Waiting for an unmetered connection" : progress.status === "queued" ? "Queued" : progress.status === "error" ? progress.repair ? "Repair needs attention" : "Download needs attention" : progress.repair ? "Repairing" : "Saving"} · {label}</strong><span>{progress.total ? `${progress.progress} of ${progress.total} pages` : "Preparing pages"}{progress.attempts ? ` · attempt ${progress.attempts}` : ""}{progress.error ? ` · ${progress.error}` : ""}</span></div></div><div className="flex items-center gap-2">{progress.status === "error" && <button className="yomi-button yomi-button-secondary" onClick={() => void onRetry(Number(id))}>Retry</button>}<button className="yomi-icon-button danger" aria-label={`Cancel download · ${label}`} onClick={() => onCancel(Number(id))}><X /></button></div></div>;
     })}
-    {chapters.length === 0 && active.length === 0 ? <div className="yomi-route-empty"><div><ReadingSpirit mood="resting" className="yomi-empty-spirit" /><h2>No saved chapters yet</h2><p>{isTauri() ? "Save chapters from a book’s chapter list to read here, even without a connection." : "Downloads from the website are saved on your connected server. To keep books on this device for offline reading, use Yomikura Desktop."}</p><Link to="/library" className="yomi-button yomi-button-primary mt-5">Choose a book</Link></div></div> : chapters.length > 0 && <div className="yomi-surface">{chapters.map((chapter) => <div className="yomi-surface-row" key={chapter.cacheKey}><div className="yomi-catalog-icon"><BookOpen /></div><div className="yomi-row-copy"><Link className="yomi-row-title" to={`/manga/${chapter.mangaId}`}>{chapter.mangaTitle}</Link><p>{chapter.name} · {chapter.pageCount} pages · {chapter.totalSizeBytes ? formatBytes(chapter.totalSizeBytes) : "size managed by browser"}</p></div><Link className="yomi-button yomi-button-secondary" to={`/reader/${chapter.id}`}>Read</Link><button className="yomi-icon-button danger" aria-label={`Remove offline download ${chapter.name}`} onClick={() => void onDelete(chapter)}><Trash2 /></button></div>)}</div>}
+    {chapters.length === 0 && active.length === 0 ? <div className="yomi-route-empty"><div><ReadingSpirit mood="resting" className="yomi-empty-spirit" /><h2>{t("none_saved_chapters")}</h2><p>{isTauri() || canSaveBrowserChapters() ? t("save_chapters_hint") : t("browser_save_hint")}</p><Link to="/library" className="yomi-button yomi-button-primary mt-5">{t("choose_book")}</Link></div></div> : chapters.length > 0 && <div className="yomi-surface">{chapters.map((chapter) => <div className="yomi-surface-row" key={chapter.cacheKey}><div className="yomi-catalog-icon"><BookOpen /></div><div className="yomi-row-copy"><Link className="yomi-row-title" to={`/manga/${chapter.mangaId}`}>{chapter.mangaTitle}</Link><p>{chapter.name} · {chapter.pageCount} pages · {chapter.totalSizeBytes ? formatBytes(chapter.totalSizeBytes) : "size managed by browser"}</p></div><Link className="yomi-button yomi-button-secondary" to={`/reader/${chapter.id}`}>Read</Link><button type="button" className="yomi-icon-button shrink-0" disabled={!repairAvailable || !!activeDownloads[chapter.id]} aria-label={`Repair download of ${chapter.name}`} title={repairAvailable ? "Repair download" : "Reconnect to repair the download"} onClick={() => void onRepair(chapter)}><Wrench aria-hidden="true" /></button><button className="yomi-icon-button danger" aria-label={`Remove offline download ${chapter.name}`} onClick={() => void onDelete(chapter)}><Trash2 /></button></div>)}</div>}
   </section>;
 }
 

@@ -2,12 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 const first = "http://127.0.0.1:45677", second = "http://127.0.0.1:45678";
 test.use({ serviceWorkers: "block" });
-async function fixture(page: Page, options: { reject?: boolean; running?: boolean; delayedPolicy?: boolean; schedule?: boolean; delayedStatus?: boolean } = {}) {
-  const libraries = new Map([first, second].map((url, index) => [url, { settings: { globalUpdateInterval: index ? 24 : 12, excludeUnreadChapters: false, excludeNotStarted: false, excludeCompleted: false, updateMangas: false }, categories: { nodes: [{ id: 0, name: "Default", order: 0, default: false, includeInUpdate: "UNSET", includeInDownload: "UNSET" }, { id: 1, name: "Reading", order: 1, default: false, includeInUpdate: "UNSET", includeInDownload: "UNSET" }] }, running: !!options.running }]));
+async function fixture(page: Page, options: { reject?: boolean; running?: boolean; delayedPolicy?: boolean; schedule?: boolean } = {}) {
+  const libraries = new Map([first, second].map((url, index) => [url, { settings: { globalUpdateInterval: index ? 24 : 12, excludeUnreadChapters: false, excludeNotStarted: false, excludeCompleted: false, updateMangas: false }, categories: { nodes: [{ id: 0, name: "Default", order: 0, default: false, includeInUpdate: "UNSET", includeInDownload: "UNSET" }, { id: 1, name: "Reading", order: 1, default: false, includeInUpdate: "UNSET", includeInDownload: "UNSET" }] }, running: !!options.running, startedAt: 0 }]));
   const writes: { url: string; operation: string; patch: any }[] = []; let release!: () => void, waiting = false;
   const pending = new Promise<void>((resolve) => { release = resolve; });
-  await page.addInitScript(({ first, second, schedule }) => { if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: first, mockMode: false, connectionStatus: "connected", libraryUpdateIntervalHours: schedule ? 6 : 0, activeProfileId: "first", profiles: [{ id: "first", name: "First library", url: first }, { id: "second", name: "Second library", url: second }] } })); }, { first, second, schedule: options.schedule });
-  await page.route("**/api/graphql", async (route) => {
+  async function attach(client: Page) {
+  await client.addInitScript(({ first, second, schedule }) => { if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: first, mockMode: false, connectionStatus: "connected", libraryUpdateIntervalHours: schedule ? 6 : 0, activeProfileId: "first", profiles: [{ id: "first", name: "First library", url: first }, { id: "second", name: "Second library", url: second }] } })); }, { first, second, schedule: options.schedule });
+  await client.route("**/api/graphql", async (route) => {
     const url = new URL(route.request().url()).origin, library = libraries.get(url); if (!library) return route.abort("connectionrefused");
     const { query, operationName, variables = {} } = route.request().postDataJSON(), name = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1]; let data: unknown;
     const jobsInfo = () => ({ isRunning: library.running, finishedJobs: library.running ? 1 : 3, totalJobs: 3, skippedMangasCount: 2 });
@@ -17,13 +18,15 @@ async function fixture(page: Page, options: { reject?: boolean; running?: boolea
       writes.push({ url, operation: name, patch: variables.input.settings }); if (url === first && options.delayedPolicy) { waiting = true; await pending; }
       if (!options.reject) Object.assign(library.settings, variables.input.settings); data = { setSettings: { settings: library.settings } };
     } else if (name === "SetCollectionPolicy") { const item = library.categories.nodes.find((item) => item.id === variables.input.id)!; writes.push({ url, operation: name, patch: variables.input }); if (!options.reject) Object.assign(item, variables.input.patch); data = { updateCategory: { category: item } }; }
-    else if (name === "GetLibraryUpdateStatus") { if (url === first && options.delayedStatus) { waiting = true; await pending; } data = { libraryUpdateStatus: { jobsInfo: jobsInfo() } }; }
-    else if (name === "UpdateLibrary") { writes.push({ url, operation: name, patch: variables.input }); library.running = true; data = { updateLibrary: { updateStatus: { jobsInfo: jobsInfo() } } }; }
+    else if (name === "GetLibraryUpdateStatus") data = { lastUpdateTimestamp: { timestamp: String(library.startedAt) }, libraryUpdateStatus: { jobsInfo: jobsInfo() } };
+    else if (name === "UpdateLibrary") { writes.push({ url, operation: name, patch: variables.input }); library.running = true; library.startedAt = Date.now(); data = { updateLibrary: { updateStatus: { jobsInfo: jobsInfo() } } }; }
     else if (name === "StopLibraryUpdate") { writes.push({ url, operation: name, patch: variables.input }); if (!options.reject) library.running = false; data = { updateStop: { clientMutationId: options.reject ? "unconfirmed" : variables.input.clientMutationId } }; }
     else { const method = (mockSdk as unknown as Record<string, (value: unknown) => Promise<unknown>>)[name]; data = method ? await method(variables) : { __typename: "Query" }; }
     await route.fulfill({ json: { data } });
   });
-  return { libraries, writes, release, waiting: () => waiting };
+  }
+  await attach(page);
+  return { libraries, writes, release, waiting: () => waiting, attach };
 }
 test("library policies and collection defaults are confirmed independently", async ({ page }) => {
   const data = await fixture(page); await page.goto("/settings/library");
@@ -59,9 +62,39 @@ test("a delayed first-library setting response cannot replace another profile's 
   await expect(page.getByRole("combobox", { name: "Library automatic checks", exact: true })).toContainText("Every 24 hours"); data.release();
   await expect(page.getByRole("checkbox", { name: "Skip completed publications", exact: true })).not.toBeChecked();
 });
-test("scheduled requests follow the selected backend after a delayed status response", async ({ page }) => {
-  const data = await fixture(page, { schedule: true, delayedStatus: true }); await page.goto("/settings/library"); await expect.poll(data.waiting).toBe(true);
-  await page.getByRole("combobox", { name: "Server profile", exact: true }).click(); await page.getByRole("option", { name: "Second library", exact: true }).click();
-  await expect.poll(() => data.writes.filter((write) => write.operation === "UpdateLibrary").length).toBe(1); data.release();
-  expect(data.writes.filter((write) => write.operation === "UpdateLibrary").map((write) => write.url)).toEqual([second]);
+test("returning clients keep the shared schedule and observe one check", async ({ page, browser }) => {
+  const data = await fixture(page, { schedule: true });
+  const other = await browser.newContext({ timezoneId: "America/Los_Angeles" });
+  try {
+    const secondPage = await other.newPage();
+    await data.attach(secondPage);
+    for (const client of [page, secondPage]) {
+      await client.clock.install();
+      await client.goto("/settings/library");
+      await expect(client.getByRole("combobox", { name: "Library automatic checks" })).toContainText("Every 12 hours");
+      await expect(client.getByText(/earlier versions requested an extra check.*6 hours/i)).toBeVisible();
+      await client.clock.fastForward(13 * 60 * 60 * 1000);
+      await client.reload();
+      await expect(client.getByRole("button", { name: "Check for updates", exact: true })).toBeEnabled();
+    }
+    expect(data.writes).toHaveLength(0);
+    await page.getByRole("button", { name: "Check for updates", exact: true }).click();
+    await expect.poll(() => data.writes.length).toBe(1);
+    // The second view can still display its idle snapshot until it polls again.
+    await secondPage.getByRole("button", { name: "Check for updates", exact: true }).click();
+    await expect(secondPage.getByRole("complementary", { name: "Library update activity" })).toBeVisible();
+    expect(data.writes.map(({ operation }) => operation)).toEqual(["UpdateLibrary"]);
+    const library = data.libraries.get(first)!;
+    library.running = false;
+    for (const client of [page, secondPage]) {
+      await client.clock.fastForward(31_000);
+      await expect(client.getByRole("complementary", { name: "Library update activity" })).toHaveCount(0);
+      await expect(client.getByText(/Last check started/).locator("time")).toHaveAttribute("datetime", new Date(library.startedAt).toISOString());
+    }
+    await page.getByRole("combobox", { name: "Library automatic checks" }).click();
+    await page.getByRole("option", { name: "Every 6 hours", exact: true }).click();
+    await expect.poll(() => library.settings.globalUpdateInterval).toBe(6);
+    await secondPage.reload();
+    await expect(secondPage.getByRole("combobox", { name: "Library automatic checks" })).toContainText("Every 6 hours");
+  } finally { await other.close(); }
 });

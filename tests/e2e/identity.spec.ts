@@ -10,7 +10,7 @@ async function demo(page: Page, palette = "ember", mode = "dark") {
   await page.route("**/api/graphql", (route) => route.abort());
   await page.goto("/library");
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
-  await expect(page.locator(".yomi-logo-image").first()).toHaveAttribute("src", `/identity/logo-${palette}.webp`);
+  await expect(page.locator(".yomi-logo-image").first()).toHaveJSProperty("src", new URL(`/identity/logo-${palette}.webp`, page.url()).href);
   await page.evaluate(() => document.fonts.ready);
   await mkdir(evidence, { recursive: true });
 }
@@ -18,13 +18,20 @@ async function noSeriousViolations(page: Page) {
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(result.violations.filter((item) => ["critical", "serious"].includes(item.impact ?? "")).map((item) => ({ id: item.id, targets: item.nodes.map((node) => node.target) }))).toEqual([]);
 }
+
+async function openCompactSettings(page: Page) {
+  await page.getByRole("navigation", { name: "Mobile navigation", exact: true }).getByRole("button", { name: "More", exact: true }).click();
+  const destinations = page.getByRole("dialog", { name: "More destinations", exact: true });
+  await expect(destinations).toBeInViewport();
+  await destinations.getByRole("link", { name: "Settings", exact: true }).click();
+}
 for (const palette of ["ember", "sakura", "forest", "moonstone"]) for (const mode of ["dark", "light"]) {
   test(`${palette} ${mode} coordinates branding and readable library/settings controls`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1024 });
     await demo(page, palette, mode);
     await expect(page.locator("html")).toHaveAttribute("data-palette", palette);
     const scene = page.locator(".yomi-sidebar-companion img:visible");
-    await expect(scene).toHaveAttribute("src", `/identity/sidebar-${palette}-${mode}.webp`);
+    await expect(scene).toHaveJSProperty("src", new URL(`/identity/sidebar-${palette}-${mode}.webp`, page.url()).href);
     await expect.poll(() => scene.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
     await noSeriousViolations(page);
     await page.screenshot({ path: `${evidence}/library-${palette}-${mode}.png` });
@@ -48,7 +55,7 @@ test("palette and companion preferences persist after reload without changing th
   await expect(page.getByRole("checkbox", { name: "Show reading spirit", exact: true })).not.toBeChecked();
   await expect(page.locator(".yomi-sidebar-companion img")).toHaveCount(0);
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", icon!);
-  await expect(page.locator(".yomi-logo-image").first()).toHaveAttribute("src", "/identity/logo-forest.webp");
+  await expect(page.locator(".yomi-logo-image").first()).toHaveJSProperty("src", new URL("/identity/logo-forest.webp", page.url()).href);
 });
 for (const height of [600, 683]) test(`sidebar scene leaves utility navigation visible at ${height}px`, async ({ page }) => {
   await page.setViewportSize({ width: 1234, height });
@@ -72,7 +79,7 @@ test("identity remains usable on a phone with reduced motion", async ({ page }) 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await demo(page, "sakura", "light");
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await openCompactSettings(page);
   await noSeriousViolations(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await page.screenshot({ path: `${evidence}/appearance-mobile.png` });
@@ -82,7 +89,7 @@ test.describe("enlarged desktop presentation", () => {
   test("a 200-percent equivalent viewport keeps navigation and controls reachable", async ({ page }) => {
     await demo(page, "forest", "light");
     await expect(page.getByRole("link", { name: "Add books", exact: true })).toBeVisible();
-    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await openCompactSettings(page);
     await expect(page.getByRole("button", { name: "Forest", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `${evidence}/appearance-equivalent-200-percent.png` });

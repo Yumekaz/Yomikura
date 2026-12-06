@@ -3,6 +3,7 @@ import { normalizeCacheServerUrl } from "./offlineCache";
 import { progressBackend } from "./backendIdentity";
 import { captureNoteExport, parseNoteExport } from "../../features/manga/notePortability";
 import { validLibraryMarker } from "./libraryIdentity";
+import { openDeviceDatabase } from "./deviceDatabase";
 
 export const MAX_LIBRARY_BACKUP_BYTES = 512 * 1024 * 1024;
 export const BACKUPS_CHANGED_EVENT = "yomikura-library-backups-changed";
@@ -11,6 +12,7 @@ const STORE = "backups";
 const NATIVE_FOLDER = "library-backups";
 
 export type BackupPurpose = "manual" | "scheduled" | "safety";
+export type ManualBackupScope = "library" | "host";
 export type LibraryBackup = {
   id: string;
   serverBaseUrl: string;
@@ -112,16 +114,10 @@ function changed(serverBaseUrl: string) {
   }
 }
 
-async function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      const store = request.result.createObjectStore(STORE, { keyPath: "id" });
-      store.createIndex("serverBaseUrl", "serverBaseUrl");
-    };
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new LibraryBackupError("Close other Yomikura tabs so backup storage can open."));
-    request.onsuccess = () => resolve(request.result);
+function openDB() {
+  return openDeviceDatabase(DB_NAME, 1, (db) => {
+    const store = db.createObjectStore(STORE, { keyPath: "id" });
+    store.createIndex("serverBaseUrl", "serverBaseUrl");
   });
 }
 
@@ -147,7 +143,9 @@ async function nativeFS() {
   return { fs, options: { baseDir: fs.BaseDirectory.AppLocalData } };
 }
 
-export async function saveLibraryBackup(serverBaseUrl: string, bytes: Uint8Array, purpose: BackupPurpose, libraryId?: string): Promise<LibraryBackup> {
+export async function saveLibraryBackup(
+  serverBaseUrl: string, bytes: Uint8Array, purpose: BackupPurpose, libraryId?: string, scope?: ManualBackupScope,
+): Promise<LibraryBackup> {
   await verifyLibraryBackupArchive(bytes);
   const server = normalizeCacheServerUrl(serverBaseUrl);
   if (!server) throw new LibraryBackupError("Choose a server before saving a backup.");
@@ -160,7 +158,7 @@ export async function saveLibraryBackup(serverBaseUrl: string, bytes: Uint8Array
   catch (error) { throw new LibraryBackupError("Device notes could not be included in the safety snapshot. Check note storage or export your notes separately before retrying.", { cause: error }); }
   const record: LibraryBackup = {
     id, serverBaseUrl: server, purpose, createdAt, size: bytes.length,
-    fileName: `yomikura-${purpose}-${new Date(createdAt).toISOString().replace(/[:.]/g, "-")}-${suffix.slice(-8)}.tachibk`,
+    fileName: `yomikura-${scope ?? purpose}-${new Date(createdAt).toISOString().replace(/[:.]/g, "-")}-${suffix.slice(-8)}.tachibk`,
     sha256: await checksum(bytes), storage: isTauri() ? "native" : "browser",
     notesSnapshot, libraryId,
   };

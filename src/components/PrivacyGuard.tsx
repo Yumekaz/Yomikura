@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isTauri, useSettingsStore } from "../stores/useSettingsStore";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "../hooks/useTranslation";
 import type { DesktopStatus } from "./settings/DesktopSettingsPanel";
 
 export function PrivacyGuard({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const enabled = useSettingsStore((state) => state.experience.privacyCurtain);
   const desktop = isTauri(), client = useQueryClient();
   const status = useQuery({ queryKey: ["desktop-preferences"], enabled: desktop, retry: false, queryFn: async () => { const result = await (await import("@tauri-apps/api/core")).invoke<DesktopStatus>("get_desktop_preferences"); if (typeof result?.locked !== "boolean" || typeof result.preferences?.requireUnlock !== "boolean") throw new Error("Window lock state is unavailable."); return result; } });
@@ -24,5 +26,5 @@ export function PrivacyGuard({ children }: { children: ReactNode }) {
     return () => { active = false; unsubscribe?.(); };
   }, [desktop, client]);
   useEffect(() => { if (content.current) content.current.inert = hidden; }, [hidden]);
-  return <><div ref={content} className="yomi-privacy-content" style={{ display: "contents", visibility: hidden ? "hidden" : undefined }} aria-hidden={hidden || undefined}>{locked ? null : children}</div>{hidden && <div className="yomi-privacy-curtain"><img src="/identity/spirit-resting.webp" alt="" width={120} height={120} /><h1>{locked ? "Your reading room is locked." : "A moment of quiet."}</h1><p role="status">{locked ? status.isPending ? "Checking window preferences…" : "Unlock to return to your stories." : "Your books are out of view while you’re away."}</p>{locked && !status.isPending && <button className="yomi-button yomi-button-primary" disabled={unlock.isPending} onClick={() => status.isError ? void status.refetch() : unlock.mutate()}>{status.isError ? "Retry window preferences" : unlock.isPending ? "Waiting for Windows…" : "Unlock with Windows Hello"}</button>}{unlock.isError && <p role="alert">Verification wasn’t completed. Your reading room is still locked.</p>}</div>}</>;
+  return <><div ref={content} className="yomi-privacy-content" style={{ display: "contents", visibility: hidden ? "hidden" : undefined }} aria-hidden={hidden || undefined}>{locked ? null : children}</div>{hidden && <div className="yomi-privacy-curtain"><img src="identity/spirit-resting.webp" alt="" width={120} height={120} /><h1>{t(locked ? "window_locked" : "window_away")}</h1><p role="status">{t(locked ? status.isPending ? "window_preferences_wait" : "window_unlock_hint" : "window_away_hint")}</p>{locked && !status.isPending && <button className="yomi-button yomi-button-primary" disabled={unlock.isPending} onClick={() => status.isError ? void status.refetch() : unlock.mutate()}>{t(status.isError ? "window_retry_preferences" : unlock.isPending ? "window_waiting" : "window_unlock")}</button>}{unlock.isError && <p role="alert">{t("window_unlock_failed")}</p>}</div>}</>;
 }

@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { render } from "../../test/render";
 import { ReaderEndStatus } from "./ReaderEndStatus";
+import { prepareReadingCopy } from "../../locales/translations";
 
 let view: Awaited<ReturnType<typeof render>> | undefined;
+beforeAll(() => prepareReadingCopy("en"));
 afterEach(async () => { await view?.unmount(); view = undefined; });
 const defaults = { chapterName: "Chapter 59", mangaId: 42, state: "caught-up" as const, finished: true, pagesReady: true, onCheck: vi.fn() };
 it("offers a non-mutating check and chapter-list return at the confirmed end", async () => {

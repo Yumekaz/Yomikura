@@ -6,10 +6,12 @@ import type { TrackerRecordFieldsFragment } from "./generated/graphql";
 // calendar date made an otherwise healthy history view look as if it were using
 // stale server time.
 const recentDemoTimestamp = () => new Date(Date.now() - 13 * 60_000).toISOString();
-const demoCover = (name: string) => new URL(`/demo/${name}.webp`, typeof window === "undefined" ? "http://localhost" : window.location.origin).href;
+const demoCover = (name: string) => new URL(`demo/${name}.webp`, typeof document === "undefined" ? "http://localhost/" : document.baseURI).href;
 const demoMembership = new Map<number, boolean>();
+const demoCategoryMembership = new Map<number, number[]>();
+const demoCategoryNodes = (id: number) => (demoCategoryMembership.get(id) ?? [1]).map((id) => ({ id }));
 const demoBookmarks = new Map<number, boolean>();
-const demoNotes = new Map<number, string>();
+const demoNotes = new Map<number, Map<string, string>>();
 const demoSignedOut = new Set<number>();
 const demoLibraryPolicy = { globalUpdateInterval: 12, excludeUnreadChapters: false, excludeNotStarted: false, excludeCompleted: false, updateMangas: false };
 const demoCollections = [{ id: 1, name: "Default", order: 1, default: false, includeInUpdate: "UNSET", includeInDownload: "UNSET" }, { id: 2, name: "Favorites", order: 2, default: false, includeInUpdate: "UNSET", includeInDownload: "UNSET" }];
@@ -52,8 +54,9 @@ const mockImpl: any = {
             unreadCount: 1,
             downloadCount: 0,
             sourceId: "mock-source", status: "COMPLETED", chapters: { totalCount: 1 }, inLibraryAt: "1780272000000",
+            author: "Yomikura", artist: "Yomikura", genre: ["Demo", "Fantasy", "Indie"], source: { name: "Yomikura Playground" }, trackRecords: { totalCount: 0 },
             lastReadChapter: null,
-            categories: { nodes: [{ id: 1 }] },
+            categories: { nodes: demoCategoryNodes(10001) },
           },
           {
             id: 10002,
@@ -62,8 +65,9 @@ const mockImpl: any = {
             unreadCount: 1,
             downloadCount: 0,
             sourceId: "mock-source", status: "COMPLETED", chapters: { totalCount: 2 }, inLibraryAt: "1780272000001",
+            author: "Yomikura", artist: "Yomikura", genre: ["Demo", "Fantasy", "Indie"], source: { name: "Yomikura Playground" }, trackRecords: { totalCount: 0 },
             lastReadChapter: { id: 20002 },
-            categories: { nodes: [{ id: 1 }] },
+            categories: { nodes: demoCategoryNodes(10002) },
           },
         ],
       },
@@ -94,8 +98,9 @@ const mockImpl: any = {
         status: "COMPLETED",
         genre: ["Demo", "Fantasy", "Indie"],
         inLibrary: demoMembership.get(id) ?? true,
-        categories: { edges: [{ node: { id: 1 } }] },
+        categories: { nodes: demoCategoryNodes(id), edges: demoCategoryNodes(id).map((node) => ({ node })) },
         source: { name: "Yomikura Playground" },
+        sourceId: "mock-source",
         chapters: {
           edges: [
             {
@@ -157,6 +162,13 @@ const mockImpl: any = {
     const { chapters } = await mockImpl.GetMigrationChapters({ mangaId });
     return { chapters };
   },
+  async FetchChapters({ input }: any) {
+    const { chapters } = await mockImpl.GetMigrationChapters({ mangaId: input.mangaId });
+    return { fetchChapters: { chapters: chapters.nodes } };
+  },
+  async ProgressUpdateCapability() {
+    return { __type: { inputFields: [] } };
+  },
   async RefreshMigrationTarget({ input }: any) {
     const { chapters } = await mockImpl.GetMigrationChapters({ mangaId: input.id });
     return { fetchMangaAndChapters: { manga: { id: input.id }, chapters: chapters.nodes.map(({ id }: any) => ({ id })) } };
@@ -188,6 +200,7 @@ const mockImpl: any = {
             isInstalled: true,
             iconUrl: "",
             versionName: "1.0.0",
+            versionCodeLong: "1",
           },
           {
             pkgName: "mock.playground.nsfw",
@@ -197,6 +210,7 @@ const mockImpl: any = {
             isInstalled: true,
             iconUrl: "",
             versionName: "1.0.0",
+            versionCodeLong: "1",
           },
         ],
       },
@@ -343,7 +357,11 @@ const mockImpl: any = {
     return { updateCategoryOrder: { categories: demoCollections.map((item) => ({ ...item })) } };
   },
   async UpdateMangaCategories({ input }: any) {
-    return { updateMangaCategories: { manga: { id: input.mangaId } } };
+    const categories = new Set(input.patch.clearCategories ? [] : demoCategoryNodes(input.id).map(({ id }) => id));
+    for (const id of input.patch.removeFromCategories ?? []) categories.delete(id);
+    for (const id of input.patch.addToCategories ?? []) categories.add(id);
+    demoCategoryMembership.set(input.id, [...categories]);
+    return { updateMangaCategories: { manga: { id: input.id } } };
   },
   async AddExtensionStore({ input }: any) {
     return { addExtensionStore: { extensionStore: { name: "Demo Store", indexUrl: input.indexUrl, isLegacy: false, signingKey: "demo", badgeLabel: "DEMO" } } };
@@ -371,6 +389,7 @@ const mockImpl: any = {
   },
   async GetLibraryUpdateStatus() {
     return {
+      lastUpdateTimestamp: { timestamp: "0" },
       libraryUpdateStatus: {
         jobsInfo: {
           isRunning: false,
@@ -412,9 +431,19 @@ const mockImpl: any = {
     const nodes = [...demoBookmarks].filter(([, marked]) => marked).map(([id]) => ({ id, mangaId: id === 20001 ? 10001 : 10002 }));
     return { chapters: { nodes, totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null } } };
   },
-  async GetMangaNotes({ id }: any) { return { manga: { id, meta: [{ key: "yomikura.notes.v1", value: demoNotes.get(id) ?? "" }] } }; },
+  async GetMangaNotes({ id }: any) {
+    return { manga: { id, meta: [...(demoNotes.get(id) ?? [])].map(([key, value]) => ({ key, value })) } };
+  },
   async GetCleanupChapterContext({ id }: any) { const { chapter } = await mockImpl.GetChapter({ id }); return { chapter: { ...chapter, isDownloaded: false, isBookmarked: demoBookmarks.get(id) ?? false, manga: { ...chapter.manga, categories: { nodes: [] } } } }; },
-  async SaveMangaNote({ input }: any) { demoNotes.set(input.meta.mangaId, input.meta.value); return { setMangaMeta: { meta: input.meta } }; },
+  async SaveBookNoteRevision({ input }: { input: { items: { mangaIds: number[]; metas: { key: string; value: string }[] }[] } }) {
+    const saved = input.items.flatMap(({ mangaIds, metas }) => mangaIds.flatMap((mangaId) => {
+      const metadata = demoNotes.get(mangaId) ?? new Map<string, string>();
+      for (const { key, value } of metas) metadata.set(key, value);
+      demoNotes.set(mangaId, metadata);
+      return metas.map((meta) => ({ mangaId, ...meta }));
+    }));
+    return { setMangaMetas: { metas: saved } };
+  },
   async GetDownloadStatus() {
     return { downloadStatus: { state: "STOPPED", queue: [] } };
   },
@@ -434,7 +463,7 @@ const mockImpl: any = {
     return { enqueueChapterDownload: { downloadStatus: { state: "STARTED", queue: [] } } };
   },
   async DeleteDownloadedChapter({ input }: any) {
-    return { deleteDownloadedChapter: { clientMutationId: input.clientMutationId || "1" } };
+    return { deleteDownloadedChapter: { chapters: { id: input.id, isDownloaded: false } } };
   },
   async GetExtensionStores() {
     return { extensionStores: { totalCount: 0, nodes: [] } };

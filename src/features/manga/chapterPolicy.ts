@@ -4,6 +4,44 @@ export type ChapterFilter = "all" | "unread" | "bookmarked" | "downloaded";
 export interface ChapterPolicy { sort: "number" | "source" | "date"; descending: boolean; filter: ChapterFilter; scanlator: string }
 export const DEFAULT_CHAPTER_POLICY: ChapterPolicy = { sort: "number", descending: false, filter: "all", scanlator: "all" };
 export interface PolicyChapter { id: string | number; chapterNumber: number; sourceOrder?: number; uploadDate?: string | number; name?: string; isRead?: boolean; isBookmarked?: boolean; isDownloaded?: boolean; scanlator?: string | null; lastPageRead?: number; pageCount?: number }
+
+export function chapterSection(name?: string) {
+  const section = name?.match(/\b(season|volume|vol\.?)\s*(\d+)\b/i);
+  return section ? `${section[1].toLowerCase() === "season" ? "season" : "volume"}:${Number(section[2])}` : undefined;
+}
+
+/** Count only whole-number gaps within a known sequence. Specials cannot establish a gap. */
+export function countPossibleMissingChapters(chapters: ReadonlyArray<Pick<PolicyChapter, "name" | "chapterNumber" | "sourceOrder">>) {
+  const order = chapters.map((chapter) => chapter.sourceOrder);
+  if (order.some((value) => !Number.isSafeInteger(value)) || new Set(order).size !== order.length) return 0;
+  const sorted = [...chapters].sort((a, b) => a.sourceOrder! - b.sourceOrder!);
+  let count = 0, sectionCount = 0, uncertain = false;
+  let previous: number | undefined, section: string | undefined;
+  const seen = new Set<number>();
+  for (const chapter of sorted) {
+    const nextSection = chapterSection(chapter.name);
+    if (section && nextSection && section !== nextSection) {
+      count += uncertain ? 0 : sectionCount;
+      sectionCount = 0;
+      uncertain = false;
+      previous = undefined;
+      seen.clear();
+    }
+    section = nextSection ?? section;
+    const number = Math.floor(chapter.chapterNumber);
+    if (!Number.isSafeInteger(number) || number < 0 || /^(?:special|extra|bonus|omake|interlude|prologue|epilogue)\b/i.test(chapter.name?.trim() ?? "")) {
+      previous = undefined;
+      continue;
+    }
+    if (previous !== undefined) {
+      if (number < previous && number > 1 && !seen.has(number)) uncertain = true;
+      sectionCount += Math.max(0, number - previous - 1);
+    }
+    seen.add(number);
+    previous = number;
+  }
+  return count + (uncertain ? 0 : sectionCount);
+}
 export function normalizeChapterPolicy(value?: Partial<ChapterPolicy>): ChapterPolicy {
   return { sort: value?.sort === "source" || value?.sort === "date" ? value.sort : "number", descending: value?.descending === true,
     filter: value?.filter === "unread" || value?.filter === "bookmarked" || value?.filter === "downloaded" ? value.filter : "all", scanlator: typeof value?.scanlator === "string" ? value.scanlator : "all" };

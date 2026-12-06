@@ -37,7 +37,7 @@ export function reconcileChecksums(text, assets) {
 async function reconcile(directory, manifests) {
   const assets = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (!entry.isFile() || !/\.(appimage|deb|dmg|exe|msi|rpm|tar\.gz|zip|sig)$/i.test(entry.name)) continue;
+    if (!entry.isFile() || !/\.(appimage|deb|dmg|exe|msi|rpm|tar\.gz|zip|sig|spdx\.json)$/i.test(entry.name)) continue;
     const digest = createHash("sha256").update(await readFile(path.join(directory, entry.name))).digest("hex");
     assets.push({ name: entry.name, digest });
   }

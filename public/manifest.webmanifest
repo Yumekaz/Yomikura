@@ -8,7 +8,31 @@
       "sizes": "512x512"
     }
   ],
-  "start_url": "/library",
+  "start_url": "library",
+  "share_target": {
+    "action": "open-title",
+    "method": "POST",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": { "title": "title", "text": "text" }
+  },
+  "file_handlers": [
+    {
+      "action": "settings/backup",
+      "accept": { "application/gzip": [".tachibk"] },
+      "launch_type": "single-client"
+    }
+  ],
+  "protocol_handlers": [
+    { "protocol": "web+yomikura", "url": "open-store#%s" }
+  ],
+  "shortcuts": [
+    { "name": "Library", "url": "library" },
+    { "name": "Updates", "url": "updates" },
+    { "name": "History", "url": "history" },
+    { "name": "Discover", "url": "browse/sources" },
+    { "name": "Extensions", "url": "extensions" },
+    { "name": "Downloads", "url": "downloads" }
+  ],
   "background_color": "#110f0d",
   "theme_color": "#110f0d",
   "display": "standalone",

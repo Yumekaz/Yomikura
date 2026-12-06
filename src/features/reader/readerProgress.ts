@@ -7,6 +7,7 @@ export interface ProgressChapter {
   pages: string[];
   isRead?: boolean;
   sourceOrder?: number;
+  localPath?: string;
   progressEpoch?: number;
   progressBaseline?: { isRead: boolean; lastPageRead: number };
 }
@@ -23,6 +24,7 @@ export interface ProgressSnapshot {
   wasRead: boolean;
   canComplete?: boolean;
   sourceOrder?: number;
+  localPath?: string;
   progressEpoch: number;
   baseline: { isRead: boolean; lastPageRead: number };
 }
@@ -43,6 +45,7 @@ export function createProgressSnapshot(
     pageCount: chapter.pages.length,
     wasRead: chapter.isRead === true,
     sourceOrder: chapter.sourceOrder,
+    localPath: chapter.localPath,
     progressEpoch: chapter.progressEpoch ?? 0,
     baseline: chapter.progressBaseline ?? { isRead: chapter.isRead === true, lastPageRead: 0 },
   };

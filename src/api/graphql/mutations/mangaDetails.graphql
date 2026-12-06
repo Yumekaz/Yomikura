@@ -4,6 +4,6 @@ mutation FetchMangaDetails($input: FetchMangaInput!) {
   }
 }
 
-mutation SaveMangaNote($input: SetMangaMetaInput!) {
-  setMangaMeta(input: $input) { meta { mangaId key value } }
+mutation SaveBookNoteRevision($input: SetMangaMetasInput!) {
+  setMangaMetas(input: $input) { metas { mangaId key value } }
 }

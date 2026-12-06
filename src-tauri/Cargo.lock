@@ -79,8 +79,10 @@ checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 name = "app"
 version = "1.0.26"
 dependencies = [
+ "form_urlencoded",
  "log",
  "reqwest",
+ "same-file",
  "serde",
  "serde_json",
  "sha2",
@@ -92,7 +94,10 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "uuid",
+ "webview2-com",
  "windows 0.61.3",
+ "windows-core 0.62.2",
  "windows-future 0.2.1",
  "zip",
 ]

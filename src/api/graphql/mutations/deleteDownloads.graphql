@@ -1,6 +1,9 @@
 mutation DeleteDownloadedChapter($input: DeleteDownloadedChapterInput!) {
   deleteDownloadedChapter(input: $input) {
-    clientMutationId
+    chapters {
+      id
+      isDownloaded
+    }
   }
 }
 

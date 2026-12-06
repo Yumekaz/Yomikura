@@ -1,0 +1,364 @@
+diff --git a/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/LocalSource.kt b/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/LocalSource.kt
+index fc2a4fc..a0e21f3 100644
+--- a/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/LocalSource.kt
++++ b/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/LocalSource.kt
+@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.source.local.loader.ZipPageLoader
+ import eu.kanade.tachiyomi.source.local.metadata.COMIC_INFO_FILE
+ import eu.kanade.tachiyomi.source.local.metadata.ComicInfo
+ import eu.kanade.tachiyomi.source.local.metadata.MangaDetails
++import eu.kanade.tachiyomi.source.local.metadata.applyLocalChapterComicInfo
+ import eu.kanade.tachiyomi.source.local.metadata.copyFromComicInfo
+ import eu.kanade.tachiyomi.source.local.metadata.fillChapterMetadata
+ import eu.kanade.tachiyomi.source.local.metadata.fillMangaMetadata
+@@ -148,7 +149,7 @@ class LocalSource(
+         // Fetch chapters of all the manga
+         mangas.forEach { manga ->
+             runBlocking {
+-                val chapters = getChapterList(manga)
++                val chapters = getChapterList(manga, readChapterMetadata = false)
+                 if (chapters.isNotEmpty()) {
+                     val chapter = chapters.last()
+                     val format = getFormat(chapter)
+@@ -178,7 +179,7 @@ class LocalSource(
+     ): SMangaUpdate =
+         supervisorScope {
+             val asyncManga = if (fetchDetails) async { getMangaDetails(manga) } else null
+-            val asyncChapters = if (fetchChapters) async { getChapterList(manga) } else null
++            val asyncChapters = if (fetchChapters) async(Dispatchers.IO) { getChapterList(manga) } else null
+             SMangaUpdate(asyncManga?.await() ?: manga, asyncChapters?.await() ?: chapters)
+         }
+
+@@ -304,14 +305,18 @@ class LocalSource(
+     }
+
+     // Chapters
+-    private suspend fun getChapterList(manga: SManga): List<SChapter> =
++    private fun getChapterList(
++        manga: SManga,
++        readChapterMetadata: Boolean = true,
++    ): List<SChapter> =
+         fileSystem
+             .getFilesInMangaDirectory(manga.url)
+             // Only keep supported formats
+             .filterNot { it.name.orEmpty().startsWith('.') }
+             .filter { it.isDirectory || Archive.isSupported(it) }
+             .map { chapterFile ->
+-                SChapter.create().apply {
++                val format = Format.valueOf(chapterFile)
++                val chapter = SChapter.create().apply {
+                     url = "${manga.url}/${chapterFile.name}"
+                     name =
+                         if (chapterFile.isDirectory) {
+@@ -325,16 +330,19 @@ class LocalSource(
+                             .parseChapterNumber(manga.title, this.name, this.chapter_number.toDouble())
+                             .toFloat()
+
+-                    val format = Format.valueOf(chapterFile)
+                     if (format is Format.Epub) {
+-                        EpubFile(format.file).use { epub ->
+-                            epub.fillChapterMetadata(this)
+-                        }
++                        EpubFile(format.file).use { it.fillChapterMetadata(this) }
+                     }
+                 }
+-            }.sortedWith { c1, c2 ->
++                chapter to format
++            }.sortedWith { (c1, _), (c2, _) ->
+                 val c = c2.chapter_number.compareTo(c1.chapter_number)
+                 if (c == 0) c2.name.compareToCaseInsensitiveNaturalOrder(c1.name) else c
++            }.map { (chapter, format) ->
++                // REST page URLs use sourceOrder. Keep the stock file order even
++                // when ComicInfo changes the chapter's display name or number.
++                if (readChapterMetadata) chapter.applyLocalChapterComicInfo(format, xml)
++                chapter
+             }.toList()
+
+     // Filters
+diff --git a/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfo.kt b/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfo.kt
+new file mode 100644
+index 0000000..c8280c3
+--- /dev/null
++++ b/server/src/main/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfo.kt
+@@ -0,0 +1,116 @@
++package eu.kanade.tachiyomi.source.local.metadata
++
++import eu.kanade.tachiyomi.source.local.io.Format
++import eu.kanade.tachiyomi.source.model.SChapter
++import io.github.oshai.kotlinlogging.KotlinLogging
++import kotlinx.coroutines.CancellationException
++import kotlinx.serialization.Serializable
++import nl.adaptivity.xmlutil.serialization.XML
++import nl.adaptivity.xmlutil.serialization.XmlElement
++import nl.adaptivity.xmlutil.serialization.XmlSerialName
++import org.apache.commons.compress.archivers.zip.ZipFile
++import java.io.InputStream
++import java.nio.file.Files
++import java.nio.file.LinkOption
++import java.time.DateTimeException
++import java.time.LocalDate
++import java.time.ZoneOffset
++
++private const val MAX_COMIC_INFO_BYTES = 64 * 1024
++private val chapterNumberPattern = Regex("""[0-9]+(\.[0-9]+)?""")
++private val logger = KotlinLogging.logger {}
++
++// Read scalar values as text so a malformed date or number does not discard the other fields.
++@Serializable
++@XmlSerialName("ComicInfo", "", "")
++private data class LocalChapterComicInfo(
++    @XmlElement(true)
++    @XmlSerialName("Title", "", "")
++    val title: String? = null,
++    @XmlElement(true)
++    @XmlSerialName("Number", "", "")
++    val number: String? = null,
++    @XmlElement(true)
++    @XmlSerialName("Translator", "", "")
++    val translator: String? = null,
++    @XmlElement(true)
++    @XmlSerialName("Year", "", "")
++    val year: String? = null,
++    @XmlElement(true)
++    @XmlSerialName("Month", "", "")
++    val month: String? = null,
++    @XmlElement(true)
++    @XmlSerialName("Day", "", "")
++    val day: String? = null,
++) {
++    fun uploadDate(): Long? {
++        val year = year?.trim()?.toIntOrNull()?.takeIf { it in 1..9999 } ?: return null
++        val month = month?.trim()?.toIntOrNull() ?: return null
++        val day = day?.trim()?.toIntOrNull() ?: return null
++        return try {
++            // ComicInfo supplies a calendar date. UTC matches exported chapter dates.
++            LocalDate.of(year, month, day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
++        } catch (_: DateTimeException) {
++            null
++        }
++    }
++}
++
++internal fun SChapter.applyLocalChapterComicInfo(
++    format: Format,
++    xml: XML,
++) {
++    val metadata =
++        try {
++            val text = readLocalChapterComicInfo(format) ?: return
++            xml.decodeFromString(LocalChapterComicInfo.serializer(), text)
++        } catch (error: CancellationException) {
++            throw error
++        } catch (error: Exception) {
++            logger.debug(error) { "Could not read Local chapter metadata" }
++            return
++        }
++
++    metadata.title?.trim()?.takeIf { it.isNotEmpty() }?.let { name = it }
++    metadata.number?.trim()?.takeIf(chapterNumberPattern::matches)?.toFloatOrNull()?.takeIf(Float::isFinite)?.let {
++        chapter_number = it
++    }
++    metadata.translator?.trim()?.takeIf { it.isNotEmpty() }?.let { scanlator = it }
++    metadata.uploadDate()?.let { date_upload = it }
++}
++
++private fun readLocalChapterComicInfo(format: Format): String? =
++    when (format) {
++        is Format.Directory -> {
++            val directory = format.file.toPath()
++            val info = directory.resolve(COMIC_INFO_FILE)
++            if (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) && Files.isRegularFile(info, LinkOption.NOFOLLOW_LINKS)) {
++                Files.newInputStream(info, LinkOption.NOFOLLOW_LINKS).use { it.readLocalComicInfoText() }
++            } else {
++                null
++            }
++        }
++        is Format.Zip -> {
++            if (!Files.isRegularFile(format.file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
++                null
++            } else {
++                ZipFile.builder().setFile(format.file).get().use { zip ->
++                    val info = zip.getEntry(COMIC_INFO_FILE)
++                    if (info != null && !info.isDirectory && info.size in 1L..MAX_COMIC_INFO_BYTES.toLong()) {
++                        zip.getInputStream(info).use { it.readLocalComicInfoText() }
++                    } else {
++                        null
++                    }
++                }
++            }
++        }
++        is Format.Epub, is Format.Rar -> null
++    }
++
++private fun InputStream.readLocalComicInfoText(): String? {
++    val bytes = readNBytes(MAX_COMIC_INFO_BYTES + 1)
++    if (bytes.isEmpty() || bytes.size > MAX_COMIC_INFO_BYTES) return null
++    val text = bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
++    // Chapter metadata is UTF-8 and XML data only. Leave declarations of document types to the fallback.
++    return text.takeUnless { "<!DOCTYPE" in it }
++}
+diff --git a/server/src/test/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfoTest.kt b/server/src/test/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfoTest.kt
+new file mode 100644
+index 0000000..6c09832
+--- /dev/null
++++ b/server/src/test/kotlin/eu/kanade/tachiyomi/source/local/metadata/LocalChapterComicInfoTest.kt
+@@ -0,0 +1,160 @@
++package eu.kanade.tachiyomi.source.local.metadata
++
++import eu.kanade.tachiyomi.source.local.io.Format
++import eu.kanade.tachiyomi.source.model.SChapter
++import nl.adaptivity.xmlutil.serialization.XML
++import org.junit.jupiter.api.io.TempDir
++import java.nio.file.Files
++import java.nio.file.Path
++import java.time.Instant
++import java.util.zip.ZipEntry
++import java.util.zip.ZipOutputStream
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++
++class LocalChapterComicInfoTest {
++    @TempDir
++    lateinit var temp: Path
++
++    private val xml =
++        XML.v1 {
++            policy {
++                ignoreUnknownChildren()
++                autoPolymorphic = true
++            }
++        }
++
++    @Test
++    fun validCbzMetadataOverridesChapterFieldsIndependentlyOfItsFilename() {
++        val file =
++            archive(
++                "Chapter 02.5.cbz",
++                """
++                <?xml version="1.0" encoding="UTF-8"?>
++                <ComicInfo>
++                  <Title> Embedded &amp; renamed </Title>
++                  <Series> Book title </Series>
++                  <Number>7.25</Number>
++                  <Year>2024</Year>
++                  <Month>2</Month>
++                  <Day>29</Day>
++                  <Translator> Fixture Translator </Translator>
++                </ComicInfo>
++                """.trimIndent(),
++            )
++        val chapter = fallbackChapter()
++
++        chapter.applyLocalChapterComicInfo(Format.valueOf(file.toFile()), xml)
++
++        assertEquals("Embedded & renamed", chapter.name)
++        assertEquals(7.25f, chapter.chapter_number)
++        assertEquals("Fixture Translator", chapter.scanlator)
++        assertEquals(Instant.parse("2024-02-29T00:00:00Z").toEpochMilli(), chapter.date_upload)
++        assertEquals("Local Story/Chapter 02.5.cbz", chapter.url)
++    }
++
++    @Test
++    fun invalidScalarFieldsKeepOnlyTheirOwnFallbacks() {
++        val file =
++            archive(
++                "Chapter 02.5.ZIP",
++                """
++                <ComicInfo>
++                  <Title>Valid title</Title>
++                  <Number>Unrated</Number>
++                  <Year>unknown</Year>
++                  <Month>12</Month>
++                  <Day>3</Day>
++                  <Translator>   </Translator>
++                </ComicInfo>
++                """.trimIndent(),
++            )
++        val chapter = fallbackChapter()
++
++        chapter.applyLocalChapterComicInfo(Format.valueOf(file.toFile()), xml)
++
++        assertEquals("Valid title", chapter.name)
++        assertEquals(2.5f, chapter.chapter_number)
++        assertEquals(FALLBACK_DATE, chapter.date_upload)
++        assertNull(chapter.scanlator)
++    }
++
++    @Test
++    fun calendarDateMustBeCompleteAndExist() {
++        val dates =
++            listOf(
++                "<Year>2024</Year><Month>2</Month>",
++                "<Year>2024</Year><Month>2</Month><Day>30</Day>",
++                "<Year>2024</Year><Month>13</Month><Day>1</Day>",
++            )
++        dates.forEachIndexed { index, date ->
++            val chapter = fallbackChapter()
++            val file = archive("calendar-$index.cbz", "<ComicInfo><Number>0</Number>$date</ComicInfo>")
++            chapter.applyLocalChapterComicInfo(Format.valueOf(file.toFile()), xml)
++
++            assertEquals(FALLBACK_DATE, chapter.date_upload)
++            assertEquals(0f, chapter.chapter_number)
++            assertEquals("Chapter 02.5", chapter.name)
++        }
++    }
++
++    @Test
++    fun readsMetadataFromAnImageChapterFolder() {
++        val folder = Files.createDirectory(temp.resolve("Chapter 02.5"))
++        Files.writeString(folder.resolve(COMIC_INFO_FILE), "<ComicInfo><Title>Image chapter</Title><Number>8.5</Number></ComicInfo>")
++        val chapter = fallbackChapter()
++
++        chapter.applyLocalChapterComicInfo(Format.valueOf(folder.toFile()), xml)
++
++        assertEquals("Image chapter", chapter.name)
++        assertEquals(8.5f, chapter.chapter_number)
++        assertEquals(FALLBACK_DATE, chapter.date_upload)
++    }
++
++    @Test
++    fun unreadableOversizedAndNonRootMetadataLeaveOriginalFields() {
++        val title = "<ComicInfo><Title>Ignored title</Title></ComicInfo>"
++        val files =
++            listOf(
++                archive("not-root.cbz", title, "metadata/$COMIC_INFO_FILE"),
++                archive("oversized.cbz", " ".repeat(64 * 1024) + title),
++                archive("malformed.cbz", "<ComicInfo><Title>Partial title</Title>"),
++                archive("declares-type.cbz", "<!DOCTYPE ComicInfo>$title"),
++            )
++        for (file in files) {
++            val chapter = fallbackChapter()
++            chapter.applyLocalChapterComicInfo(Format.valueOf(file.toFile()), xml)
++
++            assertEquals("Chapter 02.5", chapter.name, file.toString())
++            assertEquals(2.5f, chapter.chapter_number)
++            assertEquals(FALLBACK_DATE, chapter.date_upload)
++        }
++    }
++
++    private fun fallbackChapter(): SChapter =
++        SChapter.create().apply {
++            url = "Local Story/Chapter 02.5.cbz"
++            name = "Chapter 02.5"
++            chapter_number = 2.5f
++            date_upload = FALLBACK_DATE
++        }
++
++    private fun archive(
++        name: String,
++        content: String,
++        entryName: String = COMIC_INFO_FILE,
++    ): Path {
++        val path = temp.resolve(name)
++        ZipOutputStream(Files.newOutputStream(path)).use { zip ->
++            zip.putNextEntry(ZipEntry(entryName))
++            zip.write(content.encodeToByteArray())
++            zip.closeEntry()
++        }
++        return path
++    }
++
++    companion object {
++        private const val FALLBACK_DATE = 1749038400000L
++    }
++}

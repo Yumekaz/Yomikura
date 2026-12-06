@@ -149,7 +149,6 @@ if ($PreservedStoragePath) {
     if (-not $BackendJarCachePath) { throw "BackendJarCachePath is required when PreseedRuntime is enabled" }
     Initialize-SmokeRuntime -StoragePath $PreservedStoragePath -JavaHome $JavaHomePath -JarCachePath $BackendJarCachePath
   }
-  Write-TestSettings -StoragePath $PreservedStoragePath
 }
 
 $uninstallRoots = @(
@@ -343,6 +342,12 @@ try {
     if ($ownershipReadError) { throw $ownershipReadError }
     Write-Host "Application and owned child processes exited cleanly"
   }
+}
+
+if ($PreservedStoragePath) {
+  # The CI startup receives the folder from its environment. Create the saved
+  # profile after shutdown so the WebView does not start the same engine again.
+  Write-TestSettings -StoragePath $PreservedStoragePath
 }
 
 $uninstallCommand = $entry.QuietUninstallString

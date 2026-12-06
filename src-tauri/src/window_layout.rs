@@ -24,6 +24,12 @@ fn bounded_client_size(
     ))
 }
 
+fn bounded_axis(position: i32, length: u32, work_start: i32, work_length: u32) -> i32 {
+    let latest_start = (i64::from(work_start) + i64::from(work_length.saturating_sub(length)))
+        .min(i64::from(i32::MAX)) as i32;
+    position.clamp(work_start, latest_start)
+}
+
 pub fn fit_initial_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     if window.is_maximized()? || window.is_fullscreen()? {
         return Ok(());
@@ -34,6 +40,9 @@ pub fn fit_initial_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     let inner = window.inner_size()?;
     let outer = window.outer_size()?;
     let work = monitor.work_area();
+    if work.size.width == 0 || work.size.height == 0 {
+        return Ok(());
+    }
     if let Some((width, height)) = bounded_client_size(
         (inner.width, inner.height),
         (outer.width, outer.height),
@@ -47,13 +56,20 @@ pub fn fit_initial_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
             work.position.x + (work.size.width.saturating_sub(decorated_width) / 2) as i32,
             work.position.y + (work.size.height.saturating_sub(decorated_height) / 2) as i32,
         ))?;
+    } else {
+        let position = window.outer_position()?;
+        let x = bounded_axis(position.x, outer.width, work.position.x, work.size.width);
+        let y = bounded_axis(position.y, outer.height, work.position.y, work.size.height);
+        if x != position.x || y != position.y {
+            window.set_position(tauri::PhysicalPosition::new(x, y))?;
+        }
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::bounded_client_size;
+    use super::{bounded_axis, bounded_client_size};
 
     #[test]
     fn smaller_displays_keep_the_whole_decorated_window_above_the_taskbar() {
@@ -66,6 +82,18 @@ mod tests {
         let size = bounded_client_size((1920, 1350), (1944, 1408), (1920, 1128), 1.5).unwrap();
         assert!(size.0 + 24 + 48 <= 1920);
         assert!(size.1 + 58 + 48 <= 1128);
+    }
+    #[test]
+    fn one_twenty_five_scale_leaves_a_margin_on_a_short_display() {
+        let size = bounded_client_size((1600, 1000), (1620, 1049), (1536, 824), 1.25).unwrap();
+        assert_eq!(size, (1476, 735));
+    }
+    #[test]
+    fn a_fitting_window_moves_back_into_the_work_area_without_resizing() {
+        assert_eq!(bounded_axis(1200, 816, 0, 1280), 464);
+        assert_eq!(bounded_axis(760, 626, 0, 752), 126);
+        assert_eq!(bounded_axis(-2000, 816, -1920, 1920), -1920);
+        assert_eq!(bounded_axis(-1600, 816, -1920, 1920), -1600);
     }
     #[test]
     fn a_fitting_saved_window_keeps_its_size() {

@@ -1,9 +1,11 @@
+import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { useState, useEffect, useRef } from "react";
-import { Link } from "react-router-dom";
+import { BookLink } from "../../app/BookNavigation";
 import { Check } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { LibraryEmptyState } from "./LibraryEmptyState";
 import { LibraryCover } from "../../components/library/LibraryCover";
+import { rangeKey } from "../../hooks/useRangeSelection";
 
 function findScrollParent(element: HTMLElement): HTMLElement | Window {
   let current = element.parentElement;
@@ -41,7 +43,7 @@ interface LibraryGridProps {
   serverBaseUrl: string;
   isSelectMode?: boolean;
   selectedMangaIds?: Set<string | number>;
-  onToggleSelectManga?: (id: string | number) => void;
+  onToggleSelectManga?: (id: string | number, extend?: boolean) => void;
   filtered?: boolean;
   onClearFilters?: () => void;
 }
@@ -84,11 +86,11 @@ export function LibraryGrid({ mangas, serverBaseUrl, isSelectMode = false, selec
       <div style={{ height: startRow * rowHeight }} aria-hidden="true" />
       <div className="yomi-book-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap }}>
         {visibleMangas.map((manga) => {
-          const imageUrl = manga.thumbnailUrl ? (manga.thumbnailUrl.startsWith("http") || manga.thumbnailUrl.startsWith("blob:") || manga.thumbnailUrl.startsWith("data:") ? manga.thumbnailUrl : `${serverBaseUrl.replace(/\/$/, "")}${manga.thumbnailUrl}`) : "/placeholder-cover.svg";
+          const imageUrl = manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl) : "placeholder-cover.svg";
           const selected = selectedMangaIds.has(manga.id);
           const body = <>
             <div className={`yomi-book-cover ${selected ? "is-selected" : ""}`}>
-              <LibraryCover src={imageUrl} alt="" loading="lazy" decoding="async" />
+              <LibraryCover bookId={Number(manga.id)} src={imageUrl} alt="" loading="lazy" decoding="async" />
               {isSelectMode ? <span className={`yomi-book-selection ${selected ? "is-selected" : ""}`}><Check aria-hidden="true" /></span> : manga.unreadCount > 0 && <span className="yomi-unread-badge" aria-label={`${manga.unreadCount} unread chapters`}>{manga.unreadCount}</span>}
             </div>
             <div className="yomi-book-caption">
@@ -96,7 +98,7 @@ export function LibraryGrid({ mangas, serverBaseUrl, isSelectMode = false, selec
               <p>{manga.unreadCount > 0 ? `${manga.unreadCount} unread chapter${manga.unreadCount === 1 ? "" : "s"}` : manga.hasStartedReading ? "All caught up" : "Ready to read"}</p>
             </div>
           </>;
-          return isSelectMode ? <button key={manga.id} type="button" aria-label={manga.title} aria-pressed={selected} onClick={() => onToggleSelectManga?.(manga.id)} className="yomi-book">{body}</button> : <Link key={manga.id} aria-label={manga.title} to={`/manga/${manga.id}`} onContextMenu={(event) => { event.preventDefault(); onToggleSelectManga?.(manga.id); }} className="yomi-book">{body}</Link>;
+          return isSelectMode ? <button key={manga.id} type="button" aria-label={manga.title} aria-pressed={selected} onClick={(event) => onToggleSelectManga?.(manga.id, event.shiftKey)} onKeyDown={(event) => { if (rangeKey(event)) onToggleSelectManga?.(manga.id, true); }} className="yomi-book">{body}</button> : <BookLink key={manga.id} aria-label={manga.title} bookId={manga.id} onContextMenu={(event) => { event.preventDefault(); onToggleSelectManga?.(manga.id); }} className="yomi-book">{body}</BookLink>;
         })}
       </div>
       <div style={{ height: Math.max(0, (totalRows - endRow) * rowHeight) }} aria-hidden="true" />

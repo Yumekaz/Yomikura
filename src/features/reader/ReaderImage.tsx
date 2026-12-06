@@ -1,18 +1,18 @@
 import { useState, useEffect, useId, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
+import { useTranslation } from "../../hooks/useTranslation";
 
 import { FitMode, ImageFilters, useSettingsStore } from "../../stores/useSettingsStore";
 import { useReaderImageSource } from "./useReaderImageSource";
 import { useImageLayout } from "./useImageLayout";
+import { scrollsPagedImage } from "../../stores/readerExperience";
 
 interface ReaderImageProps {
   url: string;
   fallbackUrl?: string;
   pageNumber: number;
-  onIntersect?: (pageIndex: number) => void;
-  onVisibilityChange?: (pageIndex: number, visible: boolean) => void;
-  onReadyChange?: (ready: boolean) => void;
+  announceError?: boolean;
   onCompletionReadyChange?: (ready: boolean | undefined) => void;
   onLoadStateChange?: (state: "loading" | "ready" | "error" | "unmounted") => void;
   mode?: "webtoon" | "single";
@@ -29,9 +29,7 @@ export function ReaderImage({
   url,
   fallbackUrl,
   pageNumber,
-  onIntersect,
-  onVisibilityChange,
-  onReadyChange,
+  announceError = true,
   onCompletionReadyChange,
   onLoadStateChange,
   mode = "webtoon",
@@ -43,6 +41,8 @@ export function ReaderImage({
   onDimensions,
   onPageActions,
 }: ReaderImageProps) {
+  const { t } = useTranslation();
+  const pageLabel = t("page_number", { page: pageNumber + 1 });
   const containerRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const longPress = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number }>();
@@ -54,22 +54,23 @@ export function ReaderImage({
   const [usingFallback, setUsingFallback] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout>>();
-  const callbacks = useRef({ onIntersect, onVisibilityChange, onReadyChange, onCompletionReadyChange, onLoadStateChange, onDimensions });
-  callbacks.current = { onIntersect, onVisibilityChange, onReadyChange, onCompletionReadyChange, onLoadStateChange, onDimensions };
+  const callbacks = useRef({ onCompletionReadyChange, onLoadStateChange, onDimensions });
+  callbacks.current = { onCompletionReadyChange, onLoadStateChange, onDimensions };
 
   const { imageFilters: storeFilters, cropBorders: storeCrop, experience, reducedMotion } = useSettingsStore();
   const imageFilters = imageFiltersProp ?? storeFilters;
   const cropBorders = cropBordersProp ?? storeCrop;
+  const reverseHalves = mode === "webtoon" ? experience.reader.reverseStripHalves : rtl !== !!experience.reader.reversePagedHalves;
+  const artworkHalf = splitHalf !== undefined && reverseHalves ? (splitHalf === 0 ? 1 : 0) : splitHalf;
 
   const imageUrl = usingFallback && fallbackUrl ? fallbackUrl : url;
-  const { url: displayUrl, tiles, reload } = useReaderImageSource(imageUrl);
+  const { url: displayUrl, tiles, failed, reload } = useReaderImageSource(imageUrl);
   const usingTiles = mode === "webtoon" && !!tiles && !cropBorders && experience.reader.rotation === 0 && failedTiles !== displayUrl;
   const loaded = !!displayUrl && !error && (usingTiles ? tileLoaded?.source === displayUrl && tileLoaded.urls.size > 0 : loadedUrl === displayUrl);
   const completionReady = loaded && (!usingTiles || !!tileLoaded?.urls.has(tiles!.tiles[tiles!.tiles.length - 1].url));
-  const geometry = useImageLayout({ url: displayUrl, container: containerRef, image: imageRef, mode, fit: fitMode, crop: cropBorders, preferences: experience.reader, half: splitHalf, rtl });
+  const geometry = useImageLayout({ url: displayUrl, container: containerRef, image: imageRef, mode, fit: fitMode, crop: cropBorders, preferences: experience.reader, half: artworkHalf, rtl });
   const layout = geometry.layout;
   useEffect(() => { if (usingTiles && tiles) { geometry.dimensions(tiles.width, tiles.height); callbacks.current.onDimensions?.(tiles.width, tiles.height); } }, [usingTiles, tiles, geometry.dimensions]);
-  const observesVisibility = !!(onIntersect || onVisibilityChange);
 
   useEffect(() => {
     clearTimeout(longPress.current?.timer);
@@ -80,11 +81,6 @@ export function ReaderImage({
     return () => { clearTimeout(retryTimer.current); clearTimeout(longPress.current?.timer); };
   }, [url, fallbackUrl]);
 
-  useEffect(() => {
-    const publish = callbacks.current.onReadyChange;
-    publish?.(loaded);
-    return () => publish?.(false);
-  }, [loaded, imageUrl]);
   useEffect(() => { const publish = callbacks.current.onCompletionReadyChange; publish?.(completionReady); return () => publish?.(undefined); }, [completionReady, imageUrl]);
 
   useEffect(() => {
@@ -92,29 +88,6 @@ export function ReaderImage({
     publish?.(error ? "error" : loaded ? "ready" : "loading");
     return () => publish?.("unmounted");
   }, [loaded, error, imageUrl]);
-
-  useEffect(() => {
-    if (!observesVisibility) return;
-    // Streamed chapters restart page numbers. Observe this instance's element,
-    // never a document-wide lookup that could select another chapter's page.
-    const el = containerRef.current;
-    if (!el) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries[0].isIntersecting;
-        if (visible) callbacks.current.onIntersect?.(pageNumber);
-        callbacks.current.onVisibilityChange?.(pageNumber, visible);
-      },
-      { threshold: 0.5 }
-    );
-    observer.observe(el);
-    const onHidden = callbacks.current.onVisibilityChange;
-    return () => {
-      observer.disconnect();
-      onHidden?.(pageNumber, false);
-    };
-  }, [pageNumber, observesVisibility, url]);
 
   const handleError = () => {
     if (!usingFallback && fallbackUrl && fallbackUrl !== url) {
@@ -135,9 +108,15 @@ export function ReaderImage({
 
     setError(true);
   };
+  const nativeLoadError = useRef(handleError);
+  nativeLoadError.current = handleError;
+  useEffect(() => { if (failed) nativeLoadError.current(); }, [failed]);
 
   const handleRetry = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
+    if (document.activeElement === event.currentTarget) {
+      event.currentTarget.closest<HTMLElement>("[data-reading-surface]")?.focus({ preventScroll: true });
+    }
     setLoadedUrl("");
     setError(false);
     setUsingFallback(false);
@@ -147,25 +126,12 @@ export function ReaderImage({
   };
 
   // Determine classes based on mode and fitMode
+  const scrollable = scrollsPagedImage(fitMode);
   const containerClass = mode === "webtoon"
     ? "relative flex w-full flex-col items-center justify-center bg-black min-h-[50vh] overflow-hidden"
-    : `relative flex w-full flex-col items-center justify-center bg-black overflow-hidden ${
-        fitMode === "FIT_WIDTH" ? "h-auto min-h-screen py-2" : "h-screen"
+    : `relative flex w-full flex-col items-center bg-black overflow-hidden ${
+        scrollable ? "h-auto justify-start py-2" : "h-dvh justify-center"
       }`;
-
-  let imageClass = "object-contain transition-opacity duration-300";
-  if (mode === "webtoon") {
-    imageClass += " w-full max-w-4xl";
-  } else {
-    if (fitMode === "FIT_WIDTH") {
-      imageClass += " w-full h-auto max-w-[800px] mx-auto";
-    } else if (fitMode === "FIT_HEIGHT") {
-      imageClass += " h-screen w-auto";
-    } else {
-      // FIT_SCREEN
-      imageClass += " max-h-full max-w-full";
-    }
-  }
 
   const filterStyle = `grayscale(${imageFilters.grayscale}%) invert(${imageFilters.invert}%) brightness(${imageFilters.brightness}%) contrast(${imageFilters.contrast}%)`;
 
@@ -174,10 +140,10 @@ export function ReaderImage({
       ref={containerRef}
       id={`reader-page-${instanceId}`}
       className={containerClass}
-      style={{ backgroundColor: "var(--reader-background, #000)", minHeight: mode === "webtoon" && layout ? 0 : undefined, touchAction: geometry.zoom > 1 ? "none" : "pan-y" }}
+      style={{ backgroundColor: "var(--reader-background, #000)", minHeight: mode === "webtoon" ? layout ? 0 : undefined : scrollable && !layout ? "50dvh" : undefined, touchAction: geometry.zoom > 1 ? "none" : "pan-y" }}
       data-border-crop={geometry.cropState}
       data-image-zoom={geometry.zoom.toFixed(2)}
-      data-reader-half={splitHalf === undefined ? "full" : String(splitHalf)}
+      data-reader-half={artworkHalf === undefined ? "full" : String(artworkHalf)}
       onDoubleClick={geometry.doubleClick}
       onContextMenu={(event) => { if (experience.reader.pageActions && onPageActions) { event.preventDefault(); event.stopPropagation(); onPageActions(); } }}
       onPointerDown={(event) => { geometry.pointerDown(event); if (!event.defaultPrevented && event.pointerType === "touch" && experience.reader.pageActions && onPageActions) { const x = event.clientX, y = event.clientY; longPress.current = { x, y, timer: setTimeout(() => { longPressUntil.current = Date.now() + 600; onPageActions(); }, 550) }; } }}
@@ -191,36 +157,36 @@ export function ReaderImage({
           <Loader2 className="h-8 w-8 animate-spin text-slate-500" />
         </div>
       )}
-      {error && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center px-6 text-center text-slate-500" style={{ backgroundColor: "var(--reader-background, #000)" }}>
-          <span>Failed to load page {pageNumber + 1}</span>
-          <button onClick={handleRetry} className="mt-2 text-sm text-yomi-jade hover:underline">
-            Retry
+      <div className={error ? "yomi-reader-page-error absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-6 text-center" : "sr-only"}>
+          <span role={announceError ? "alert" : undefined}>{error ? t("page_failure", { page: pageNumber + 1 }) : ""}</span>
+          {error && <>
+          <button onClick={handleRetry} className="yomi-button yomi-button-secondary">
+            {t("retry")}
           </button>
           <a
-            className="mt-2 break-all text-xs text-slate-600 hover:text-slate-400"
+            className="yomi-text-link text-xs"
             href={imageUrl}
             onClick={(event) => event.stopPropagation()}
             rel="noreferrer"
             target="_blank"
           >
-            Open image URL
+            {t("open_image")}
           </a>
           <Link
             to="/settings"
             onClick={(event) => event.stopPropagation()}
-            className="mt-2 text-xs text-yomi-jade hover:underline"
+            className="yomi-text-link text-xs"
           >
-            Server Settings
+            {t("server_settings")}
           </Link>
-        </div>
-      )}
+          </>}
+      </div>
       <div className="yomi-reader-image-viewport w-full" style={layout ? { position: "relative", width: layout.viewportWidth, height: mode === "webtoon" ? layout.viewportHeight * geometry.zoom : layout.viewportHeight, flexShrink: 0, overflow: "hidden" } : undefined}>
       <div style={layout ? { position: "absolute", left: "50%", top: "50%", width: layout.cropWidth, height: layout.cropHeight, overflow: "hidden", transform: `translate(-50%, -50%) translate(${geometry.pan.x}px, ${geometry.pan.y}px) scale(${geometry.zoom}) rotate(${layout.rotation}deg)`, transition: geometry.dragging || reducedMotion ? "none" : `transform ${experience.reader.zoomAnimationMs}ms ease-out`, willChange: geometry.dragging ? "transform" : undefined } : undefined}>
-      {usingTiles ? <div role="img" aria-label={`Page ${pageNumber + 1}`} data-reader-tile-layout={layout ? "ready" : undefined} data-tile-count={tiles!.tiles.length} style={layout && geometry.natural ? { position: "absolute", width: geometry.natural.width * layout.scale, height: geometry.natural.height * layout.scale, left: -layout.visible.x * layout.scale, top: -layout.visible.y * layout.scale } : undefined}>{tiles!.tiles.map((tile) => <img key={tile.url} src={tile.url} alt="" aria-hidden="true" loading="lazy" decoding="async" draggable={false} width={tiles!.width} height={tile.height} style={{ display: "block", width: "100%", height: layout ? tile.height * layout.scale : "auto", filter: filterStyle }} onLoad={() => setTileLoaded((previous) => ({ source: displayUrl, urls: new Set([...(previous?.source === displayUrl ? previous.urls : []), tile.url]) }))} onError={() => { setFailedTiles(displayUrl); setLoadedUrl(""); }} />)}</div> : <img ref={imageRef}
+      {usingTiles ? <div role="img" aria-label={pageLabel} data-reader-tile-layout={layout ? "ready" : undefined} data-tile-count={tiles!.tiles.length} style={layout && geometry.natural ? { position: "absolute", width: geometry.natural.width * layout.scale, height: geometry.natural.height * layout.scale, left: -layout.visible.x * layout.scale, top: -layout.visible.y * layout.scale } : undefined}>{tiles!.tiles.map((tile) => <img key={tile.url} src={tile.url} alt="" aria-hidden="true" loading="lazy" decoding="async" draggable={false} width={tiles!.width} height={tile.height} style={{ display: "block", width: "100%", height: layout ? tile.height * layout.scale : "auto", filter: filterStyle }} onLoad={() => setTileLoaded((previous) => ({ source: displayUrl, urls: new Set([...(previous?.source === displayUrl ? previous.urls : []), tile.url]) }))} onError={() => { setFailedTiles(displayUrl); setLoadedUrl(""); }} />)}</div> : <img ref={imageRef}
         src={displayUrl || undefined}
-        alt={`Page ${pageNumber + 1}`}
-        className={`${layout ? "block object-contain transition-opacity duration-150" : imageClass} ${loaded ? "opacity-100" : "opacity-0"}`}
+        alt={pageLabel}
+        className={`block object-contain transition-opacity duration-150 ${layout ? "" : "max-h-full max-w-full"} ${loaded ? "opacity-100" : "opacity-0"}`}
         draggable={false}
         style={{
           filter: filterStyle,
@@ -230,7 +196,7 @@ export function ReaderImage({
         onError={handleError}
       />}
       </div></div>
-      {geometry.zoom !== 1 && (!geometry.shared || mode === "single") && <button type="button" className="yomi-reader-reset-zoom" onClick={(event) => { event.stopPropagation(); geometry.reset(); }}>Fit page</button>}
+      {geometry.zoom !== 1 && mode === "single" && <button type="button" className="yomi-reader-reset-zoom" onClick={(event) => { event.stopPropagation(); geometry.reset(); }}>{t("fit_page")}</button>}
     </div>
   );
 }

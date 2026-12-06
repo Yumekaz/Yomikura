@@ -2,17 +2,16 @@ import type { CodegenConfig } from '@graphql-codegen/cli';
 
 const config: CodegenConfig = {
   overwrite: true,
-  schema: "http://localhost:4567/api/graphql",
+  schema: "schemas/suwayomi/2.4.2373.graphql",
   documents: "src/api/graphql/**/*.graphql",
   generates: {
     "src/api/graphql/generated/graphql.ts": {
       plugins: [
         {
           add: {
-            content: "// @ts-nocheck\n/* eslint-disable */"
+            content: "/* eslint-disable */"
           }
         },
-        "typescript",
         "typescript-operations",
         "typescript-graphql-request"
       ],
@@ -20,8 +19,9 @@ const config: CodegenConfig = {
         skipTypename: false,
         withHooks: false,
         withHOC: false,
+        enumType: "native",
         withComponent: false,
-        gqlImport: '../transport#gql',
+        gqlImport: '../document#gql',
       }
     }
   }

@@ -24,36 +24,36 @@ export function useScheduledBackup() {
     const intervalMs = backupIntervalHours * 60 * MINUTE;
 
     const perform = async () => {
-      try {
-        if (!backupIntervalHours || connectionStatus !== "connected") return;
-        const identity = await establishLibraryIdentity(server);
-        const latest = (await listLibraryBackups(server)).find((backup) => backup.purpose === "scheduled" && backup.libraryId === identity.marker);
-        let savedAt = 0;
-        if (latest) {
-          try {
-            const retained = await readLibraryBackup(server, latest.id);
-            await verifyLibraryIdentity(server, identity);
-            if (retained.backup.libraryId === identity.marker) savedAt = retained.backup.createdAt;
-          }
-          catch { /* An unreadable file must not postpone a replacement recovery copy. */ }
+      if (!isCurrent() || !backupIntervalHours || connectionStatus !== "connected") return;
+      const identity = await establishLibraryIdentity(server);
+      const latest = (await listLibraryBackups(server)).find((backup) => backup.purpose === "scheduled" && backup.libraryId === identity.marker);
+      let savedAt = 0;
+      if (latest) {
+        try {
+          const retained = await readLibraryBackup(server, latest.id);
+          await verifyLibraryIdentity(server, identity);
+          if (retained.backup.libraryId === identity.marker) savedAt = retained.backup.createdAt;
         }
-        if (!isCurrent()) return;
-        if (Date.now() - savedAt < intervalMs) {
-          setScheduledBackupResult("success", "", savedAt);
-          return;
-        }
-        setScheduledBackupResult("running", "", savedAt);
-        const backup = await createLibraryBackup(createGraphqlClient(`${server}/api/graphql`, { libraryId: identity.marker }, "live"), server, "scheduled");
-        if (isCurrent()) setScheduledBackupResult("success", "", backup.createdAt);
-      } catch (error) {
-        if (isCurrent()) setScheduledBackupResult("error", backupErrorMessage(error));
+        catch { /* An unreadable file must not postpone a replacement recovery copy. */ }
       }
+      if (!isCurrent()) return;
+      if (Date.now() - savedAt < intervalMs) {
+        setScheduledBackupResult("success", "", savedAt);
+        return;
+      }
+      setScheduledBackupResult("running", "", savedAt);
+      const backup = await createLibraryBackup(createGraphqlClient(`${server}/api/graphql`, { libraryId: identity.marker }, "live"), server, "scheduled");
+      if (isCurrent()) setScheduledBackupResult("success", "", backup.createdAt);
     };
 
     const runIfDue = async () => {
-      await running.current.get(server);
+      if (!backupIntervalHours || connectionStatus !== "connected") return;
+      while (running.current.has(server)) await running.current.get(server);
       if (!isCurrent()) return;
-      const job = perform();
+      const pending = navigator.locks?.request(`yomikura-scheduled-backup:${server}`, perform) ?? perform();
+      const job = Promise.resolve(pending).catch((error) => {
+        if (isCurrent()) setScheduledBackupResult("error", backupErrorMessage(error));
+      });
       running.current.set(server, job);
       try { await job; }
       finally { if (running.current.get(server) === job) running.current.delete(server); }

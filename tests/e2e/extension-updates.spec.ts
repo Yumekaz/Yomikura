@@ -10,7 +10,7 @@ async function extensionFixture(page: Page) {
     { pkgName: "first", name: "First source", isInstalled: true, hasUpdate: true },
     { pkgName: "second", name: "Second source", isInstalled: true, hasUpdate: true },
     { pkgName: "available", name: "Available source", isInstalled: false, hasUpdate: true },
-  ].map((extension) => ({ ...extension, lang: "en", isNsfw: false, isObsolete: false, contentWarning: "SAFE", versionName: "2.0", iconUrl: "", extensionStore: { name: "Chosen publisher", indexUrl: "https://publisher.example/store.json" } }));
+  ].map((extension) => ({ ...extension, lang: "en", isNsfw: false, isObsolete: false, contentWarning: "SAFE", versionName: "2.0", versionCodeLong: "2", iconUrl: "", extensionStore: { name: "Chosen publisher", indexUrl: "https://publisher.example/store.json" } }));
   const state = { extensions, checks: 0, actions: [] as any[], failCheck: false };
   await page.route("**/api/graphql", async (route) => {
     const { operationName, variables = {} } = route.request().postDataJSON();
@@ -25,7 +25,7 @@ async function extensionFixture(page: Page) {
     else if (operationName === "ToggleExtensionInstall") {
       state.actions.push(variables.input);
       const extension = extensions.find((item) => item.pkgName === variables.input.id)!;
-      if (variables.input.patch.update) extension.hasUpdate = false;
+      if (variables.input.patch.update) Object.assign(extension, { hasUpdate: false, versionCodeLong: "3", versionName: "3.0" });
       data = { updateExtension: { extension } };
     } else return route.fallback();
     await route.fulfill({ json: { data } });
@@ -44,7 +44,8 @@ test("source updates are discovered from the library and install only after an e
   await expect(page.getByRole("button", { name: "Updates (2)", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Available source", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Update all (2)", exact: true }).click();
-  await expect(page.getByText("Extensions updated", { exact: true })).toBeVisible();
+  await expect(page.getByText("Extension updates checked", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Extension updates checked" })).toContainText("First source · Updated to 3.0");
   expect(state.actions).toEqual([{ id: "first", patch: { update: true } }, { id: "second", patch: { update: true } }]);
   await expect(page.getByRole("button", { name: "Updates (0)", exact: true })).toBeVisible();
   await page.goto("/library");

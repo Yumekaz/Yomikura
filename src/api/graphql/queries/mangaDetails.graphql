@@ -11,6 +11,7 @@ query GetMangaDetails($id: Int!) {
     genre
     inLibrary
     realUrl
+    sourceId
     categories {
       nodes { id }
     }

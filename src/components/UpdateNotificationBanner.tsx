@@ -1,63 +1,29 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Download, X, Server } from "lucide-react";
-import { isTauri } from "../stores/useSettingsStore";
-import { useSettingsStore } from "../stores/useSettingsStore";
+import { isTauri, useSettingsStore } from "../stores/useSettingsStore";
 import { APP_VERSION } from "../utils/appVersion";
-import { updateFailure, type UpdatePhase } from "../utils/updateFailure";
-
-type AppUpdate = { version: string; download: (phase: (value: UpdatePhase) => void) => Promise<void> };
+import { libraryFetch } from "../api/suwayomi/desktopAuth";
+import { UPDATE_BLOCK_MESSAGES } from "../utils/desktopUpdate";
+import { useDesktopAppUpdate } from "../hooks/useDesktopAppUpdate";
+import { AppUpdateError } from "./AppUpdateError";
 
 export function UpdateNotificationBanner() {
   const { serverBaseUrl, connectionStatus } = useSettingsStore();
-  const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
+  const { update: appUpdate, error, block, installing, refresh, install } = useDesktopAppUpdate();
   const [serverUpdate, setServerUpdate] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
-  const [installing, setInstalling] = useState(false);
-  const [installError, setInstallError] = useState<ReturnType<typeof updateFailure> | null>(null);
-
-  const installAppUpdate = async () => {
-    if (!appUpdate) return;
-    setInstalling(true);
-    setInstallError(null);
-    let phase: UpdatePhase = "installing";
-    try {
-      await appUpdate.download((value) => { phase = value; });
-    } catch (error) {
-      setInstallError(updateFailure(error, phase));
-    } finally {
-      setInstalling(false);
-    }
-  };
 
   useEffect(() => {
-    if (!isTauri()) return;
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const { check } = await import("@tauri-apps/plugin-updater");
-        const update = await check();
-        if (!cancelled && update) {
-          setAppUpdate({
-            version: update.version,
-            download: async (phase) => {
-              await update.downloadAndInstall();
-              phase("restarting");
-              const { relaunch } = await import("@tauri-apps/plugin-process");
-              await relaunch();
-            },
-          });
-        }
-      } catch {
-        // offline or dev build
-      }
-    })();
-
-    return () => {
-      cancelled = true;
+    const onUpdateCheck = () => {
+      setDismissed(false);
+      if (isTauri()) void refresh();
     };
-  }, []);
+
+    if (isTauri()) void refresh();
+    window.addEventListener("yomikura-check-updates", onUpdateCheck);
+    return () => window.removeEventListener("yomikura-check-updates", onUpdateCheck);
+  }, [refresh]);
 
   useEffect(() => {
     if (connectionStatus !== "connected" || !serverBaseUrl) return;
@@ -67,7 +33,7 @@ export function UpdateNotificationBanner() {
       try {
         const cleanUrl = serverBaseUrl.replace(/\/$/, "");
         const [infoRes, latestRes] = await Promise.all([
-          fetch(`${cleanUrl}/api/v1/info`),
+          libraryFetch(`${cleanUrl}/api/v1/info`),
           fetch("https://api.github.com/repos/Suwayomi/Suwayomi-Server/releases/latest"),
         ]);
         if (!infoRes.ok || !latestRes.ok || cancelled) return;
@@ -89,33 +55,7 @@ export function UpdateNotificationBanner() {
     };
   }, [connectionStatus, serverBaseUrl]);
 
-  useEffect(() => {
-    const handler = () => {
-      setDismissed(false);
-      if (isTauri()) {
-        import("@tauri-apps/plugin-updater")
-          .then(({ check }) => check())
-          .then((update) => {
-            if (update) {
-              setAppUpdate({
-                version: update.version,
-                download: async (phase) => {
-                  await update.downloadAndInstall();
-                  phase("restarting");
-                  const { relaunch } = await import("@tauri-apps/plugin-process");
-                  await relaunch();
-                },
-              });
-            }
-          })
-          .catch(() => undefined);
-      }
-    };
-    window.addEventListener("yomikura-check-updates", handler);
-    return () => window.removeEventListener("yomikura-check-updates", handler);
-  }, []);
-
-  if (dismissed || (!appUpdate && !serverUpdate)) return null;
+  if (dismissed || (!appUpdate && !serverUpdate && !error)) return null;
 
   return (
     <div
@@ -123,30 +63,27 @@ export function UpdateNotificationBanner() {
       role="status"
       aria-live="polite"
     >
-      {appUpdate && (
+      {(appUpdate || error) && (
         <div className="flex items-center justify-between gap-3">
-          <span>
-            Yomikura v{APP_VERSION} → <strong>v{appUpdate.version}</strong> available
-          </span>
+          {appUpdate ? <span>Yomikura v{APP_VERSION} → <strong>v{appUpdate.version}</strong> available</span> : <span>Application updates</span>}
           <div className="flex items-center gap-2">
-            <button
+            {appUpdate ? <button
               type="button"
               disabled={installing}
-              onClick={() => void installAppUpdate()}
+              onClick={() => void install()}
               className="inline-flex items-center gap-1 rounded-lg bg-yomi-jade px-3 py-1 font-bold text-ink-950 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
               {installing ? "Installing…" : "Update"}
-            </button>
+            </button> : <button type="button" className="underline" onClick={() => void refresh()}>Retry update check</button>}
             <button type="button" onClick={() => setDismissed(true)} aria-label="Dismiss">
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
       )}
-      {installError && (
-        <div className="text-xs text-red-300" role="alert"><p>{installError.message}</p><a className="underline" href="https://github.com/Yumekaz/Yomikura/releases/latest" target="_blank" rel="noopener noreferrer">Open official release page</a><details className="mt-2"><summary>Technical details</summary><pre className="whitespace-pre-wrap break-all">{installError.details}</pre></details></div>
-      )}
+      {block && <p>{UPDATE_BLOCK_MESSAGES[block]} {block === "restore" && <Link className="underline" to="/settings/backup">Open Backups</Link>}</p>}
+      {error && <AppUpdateError error={error} />}
       {serverUpdate && (
         <div className="flex items-center justify-between gap-3 border-t border-yomi-jade/15 pt-2">
           <span className="inline-flex items-center gap-1.5">

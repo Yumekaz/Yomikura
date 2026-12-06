@@ -9,6 +9,10 @@ import { createSettingsStorage } from "./settingsStorage";
 import { legacyPalette, paletteFor, type PaletteId } from "../theme/palettes";
 import { DEFAULT_EXPERIENCE, normalizeExperience, type ExperiencePreferences } from "./experiencePreferences";
 import type { LibrarySort } from "../features/library/libraryPreferences";
+import { DEFAULT_READER_KEYBINDS } from "../features/reader/readerKeyboard";
+import type { FitMode, ReaderMode } from "./readerExperience";
+
+export type { FitMode, ReaderMode } from "./readerExperience";
 
 /** Tauri v2 sets `window.isTauri`; v1 used `__TAURI__` when withGlobalTauri is enabled. */
 export const isTauri = () => {
@@ -22,10 +26,9 @@ export const isTauri = () => {
 };
 
 const customTauriStorage = createSettingsStorage(isTauri);
+export const pauseSettingsWrites = () => customTauriStorage.pauseWrites();
 
 export type ConnectionStatus = "disconnected" | "connected" | "error" | "testing";
-export type ReaderMode = "WEBTOON" | "LTR" | "RTL";
-export type FitMode = "FIT_SCREEN" | "FIT_WIDTH" | "FIT_HEIGHT";
 export type PageSpread = "SINGLE" | "DOUBLE" | "DOUBLE_COVER";
 export type ReaderNavigationMode = "edge" | "wide" | "disabled";
 export type LibraryViewMode = "grid" | "list";
@@ -41,6 +44,7 @@ export interface MangaOverride {
   readerMode?: ReaderMode;
   fitMode?: FitMode;
   pageSpread?: PageSpread;
+  stripPageGap?: number;
   imageFilters?: Partial<ImageFilters>;
   cropBorders?: boolean;
   pageTransition?: "fade" | "slide" | "none";
@@ -60,6 +64,7 @@ export interface SavedSearch {
   sourceId: string;
   query: string;
   filters: string;
+  libraryKey?: string;
 }
 
 export interface SettingsProfile {
@@ -109,9 +114,6 @@ interface SettingsState {
   scheduledBackupStatus: "idle" | "running" | "success" | "error";
   scheduledBackupError: string;
   libraryUpdateIntervalHours: number;
-  lastLibraryUpdateAt: number;
-  scheduledLibraryUpdateStatus: "idle" | "running" | "success" | "error";
-  scheduledLibraryUpdateError: string;
   readerNavigationMode: ReaderNavigationMode;
   libraryViewMode: LibraryViewMode;
   librarySortMode: LibrarySortMode;
@@ -128,11 +130,12 @@ interface SettingsState {
   infiniteChapterReading: boolean;
   coverDynamicTheme: boolean;
   portableMode: boolean;
+  portableReturnPath: string | null;
   
   // Actions
   setHasHydrated: (hydrated: boolean) => void;
   setServerBaseUrl: (url: string) => void;
-  testConnection: () => Promise<boolean>;
+  testConnection: (expectedLibraryId?: string) => Promise<boolean>;
   setReaderMode: (mode: ReaderMode) => void;
   setFitMode: (mode: FitMode) => void;
   setPageSpread: (spread: PageSpread) => void;
@@ -147,7 +150,7 @@ interface SettingsState {
   setCoverDensity: (density: "compact" | "normal" | "spacious") => void;
   setThemeMode: (mode: "dark" | "light" | "system") => void;
   setMockMode: (mock: boolean) => void;
-  setServerDataPath: (path: string) => void;
+  setServerDataPath: (path: string, storage?: { portableMode: boolean; portableReturnPath: string | null }) => void;
   resetAllSettings: () => void;
   
   // Phase 2 actions
@@ -163,14 +166,14 @@ interface SettingsState {
   setDownloadConcurrency: (count: number) => void;
   setBackupIntervalHours: (hours: number) => void;
   setScheduledBackupResult: (status: "idle" | "running" | "success" | "error", error?: string, savedAt?: number) => void;
-  setLibraryUpdateIntervalHours: (hours: number) => void;
-  setScheduledLibraryUpdateResult: (status: "idle" | "running" | "success" | "error", error?: string) => void;
+  dismissLegacyLibrarySchedule: () => void;
   setReaderNavigationMode: (mode: ReaderNavigationMode) => void;
   setLibraryViewMode: (mode: LibraryViewMode) => void;
   setLibrarySortMode: (mode: LibrarySortMode) => void;
   setLibrarySortDescending: (descending: boolean) => void;
   setCustomKeybinds: (keybinds: Record<string, string[]>) => void;
-  addSavedSearch: (name: string, sourceId: string, query: string, filters: string) => void;
+  addSavedSearch: (search: Omit<SavedSearch, "id"> & { libraryKey: string }) => void;
+  assignSavedSearch: (id: string, libraryKey: string) => void;
   deleteSavedSearch: (id: string) => void;
 
   // Phase 3 actions
@@ -180,7 +183,6 @@ interface SettingsState {
   setReducedMotion: (enabled: boolean) => void;
   setInfiniteChapterReading: (enabled: boolean) => void;
   setCoverDynamicTheme: (enabled: boolean) => void;
-  setPortableMode: (enabled: boolean) => void;
   addSettingsProfile: (name: string, profile: Omit<SettingsProfile, "id" | "name">) => void;
   deleteSettingsProfile: (id: string) => void;
   applySettingsProfile: (id: string) => void;
@@ -241,20 +243,11 @@ export const useSettingsStore = create<SettingsState>()(
       scheduledBackupStatus: "idle",
       scheduledBackupError: "",
       libraryUpdateIntervalHours: 0,
-      lastLibraryUpdateAt: 0,
-      scheduledLibraryUpdateStatus: "idle",
-      scheduledLibraryUpdateError: "",
       readerNavigationMode: "edge",
       libraryViewMode: "grid",
       librarySortMode: "title",
       librarySortDescending: false,
-      customKeybinds: {
-        prevPage: ["arrowleft", "a", "backspace"],
-        nextPage: ["arrowright", "d", " ", "enter"],
-        toggleOverlay: ["escape"],
-        cycleFit: ["w"],
-        cycleSpread: ["s"]
-      },
+      customKeybinds: DEFAULT_READER_KEYBINDS,
       savedSearches: [],
 
       // Phase 3 default state
@@ -266,6 +259,7 @@ export const useSettingsStore = create<SettingsState>()(
       infiniteChapterReading: true,
       coverDynamicTheme: false,
       portableMode: false,
+      portableReturnPath: null,
 
       setHasHydrated: (hydrated: boolean) => set({ hasHydrated: hydrated }),
 
@@ -284,9 +278,9 @@ export const useSettingsStore = create<SettingsState>()(
         });
       },
 
-      testConnection: async () => {
-        const { serverBaseUrl, mockMode: requestedMockMode } = get();
-        const stillCurrent = () => get().serverBaseUrl === serverBaseUrl && get().mockMode === requestedMockMode;
+      testConnection: async (expectedLibraryId) => {
+        const { activeProfileId, serverBaseUrl, mockMode: requestedMockMode } = get();
+        const stillCurrent = () => get().activeProfileId === activeProfileId && get().serverBaseUrl === serverBaseUrl && get().mockMode === requestedMockMode;
         if (!serverBaseUrl) {
           set({ connectionStatus: "error", errorMessage: "Server URL cannot be empty." });
           return false;
@@ -295,7 +289,9 @@ export const useSettingsStore = create<SettingsState>()(
         set({ connectionStatus: "testing", errorMessage: "" });
 
         try {
-          const success = await testServerConnection(serverBaseUrl);
+          const success = expectedLibraryId
+            ? await testServerConnection(serverBaseUrl, expectedLibraryId)
+            : await testServerConnection(serverBaseUrl);
           if (!stillCurrent()) return false;
           if (success) {
             set({ connectionStatus: "connected", errorMessage: "", mockMode: false });
@@ -386,7 +382,10 @@ export const useSettingsStore = create<SettingsState>()(
       setCoverDensity: (density) => set({ coverDensity: density }),
       setThemeMode: (mode) => set({ themeMode: mode }),
       setMockMode: (mock: boolean) => set({ mockMode: mock, ...(mock ? { connectionStatus: "disconnected", errorMessage: "" } : {}) }),
-      setServerDataPath: (path: string) => set((state) => ({ serverDataPath: path.trim(), managedLibraryProfileId: path.trim() ? state.activeProfileId : null })),
+      setServerDataPath: (path, storage) => set((state) => ({
+        serverDataPath: path.trim(), managedLibraryProfileId: path.trim() ? state.activeProfileId : null,
+        ...(storage && { ...storage, connectionStatus: "disconnected", errorMessage: "" }),
+      })),
       
       // Phase 2 actions implementation
       setChapterPolicy: (mangaId, policy, backend) => set((state) => ({ chapterPolicies: { ...state.chapterPolicies, [mangaReaderSettingsKey(backend, mangaId)]: normalizeChapterPolicy(policy) } })),
@@ -429,29 +428,25 @@ export const useSettingsStore = create<SettingsState>()(
         scheduledBackupError: error,
         ...(savedAt !== undefined ? { lastScheduledBackupAt: savedAt } : status === "success" ? { lastScheduledBackupAt: Date.now() } : {}),
       }),
-      setLibraryUpdateIntervalHours: (hours) => set({ libraryUpdateIntervalHours: Math.max(0, Math.round(hours)) }),
-      setScheduledLibraryUpdateResult: (status, error = "") => set({
-        scheduledLibraryUpdateStatus: status,
-        scheduledLibraryUpdateError: error,
-        ...(status === "success" ? { lastLibraryUpdateAt: Date.now() } : {}),
-      }),
+      dismissLegacyLibrarySchedule: () => set({ libraryUpdateIntervalHours: 0 }),
       setReaderNavigationMode: (mode) => set({ readerNavigationMode: mode }),
       setLibraryViewMode: (mode) => set({ libraryViewMode: mode }),
       setLibrarySortMode: (mode) => set({ librarySortMode: mode }),
       setLibrarySortDescending: (descending) => set({ librarySortDescending: descending }),
       setCustomKeybinds: (keybinds) => set({ customKeybinds: keybinds }),
-      addSavedSearch: (name, sourceId, query, filters) => {
+      addSavedSearch: (search) => {
         const newSearch: SavedSearch = {
+          ...search,
           id: Math.random().toString(36).substring(2, 9),
-          name: name.trim(),
-          sourceId,
-          query,
-          filters
+          name: search.name.trim(),
         };
-        set((state) => ({
-          savedSearches: [...state.savedSearches, newSearch]
-        }));
+        set((state) => state.savedSearches.some((saved) => saved.libraryKey === search.libraryKey &&
+          saved.sourceId === search.sourceId && saved.query === search.query && saved.filters === search.filters)
+          ? state : { savedSearches: [...state.savedSearches, newSearch] });
       },
+      assignSavedSearch: (id, libraryKey) => set((state) => ({
+        savedSearches: state.savedSearches.map((search) => search.id === id && !search.libraryKey ? { ...search, libraryKey } : search),
+      })),
       deleteSavedSearch: (id) => set((state) => ({
         savedSearches: state.savedSearches.filter(s => s.id !== id)
       })),
@@ -466,7 +461,6 @@ export const useSettingsStore = create<SettingsState>()(
       setReducedMotion: (enabled) => set({ reducedMotion: enabled }),
       setInfiniteChapterReading: (enabled) => set({ infiniteChapterReading: enabled }),
       setCoverDynamicTheme: (enabled) => set({ coverDynamicTheme: enabled }),
-      setPortableMode: (enabled) => set({ portableMode: enabled }),
       addSettingsProfile: (name, profile) => {
         const newProfile: SettingsProfile = {
           id: Math.random().toString(36).substring(2, 9),
@@ -528,20 +522,11 @@ export const useSettingsStore = create<SettingsState>()(
           scheduledBackupStatus: "idle",
           scheduledBackupError: "",
           libraryUpdateIntervalHours: 0,
-          lastLibraryUpdateAt: 0,
-          scheduledLibraryUpdateStatus: "idle",
-          scheduledLibraryUpdateError: "",
           readerNavigationMode: "edge",
           libraryViewMode: "grid",
           librarySortMode: "title",
           librarySortDescending: false,
-          customKeybinds: {
-            prevPage: ["arrowleft", "a", "backspace"],
-            nextPage: ["arrowright", "d", " ", "enter"],
-            toggleOverlay: ["escape"],
-            cycleFit: ["w"],
-            cycleSpread: ["s"]
-          },
+          customKeybinds: DEFAULT_READER_KEYBINDS,
           savedSearches: [],
           language: "en",
           autoDeleteReadChapters: false,
@@ -551,6 +536,7 @@ export const useSettingsStore = create<SettingsState>()(
           infiniteChapterReading: true,
           coverDynamicTheme: false,
           portableMode: false,
+          portableReturnPath: null,
         });
 
       },
@@ -596,9 +582,6 @@ export const useSettingsStore = create<SettingsState>()(
         scheduledBackupStatus: state.scheduledBackupStatus === "running" ? "idle" : state.scheduledBackupStatus,
         scheduledBackupError: state.scheduledBackupError,
         libraryUpdateIntervalHours: state.libraryUpdateIntervalHours,
-        lastLibraryUpdateAt: state.lastLibraryUpdateAt,
-        scheduledLibraryUpdateStatus: state.scheduledLibraryUpdateStatus === "running" ? "idle" : state.scheduledLibraryUpdateStatus,
-        scheduledLibraryUpdateError: state.scheduledLibraryUpdateError,
         readerNavigationMode: state.readerNavigationMode,
         libraryViewMode: state.libraryViewMode,
         librarySortMode: state.librarySortMode,
@@ -613,11 +596,15 @@ export const useSettingsStore = create<SettingsState>()(
         infiniteChapterReading: state.infiniteChapterReading,
         coverDynamicTheme: state.coverDynamicTheme,
         portableMode: state.portableMode,
+        portableReturnPath: state.portableReturnPath,
       }),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<SettingsState> | undefined;
-        
-        const mergedBaseUrl = persisted?.serverBaseUrl?.trim() || currentState.serverBaseUrl;
+
+        // An unreadable profile has no verified server. The default loopback
+        // URL can refer to a previous library and hide connection setup.
+        const needsConnectionSetup = !persisted && customTauriStorage.needsConnectionSetup();
+        const mergedBaseUrl = persisted?.serverBaseUrl?.trim() ?? (needsConnectionSetup ? "" : currentState.serverBaseUrl);
         const mergedProfiles = persisted?.profiles && persisted.profiles.length > 0
           ? persisted.profiles
           : [{ id: "default", name: "Default Server", url: mergedBaseUrl }];
@@ -630,8 +617,9 @@ export const useSettingsStore = create<SettingsState>()(
           serverBaseUrl: mergedBaseUrl,
           profiles: mergedProfiles,
           activeProfileId: mergedActiveId,
+          // The desktop queue must wait for this launch's connection check.
           connectionStatus:
-            persisted?.connectionStatus === "testing"
+            isTauri() || persisted?.connectionStatus === "testing"
               ? "disconnected"
               : persisted?.connectionStatus || currentState.connectionStatus,
           errorMessage: persisted?.errorMessage || "",
@@ -642,7 +630,7 @@ export const useSettingsStore = create<SettingsState>()(
           coverDensity: persisted?.coverDensity ?? currentState.coverDensity,
           themeMode: persisted?.themeMode ?? currentState.themeMode,
           mockMode: persisted?.mockMode ?? currentState.mockMode,
-          serverDataPath: persisted?.serverDataPath ?? currentState.serverDataPath,
+          serverDataPath: needsConnectionSetup ? "" : persisted?.serverDataPath ?? currentState.serverDataPath,
           mangaSettingsOverrides: persisted?.mangaSettingsOverrides ?? currentState.mangaSettingsOverrides,
           chapterPolicies: persisted?.chapterPolicies ?? currentState.chapterPolicies,
           legacyMangaOverridesBackend: persisted?.legacyMangaOverridesBackend ?? null,
@@ -656,10 +644,7 @@ export const useSettingsStore = create<SettingsState>()(
           lastScheduledBackupAt: persisted?.lastScheduledBackupAt ?? currentState.lastScheduledBackupAt,
           scheduledBackupStatus: persisted?.scheduledBackupStatus === "running" ? "idle" : persisted?.scheduledBackupStatus ?? currentState.scheduledBackupStatus,
           scheduledBackupError: persisted?.scheduledBackupError ?? currentState.scheduledBackupError,
-          libraryUpdateIntervalHours: persisted?.libraryUpdateIntervalHours ?? currentState.libraryUpdateIntervalHours,
-          lastLibraryUpdateAt: persisted?.lastLibraryUpdateAt ?? currentState.lastLibraryUpdateAt,
-          scheduledLibraryUpdateStatus: persisted?.scheduledLibraryUpdateStatus === "running" ? "idle" : persisted?.scheduledLibraryUpdateStatus ?? currentState.scheduledLibraryUpdateStatus,
-          scheduledLibraryUpdateError: persisted?.scheduledLibraryUpdateError ?? currentState.scheduledLibraryUpdateError,
+          libraryUpdateIntervalHours: Number.isFinite(persisted?.libraryUpdateIntervalHours) ? Math.max(0, Math.round(persisted?.libraryUpdateIntervalHours ?? 0)) : 0,
           readerNavigationMode: persisted?.readerNavigationMode ?? currentState.readerNavigationMode,
           libraryViewMode: persisted?.libraryViewMode ?? currentState.libraryViewMode,
           librarySortMode: persisted?.librarySortMode ?? currentState.librarySortMode,
@@ -674,6 +659,7 @@ export const useSettingsStore = create<SettingsState>()(
           infiniteChapterReading: persisted?.infiniteChapterReading ?? currentState.infiniteChapterReading,
           coverDynamicTheme: persisted?.coverDynamicTheme ?? currentState.coverDynamicTheme,
           portableMode: persisted?.portableMode ?? currentState.portableMode,
+          portableReturnPath: typeof persisted?.portableReturnPath === "string" ? persisted.portableReturnPath.trim() || null : null,
         };
       },
       onRehydrateStorage: () => (state) => {

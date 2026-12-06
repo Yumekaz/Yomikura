@@ -16,7 +16,8 @@ vi.mock("../../stores/useSettingsStore", () => ({ useSettingsStore: { getState: 
 vi.mock("../graphql/client", () => ({ createGraphqlClient: () => ({ GetCleanupChapterContext: mocks.context, DeleteDownloadedChapter: mocks.remove, GetReadingChapters: mocks.chapters }) }));
 const backend = progressBackend("http://first.example"), other = progressBackend("http://second.example");
 const chapter = { chapterId: 12, chapterName: "Chapter 1", chapterNumber: 1, mangaId: 42, mangaTitle: "Fixture", sourceOrder: 1, pageCount: 4 };
-const context = () => ({ chapter: { id: 12, name: "Chapter 1", chapterNumber: 1, mangaId: 42, sourceOrder: 1, pageCount: 4, isRead: true, isBookmarked: false, isDownloaded: true, manga: { title: "Fixture", categories: { nodes: [{ id: 2 }] } } } });
+let isDownloaded: boolean;
+const context = () => ({ chapter: { id: 12, name: "Chapter 1", chapterNumber: 1, mangaId: 42, sourceOrder: 1, pageCount: 4, isRead: true, isBookmarked: false, isDownloaded, manga: { title: "Fixture", categories: { nodes: [{ id: 2 }] } } } });
 const policy = (patch: Partial<DownloadExperience>) => { mocks.settings.experience.downloads = { ...mocks.settings.experience.downloads, ...patch }; };
 async function confirmed(kind: "automatic" | "manual" = "automatic", target = backend) {
   const result = await enqueueProgress(target, { kind: "reading", chapter, baseline: { isRead: false, lastPageRead: 0 }, patch: { isRead: true, lastPageRead: 3 } });
@@ -36,7 +37,11 @@ beforeEach(() => {
   vi.stubGlobal("caches", { open: async () => ({ delete: async () => true }) });
   mocks.settings = { serverBaseUrl: backend.serverBaseUrl, mockMode: false, autoDeleteReadChapters: true, experience: { downloads: { ...DEFAULT_DOWNLOAD_EXPERIENCE, excludedCategories: {} } } };
   mocks.context.mockImplementation(async () => context());
-  mocks.remove.mockResolvedValue({ deleteDownloadedChapter: { clientMutationId: null } });
+  isDownloaded = true;
+  mocks.remove.mockImplementation(async () => {
+    isDownloaded = false;
+    return { deleteDownloadedChapter: { chapters: { id: 12, isDownloaded } } };
+  });
   mocks.chapters.mockResolvedValue({ chapters: { totalCount: 0, nodes: [], pageInfo: { hasNextPage: false } } });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -46,6 +51,22 @@ describe("durable download cleanup", () => {
     await confirmed(); await runDownloadCleanup(backend);
     expect(mocks.remove).toHaveBeenCalledWith({ input: { id: 12 } }, undefined, expect.any(AbortSignal));
     expect(await saved()).toBeNull(); expect(await getCleanupJobs(backend)).toEqual([]);
+  });
+  it("recovers an abandoned cleanup after a reload while honoring an older client's lease", async () => {
+    vi.stubGlobal("navigator", { locks: { request: async (_name: string, work: () => Promise<void>) => work() } });
+    await confirmed();
+    const lease = { ...backend, key: `${backend.key}:download-cleanup` };
+    await acquireProgressLease(lease, "older-client");
+    await runDownloadCleanup(backend);
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(await getCleanupJobs(backend)).toHaveLength(1);
+
+    await releaseProgressLease(lease, "older-client");
+    await acquireProgressLease(lease, "closed-tab", "recover-browser");
+    await runDownloadCleanup(backend);
+    expect(mocks.remove).toHaveBeenCalledOnce();
+    expect(await saved()).toBeNull();
+    expect(await getCleanupJobs(backend)).toEqual([]);
   });
   it.each(["bookmark", "unread", "collection", "identity", "unknown-bookmark"])("keeps files protected by %s metadata", async (reason) => {
     await confirmed(); const value = context();
@@ -86,13 +107,44 @@ describe("durable download cleanup", () => {
     await confirmed(); await reset(); await runDownloadCleanup(backend);
     expect(mocks.context).not.toHaveBeenCalled(); expect(await saved()).not.toBeNull();
   });
+  it.each(["bookmark", "collection"])("retains files when another client adds a %s during the recency check", async (change) => {
+    await confirmed();
+    policy({ keepRecentChapters: 1, excludedCategories: { [backend.key]: [3] } });
+    const latest = context();
+    if (change === "bookmark") latest.chapter.isBookmarked = true;
+    else latest.chapter.manga.categories.nodes.push({ id: 3 });
+    mocks.context.mockResolvedValueOnce(context()).mockResolvedValueOnce(latest);
+    mocks.chapters.mockResolvedValue({ chapters: { totalCount: 1, nodes: [{ id: 13, mangaId: 42, chapterNumber: 2, sourceOrder: 2, isRead: true }], pageInfo: { hasNextPage: false } } });
+    await runDownloadCleanup(backend);
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(await saved()).not.toBeNull();
+  });
+  it("keeps the device copy if the server does not confirm its own removal", async () => {
+    await confirmed();
+    mocks.remove.mockResolvedValueOnce({ deleteDownloadedChapter: null });
+    await runDownloadCleanup(backend);
+    expect(await saved()).not.toBeNull();
+    expect(await getCleanupJobs(backend)).toHaveLength(1);
+  });
+  it("rechecks protections and keeps the device copy until the server clears a stale download flag", async () => {
+    await confirmed();
+    mocks.remove.mockImplementationOnce(async () => {
+      expect(await saved()).not.toBeNull();
+      return { deleteDownloadedChapter: { chapters: { id: 12, isDownloaded } } };
+    });
+    await runDownloadCleanup(backend);
+    expect(mocks.remove).toHaveBeenCalledTimes(2);
+    expect(mocks.context).toHaveBeenCalledTimes(4);
+    expect(await saved()).toBeNull();
+  });
   it.each(["reset", "bookmark", "profile", "disable"])("keeps an independent device copy after %s during server removal", async (change) => {
     await confirmed(); mocks.remove.mockImplementationOnce(async () => {
+      isDownloaded = false;
       if (change === "reset") await reset();
       if (change === "bookmark") await enqueueProgress(backend, { kind: "explicit", chapter, baseline: { isRead: true, lastPageRead: 3 }, patch: { isBookmarked: true } });
       if (change === "profile") mocks.settings.serverBaseUrl = other.serverBaseUrl;
       if (change === "disable") mocks.settings.autoDeleteReadChapters = false;
-      return { deleteDownloadedChapter: { clientMutationId: null } };
+      return { deleteDownloadedChapter: { chapters: { id: 12, isDownloaded } } };
     });
     await runDownloadCleanup(backend); expect(mocks.remove).toHaveBeenCalledOnce(); expect(await saved()).not.toBeNull();
   });

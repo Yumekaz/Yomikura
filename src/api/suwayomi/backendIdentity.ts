@@ -1,5 +1,6 @@
 import { validateServerBaseUrl } from "../../config/server";
 import { rememberedLibrary } from "./librarySession";
+import type { CachedChapter } from "./offlineCache";
 
 export interface ProgressBackend {
   key: string;
@@ -24,11 +25,30 @@ export interface ChapterProgressIdentity {
   mangaTitle: string;
   sourceOrder?: number;
   pageCount: number;
+  localPath?: string;
+}
+
+export function cachedIdentity(chapter: CachedChapter): ChapterProgressIdentity {
+  return { chapterId: chapter.id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId: chapter.mangaId,
+    mangaTitle: chapter.mangaTitle, sourceOrder: chapter.sourceOrder, pageCount: chapter.pageCount, localPath: chapter.localPath };
+}
+
+export function progressChapterIdentity(chapter: { id: number; name: string; chapterNumber: number; mangaId: number;
+  sourceOrder: number; pageCount: number; url?: string; localPath?: string; manga?: { title: string; sourceId?: unknown } | null }): ChapterProgressIdentity {
+  const path = chapter.localPath ?? (String(chapter.manga?.sourceId) === "0" ? chapter.url : undefined);
+  const localPath = path && path.length <= 2048 ? path : undefined;
+  return { chapterId: chapter.id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId: chapter.mangaId,
+    mangaTitle: chapter.manga?.title ?? "Unknown Manga", sourceOrder: chapter.sourceOrder, pageCount: chapter.pageCount, localPath };
 }
 
 export function chapterIdentityMatches(expected: ChapterProgressIdentity, actual: ChapterProgressIdentity) {
-  return expected.chapterId === actual.chapterId && expected.mangaId === actual.mangaId
-    && expected.chapterName === actual.chapterName && expected.chapterNumber === actual.chapterNumber
-    && expected.mangaTitle === actual.mangaTitle
-    && (expected.sourceOrder === undefined || expected.sourceOrder === actual.sourceOrder);
+  if (expected.chapterId !== actual.chapterId || expected.mangaId !== actual.mangaId || expected.mangaTitle !== actual.mangaTitle ||
+      expected.sourceOrder !== undefined && expected.sourceOrder !== actual.sourceOrder) return false;
+  const sameMetadata = expected.chapterName === actual.chapterName && expected.chapterNumber === actual.chapterNumber;
+  if (!expected.localPath || !actual.localPath) return sameMetadata;
+  if (expected.localPath !== actual.localPath) return false;
+  // Existing page URLs use source order. A metadata rename may reuse the
+  // original pages only when their position and available page counts agree.
+  return sameMetadata || expected.sourceOrder !== undefined && actual.sourceOrder === expected.sourceOrder &&
+    expected.pageCount > 0 && actual.pageCount === expected.pageCount;
 }

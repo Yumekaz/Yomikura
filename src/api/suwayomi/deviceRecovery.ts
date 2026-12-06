@@ -39,10 +39,10 @@ export async function captureDeviceRecovery(backend: ProgressBackend, includePag
   if (includePages && !libraryId) throw new Error("Connect to the library that owns the saved chapters before including pages.");
   const preferences = captureRecoveryPreferences();
   const notes = libraryId ? parseNoteExport(await captureNoteExport(backend)).notes : [];
-  const progress = libraryId ? (await getProgressHeads(backend)).filter((head) => head.sequence > head.acknowledgedSequence).map((head) => ({
-    chapter: head.chapter,
-    patch: Object.fromEntries((head.dirtyFields ?? ["lastPageRead", "isRead"]).map((field) => [field, head.patch[field]])),
-  })) : [];
+  const progress = libraryId ? (await getProgressHeads(backend)).filter((head) => head.sequence > head.acknowledgedSequence).map((head) => {
+    const { localPath: _localPath, ...chapter } = head.chapter;
+    return { chapter, patch: Object.fromEntries((head.dirtyFields ?? ["lastPageRead", "isRead"]).map((field) => [field, head.patch[field]])) };
+  }) : [];
   const chapters: RecoveryChapter[] = [];
   const pageBlobs: Blob[] = [];
   let size = 0;
@@ -59,7 +59,8 @@ export async function captureDeviceRecovery(backend: ProgressBackend, includePag
         pages.push(await describeRecoveryPage(body));
         pageBlobs.push(body);
       }
-      chapters.push({ ...cachedIdentity(chapter), sourceOrder: chapter.sourceOrder, pages, lastPageRead: chapter.lastPageRead ?? 0, isRead: chapter.isRead ?? false });
+      const { localPath: _localPath, ...identity } = cachedIdentity(chapter);
+      chapters.push({ ...identity, sourceOrder: chapter.sourceOrder, pages, lastPageRead: chapter.lastPageRead ?? 0, isRead: chapter.isRead ?? false });
     }
   }
   if (!isCurrentProgressBackend(backend)) throw new Error("The selected library changed during export. Start the export again.");

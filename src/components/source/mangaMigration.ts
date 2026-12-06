@@ -11,6 +11,7 @@ export type MigrationTitle = GetMigrationMangaQuery["manga"] & { chapters: GetMi
 export type MigrationReview = { backend: ProgressBackend; source: MigrationTitle; target: MigrationTitle; rows: ChapterMapping[]; notes: MigrationNotes };
 export type MigrationResult = { mode: "copy" | "replace"; selected: number; targetId: number; originalId: number };
 export type MigrationData = { chapters: boolean; categories: boolean };
+export type ReviewedMigration = { review: MigrationReview; selected: ReadonlySet<number>; mode: "copy" | "replace"; data: MigrationData };
 export const DEFAULT_MIGRATION_DATA: MigrationData = { chapters: true, categories: true };
 export class MigrationError extends Error {
   constructor(message: string, public original: "unchanged" | "unknown" = "unchanged") { super(message); this.name = "MigrationError"; }

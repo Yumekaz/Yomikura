@@ -1,12 +1,13 @@
-use windows::core::{HRESULT, HSTRING};
+use std::{os::windows::ffi::OsStrExt, path::Path};
+use windows::core::{Interface, HRESULT, HSTRING};
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
-    COINIT_APARTMENTTHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile,
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PICKFOLDERS,
-    SIGDN_FILESYSPATH,
+    FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellLinkW, ShellLink,
+    FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
 
 struct Apartment;
@@ -15,6 +16,62 @@ impl Drop for Apartment {
         unsafe {
             CoUninitialize();
         }
+    }
+}
+
+pub(crate) fn save_book_shortcut(owner: isize, token: &str, title: &str) -> Result<bool, String> {
+    let label: String = title
+        .chars()
+        .filter(|character| !character.is_control() && !"<>:\"/\\|?*".contains(*character))
+        .take(80)
+        .collect();
+    let name = HSTRING::from(format!(
+        "Yomikura - {}.lnk",
+        label.trim().trim_end_matches('.')
+    ));
+    let target = std::env::current_exe().map_err(|error| error.to_string())?;
+    let target = HSTRING::from_wide(&target.as_os_str().encode_wide().collect::<Vec<_>>());
+    let arguments = HSTRING::from(format!("--open-book={token}"));
+
+    unsafe {
+        let save = || -> windows::core::Result<bool> {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+            let _apartment = Apartment;
+            let dialog: IFileSaveDialog =
+                CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
+            dialog.SetOptions(
+                dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_OVERWRITEPROMPT,
+            )?;
+            dialog.SetTitle(&HSTRING::from("Save Yomikura book shortcut"))?;
+            dialog.SetDefaultExtension(&HSTRING::from("lnk"))?;
+            dialog.SetFileName(&name)?;
+            if let Err(error) = dialog.Show(Some(HWND(owner as *mut core::ffi::c_void))) {
+                if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
+                    return Ok(false);
+                }
+                return Err(error);
+            }
+            let selected = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let path = selected.to_string();
+            CoTaskMemFree(Some(selected.0.cast()));
+            let path = path?;
+            if !Path::new(&path)
+                .extension()
+                .is_some_and(|part| part.eq_ignore_ascii_case("lnk"))
+            {
+                return Err(windows::core::Error::new(
+                    windows::Win32::Foundation::E_INVALIDARG,
+                    "Choose a shortcut filename ending in .lnk.",
+                ));
+            }
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(&target)?;
+            link.SetArguments(&arguments)?;
+            link.cast::<IPersistFile>()?
+                .Save(&HSTRING::from(path), true)?;
+            Ok(true)
+        };
+        save().map_err(|error| error.to_string())
     }
 }
 

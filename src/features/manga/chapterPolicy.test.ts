@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { DEFAULT_CHAPTER_POLICY, readingPolicy, resumeChapter, selectChapters } from "./chapterPolicy";
+import { countPossibleMissingChapters, DEFAULT_CHAPTER_POLICY, readingPolicy, resumeChapter, selectChapters } from "./chapterPolicy";
 const chapters = [
   { id: 1, chapterNumber: 1, sourceOrder: 1, isRead: true, isBookmarked: false, scanlator: "A" },
   { id: 2, chapterNumber: 2, sourceOrder: 2, isRead: false, isBookmarked: true, scanlator: "B" },
@@ -32,4 +32,28 @@ it("keeps scanlator and availability filters while separating list direction fro
   expect(resumeChapter(chapters, policy, new Set())?.id).toBe(3);
   expect(selectChapters(chapters, readingPolicy(policy), new Set()).map((chapter) => chapter.id)).toEqual([1, 3, 4]);
   expect(resumeChapter(chapters.map((chapter) => ({ ...chapter, isRead: true })), policy, new Set())).toBeUndefined();
+});
+
+it.each([
+  [[1, 2.1, 2.5, 3], 0],
+  [[1, 2.5, 4], 1],
+  [[1, -1, 5], 0],
+  [[10, 11, 1, 2.1, 2.9, 4], 1],
+  [[1, 4, 2, 3], 0],
+] as const)("counts only supported whole-number gaps in %j", (numbers, count) => {
+  const rows = numbers.map((chapterNumber, sourceOrder) => ({ chapterNumber, sourceOrder }));
+  expect(countPossibleMissingChapters(rows.reverse())).toBe(count);
+});
+
+it("does not count gaps across a named section, a special, or ambiguous source order", () => {
+  const rows = [
+    { sourceOrder: 0, chapterNumber: 1, name: "Season 1 Chapter 1" },
+    { sourceOrder: 1, chapterNumber: 5, name: "Season 2 Chapter 5" },
+    { sourceOrder: 2, chapterNumber: 6, name: "Bonus chapter" },
+    { sourceOrder: 3, chapterNumber: 8, name: "Season 2 Chapter 8" },
+    { sourceOrder: 4, chapterNumber: 9, name: "Season 2 Chapter 9" },
+  ];
+  expect(countPossibleMissingChapters(rows)).toBe(0);
+  expect(countPossibleMissingChapters([{ chapterNumber: 1, sourceOrder: 0 }, { chapterNumber: 3, sourceOrder: 0 }])).toBe(0);
+  expect(countPossibleMissingChapters([{ chapterNumber: 1 }, { chapterNumber: 3 }])).toBe(0);
 });

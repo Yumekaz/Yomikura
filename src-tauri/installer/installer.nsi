@@ -680,6 +680,15 @@ Section Install
   {{/each}}
 
   ; Register deep links
+  WriteRegStr SHCTX "Software\Classes\Yomikura.LibraryBackup" "" "Yomikura library backup"
+  WriteRegStr SHCTX "Software\Classes\Yomikura.LibraryBackup\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+  WriteRegStr SHCTX "Software\Classes\Yomikura.LibraryBackup\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"--open-backup=%1$\""
+  WriteRegStr SHCTX "Software\Classes\.tachibk\OpenWithProgids" "Yomikura.LibraryBackup" ""
+  WriteRegStr SHCTX "Software\Classes\yomikura" "" "URL:Yomikura"
+  WriteRegStr SHCTX "Software\Classes\yomikura" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\yomikura\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+
   {{#each deep_link_protocols as |protocol| ~}}
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}" "URL Protocol" ""
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}" "" "URL:${BUNDLEID} protocol"
@@ -733,6 +742,7 @@ Section Install
   ; Create start menu shortcut
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut
+    Call CreateDestinationShortcuts
   !insertmacro MUI_STARTMENU_WRITE_END
 
   ; Create desktop shortcut for silent and passive installers
@@ -808,6 +818,17 @@ Section Uninstall
   {{/each}}
 
   ; Delete app associations
+  ReadRegStr $R7 SHCTX "Software\Classes\Yomikura.LibraryBackup\shell\open\command" ""
+  ${If} $R7 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"--open-backup=%1$\""
+    DeleteRegValue SHCTX "Software\Classes\.tachibk\OpenWithProgids" "Yomikura.LibraryBackup"
+    DeleteRegKey SHCTX "Software\Classes\Yomikura.LibraryBackup"
+  ${EndIf}
+  ReadRegStr $R7 SHCTX "Software\Classes\yomikura\shell\open\command" ""
+  ${If} $R7 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+    DeleteRegKey SHCTX "Software\Classes\yomikura"
+  ${EndIf}
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+
   {{#each file_associations as |association| ~}}
     {{#each association.ext as |ext| ~}}
       !insertmacro APP_UNASSOCIATE "{{ext}}" "{{or association.name ext}}"
@@ -837,6 +858,7 @@ Section Uninstall
 
     ; Remove start menu shortcut
     !insertmacro MUI_STARTMENU_GETFOLDER Application $AppStartMenuFolder
+    Call un.RemoveDestinationShortcuts
     !insertmacro IsShortcutTarget "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     Pop $0
     ${If} $0 = 1
@@ -948,6 +970,48 @@ Function CreateOrUpdateStartMenuShortcut
     CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${PRODUCTNAME}.lnk"
   !endif
+FunctionEnd
+
+Function CreateDestinationShortcuts
+  ${If} $NoShortcutMode = 1
+    Return
+  ${EndIf}
+  StrCpy $R1 "$SMPROGRAMS"
+  !if "${STARTMENUFOLDER}" != ""
+    StrCpy $R1 "$SMPROGRAMS\$AppStartMenuFolder"
+  !endif
+  !insertmacro IsShortcutTarget "$R1\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  Pop $0
+  ${If} $0 <> 1
+    Return
+  ${EndIf}
+  ${IfNot} ${FileExists} "$R1\${PRODUCTNAME} Updates.lnk"
+    CreateShortcut "$R1\${PRODUCTNAME} Updates.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "--open=updates"
+    !insertmacro SetLnkAppUserModelId "$R1\${PRODUCTNAME} Updates.lnk"
+  ${EndIf}
+  ${IfNot} ${FileExists} "$R1\${PRODUCTNAME} Downloads.lnk"
+    CreateShortcut "$R1\${PRODUCTNAME} Downloads.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "--open=downloads"
+    !insertmacro SetLnkAppUserModelId "$R1\${PRODUCTNAME} Downloads.lnk"
+  ${EndIf}
+FunctionEnd
+
+Function un.RemoveDestinationShortcuts
+  StrCpy $R1 "$SMPROGRAMS"
+  !if "${STARTMENUFOLDER}" != ""
+    StrCpy $R1 "$SMPROGRAMS\$AppStartMenuFolder"
+  !endif
+  !insertmacro IsShortcutTarget "$R1\${PRODUCTNAME} Updates.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  Pop $0
+  ${If} $0 = 1
+    !insertmacro UnpinShortcut "$R1\${PRODUCTNAME} Updates.lnk"
+    Delete "$R1\${PRODUCTNAME} Updates.lnk"
+  ${EndIf}
+  !insertmacro IsShortcutTarget "$R1\${PRODUCTNAME} Downloads.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  Pop $0
+  ${If} $0 = 1
+    !insertmacro UnpinShortcut "$R1\${PRODUCTNAME} Downloads.lnk"
+    Delete "$R1\${PRODUCTNAME} Downloads.lnk"
+  ${EndIf}
 FunctionEnd
 
 Function CreateOrUpdateDesktopShortcut

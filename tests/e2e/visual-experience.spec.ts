@@ -78,12 +78,29 @@ test("light theme and reduced motion retain the reading-room controls", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: `${evidence}/library-light-mobile.png` });
 });
-test("all six destinations remain reachable on a narrow screen", async ({ page, baseURL }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test("compact navigation keeps primary links wide and restores focus after dismissal", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
   await libraryFixture(page, 1, baseURL!);
   const nav = page.getByRole("navigation", { name: "Mobile navigation" });
-  for (const name of ["Library", "Discover", "Updates", "Downloads", "History", "Settings"]) await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
-  await nav.getByRole("link", { name: "Settings", exact: true }).click();
+  for (const name of ["Library", "Discover", "Updates", "Downloads"]) {
+    const link = nav.getByRole("link", { name, exact: true });
+    await expect(link).toBeVisible();
+    expect((await link.boundingBox())?.width).toBeGreaterThanOrEqual(44);
+  }
+  await expect(nav.getByRole("link", { name: "Library", exact: true })).toHaveAttribute("aria-current", "page");
+  const more = nav.getByRole("button", { name: "More", exact: true });
+  const dialog = page.getByRole("dialog", { name: "More destinations", exact: true });
+  await more.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  for (const name of ["History", "Statistics", "Settings"]) await expect(dialog.getByRole("link", { name, exact: true })).toBeVisible();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("link", { name: "Settings", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await more.press("Enter");
+  await dialog.getByRole("link", { name: "Settings", exact: true }).press("Enter");
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Appearance and theme", exact: true })).toBeVisible();
   await page.screenshot({ path: `${evidence}/settings-mobile.png` });
 });

@@ -1,25 +1,39 @@
 import { validateServerBaseUrl } from "../../config/server";
 import { resolveBackendUrl } from "./pageUrls";
 import { establishLibraryIdentity, verifyLibraryIdentity } from "./libraryIdentity";
+import { libraryFetch } from "./desktopAuth";
+import type { CreateBackupInput } from "../graphql/generated/graphql";
 import {
   LibraryBackupError, MAX_LIBRARY_BACKUP_BYTES, readLibraryBackup, saveLibraryBackup,
-  validateLibraryBackupBytes, type BackupPurpose, type LibraryBackup,
+  validateLibraryBackupBytes, type BackupPurpose, type LibraryBackup, type ManualBackupScope,
 } from "./backupStorage";
 
-type BackupSdk = { CreateBackup(input: { input: Record<string, never> }): Promise<{ createBackup?: { url?: string | null } | null }> };
+type BackupSdk = { CreateBackup(input: { input: CreateBackupInput }): Promise<{ createBackup?: { url?: string | null } | null }> };
 
 export async function createLibraryBackup(
   sdk: BackupSdk,
   serverBaseUrl: string,
   purpose: BackupPurpose,
-  dependencies: { fetch?: typeof fetch; save?: typeof saveLibraryBackup } = {},
+  options: { scope?: ManualBackupScope; fetch?: typeof fetch; save?: typeof saveLibraryBackup } = {},
 ): Promise<LibraryBackup> {
   const validation = validateServerBaseUrl(serverBaseUrl);
   if (!validation.valid) throw new LibraryBackupError(validation.message);
   const identity = await establishLibraryIdentity(validation.normalizedUrl).catch((error) => { throw new LibraryBackupError(error instanceof Error ? error.message : "The library identity could not be verified.", { cause: error }); });
+  const scope = purpose === "manual" ? options.scope ?? "library" : undefined;
+  const input: CreateBackupInput = scope ? {
+    flags: {
+      includeManga: true,
+      includeCategories: true,
+      includeChapters: true,
+      includeHistory: true,
+      includeTracking: true,
+      includeClientData: scope === "host",
+      includeServerSettings: scope === "host",
+    },
+  } : {};
   let backupUrl: string | null | undefined;
   try {
-    backupUrl = (await sdk.CreateBackup({ input: {} })).createBackup?.url;
+    backupUrl = (await sdk.CreateBackup({ input })).createBackup?.url;
   } catch (error) {
     throw new LibraryBackupError("Suwayomi could not export a backup. Check the server connection and retry.", { cause: error });
   }
@@ -34,7 +48,7 @@ export async function createLibraryBackup(
   }
   let bytes: Uint8Array;
   try {
-    const response = await (dependencies.fetch ?? fetch)(url, { redirect: "error", signal: AbortSignal.timeout(120_000) });
+    const response = await (options.fetch ?? libraryFetch)(url, { redirect: "error", signal: AbortSignal.timeout(120_000) });
     if (!response.ok) throw new LibraryBackupError(`The backup download failed (HTTP ${response.status}).`);
     if (Number(response.headers.get("content-length")) > MAX_LIBRARY_BACKUP_BYTES) {
       throw new LibraryBackupError("The backup exceeds the 512 MB safety limit.");
@@ -65,7 +79,7 @@ export async function createLibraryBackup(
   }
   try {
     await verifyLibraryIdentity(validation.normalizedUrl, identity);
-    const saved = await (dependencies.save ?? saveLibraryBackup)(validation.normalizedUrl, bytes, purpose, identity.marker);
+    const saved = await (options.save ?? saveLibraryBackup)(validation.normalizedUrl, bytes, purpose, identity.marker, scope);
     if (saved.libraryId !== identity.marker) throw new LibraryBackupError("The saved backup did not retain its library identity. Existing copies are retained.");
     await verifyLibraryIdentity(validation.normalizedUrl, identity);
     return saved;

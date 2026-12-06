@@ -18,7 +18,7 @@ test("replacement library quarantines offline progress and retains earlier pages
     else if (name === "GetReadingChapters") data = chapterConnection(42, [chapter]);
     else if (name === "FetchChapterPages") data = { fetchChapterPages: { pages: [`${server}/page/0`, `${server}/page/1`] } };
     else if (name === "UpdateChapterProgress") { writes.push(variables); data = { updateChapter: { chapter: { ...chapter, ...variables.input.patch } } }; }
-    else if (name === "GetMangaDetails") { const fixture = await mockSdk.GetMangaDetails({ id: 42 }); data = { manga: { ...fixture.manga, id: 42, title: "Shared title", chapters: { edges: [{ node: chapter }] } } }; }
+    else if (name === "GetMangaDetails") { const fixture = await mockSdk.GetMangaDetails({ id: 42 }); data = { manga: { ...fixture.manga, id: 42, title: "Shared title", chapters: { nodes: [chapter] } } }; }
     else { const method = (mockSdk as unknown as Record<string, (input: unknown) => Promise<unknown>>)[name]; data = method ? await method(variables) : { __typename: "Query" }; }
     return route.fulfill({ json: { data } });
   });

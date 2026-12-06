@@ -1,13 +1,17 @@
 import { createGraphqlClient } from "../graphql/client";
+import type { UpdateChapterProgressMutation } from "../graphql/generated/graphql";
 import { useSettingsStore } from "../../stores/useSettingsStore";
-import { chapterIdentityMatches, progressBackend, type ChapterProgressIdentity, type ProgressBackend } from "./backendIdentity";
-import { getCachedChapter, getReadingHistory, hideReadingHistoryItem, recordReadingActivity, saveCachedChapter, type CachedChapter } from "./offlineCache";
+import { cachedIdentity, chapterIdentityMatches, progressBackend, progressChapterIdentity, type ChapterProgressIdentity, type ProgressBackend } from "./backendIdentity";
+import { getCachedChapter, getReadingHistory, hideReadingHistoryItem, patchCachedChapterProgress, recordReadingActivity } from "./offlineCache";
 import { acknowledgeProgress, acquireProgressLease, enqueueProgress, getProgressHead, getProgressHeads, getProgressOperations, markProgressOperation, observeChapterProgress, progressChanged, releaseProgressLease, type ProgressHead, type ProgressIntent, type ProgressOperation, type ProgressPatch } from "./progressStorage";
 import { queueDownloadCleanup, runDownloadCleanup } from "./downloadCleanup";
 import { duplicateOriginValid, queueDuplicateReads } from "./duplicateRead";
 import { assertLibrarySession, rememberedLibrary } from "./librarySession";
 
-type RemoteChapter = { id: number; name: string; chapterNumber: number; mangaId: number; sourceOrder: number; pageCount: number; isRead: boolean; lastPageRead: number; lastReadAt?: unknown; manga?: { title: string } | null };
+const PROGRESS_CONFLICT = "Reading progress changed on the server. Compare the two positions before syncing.";
+
+type RemoteChapter = { id: number; name: string; chapterNumber: number; mangaId: number; sourceOrder: number; pageCount: number; isRead: boolean; lastPageRead: number; lastReadAt?: unknown;
+  url?: string; localPath?: string; manga?: { title: string; sourceId?: unknown } | null };
 
 function serverReadTimestamp(value: unknown): number | undefined {
   if (typeof value !== "number" && (typeof value !== "string" || !/^\d+$/.test(value))) return undefined;
@@ -25,13 +29,7 @@ export function isCurrentProgressBackend(backend: ProgressBackend) {
   } catch { return false; }
 }
 
-export function progressChapterIdentity(chapter: RemoteChapter): ChapterProgressIdentity {
-  return { chapterId: chapter.id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId: chapter.mangaId, mangaTitle: chapter.manga?.title ?? "Unknown Manga", sourceOrder: chapter.sourceOrder, pageCount: chapter.pageCount };
-}
-
-export function cachedIdentity(chapter: CachedChapter): ChapterProgressIdentity {
-  return { chapterId: chapter.id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId: chapter.mangaId, mangaTitle: chapter.mangaTitle, sourceOrder: chapter.sourceOrder, pageCount: chapter.pageCount };
-}
+export { cachedIdentity, progressChapterIdentity } from "./backendIdentity";
 
 function client(backend: ProgressBackend) {
   return createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { signal: AbortSignal.timeout(15_000), libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live");
@@ -39,11 +37,11 @@ function client(backend: ProgressBackend) {
 
 async function mirrorProgress(head: ProgressHead) {
   const { backend, chapter, patch } = head;
-  const cached = await getCachedChapter(backend.serverBaseUrl, chapter.chapterId, backend.isDemo, head.libraryId ?? "");
   const fields = head.dirtyFields ?? ["isRead", "lastPageRead"];
-  if (cached && chapterIdentityMatches(chapter, cachedIdentity(cached))) await saveCachedChapter({ ...cached, isDemo: backend.isDemo,
+  await patchCachedChapterProgress(backend.serverBaseUrl, chapter.chapterId, {
     ...(fields.includes("lastPageRead") ? { lastPageRead: patch.lastPageRead } : {}), ...(fields.includes("isRead") ? { isRead: patch.isRead } : {}),
-    ...(fields.includes("isBookmarked") ? { isBookmarked: patch.isBookmarked } : {}) });
+    ...(fields.includes("isBookmarked") ? { isBookmarked: patch.isBookmarked } : {}),
+  }, backend.isDemo, head.libraryId ?? "", (cached) => chapterIdentityMatches(chapter, cachedIdentity(cached)));
   // Cached chapters have mode-specific keys; legacy history still shares URL/ID keys.
   if (backend.isDemo || !fields.includes("isRead") && !fields.includes("lastPageRead")) return;
   const existing = (await getReadingHistory(backend.serverBaseUrl, head.libraryId ?? "")).find((item) => item.chapterId === chapter.chapterId && !!item.isDemo === backend.isDemo);
@@ -65,9 +63,17 @@ export async function saveProgressIntent(backend: ProgressBackend, intent: Progr
   return result;
 }
 
-export async function projectChapterProgress<T extends RemoteChapter>(backend: ProgressBackend, chapter: T, options: { offline?: boolean; observedVersion?: string } = {}) {
+type ObservedPosition = Pick<RemoteChapter, "isRead" | "lastPageRead" | "lastReadAt">;
+
+export async function projectChapterProgress<T extends RemoteChapter>(backend: ProgressBackend, chapter: T, options: {
+  offline?: boolean; observedVersion?: string; beforePageLoad?: ObservedPosition;
+} = {}) {
+  const baseline = (position: ObservedPosition) => ({
+    isRead: position.isRead, lastPageRead: position.lastPageRead, lastReadAt: serverReadTimestamp(position.lastReadAt),
+  });
   const observation = options.offline || backend.isDemo ? { head: await getProgressHead(backend, chapter.id).catch(() => undefined), stale: false }
-    : await observeChapterProgress(backend, progressChapterIdentity(chapter), { isRead: chapter.isRead, lastPageRead: chapter.lastPageRead }, options.observedVersion, serverReadTimestamp(chapter.lastReadAt)).catch(() => ({ head: undefined, stale: false }));
+    : await observeChapterProgress(backend, progressChapterIdentity(chapter), baseline(chapter), options.observedVersion,
+      options.beforePageLoad && baseline(options.beforePageLoad)).catch(() => ({ head: undefined, stale: false }));
   const head = observation.head;
   const libraryId = backend.isDemo ? undefined : backend.libraryId ?? null;
   const matches = head && (head.libraryId ?? null) === (libraryId ?? null) && chapterIdentityMatches(head.chapter, progressChapterIdentity(chapter));
@@ -91,7 +97,8 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
     progressChanged(backend, "error"); return;
   }
   await assertLibrarySession(backend.serverBaseUrl, operation.libraryId ?? undefined);
-  const remote = (await client(backend).GetChapter({ id: operation.chapter.chapterId })).chapter;
+  const sdk = client(backend);
+  const remote = (await sdk.GetChapter({ id: operation.chapter.chapterId })).chapter;
   if (!chapterIdentityMatches(operation.chapter, progressChapterIdentity(remote))) {
     await markProgressOperation(operation, owner, "blocked", "This chapter no longer matches its saved copy. Open the chapter and review its progress before trying again.");
     progressChanged(backend, "error");
@@ -104,8 +111,8 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
   const head = await getProgressHead(backend, operation.chapter.chapterId);
   const state = { isRead: remote.isRead, lastPageRead: remote.lastPageRead };
   const reviewed = operation.recoveryBaseline;
-  if (reviewed && (!sameState(state, reviewed) || remote.isBookmarked !== reviewed.isBookmarked || String(remote.lastReadAt ?? "") !== reviewed.lastReadAt)) {
-    await markProgressOperation(operation, owner, "blocked", "Server progress changed after recovery review. Compare the two positions before syncing.");
+  if (reviewed && (!sameState(state, reviewed) || !!remote.isBookmarked !== reviewed.isBookmarked || String(remote.lastReadAt ?? "") !== reviewed.lastReadAt)) {
+    await markProgressOperation(operation, owner, "blocked", PROGRESS_CONFLICT);
     progressChanged(backend, "error");
     return;
   }
@@ -116,16 +123,43 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
     progressChanged(backend);
     return;
   }
-  // Exact explicit actions are user intent. Automatic writes pause on competing server edits.
-  if ((operation.kind === "reading" || operation.duplicateOf) && !cancelledDuplicate && !sameState(state, head?.lastAcknowledged ?? head?.baseline ?? operation.baseline) && !sameState(state, operation.patch)) {
-    await markProgressOperation(operation, owner, "blocked", "Reading progress changed on the server. Open this chapter to review it, or use an explicit read/unread action.");
+  // A bookmark can share an outbox record with an automatic position update.
+  const automatic = !cancelledDuplicate && (operation.kind === "reading" || !!operation.duplicateOf || operation.coalescedReading === true);
+  const baseline = head?.lastAcknowledged ?? head?.baseline ?? operation.baseline;
+  if (automatic && !sameState(state, operation.patch) && !sameState(state, baseline)) {
+    await markProgressOperation(operation, owner, "blocked", PROGRESS_CONFLICT);
     progressChanged(backend, "error");
     return;
   }
   const patch = Object.fromEntries(requestedFields.map((field) => [field, operation.patch[field]])) as Partial<ProgressPatch>;
-  if (operation.kind === "reading" && !cancelledDuplicate) patch.isRead = operation.patch.isRead || remote.isRead;
-  const response = await client(backend).UpdateChapterProgress({ input: { id: operation.chapter.chapterId, patch } });
-  const acknowledged = response.updateChapter?.chapter;
+  if (automatic) patch.isRead = operation.patch.isRead || remote.isRead;
+  let acknowledged: NonNullable<UpdateChapterProgressMutation["updateChapter"]>["chapter"] | undefined = remote;
+  // Visiting a chapter can record activity even if its page did not change.
+  const acceptCurrent = operation.reviewedLibrary && Object.entries(patch).every(([field, value]) => remote[field as keyof ProgressPatch] === value);
+  if (!acceptCurrent) {
+    const readAtBefore = serverReadTimestamp(remote.lastReadAt);
+    const guard = (automatic || reviewed) && readAtBefore !== undefined ? await import("./progressGuard") : undefined;
+    const expectedProgress = guard && await guard.supportsConditionalProgress(backend)
+      ? { ...state, isBookmarked: !!remote.isBookmarked, lastReadAt: String(readAtBefore) } : undefined;
+    if (!isCurrentProgressBackend(backend)) {
+      await markProgressOperation(operation, owner, "pending");
+      return;
+    }
+    const input = { id: operation.chapter.chapterId, patch, ...(expectedProgress && { expectedProgress }) };
+    try {
+      acknowledged = (await sdk.UpdateChapterProgress({ input })).updateChapter?.chapter;
+    } catch (error) {
+      if (!expectedProgress || !guard?.rejectedConditionalInput(backend, error)) throw error;
+      // A runtime downgrade rejected the input before writing. Read fresh state before retrying.
+      await markProgressOperation(operation, owner, "pending");
+      return;
+    }
+    if (expectedProgress && !acknowledged) {
+      await markProgressOperation(operation, owner, "blocked", PROGRESS_CONFLICT);
+      progressChanged(backend, "error");
+      return;
+    }
+  }
   if (!acknowledged || acknowledged.id !== operation.chapter.chapterId || (patch.lastPageRead !== undefined && acknowledged.lastPageRead !== patch.lastPageRead) || (patch.isRead !== undefined && acknowledged.isRead !== patch.isRead) || (patch.isBookmarked !== undefined && acknowledged.isBookmarked !== patch.isBookmarked)) {
     throw new Error("Suwayomi did not confirm the saved progress.");
   }
@@ -138,12 +172,12 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
   progressChanged(backend);
   const latest = await getProgressHead(backend, operation.chapter.chapterId);
   if (latest) await mirrorProgress(latest).catch(() => undefined);
-  const manualCleanup = !operation.duplicateOf && operation.kind === "explicit" && (operation.fields ?? ["isRead", "lastPageRead"]).includes("isRead") && operation.patch.isRead && useSettingsStore.getState().experience?.downloads?.removeAfterMarkedRead;
+  const manualCleanup = !automatic && !operation.reviewedLibrary && !operation.duplicateOf && operation.kind === "explicit" && (operation.fields ?? ["isRead", "lastPageRead"]).includes("isRead") && operation.patch.isRead && useSettingsStore.getState().experience?.downloads?.removeAfterMarkedRead;
   if ((operation.deleteAfterAck || manualCleanup) && latest?.epoch === operation.epoch && latest.patch.isRead && isCurrentProgressBackend(backend)) {
     try {
       await queueDownloadCleanup(backend, operation.chapter, operation.epoch, operation.sequence, operation.deleteAfterAck ? "automatic" : "manual");
       void runDownloadCleanup(backend).catch(() => undefined);
-    } catch { console.warn("Progress synchronized; download removal was retained because its cleanup job could not be saved."); }
+    } catch { console.warn("Download cleanup could not be queued."); }
   }
 }
 
@@ -241,8 +275,9 @@ export async function resolveProgressConflict(backend: ProgressBackend, chapterI
   const remote = (await client(backend).GetChapter({ id: chapterId })).chapter;
   if (useSaved && !chapterIdentityMatches(head.chapter, progressChapterIdentity(remote))) throw new Error("This saved change belongs to a different chapter. Keep the server's progress instead.");
   const baseline = { isRead: remote.isRead, lastPageRead: remote.lastPageRead };
+  const recoveryBaseline = { ...baseline, isBookmarked: !!remote.isBookmarked, lastReadAt: String(remote.lastReadAt ?? "") };
   const saved = await saveProgressIntent(backend, { kind: "explicit", reviewedLibrary: true, chapter: progressChapterIdentity(remote), baseline, expectedSequence: head.sequence,
-    patch: useSaved ? head.patch : baseline, hideHistory: useSaved && head.hideHistory,
+    recoveryBaseline, patch: useSaved ? head.patch : { ...baseline, ...(head.dirtyFields?.includes("isBookmarked") && { isBookmarked: remote.isBookmarked }) }, hideHistory: useSaved && head.hideHistory,
     trackCompletion: useSaved && head.lastKind === "reading" && head.patch.isRead && !head.baseline.isRead,
   });
   if (!saved.accepted) throw new Error("Progress changed while you were reviewing it. Review the current change and try again.");

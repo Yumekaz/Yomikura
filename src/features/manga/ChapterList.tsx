@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bookmark, Check, Download, HardDriveDownload, Loader2, Search, X } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useDownloadStore } from "../../stores/useDownloadStore";
+import { canSaveBrowserChapters, useDownloadStore } from "../../stores/useDownloadStore";
 import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { formatChapterDate } from "./chapterDate";
@@ -11,9 +11,11 @@ import { invalidateChapterState } from "../../api/suwayomi/chapterState";
 import { progressBackend } from "../../api/suwayomi/backendIdentity";
 import { writeChapterProgress } from "../../api/suwayomi/progressSync";
 import { getProgressHeads } from "../../api/suwayomi/progressStorage";
+import { useTranslation } from "../../hooks/useTranslation";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
+import { rangeKey, useRangeSelection } from "../../hooks/useRangeSelection";
 import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
-import { normalizeChapterPolicy, selectChapters, type ChapterFilter } from "./chapterPolicy";
+import { countPossibleMissingChapters, normalizeChapterPolicy, selectChapters, type ChapterFilter } from "./chapterPolicy";
 import { ChapterRowFrame } from "./ChapterRowFrame";
 import { chapterProgressLabel } from "./chapterProgressLabel";
 
@@ -39,21 +41,24 @@ interface ChapterListProps {
 }
 
 export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: ChapterListProps) {
+  // Locale and display format can change while this list stays mounted.
+  const { t } = useTranslation();
+  useSettingsStore((state) => state.experience.chapterDateFormat);
   const { confirm, notify } = useFeedback();
   const queryClient = useQueryClient();
   const { serverBaseUrl, mockMode, chapterPolicies, setChapterPolicy, experience, updateExperience } = useSettingsStore();
   const keepsLocalCopy = isTauri() || mockMode;
-  const { activeDownloads, cachedChapterIds, downloadChapter, retryDownload, cancelDownload, deleteChapter } = useDownloadStore();
+  const { activeDownloads, cachedChapterIds, downloadChapter, saveChapterToDevice, retryDownload, cancelDownload, deleteChapter } = useDownloadStore();
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [selecting, setSelecting] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const backend = useProgressBackend();
+  const browserDeviceCopies = !keepsLocalCopy && !!backend?.libraryId && canSaveBrowserChapters();
   const policy = normalizeChapterPolicy(backend && mangaId !== undefined ? chapterPolicies[mangaReaderSettingsKey(backend, mangaId)] : undefined);
   if (experience.downloadedOnly) policy.filter = "downloaded";
   const { filter, scanlator } = policy;
-  const changePolicy = (patch: Partial<typeof policy>) => { if (patch.filter !== undefined && experience.downloadedOnly) updateExperience({ downloadedOnly: false }); if (backend && mangaId !== undefined) setChapterPolicy(mangaId, { ...policy, ...patch }, backend); setSelected(new Set()); setSelecting(false); };
+  const changePolicy = (patch: Partial<typeof policy>) => { if (patch.filter !== undefined && experience.downloadedOnly) updateExperience({ downloadedOnly: false }); if (backend && mangaId !== undefined) setChapterPolicy(mangaId, { ...policy, ...patch }, backend); };
   const localProgress = useQuery({ queryKey: ["progress-local", backend?.key], queryFn: () => getProgressHeads(backend!), enabled: !!backend, retry: false });
   const sortedChapters = useMemo(() => chapters.map((chapter) => {
     const saved = localProgress.data?.find((head) => head.chapter.chapterId === Number(chapter.id) && head.chapter.mangaId === mangaId
@@ -64,12 +69,8 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
       ...(saved.patch.isBookmarked !== undefined ? { isBookmarked: saved.patch.isBookmarked } : {}) } : chapter;
   }), [chapters, localProgress.data, mangaId, mangaTitle, offline, backend]);
   const scanlators = useMemo(() => [...new Set(chapters.map((chapter) => chapter.scanlator).filter((value): value is string => !!value))].sort(), [chapters]);
-  const missingCount = useMemo(() => {
-    const wholeNumbers = [...new Set(chapters.map((chapter) => chapter.chapterNumber).filter(Number.isInteger))].sort((a, b) => a - b);
-    let missing = 0;
-    for (let index = 1; index < wholeNumbers.length; index += 1) missing += Math.max(0, wholeNumbers[index] - wholeNumbers[index - 1] - 1);
-    return missing;
-  }, [chapters]);
+  // Device-only and retained listings may cover only part of the source list.
+  const missingCount = useMemo(() => offline ? 0 : countPossibleMissingChapters(chapters), [chapters, offline]);
   const visibleChapters = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return selectChapters(sortedChapters, policy, cachedChapterIds).filter((chapter) => {
@@ -77,59 +78,92 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
       return true;
     });
   }, [cachedChapterIds, policy.sort, policy.descending, filter, query, scanlator, sortedChapters]);
+  const visibleIds = useMemo(() => [...new Set(visibleChapters.map((chapter) => Number(chapter.id)))], [visibleChapters]);
+  const { selected, visible: visibleSelection, allVisible, toggle, toggleVisible, remove, clear } = useRangeSelection(visibleIds,
+    JSON.stringify([query, filter, scanlator, policy.sort, policy.descending]));
+  const hiddenSelectionCount = selected.size - visibleSelection.length;
 
-  const toggleSelected = (chapterId: number) => setSelected((current) => {
-    const next = new Set(current);
-    if (next.has(chapterId)) next.delete(chapterId); else next.add(chapterId);
-    return next;
-  });
+  const clearApplied = (ids: number[]) => {
+    remove(ids);
+    if (selected.size === ids.filter((id) => selected.has(id)).length) setSelecting(false);
+  };
 
-  const updateSelected = async (patch: { isRead?: boolean; isBookmarked?: boolean; lastPageRead?: number }, ids: Set<number> = selected) => {
-    if (!ids.size) return;
+  const updateSelected = async (patch: { isRead?: boolean; isBookmarked?: boolean; lastPageRead?: number }, ids = visibleSelection) => {
+    if (bulkBusy || !ids.length) return;
     setBulkBusy(true);
     try {
-      let pending = 0;
-      const backend = progressBackend(serverBaseUrl, mockMode);
-      await Promise.all([...ids].map(async (id) => {
-          const chapter = chapters.find((item) => Number(item.id) === id);
-          const result = await writeChapterProgress(backend, id, patch, { fallback: chapter && mangaId !== undefined && mangaTitle ? { chapterId: id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId, mangaTitle, pageCount: chapter.pageCount ?? 0, sourceOrder: chapter.sourceOrder } : undefined });
-          if (!result.acknowledged) pending += 1;
+      const target = progressBackend(serverBaseUrl, mockMode);
+      const results = await Promise.allSettled(ids.map(async (id) => {
+        const chapter = visibleChapters.find((item) => Number(item.id) === id);
+        if (!chapter) throw new Error("This chapter is no longer visible.");
+        return writeChapterProgress(target, id, patch, { fallback: mangaId !== undefined && mangaTitle ? { chapterId: id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId, mangaTitle, pageCount: chapter.pageCount ?? 0, sourceOrder: chapter.sourceOrder } : undefined });
       }));
-      setSelected(new Set());
-      setSelecting(false);
+      const applied = ids.filter((_, index) => results[index].status === "fulfilled");
+      const pending = results.filter((result) => result.status === "fulfilled" && !result.value.acknowledged).length;
+      clearApplied(applied);
       await invalidateChapterState(queryClient);
-      notify(pending ? `${ids.size} chapter${ids.size === 1 ? "" : "s"} saved on this device; ${pending} waiting to synchronize.` : `${ids.size} chapter${ids.size === 1 ? "" : "s"} updated.`, pending ? "info" : "success");
-    } catch (error: any) {
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed) {
+        const message = failed.reason instanceof Error ? failed.reason.message : "Chapter update failed.";
+        notify(applied.length ? `${applied.length} of ${ids.length} changes saved. ${message}` : message, "error");
+      } else {
+        notify(pending ? `${ids.length} chapter${ids.length === 1 ? "" : "s"} saved on this device. ${pending} waiting to synchronize.` : `${ids.length} chapter${ids.length === 1 ? "" : "s"} updated.`, pending ? "info" : "success");
+      }
+    } catch (error) {
       await invalidateChapterState(queryClient);
-      notify(error?.message || "Chapter update failed.", "error");
+      notify(error instanceof Error ? error.message : "Chapter update failed.", "error");
     } finally {
       setBulkBusy(false);
     }
   };
 
-  const downloadSelected = async () => {
+  const queueChapters = async (ids: readonly number[], onDevice: boolean, bulk = false) => {
+    if (bulkBusy || !ids.length) return;
     if (offline && !mockMode) { notify("Reconnect before downloading new chapters. Your saved chapters are ready to read.", "info"); return; }
-    const target = progressBackend(serverBaseUrl, mockMode);
-    for (const id of selected) await downloadChapter(id, mangaTitle, target);
-    notify(`${selected.size} chapters added to the persistent download queue.`, "success");
-    setSelected(new Set());
-    setSelecting(false);
+    if (bulk) setBulkBusy(true);
+    const queued: number[] = [];
+    try {
+      const target = progressBackend(serverBaseUrl, mockMode);
+      const enqueue = onDevice && browserDeviceCopies ? saveChapterToDevice : downloadChapter;
+      for (const id of ids) {
+        await enqueue(id, mangaTitle, target);
+        queued.push(id);
+      }
+      if (bulk || !onDevice) notify(`${queued.length} ${queued.length === 1 ? "chapter" : "chapters"} added to the ${onDevice ? "device queue" : "Suwayomi download queue"}.`, "success");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Chapter download could not be started.", "error");
+    } finally {
+      if (!onDevice && queued.length) void queryClient.invalidateQueries({ queryKey: ["downloads"] });
+      if (bulk) { clearApplied(queued); setBulkBusy(false); }
+    }
   };
 
   return (
     <div className="flex flex-col">
       <div className="yomi-chapter-controls space-y-3 border-b border-white/10 px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h3 className="text-lg font-semibold text-slate-100">{chapters.length} {chapters.length === 1 ? "Chapter" : "Chapters"}</h3>{missingCount > 0 && <p className="mt-1 text-xs text-amber-300">{missingCount} possible missing chapter{missingCount === 1 ? "" : "s"} detected</p>}</div>
-          {visibleChapters.length > 0 && (selecting ? <div className="flex items-center gap-2" role="group" aria-label="Chapter selection"><button type="button" className="yomi-button yomi-button-secondary" onClick={() => setSelected(selected.size === visibleChapters.length ? new Set() : new Set(visibleChapters.map((chapter) => Number(chapter.id))))}>{selected.size === visibleChapters.length ? "Clear selection" : "Select visible"}</button><button type="button" className="yomi-button yomi-button-primary" onClick={() => { setSelecting(false); setSelected(new Set()); }}>Done</button></div> : <button type="button" className="yomi-button yomi-button-secondary" onClick={() => setSelecting(true)}>Select chapters</button>)}
+          <div><h3 className="text-lg font-semibold text-slate-100">{t(chapters.length === 1 ? "chapter_list_one" : "chapter_list_many", { count: chapters.length })}</h3>{missingCount > 0 && <p className="mt-1 text-xs text-amber-300">{t(missingCount === 1 ? "chapter_missing_one" : "chapter_missing_many", { count: missingCount })}</p>}</div>
+          {selecting ? <div className="flex items-center gap-2" role="group" aria-label={t("chapter_selection")}>
+            <button type="button" disabled={bulkBusy || !visibleIds.length} className="yomi-button yomi-button-secondary" onClick={toggleVisible}>{t(allVisible ? "chapter_deselect_visible" : "chapter_select_visible")}</button>
+            <button type="button" disabled={bulkBusy} className="yomi-button yomi-button-primary" onClick={() => { setSelecting(false); clear(); }}>{t("chapter_selection_done")}</button>
+          </div> : visibleChapters.length > 0 && <button type="button" disabled={bulkBusy} className="yomi-button yomi-button-secondary" onClick={() => setSelecting(true)}>{t("select_chapters")}</button>}
         </div>
+        {selecting && <p className="text-xs text-slate-400">{t("chapter_range_hint")}</p>}
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_170px]">
-          <label className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><span className="sr-only">Search chapters</span><input className="yomi-field w-full !pl-10" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search chapters…" /></label>
-          <ThemedSelect className="yomi-field" aria-label="Filter chapter status" value={filter} onValueChange={(value) => changePolicy({ filter: value as ChapterFilter })}><option value="all">All chapters</option><option value="unread">Unread</option><option value="bookmarked">Bookmarked</option><option value="downloaded">Downloaded</option></ThemedSelect>
-          <ThemedSelect className="yomi-field" aria-label="Filter scanlator" value={scanlator} onValueChange={(value) => changePolicy({ scanlator: value })}><option value="all">All scanlators</option>{scanlators.map((name) => <option key={name} value={name}>{name}</option>)}</ThemedSelect>
+          <label className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><span className="sr-only">{t("search_chapters")}</span><input className="yomi-field w-full !pl-10" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("search_chapters") + "…"} /></label>
+          <ThemedSelect disabled={bulkBusy} className="yomi-field" aria-label={t("chapter_filter_status")} value={filter} onValueChange={(value) => changePolicy({ filter: value as ChapterFilter })}><option value="all">{t("all_chapters")}</option><option value="unread">{t("unread")}</option><option value="bookmarked">{t("chapter_bookmarked")}</option><option value="downloaded">{t("downloaded")}</option></ThemedSelect>
+          <ThemedSelect disabled={bulkBusy} className="yomi-field" aria-label={t("chapter_filter_scanlator")} value={scanlator} onValueChange={(value) => changePolicy({ scanlator: value })}><option value="all">{t("all_scanlators")}</option>{scanlators.map((name) => <option key={name} value={name}>{name}</option>)}</ThemedSelect>
         </div>
-        <div className="flex flex-wrap items-center gap-2"><ThemedSelect className="yomi-field !w-auto" aria-label="Chapter reading order" value={policy.sort} onValueChange={(value) => changePolicy({ sort: value as typeof policy.sort })}><option value="number">Chapter number</option><option value="source">Source order</option><option value="date">Publication date</option></ThemedSelect><button type="button" className="yomi-button yomi-button-secondary" aria-pressed={policy.descending} onClick={() => changePolicy({ descending: !policy.descending })}>{policy.descending ? "Descending chapters" : "Ascending chapters"}</button><span className="text-xs text-slate-400">Resume starts at the first unread chapter.</span></div>
-        {selected.size > 0 && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-ink-950/50 p-3"><span className="mr-2 text-xs font-semibold text-slate-300">{selected.size} selected</span><button type="button" disabled={bulkBusy} className="yomi-button yomi-button-secondary" onClick={() => void updateSelected({ isRead: true })}>Mark read</button><button type="button" disabled={bulkBusy} className="yomi-button yomi-button-secondary" onClick={() => void updateSelected({ isRead: false, lastPageRead: 0 })}>Mark unread</button><button type="button" disabled={bulkBusy} className="yomi-button yomi-button-secondary" onClick={() => void updateSelected({ isBookmarked: true })}><Bookmark />Bookmark</button><button type="button" disabled={bulkBusy} className="yomi-button yomi-button-primary" onClick={() => void downloadSelected()}><Download />Download</button></div>}
+        <div className="flex flex-wrap items-center gap-2"><ThemedSelect disabled={bulkBusy} className="yomi-field !w-auto" aria-label={t("chapter_reading_order")} value={policy.sort} onValueChange={(value) => changePolicy({ sort: value as typeof policy.sort })}><option value="number">{t("chapter_number")}</option><option value="source">{t("chapter_source_order")}</option><option value="date">{t("publication_date")}</option></ThemedSelect><button type="button" disabled={bulkBusy} className="yomi-button yomi-button-secondary" aria-pressed={policy.descending} onClick={() => changePolicy({ descending: !policy.descending })}>{t(policy.descending ? "chapter_descending" : "chapter_ascending")}</button><span className="text-xs text-slate-400">{t("chapter_resume_hint")}</span></div>
+        {selected.size > 0 && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-ink-950/50 p-3">
+          <span role="status" className="mr-2 text-xs font-semibold text-slate-300">{t(hiddenSelectionCount ? "chapter_selected_hidden" : "chapter_selected", { count: visibleSelection.length, hidden: hiddenSelectionCount })}</span>
+          <button type="button" disabled={bulkBusy || !visibleSelection.length} className="yomi-button yomi-button-secondary" onClick={() => void updateSelected({ isRead: true })}>{t("mark_read")}</button>
+          <button type="button" disabled={bulkBusy || !visibleSelection.length} className="yomi-button yomi-button-secondary" onClick={() => void updateSelected({ isRead: false, lastPageRead: 0 })}>{t("mark_unread")}</button>
+          <button type="button" disabled={bulkBusy || !visibleSelection.length} className="yomi-button yomi-button-secondary" onClick={() => void updateSelected({ isBookmarked: true })}><Bookmark aria-hidden="true" />{t("bookmark_chapter")}</button>
+          <button type="button" disabled={bulkBusy || !visibleSelection.length} className="yomi-button yomi-button-primary" onClick={() => void queueChapters(visibleSelection, keepsLocalCopy, true)}><Download />{t(browserDeviceCopies ? "download_on_server" : "chapter_download_action")}</button>
+          {browserDeviceCopies && <button type="button" disabled={bulkBusy || !visibleSelection.some((id) => !cachedChapterIds.has(id))}
+            className="yomi-button yomi-button-secondary" onClick={() => void queueChapters(visibleSelection.filter((id) => !cachedChapterIds.has(id)), true, true)}><HardDriveDownload aria-hidden="true" />{t("save_on_device")}</button>}
+        </div>}
       </div>
 
       <div className="flex flex-col divide-y divide-white/5">
@@ -137,24 +171,30 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
           const chapterId = Number(chapter.id);
           const isCached = cachedChapterIds.has(chapterId);
           const download = activeDownloads[chapterId];
-          const content = <><span className={`block truncate font-medium ${chapter.isRead ? "text-slate-400" : "text-slate-200"}`}>{chapter.name}</span><span className="yomi-chapter-meta">{chapter.isRead && <span className="yomi-chapter-read"><Check aria-hidden="true" />Read</span>}{!chapter.isRead && chapterProgressLabel(chapter) && <span>{chapterProgressLabel(chapter)}</span>}<span>{formatChapterDate(chapter.uploadDate)}</span>{chapter.scanlator && <><span aria-hidden="true">·</span><span className="truncate">{chapter.scanlator}</span></>}</span></>;
+          const progress = !chapter.isRead && chapterProgressLabel(chapter, t);
+          const content = <><span className={`block truncate font-medium ${chapter.isRead ? "text-slate-400" : "text-slate-200"}`}>{chapter.name}</span><span className="yomi-chapter-meta">{chapter.isRead && <span className="yomi-chapter-read"><Check aria-hidden="true" />{t("read_status")}</span>}{progress && <span>{progress}</span>}<span>{formatChapterDate(chapter.uploadDate)}</span>{chapter.scanlator && <><span aria-hidden="true">·</span><span className="truncate">{chapter.scanlator}</span></>}</span></>;
           return (
             <ChapterRowFrame key={chapter.id} name={chapter.name} selected={selected.has(chapterId)} selecting={selecting} read={chapter.isRead} bookmarked={chapter.isBookmarked} busy={bulkBusy}
-              onRead={() => void updateSelected(chapter.isRead ? { isRead: false, lastPageRead: 0 } : { isRead: true }, new Set([chapterId]))} onBookmark={() => void updateSelected({ isBookmarked: !chapter.isBookmarked }, new Set([chapterId]))} onSelect={() => { setSelecting(true); setSelected(new Set([chapterId])); }}>
-              {selecting && <label className="yomi-chapter-check"><input type="checkbox" checked={selected.has(chapterId)} onChange={() => toggleSelected(chapterId)} aria-label={`Select ${chapter.name}`} /><span aria-hidden="true"><Check /></span></label>}
-              {selecting ? <button type="button" onClick={() => toggleSelected(chapterId)} className="yomi-chapter-content" aria-label={`Toggle selection for ${chapter.name}`}>{content}</button> : <Link to={`/reader/${chapter.id}`} className="yomi-chapter-content">{content}</Link>}
+              onRead={() => void updateSelected(chapter.isRead ? { isRead: false, lastPageRead: 0 } : { isRead: true }, [chapterId])} onBookmark={() => void updateSelected({ isBookmarked: !chapter.isBookmarked }, [chapterId])} onSelect={() => { if (!bulkBusy) { setSelecting(true); toggle(chapterId); } }}>
+              {selecting && <label className="yomi-chapter-check"><input type="checkbox" disabled={bulkBusy} checked={selected.has(chapterId)} onChange={(event) => toggle(chapterId, (event.nativeEvent as MouseEvent).shiftKey)} onKeyDown={(event) => { if (rangeKey(event)) toggle(chapterId, true); }} aria-label={t("chapter_select_named", { chapter: chapter.name })} /><span aria-hidden="true"><Check /></span></label>}
+              {selecting ? <button type="button" disabled={bulkBusy} aria-pressed={selected.has(chapterId)} onClick={(event) => toggle(chapterId, event.shiftKey)} onKeyDown={(event) => { if (rangeKey(event)) toggle(chapterId, true); }} className="yomi-chapter-content" aria-label={t("chapter_toggle_selection", { chapter: chapter.name })}>{content}</button> : <Link to={`/reader/${chapter.id}`} className="yomi-chapter-content">{content}</Link>}
               {!selecting && <div className="flex shrink-0 items-center gap-2">
-                {chapter.isBookmarked && <Bookmark className="h-4 w-4 fill-current text-amber-300" aria-label="Bookmarked" />}
-                {chapter.isDownloaded && <span className="grid h-8 w-8 place-items-center rounded-full bg-white/5 text-slate-400" title="Downloaded on server"><Download className="h-4 w-4" /></span>}
-                {isCached ? <button onClick={async () => { if (await confirm({ title: "Remove offline chapter?", detail: `Delete the saved pages for “${chapter.name}” from this device?`, confirmLabel: "Remove download", danger: true })) await deleteChapter(chapterId, backend ?? undefined); }} className="yomi-icon-button" title="Saved on this device" aria-label={`Remove offline download of ${chapter.name}`}><HardDriveDownload /></button>
-                  : download?.status === "downloading" || download?.status === "queued" ? <button onClick={() => cancelDownload(chapterId, backend ?? undefined)} className="yomi-icon-button" aria-label={`Cancel download of ${chapter.name}`}>{download.status === "downloading" ? <Loader2 className="animate-spin" /> : <X />}</button>
-                  : download?.status === "error" ? <button onClick={() => offline && !mockMode ? notify("Reconnect to retry this download.", "info") : void retryDownload(chapterId, mangaTitle, backend ?? undefined)} className="yomi-icon-button danger" aria-label={`Retry download of ${chapter.name}`}><Download /></button>
-                  : <button onClick={async () => { if (offline && !mockMode) { notify("This chapter needs a connection before it can be downloaded. Your saved chapters are still available.", "info"); return; } try { await downloadChapter(chapterId, mangaTitle, backend ?? undefined); if (!keepsLocalCopy) { notify("Chapter added to Suwayomi's download queue.", "success"); queryClient.invalidateQueries({ queryKey: ["downloads"] }); } } catch (error) { notify(error instanceof Error ? error.message : "Download could not be started.", "error"); } }} className="yomi-icon-button" aria-label={keepsLocalCopy ? `Save ${chapter.name} for offline reading` : `Download ${chapter.name} through Suwayomi`}><Download /></button>}
+                {chapter.isBookmarked && <Bookmark className="h-4 w-4 fill-current text-amber-300" aria-label={t("chapter_bookmarked")} />}
+                {chapter.isDownloaded && <span className="grid h-8 w-8 place-items-center rounded-full bg-white/5 text-slate-400" title={t("chapter_downloaded_on_server")}><Download className="h-4 w-4" /></span>}
+                {isCached ? <button onClick={async () => { if (await confirm({ title: t("chapter_remove_confirm"), detail: t("chapter_remove_detail", { chapter: chapter.name }), confirmLabel: t("chapter_remove_action"), cancelLabel: t("cancel"), danger: true })) await deleteChapter(chapterId, backend ?? undefined); }} className="yomi-icon-button" title={t("chapter_saved_on_device")} aria-label={t("chapter_remove_download", { chapter: chapter.name })}><HardDriveDownload /></button>
+                  : download?.status === "downloading" || download?.status === "queued" ? <button onClick={() => cancelDownload(chapterId, backend ?? undefined)} className="yomi-icon-button" aria-label={t("chapter_cancel_download", { chapter: chapter.name })}>{download.status === "downloading" ? <Loader2 className="animate-spin" /> : <X />}</button>
+                  : download?.status === "error" ? <button onClick={() => offline && !mockMode ? notify(t("chapter_reconnect_download"), "info") : void retryDownload(chapterId, mangaTitle, backend ?? undefined).catch((error) => notify(error.message, "error"))} className="yomi-icon-button danger" aria-label={t("chapter_retry_download", { chapter: chapter.name })}><Download /></button>
+                  : (keepsLocalCopy || browserDeviceCopies) && <button type="button" disabled={bulkBusy} onClick={() => void queueChapters([chapterId], true)}
+                    className="yomi-icon-button" title={t("save_on_device")} aria-label={t(keepsLocalCopy ? "chapter_save_offline" : "chapter_save_device", { chapter: chapter.name })}>
+                    {browserDeviceCopies ? <HardDriveDownload /> : <Download />}
+                  </button>}
+                {!keepsLocalCopy && !chapter.isDownloaded && <button type="button" disabled={bulkBusy} onClick={() => void queueChapters([chapterId], false)}
+                  className="yomi-icon-button" title={t("download_on_server")} aria-label={t("chapter_download_engine", { chapter: chapter.name })}><Download /></button>}
               </div>}
             </ChapterRowFrame>
           );
         })}
-        {visibleChapters.length === 0 && <div className="py-12 text-center text-sm text-slate-400">{chapters.length ? "No chapters match these filters." : "No chapters available."}</div>}
+        {visibleChapters.length === 0 && <div className="py-12 text-center text-sm text-slate-400">{t(chapters.length ? "chapter_no_filter_matches" : "chapter_list_empty")}</div>}
       </div>
     </div>
   );

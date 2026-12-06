@@ -2,14 +2,54 @@ import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 
 const root = path.resolve("dist");
+const readerPageAllowance = 80 * 1024;
+const settingsPageAllowance = 134 * 1024;
+const repairStorageAllowance = 4 * 1024;
+const historyAndDownloadsAllowance = 23 * 1024;
+const startupLifecycleAllowance = 3 * 1024;
+const libraryRoutesAllowance = 88 * 1024;
+const extensionRoutesAllowance = 27 * 1024;
+// Writes must check the address-change journal even before Connection settings opens.
+const remoteLibraryJournalAllowance = 3 * 1024;
 const limits = {
   // Original palette-aware branding and self-hosted display type ship offline.
   // Preserve beta.5's measured application allowance, plus bounded legal text.
-  totalBytes: 3 * 1024 * 1024 + 80 * 1024,
+  totalBytes: 3 * 1024 * 1024 + 80 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance,
   licenseNoticeBytes: 128 * 1024,
   identityBytes: 768 * 1024,
-  javascriptBytes: 1024 * 1024 + 80 * 1024,
+  // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
+  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance,
+  readerPageBytes: 85 * 1024,
+  settingsPageBytes: 140 * 1024,
+  historyAndDownloadsBytes: 29 * 1024,
+  libraryRoutesBytes: 94 * 1024,
+  startupAttemptsBytes: 3 * 1024,
+  portableStorageBytes: 4 * 1024,
+  conditionalProgressBytes: 2 * 1024,
   deviceRecoveryBytes: 32 * 1024,
+  restoreToolsBytes: 6 * 1024,
+  pageArchiveBytes: 5 * 1024,
+  coverActionsBytes: 9 * 1024,
+  libraryIdentityBytes: 5 * 1024,
+  remoteRelinkBytes: 7 * 1024,
+  supportReportBytes: 5 * 1024,
+  notesToolsBytes: 8 * 1024,
+  migrationToolsBytes: 23 * 1024,
+  extensionRoutesBytes: 33 * 1024,
+  readerChapterActionsBytes: 4 * 1024,
+  readerImagePreviewBytes: 3 * 1024,
+  libraryUpdateResultsBytes: 4 * 1024,
+  insightsPageBytes: 16 * 1024,
+  localImportBytes: 14 * 1024,
+  chapterNoticeBytes: 7 * 1024,
+  readerWakeBytes: 2 * 1024,
+  desktopLaunchBytes: 2 * 1024,
+  browserSetupPageBytes: 39 * 1024,
+  bookShortcutBytes: 8 * 1024,
+  trackerLoginBytes: 12 * 1024,
+  readingTranslationPerLanguageBytes: 35 * 1024,
+  setupGuideTranslationBytes: 15 * 1024,
+  externalOpenAndBadgingBytes: 16 * 1024,
   largestJavaScriptBytes: 350 * 1024,
 };
 
@@ -36,14 +76,82 @@ try {
   const javascript = sizes.filter((item) => item.file.endsWith(".js"));
   const javascriptBytes = javascript.reduce((sum, item) => sum + item.bytes, 0);
   const deviceRecoveryBytes = javascript.filter(({ file }) => /^DeviceRecoveryPanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const restoreToolsBytes = javascript.filter(({ file }) => /^(RestoreBackupDialog|backupUpload)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const pageArchiveBytes = javascript.filter(({ file }) => /^pageArchive-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const coverActionsBytes = javascript.filter(({ file }) => /^CoverActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const libraryIdentityBytes = javascript.filter(({ file }) => /^LibraryIdentityPanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const remoteRelinkBytes = javascript.filter(({ file }) => /^RemoteLibraryRelink-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const supportReportBytes = javascript.filter(({ file }) => /^SupportReport-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const notesToolsBytes = javascript.filter(({ file }) => /^(NotesEditor|bookNoteSync)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const migrationToolsBytes = javascript.filter(({ file }) => /^(BatchMigrationPanel|SourceMigrationDialog)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const extensionRoutesBytes = javascript.filter(({ file }) => /^(ExtensionsPage|ReposPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const readerChapterActionsBytes = javascript.filter(({ file }) => /^ReaderChapterActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const readerImagePreviewBytes = javascript.filter(({ file }) => /^ReaderImagePreview-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const libraryUpdateResultsBytes = javascript.filter(({ file }) => /^LibraryUpdateResults-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const insightsPageBytes = javascript.filter(({ file }) => /^InsightsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const readerPageBytes = javascript.filter(({ file }) => /^ReaderPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const settingsPageBytes = javascript.filter(({ file }) => /^SettingsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const historyAndDownloadsBytes = javascript.filter(({ file }) => /^(HistoryPage|DownloadsPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const libraryRoutesBytes = javascript.filter(({ file }) => /^(LibraryPage|MangaDetailPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const startupAttemptsBytes = javascript.filter(({ file }) => /^StartupAttempts-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const portableStorageBytes = javascript.filter(({ file }) => /^PortableStoragePanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const conditionalProgressBytes = javascript.filter(({ file }) => /^progressGuard-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const localImportBytes = javascript.filter(({ file }) => /^LocalImportSection-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const chapterNoticeBytes = javascript.filter(({ file }) => /^(NewChapterNotice|ChapterNoticeSettings)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const readerWakeBytes = javascript.filter(({ file }) => /^readerWake-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const desktopLaunchBytes = javascript.filter(({ file }) => /^DesktopLaunch-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const browserSetupPageBytes = javascript.filter(({ file }) => /^BrowserSetupPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const bookShortcutBytes = javascript.filter(({ file }) => /^(BookShortcutAction|BookShortcutPage|bookShortcuts)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const readingTranslations = javascript.filter(({ file }) => /^reading-[a-z]{2}-[\w-]+\.js$/.test(path.basename(file)));
+  const trackerLoginBytes = javascript.filter(({ file }) => /^(TrackerAccountSignIn-[\w-]+|tracker-return)\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const readingTranslationsBytes = readingTranslations.reduce((sum, item) => sum + item.bytes, 0);
+  const setupGuideTranslations = javascript.filter(({ file }) => /^guide-[a-z]{2}-[\w-]+\.js$/.test(path.basename(file)));
+  const setupGuideBytes = setupGuideTranslations.reduce((sum, item) => sum + item.bytes, 0);
+  const externalOpenAndBadgingBytes = javascript.filter(({ file }) => /^(AmbientUnreadUpdates|BrowserExternalOpen|externalOpen)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + libraryUpdateResultsBytes + insightsPageBytes + readerPageBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + bookShortcutBytes;
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
-  if (totalBytes - licenseNoticeBytes - deviceRecoveryBytes > limits.totalBytes) failures.push(`application output excluding device recovery is ${totalBytes - licenseNoticeBytes - deviceRecoveryBytes} bytes`);
+  const optionalBytes = lazyToolsBytes + setupGuideBytes + externalOpenAndBadgingBytes + trackerLoginBytes;
+  if (totalBytes - licenseNoticeBytes - optionalBytes > limits.totalBytes) failures.push(`application output excluding lazy tools is ${totalBytes - licenseNoticeBytes - optionalBytes} bytes`);
   if (licenseNoticeBytes > limits.licenseNoticeBytes) failures.push(`runtime license notices are ${licenseNoticeBytes} bytes`);
   if (identityBytes > limits.identityBytes) failures.push(`identity artwork is ${identityBytes} bytes`);
-  if (javascriptBytes - deviceRecoveryBytes > limits.javascriptBytes) failures.push(`JavaScript output excluding device recovery is ${javascriptBytes - deviceRecoveryBytes} bytes`);
+  if (javascriptBytes - optionalBytes > limits.javascriptBytes) failures.push(`JavaScript output excluding lazy tools is ${javascriptBytes - optionalBytes} bytes`);
   if (deviceRecoveryBytes > limits.deviceRecoveryBytes) failures.push(`device recovery is ${deviceRecoveryBytes} bytes`);
+  if (restoreToolsBytes > limits.restoreToolsBytes) failures.push(`restore tools are ${restoreToolsBytes} bytes`);
+  if (pageArchiveBytes > limits.pageArchiveBytes) failures.push(`CBZ export is ${pageArchiveBytes} bytes`);
+  if (coverActionsBytes > limits.coverActionsBytes) failures.push(`Cover actions are ${coverActionsBytes} bytes`);
+  if (libraryIdentityBytes > limits.libraryIdentityBytes) failures.push(`Library identity tools are ${libraryIdentityBytes} bytes`);
+  if (remoteRelinkBytes > limits.remoteRelinkBytes) failures.push(`Remote library address tools are ${remoteRelinkBytes} bytes`);
+  if (supportReportBytes > limits.supportReportBytes) failures.push(`Support report tools are ${supportReportBytes} bytes`);
+  if (notesToolsBytes > limits.notesToolsBytes) failures.push(`Book note tools are ${notesToolsBytes} bytes`);
+  if (migrationToolsBytes > limits.migrationToolsBytes) failures.push(`Source migration tools are ${migrationToolsBytes} bytes`);
+  if (extensionRoutesBytes > limits.extensionRoutesBytes) failures.push(`Extensions and Stores routes are ${extensionRoutesBytes} bytes`);
+  if (readerChapterActionsBytes > limits.readerChapterActionsBytes) failures.push(`Reader chapter actions are ${readerChapterActionsBytes} bytes`);
+  if (readerImagePreviewBytes > limits.readerImagePreviewBytes) failures.push(`Reader image preview is ${readerImagePreviewBytes} bytes`);
+  if (libraryUpdateResultsBytes > limits.libraryUpdateResultsBytes) failures.push(`Library update results are ${libraryUpdateResultsBytes} bytes`);
+  if (insightsPageBytes > limits.insightsPageBytes) failures.push(`Upcoming and Statistics routes are ${insightsPageBytes} bytes`);
+  if (localImportBytes > limits.localImportBytes) failures.push(`Local import is ${localImportBytes} bytes`);
+  if (chapterNoticeBytes > limits.chapterNoticeBytes) failures.push(`Chapter notice tools are ${chapterNoticeBytes} bytes`);
+  if (readerWakeBytes > limits.readerWakeBytes) failures.push(`Reader wake support is ${readerWakeBytes} bytes`);
+  if (desktopLaunchBytes > limits.desktopLaunchBytes) failures.push(`Desktop launch support is ${desktopLaunchBytes} bytes`);
+  if (!browserSetupPageBytes || browserSetupPageBytes > limits.browserSetupPageBytes) failures.push(`Browser setup guide is ${browserSetupPageBytes} bytes`);
+  if (!bookShortcutBytes || bookShortcutBytes > limits.bookShortcutBytes) failures.push(`Book shortcut support is ${bookShortcutBytes} bytes`);
+  if (readingTranslations.length !== 10 || readingTranslations.some(({ bytes }) => bytes > limits.readingTranslationPerLanguageBytes)) {
+    failures.push(`Expected ten separate reading translations within ${limits.readingTranslationPerLanguageBytes} bytes each.`);
+  }
+  if (setupGuideTranslations.length !== 9 || setupGuideTranslations.some(({ bytes }) => bytes > limits.setupGuideTranslationBytes)) {
+    failures.push(`Expected nine lazy setup translations within ${limits.setupGuideTranslationBytes} bytes each.`);
+  }
+  if (externalOpenAndBadgingBytes > limits.externalOpenAndBadgingBytes) failures.push(`External open and update badge support is ${externalOpenAndBadgingBytes} bytes`);
+  if (readerPageBytes > limits.readerPageBytes) failures.push(`Reader route is ${readerPageBytes} bytes`);
+  if (!trackerLoginBytes || trackerLoginBytes > limits.trackerLoginBytes) failures.push(`Tracker sign-in is ${trackerLoginBytes} bytes`);
+  if (settingsPageBytes > limits.settingsPageBytes) failures.push(`Settings route is ${settingsPageBytes} bytes`);
+  if (historyAndDownloadsBytes > limits.historyAndDownloadsBytes) failures.push(`History and Downloads routes are ${historyAndDownloadsBytes} bytes`);
+  if (libraryRoutesBytes > limits.libraryRoutesBytes) failures.push(`Library and book details routes are ${libraryRoutesBytes} bytes`);
+  if (startupAttemptsBytes > limits.startupAttemptsBytes) failures.push(`Startup diagnostics are ${startupAttemptsBytes} bytes`);
+  if (portableStorageBytes > limits.portableStorageBytes) failures.push(`Portable storage tools are ${portableStorageBytes} bytes`);
+  if (conditionalProgressBytes > limits.conditionalProgressBytes) failures.push(`Conditional progress checks are ${conditionalProgressBytes} bytes`);
   if (largestJavaScript?.bytes > limits.largestJavaScriptBytes) {
     failures.push(`largest JavaScript chunk is ${largestJavaScript.bytes} bytes (${path.basename(largestJavaScript.file)})`);
   }
@@ -52,6 +160,30 @@ try {
   console.log(`Identity artwork: ${identityBytes} bytes`);
   console.log(`Runtime license notices: ${licenseNoticeBytes} bytes (separate bounded text allowance)`);
   console.log(`Device recovery: ${deviceRecoveryBytes} bytes (separately loaded from Backups)`);
+  console.log(`Restore tools: ${restoreToolsBytes} bytes (loaded when reviewing a backup)`);
+  console.log(`CBZ export: ${pageArchiveBytes} bytes (loaded when exporting a chapter)`);
+  console.log(`Cover actions: ${coverActionsBytes} bytes (loaded on book details)`);
+  console.log(`Library identity tools: ${libraryIdentityBytes} bytes (loaded in Connection settings)`);
+  console.log(`Remote library address tools: ${remoteRelinkBytes} bytes (loaded in Connection settings)`);
+  console.log(`Support report tools: ${supportReportBytes} bytes (loaded with diagnostics)`);
+  console.log(`Book note tools: ${notesToolsBytes} bytes (loaded with notes and migration review)`);
+  console.log(`Source migration tools: ${migrationToolsBytes} bytes (loaded on demand)`);
+  console.log(`Extensions and Stores routes: ${extensionRoutesBytes} bytes (loaded on demand)`);
+  console.log(`Reader chapter actions: ${readerChapterActionsBytes} bytes (loaded with reader controls)`);
+  console.log(`Reader image preview: ${readerImagePreviewBytes} bytes (loaded when opening an image)`);
+  console.log(`Library update results: ${libraryUpdateResultsBytes} bytes (loaded when showing results)`);
+  console.log(`Upcoming and Statistics: ${insightsPageBytes} bytes (separate allowance for the lazy route)`);
+  console.log(`Local import: ${localImportBytes} bytes (loaded in Advanced settings)`);
+  console.log(`Chapter notices: ${chapterNoticeBytes} bytes (loaded with notice settings or when enabled)`);
+  console.log(`Reader wake: ${readerWakeBytes} bytes (loaded when enabled)`);
+  console.log(`Reader route: ${readerPageBytes} bytes (separate allowance for the lazy route)`);
+  console.log(`Settings route: ${settingsPageBytes} bytes (separate allowance for the lazy route)`);
+  console.log(`Tracker sign-in: ${trackerLoginBytes} bytes (loaded on sign-in)`);
+  console.log(`History and Downloads routes: ${historyAndDownloadsBytes} bytes`);
+  console.log(`Library and book details routes: ${libraryRoutesBytes} bytes`);
+  console.log(`Startup diagnostics: ${startupAttemptsBytes} bytes`);
+  console.log(`Portable storage tools: ${portableStorageBytes} bytes`);
+  console.log(`Conditional progress checks: ${conditionalProgressBytes} bytes`);
   if (largestJavaScript) console.log(`Largest JavaScript chunk: ${path.basename(largestJavaScript.file)} (${largestJavaScript.bytes} bytes)`);
 
   if (failures.length) {

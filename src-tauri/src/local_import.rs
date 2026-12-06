@@ -1,7 +1,7 @@
 use super::{has_valid_storage_marker, BackendState, RunningBackend};
+use crate::staged_copy::StagedCopy;
 use std::collections::HashSet;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
 
@@ -16,6 +16,13 @@ pub(crate) struct ImportArchive {
 pub(crate) struct ImportResult {
     imported: Vec<String>,
     error: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LocalImportTarget {
+    path: String,
+    supports_epub: bool,
 }
 
 fn valid_component(name: &str) -> bool {
@@ -154,16 +161,31 @@ fn validate_archives(
             .and_then(|value| value.to_str())
             .unwrap_or("")
             .to_lowercase();
-        let supported = match extension.as_str() {
-            "cbz" | "zip" | "epub" => {
-                archive.bytes.starts_with(b"PK\x03\x04") || archive.bytes.starts_with(b"PK\x05\x06")
-            }
-            "cbr" | "rar" => archive.bytes.starts_with(b"Rar!\x1a\x07"),
-            _ => false,
+        let rar = if archive.bytes.starts_with(b"Rar!\x1a\x07\x01\x00") {
+            Some("RAR5")
+        } else if archive.bytes.starts_with(b"Rar!\x1a\x07\x00") {
+            Some("RAR4")
+        } else {
+            None
         };
+        if let Some(version) = rar {
+            return Err(format!(
+                "{} uses {version}. Extract the images into a chapter folder or create a CBZ from them.",
+                archive.name
+            ));
+        }
+        if cfg!(windows) && extension == "epub" {
+            return Err(format!(
+                "Extract the images from {} into a chapter folder or create a CBZ from them.",
+                archive.name
+            ));
+        }
+        let supported = matches!(extension.as_str(), "cbz" | "zip" | "epub")
+            && (archive.bytes.starts_with(b"PK\x03\x04")
+                || archive.bytes.starts_with(b"PK\x05\x06"));
         if !supported {
             return Err(format!(
-                "{} is not a supported ZIP/CBZ, RAR/CBR or EPUB archive. PDF is not supported.",
+                "{} needs to be a valid CBZ/ZIP or EPUB archive.",
                 archive.name
             ));
         }
@@ -197,30 +219,12 @@ fn copy_archives(
     let mut imported = Vec::new();
     for archive in archives {
         let target = manga.join(&archive.name);
-        let result = (|| {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&target)
-                .map_err(|error| format!("Could not create {}: {error}", archive.name))?;
-            file.write_all(&archive.bytes)
-                .and_then(|_| file.sync_all())
-                .map_err(|error| format!("Could not finish {}: {error}", archive.name))?;
-            drop(file);
-            let retained = fs::read(&target)
-                .map_err(|error| format!("Could not verify {}: {error}", archive.name))?;
-            if retained != archive.bytes {
-                return Err(format!(
-                    "Readback failed for {}. The partial copy was retained for inspection.",
-                    archive.name
-                ));
-            }
-            Ok::<_, String>(())
-        })();
+        let result = StagedCopy::from_bytes(&manga, &archive.bytes)
+            .and_then(|staged| staged.publish(&target));
         if let Err(error) = result {
             return Ok(ImportResult {
                 imported,
-                error: Some(error),
+                error: Some(format!("Could not finish {}: {error}", archive.name)),
             });
         }
         imported.push(archive.name);
@@ -235,14 +239,19 @@ pub(crate) fn get_local_import_target(
     state: State<'_, BackendState>,
     server_base_url: String,
     reported_path: String,
-) -> Result<Option<String>, String> {
+) -> Result<Option<LocalImportTarget>, String> {
     let mut lock = state
         .backend
         .lock()
         .map_err(|_| "Local engine state is unavailable.")?;
-    match lock.as_mut() {
-        Some(running) => Ok(verified_target(running, &server_base_url, &reported_path)?
-            .map(|path| path.to_string_lossy().into_owned())),
+    match lock.running.as_mut() {
+        Some(running) => {
+            let target = verified_target(running, &server_base_url, &reported_path)?;
+            Ok(target.map(|path| LocalImportTarget {
+                path: path.to_string_lossy().into_owned(),
+                supports_epub: !cfg!(windows),
+            }))
+        }
         None => Ok(None),
     }
 }
@@ -257,10 +266,98 @@ pub(crate) async fn import_local_archives(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<BackendState>();
         let mut lock = state.backend.lock().map_err(|_| "Local engine state is unavailable.")?;
-        let running = lock.as_mut().ok_or("Start the managed local engine before importing.")?;
+        let running = lock.running.as_mut().ok_or("Start the managed local engine before importing.")?;
         let target = verified_target(running, &server_base_url, &reported_path)?.ok_or("This server/destination is not owned by the running local engine. Use server-side copy instructions.")?;
         copy_archives(&target, &title, archives)
     }).await.map_err(|error| format!("Import worker failed: {error}"))?
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImageChapterImport {
+    server_base_url: String,
+    reported_path: String,
+    title: String,
+    chapter: String,
+}
+
+fn copy_image_chapter(
+    directory: &Path,
+    title: &str,
+    chapter: &str,
+    archive: ImportArchive,
+) -> Result<ImportResult, String> {
+    let manga = validate_archives(directory, title, std::slice::from_ref(&archive))?;
+    if manga.is_dir() {
+        let chapter_key = chapter.to_lowercase();
+        for entry in fs::read_dir(&manga).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let name = entry.file_name();
+            let kind = entry.file_type().map_err(|error| error.to_string())?;
+            let current = if kind.is_dir() {
+                name.to_str()
+            } else {
+                Path::new(&name).file_stem().and_then(|name| name.to_str())
+            };
+            if current.is_some_and(|name| name.to_lowercase() == chapter_key) {
+                return Err("This chapter already exists. Choose a different chapter name.".into());
+            }
+        }
+    } else {
+        fs::create_dir(&manga)
+            .map_err(|error| format!("Could not create the title folder: {error}"))?;
+    }
+    reject_link(&manga)?;
+    let destination = manga.join(&archive.name);
+    StagedCopy::from_bytes(&manga, &archive.bytes)
+        .and_then(|staged| staged.publish(&destination))
+        .map_err(|error| format!("The chapter could not be saved: {error}"))?;
+    Ok(ImportResult {
+        imported: vec![archive.name],
+        error: None,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn import_local_image_chapter(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ImportResult, String> {
+    let description = request
+        .headers()
+        .get("x-yomikura-import-chapter")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| value.len() <= 8192)
+        .ok_or("The chapter import description is invalid.")?;
+    let metadata: ImageChapterImport =
+        serde_json::from_str(description).map_err(|error| error.to_string())?;
+    if !valid_component(&metadata.chapter) {
+        return Err("Choose a valid chapter name without path separators.".into());
+    }
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) if bytes.len() <= MAX_FILE_BYTES => bytes.clone(),
+        _ => return Err("The packed chapter is invalid or larger than 128 MiB.".into()),
+    };
+    let archive = ImportArchive {
+        name: format!("{}.cbz", metadata.chapter),
+        bytes,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        let mut lock = state
+            .backend
+            .lock()
+            .map_err(|_| "Local engine state is unavailable.")?;
+        let running = lock
+            .running
+            .as_mut()
+            .ok_or("Start the managed local engine before importing.")?;
+        let target = verified_target(running, &metadata.server_base_url, &metadata.reported_path)?
+            .ok_or("Choose the managed Local source on this device before importing.")?;
+        copy_image_chapter(&target, &metadata.title, &metadata.chapter, archive)
+    })
+    .await
+    .map_err(|error| format!("Import worker failed: {error}"))?
 }
 
 #[cfg(test)]
@@ -321,6 +418,30 @@ mod tests {
         )
         .is_err());
         assert!(!root.join("Title").exists());
+    }
+    #[test]
+    fn identifies_both_rar_versions_before_copying() {
+        let root = root();
+        let rar = |bytes: &[u8]| ImportArchive {
+            name: "Chapter 1.cbr".into(),
+            bytes: bytes.to_vec(),
+        };
+        for (version, header) in [
+            ("RAR4", b"Rar!\x1a\x07\x00".as_slice()),
+            ("RAR5", b"Rar!\x1a\x07\x01\x00".as_slice()),
+        ] {
+            let error = copy_archives(&root, "Title", vec![archive("good.cbz"), rar(header)])
+                .err()
+                .expect("RAR must be unpacked before copying");
+            assert!(error.contains(version));
+            assert!(!root.join("Title").exists());
+        }
+    }
+    #[test]
+    fn follows_the_managed_servers_epub_support() {
+        let root = root();
+        let result = validate_archives(&root, "Title", &[archive("Chapter 1.epub")]);
+        assert_eq!(result.is_ok(), !cfg!(windows));
     }
     #[test]
     fn rejects_path_and_windows_reserved_components() {

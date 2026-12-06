@@ -1,0 +1,271 @@
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/storage/ImageResponse.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/storage/ImageResponse.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/storage/ImageResponse.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/storage/ImageResponse.kt
+@@ -23,9 +23,9 @@
+         directoryPath: String,
+         fileName: String,
+     ): String? {
+-        val target = "$fileName."
+-        File(directoryPath).listFiles().orEmpty().forEach { file ->
+-            if (file.name.startsWith(target)) {
++        val target = "$fileName."
++        File(directoryPath).listFiles().orEmpty().forEach { file ->
++            if (file.isFile && file.name.startsWith(target) && !file.name.endsWith(".tmp")) {
+                 return "$directoryPath/${file.name}"
+             }
+         }
+@@ -61,8 +61,7 @@
+         val cachedFile = findFileNameStartingWith(saveDir, fileName)
+         val filePath = "$saveDir/$fileName"
+
+-        // in case the cached file is a ".tmp" file something went wrong with the previous download, and it has to be downloaded again
+-        if (cachedFile != null && !cachedFile.endsWith(".tmp")) {
++        if (cachedFile != null) {
+             return getCachedImageResponse(cachedFile, filePath)
+         }
+
+@@ -81,7 +80,7 @@
+             }
+         } catch (e: IOException) {
+             // make sure no partial download remains
+-            clearCachedImage(saveDir, fileName)
++            File("$filePath.tmp").delete()
+             throw e
+         } finally {
+             response.closeQuietly()
+@@ -113,16 +112,19 @@
+
+         val actualSavePath = "$filePath.$extension"
+
+-        tmpSaveFile.renameTo(File(actualSavePath))
+-        return Pair(actualSavePath, imageType?.mime ?: mimeType ?: "image/jpeg")
++        if (!tmpSaveFile.renameTo(File(actualSavePath))) {
++            throw IOException("Could not finish saving the downloaded image")
++        }
++        return Pair(actualSavePath, imageType?.mime ?: mimeType ?: "image/jpeg")
+     }
+
+     fun clearCachedImage(
+         saveDir: String,
+         fileName: String,
+-    ) {
+-        val cachedFile = findFileNameStartingWith(saveDir, fileName)
+-        cachedFile?.also {
++    ) {
++        File(saveDir, "$fileName.tmp").delete()
++        val cachedFile = findFileNameStartingWith(saveDir, fileName)
++        cachedFile?.also {
+             File(it).delete()
+         }
+     }
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/ChaptersFilesProvider.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/ChaptersFilesProvider.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/ChaptersFilesProvider.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/ChaptersFilesProvider.kt
+@@ -74,8 +74,14 @@
+
+     protected abstract suspend fun getImageInputStream(image: Type): InputStream
+
+-    suspend fun getImageImpl(index: Int): Pair<InputStream, String> {
+-        val images = getImageFiles().filter { it.getName() != COMIC_INFO_FILE }.sortedBy { it.getName() }
++    private suspend fun publishedImages(): List<Type> =
++        getImageFiles().filter { it.getName() != COMIC_INFO_FILE && !it.getName().endsWith(".tmp") }
++
++    protected fun publishedCacheFiles(folder: File): List<File> =
++        folder.listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(".tmp") }
++
++    suspend fun getImageImpl(index: Int): Pair<InputStream, String> {
++        val images = publishedImages().sortedBy { it.getName() }
+
+         if (images.isEmpty()) {
+             throw NoSuchElementException("no downloaded images found")
+@@ -87,7 +93,7 @@
+         return Pair(getImageInputStream(image).buffered(), MimeUtils.guessMimeTypeFromExtension(imageFileType) ?: "image/$imageFileType")
+     }
+
+-    suspend fun getImageCount(): Int = getImageFiles().filter { it.getName() != COMIC_INFO_FILE }.size
++    suspend fun getImageCount(): Int = publishedImages().size
+
+     override suspend fun getImage(): RetrieveFile1Args<Int> = RetrieveFile1Args(::getImageImpl)
+
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/FolderProvider.kt
+@@ -54,8 +54,10 @@
+         val chapterDir = getChapterDownloadPath(mangaId, chapterId)
+         val folder = File(chapterDir)
+
+-        val cacheChapterDir = getChapterCachePath(mangaId, chapterId)
+-        File(cacheChapterDir).copyRecursively(folder, true)
++        val cacheChapterDir = getChapterCachePath(mangaId, chapterId)
++        publishedCacheFiles(File(cacheChapterDir)).forEach { file ->
++            file.copyTo(File(folder, file.name), overwrite = true)
++        }
+     }
+
+     override suspend fun delete(): Boolean {
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/download/fileProvider/impl/ArchiveProvider.kt
+@@ -66,7 +66,7 @@
+             zipOut.setMethod(ZipArchiveOutputStream.DEFLATED)
+             zipOut.setLevel(Deflater.DEFAULT_COMPRESSION)
+             if (chapterCacheFolder.isDirectory) {
+-                chapterCacheFolder.listFiles()?.sortedBy { it.name }?.forEach {
++                publishedCacheFiles(chapterCacheFolder).sortedBy { it.name }.forEach {
+                     val entry = ZipArchiveEntry(it.name)
+                     entry.time = 0L
+                     try {
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/Chapter.kt
+@@ -303,37 +303,42 @@
+                 }
+             }
+
+-            if (chaptersToUpdate.isNotEmpty()) {
+-                BatchUpdateStatement(ChapterTable)
+-                    .apply {
+-                        chaptersToUpdate.forEach {
+-                            addBatch(EntityID(it.id, ChapterTable))
+-
+-                            val currentChapter = chaptersInDb.find { dbChapter -> dbChapter.id == it.id }!!
+-
+-                            this[ChapterTable.name] = it.name
+-                            this[ChapterTable.date_upload] = it.uploadDate
+-                            this[ChapterTable.chapter_number] = it.chapterNumber
+-                            this[ChapterTable.scanlator] = it.scanlator
+-                            this[ChapterTable.sourceOrder] = it.index
+-                            this[ChapterTable.realUrl] = it.realUrl
+-                            this[ChapterTable.memo] = it.memo
+-                            this[ChapterTable.isDownloaded] = currentChapter.downloaded
+-                            this[ChapterTable.pageCount] = currentChapter.pageCount
+-
+-                            if (!currentChapter.downloaded) {
+-                                return@forEach
+-                            }
+-
+-                            val isDownloadPreservable = updateChapterDownloadDir(currentChapter, it)
+-                            if (!isDownloadPreservable) {
+-                                this[ChapterTable.isDownloaded] = false
+-                                this[ChapterTable.pageCount] = -1
+-                            }
+-                        }
+-                    }.toExecutable()
+-                    .execute(this@suspendTransaction)
+-            }
++            if (chaptersToUpdate.isNotEmpty()) {
++                // A metadata refresh must not overwrite download state read
++                // before the user removed or finished downloading a chapter.
++                BatchUpdateStatement(ChapterTable)
++                    .apply {
++                        chaptersToUpdate.forEach {
++                            addBatch(EntityID(it.id, ChapterTable))
++
++                            this[ChapterTable.name] = it.name
++                            this[ChapterTable.date_upload] = it.uploadDate
++                            this[ChapterTable.chapter_number] = it.chapterNumber
++                            this[ChapterTable.scanlator] = it.scanlator
++                            this[ChapterTable.sourceOrder] = it.index
++                            this[ChapterTable.realUrl] = it.realUrl
++                            this[ChapterTable.memo] = it.memo
++                        }
++                    }.toExecutable()
++                    .execute(this@suspendTransaction)
++
++                val beforeById = chaptersInDb.associateBy { it.id }
++                for (chapter in chaptersToUpdate) {
++                    val before = beforeById.getValue(chapter.id)
++                    if (before.name == chapter.name && before.scanlator == chapter.scanlator) continue
++
++                    val stillDownloaded = ChapterTable
++                        .select(ChapterTable.isDownloaded)
++                        .where { ChapterTable.id eq chapter.id }
++                        .first()[ChapterTable.isDownloaded]
++                    if (stillDownloaded && !updateChapterDownloadDir(before, chapter)) {
++                        ChapterTable.update({ ChapterTable.id eq chapter.id }) {
++                            it[isDownloaded] = false
++                            it[pageCount] = -1
++                        }
++                    }
++                }
++            }
+
+             MangaTable.update({ MangaTable.id eq mangaEntry[MangaTable.id].value }) {
+                 it[chaptersLastFetchedAt] = Instant.now().epochSecond
+diff --git a/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/DownloadMutation.kt b/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/DownloadMutation.kt
+--- a/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/DownloadMutation.kt
++++ b/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/DownloadMutation.kt
+@@ -4,13 +4,13 @@ package suwayomi.tachidesk.graphql.mutations
+
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.withTimeout
+-import org.jetbrains.exposed.v1.core.eq
+ import org.jetbrains.exposed.v1.core.inList
+ import org.jetbrains.exposed.v1.jdbc.selectAll
+ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+ import suwayomi.tachidesk.graphql.directives.RequireAuth
+ import suwayomi.tachidesk.graphql.types.ChapterDownloadReorder
+ import suwayomi.tachidesk.graphql.types.ChapterType
++import suwayomi.tachidesk.graphql.types.DatabaseType
+ import suwayomi.tachidesk.graphql.types.DownloadStatus
+ import suwayomi.tachidesk.manga.impl.Chapter
+ import suwayomi.tachidesk.manga.impl.download.DownloadManager
+@@ -18,6 +18,7 @@ import suwayomi.tachidesk.manga.impl.download.model.DownloadUpdateType.DEQUEUED
+ import suwayomi.tachidesk.manga.impl.download.model.Status
+ import suwayomi.tachidesk.manga.model.table.ChapterTable
+ import suwayomi.tachidesk.server.JavalinSetup.future
++import suwayomi.tachidesk.server.serverConfig
+ import java.util.concurrent.CompletableFuture
+ import kotlin.time.Duration.Companion.seconds
+
+@@ -37,18 +38,7 @@ class DownloadMutation {
+         val (clientMutationId, chapters) = input
+
+         return future {
+-            Chapter.deleteChapters(chapters)
+-
+-            DeleteDownloadedChaptersPayload(
+-                clientMutationId = clientMutationId,
+-                chapters =
+-                    transaction {
+-                        ChapterTable
+-                            .selectAll()
+-                            .where { ChapterTable.id inList chapters }
+-                            .map { ChapterType(it) }
+-                    },
+-            )
++            DeleteDownloadedChaptersPayload(clientMutationId, deleteAndReadChapters(chapters))
+         }
+     }
+
+@@ -67,14 +57,22 @@
+         val (clientMutationId, chapter) = input
+
+         return future {
+-            Chapter.deleteChapters(listOf(chapter))
++            DeleteDownloadedChapterPayload(clientMutationId, deleteAndReadChapters(listOf(chapter)).first())
++        }
++    }
+
+-            DeleteDownloadedChapterPayload(
+-                clientMutationId = clientMutationId,
+-                chapters =
+-                    transaction {
+-                        ChapterType(ChapterTable.selectAll().where { ChapterTable.id eq chapter }.first())
+-                    },
+-            )
++    private suspend fun deleteAndReadChapters(ids: List<Int>): List<ChapterType> {
++        if (ids.isEmpty()) return emptyList()
++        Chapter.deleteChapters(ids)
++        return transaction {
++            // Files are gone when the request returns. Flush the committed H2
++            // flags before acknowledging removal to a client that may quit.
++            if (serverConfig.databaseType.value == DatabaseType.H2) {
++                exec("CHECKPOINT SYNC")
++            }
++            ChapterTable
++                .selectAll()
++                .where { ChapterTable.id inList ids }
++                .map { ChapterType(it) }
+         }
+     }

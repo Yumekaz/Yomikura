@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { getCachedChapter, saveCachedChapter } from "./offlineCache";
+import { patchCachedChapterProgress } from "./offlineCache";
 
-/** Chapter mutations affect both source-fetched lists and database-backed views. */
+/** Chapter mutations affect the stored details, library, reader and history views. */
 export async function invalidateChapterState(client: QueryClient) {
-  await Promise.all(["chapter", "manga-chapters", "manga", "library", "library-bookmarks", "library-insights", "updates", "history"].map((key) =>
+  await Promise.all(["chapter", "manga", "library", "library-bookmarks", "library-insights", "updates", "history"].map((key) =>
     client.invalidateQueries({ queryKey: [key] }),
   ));
 }
@@ -15,10 +15,7 @@ export async function applyCachedChapterReadPatch(
   patch: { isRead?: boolean; lastPageRead?: number },
 ) {
   if (patch.isRead === undefined && patch.lastPageRead === undefined) return;
-  const cached = await getCachedChapter(serverBaseUrl, chapterId);
-  if (!cached) return;
-  await saveCachedChapter({
-    ...cached,
+  await patchCachedChapterProgress(serverBaseUrl, chapterId, {
     ...(patch.isRead !== undefined ? { isRead: patch.isRead } : {}),
     ...(patch.lastPageRead !== undefined ? { lastPageRead: patch.lastPageRead } : {}),
   });

@@ -5,6 +5,7 @@ async function fixture(page: Page) {
   const chapters = Array.from({ length: 80 }, (_, i) => ({ id: i + 1, mangaId: 10002, name: `Chapter ${i + 1}`, chapterNumber: i + 1, sourceOrder: i + 1, isRead: i < 50, isBookmarked: false, isDownloaded: false, lastPageRead: i < 50 ? 2 : 1, pageCount: 3, uploadDate: "2026-10-25", scanlator: "Fixture" }));
   let note = "Original note", notesOnline = true, writesOnline = true, refreshCount = 0;
   const noteWrites: string[] = [];
+  const noteRevisions = new Map<string, string>();
   await page.addInitScript((backend) => { if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, connectionStatus: "connected" } })); }, backend);
   await page.route("**/api/graphql", async (route) => {
     const { query, variables = {}, operationName } = route.request().postDataJSON();
@@ -14,8 +15,16 @@ async function fixture(page: Page) {
     if (name === "GetMangaDetails") { const original = await mockSdk.GetMangaDetails({ id: 10002 }); data = { manga: { ...original.manga, initialized: true, title: "Comic actions fixture", realUrl: "https://example.com/book/fixture", description: "A long description. ".repeat(50), thumbnailUrl: null, chapters: { nodes: chapters } } }; }
     else if (name === "FetchChapters") data = { fetchChapters: { chapters } };
     else if (name === "GetChapter") data = { chapter: { ...chapter, manga: { title: "Comic actions fixture" } } };
-    else if (name === "GetMangaNotes") { if (!notesOnline) return route.abort("connectionrefused"); data = { manga: { id: 10002, meta: [{ key: "yomikura.notes.v1", value: note }] } }; }
-    else if (name === "SaveMangaNote") { if (!notesOnline) return route.abort("connectionrefused"); note = variables.input.meta.value; noteWrites.push(note); data = { setMangaMeta: { meta: variables.input.meta } }; }
+    else if (name === "GetMangaNotes") {
+      if (!notesOnline) return route.abort("connectionrefused");
+      data = { manga: { id: 10002, meta: [{ key: "yomikura.notes.v1", value: note }, ...[...noteRevisions].map(([key, value]) => ({ key, value }))] } };
+    } else if (name === "SaveBookNoteRevision") {
+      if (!notesOnline) return route.abort("connectionrefused");
+      const metas = variables.input.items[0].metas as { key: string; value: string }[];
+      for (const row of metas) noteRevisions.set(row.key, row.value);
+      noteWrites.push(JSON.parse(metas[0].value).text);
+      data = { setMangaMetas: { metas: metas.map((row) => ({ ...row, mangaId: 10002 })) } };
+    }
     else if (name === "RefreshMigrationTarget") { refreshCount++; data = { fetchMangaAndChapters: { manga: { id: 10002 }, chapters: chapters.map(({ id }) => ({ id })) } }; }
     else if (name === "UpdateChapterProgress") { if (!writesOnline) return route.abort("connectionrefused"); Object.assign(chapter!, variables.input.patch); data = { updateChapter: { chapter } }; }
     else { const method = (mockSdk as unknown as Record<string, (args: unknown) => Promise<unknown>>)[name]; data = method ? await method(variables) : { __typename: "Query" }; }
