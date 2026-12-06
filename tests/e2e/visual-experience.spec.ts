@@ -160,7 +160,23 @@ test("desktop Library keeps its controls on screen and remembers the icon rail",
   const rail = page.locator(".yomi-sidebar");
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   expect((await rail.boundingBox())!.width).toBeLessThan(100);
-  await expect(rail.getByRole("link", { name: "Downloads", exact: true })).toBeVisible();
+  await expect(rail.locator(".yomi-sidebar-companion")).toBeHidden();
+  for (const height of [800, 600, 480, 420]) {
+    await page.setViewportSize({ width: 1280, height });
+    await expect.poll(() => rail.evaluate((element) => ({
+      inline: element.scrollWidth - element.clientWidth,
+      block: element.scrollHeight - element.clientHeight,
+    }))).toEqual({ inline: 0, block: 0 });
+    for (const name of ["Library", "Discover", "Updates", "Downloads", "History", "Statistics", "Settings"]) {
+      await expect(rail.getByRole("link", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 290 });
+  const settings = rail.getByRole("link", { name: "Settings", exact: true });
+  await settings.focus();
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  expect(await rail.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.reload();
   await expect(page.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: "Expand sidebar" }).click();
