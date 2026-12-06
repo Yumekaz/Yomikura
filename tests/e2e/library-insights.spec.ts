@@ -85,13 +85,13 @@ test.describe("Updates across a local clock change", () => {
   });
 });
 test("category order has keyboard accessible controls and confirmed backend positions", async ({ page }) => {
-  const data = await fixture(page); await page.goto("/library"); await page.getByRole("button", { name: "Manage Categories", exact: true }).click();
+  const data = await fixture(page); await page.goto("/library"); await page.getByRole("button", { name: "Library actions", exact: true }).click(); await page.getByRole("button", { name: "Manage collections", exact: true }).click();
   const manager = page.getByRole("dialog", { name: "Manage Categories" }); await expect(manager.getByRole("button", { name: "Move Reading up", exact: true })).toBeDisabled();
   await manager.getByRole("button", { name: "Move Favorites up", exact: true }).click(); await expect.poll(() => data.moves).toEqual([{ id: 2, position: 1 }]); await expect(manager.getByRole("button", { name: "Move Favorites up", exact: true })).toBeDisabled();
   await expect(manager.getByRole("button", { name: "Delete category Default", exact: true })).toHaveCount(0);
 });
 test("a rejected category reorder leaves the saved order intact", async ({ page }) => {
-  await fixture(page, { rejectOrder: true }); await page.goto("/library"); await page.getByRole("button", { name: "Manage Categories", exact: true }).click(); await page.getByRole("button", { name: "Move Favorites up", exact: true }).click(); await expect(page.getByRole("alert")).toContainText("order wasn’t confirmed"); await expect(page.getByRole("button", { name: "Move Reading up", exact: true })).toBeDisabled();
+  await fixture(page, { rejectOrder: true }); await page.goto("/library"); await page.getByRole("button", { name: "Library actions", exact: true }).click(); await page.getByRole("button", { name: "Manage collections", exact: true }).click(); await page.getByRole("button", { name: "Move Favorites up", exact: true }).click(); await expect(page.getByRole("alert")).toContainText("order wasn’t confirmed"); await expect(page.getByRole("button", { name: "Move Reading up", exact: true })).toBeDisabled();
 });
 for (const light of [false, true]) test(`insights remain accessible in ${light ? "light" : "dark"} mode`, async ({ page }) => {
   await fixture(page, { light }); await page.goto("/upcoming"); await expect(page.getByText(/1 of 1 eligible books checked/)).toBeVisible();

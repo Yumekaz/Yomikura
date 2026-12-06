@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from "react";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RotateCcw, Search, ServerCrash, Settings } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { createGraphqlClient } from "../../api/graphql/client";
@@ -38,6 +38,8 @@ interface BulkCategorySelection {
 export default function LibraryPage() {
   const { t } = useTranslation();
   const { notify } = useFeedback();
+  const navigate = useNavigate();
+  const location = useLocation();
   const { serverBaseUrl, testConnection, mockMode, libraryViewMode, setLibraryViewMode, librarySortMode, setLibrarySortMode, librarySortDescending, setLibrarySortDescending, experience, updateExperience } = useSettingsStore();
   const backendKey = useMemo(() => progressBackend(serverBaseUrl, mockMode).key, [serverBaseUrl, mockMode]);
   const { cachedChapters, cachedChapterIds, loadCachedChapters, downloadChapter } = useDownloadStore();
@@ -46,6 +48,7 @@ export default function LibraryPage() {
   const [{ searchQuery, activeCategoryId }, setView] = useBookListView({ searchQuery: "", activeCategoryId: null as string | number | null });
   const [searchParams, setSearchParams] = useSearchParams();
   const metadata = useMemo(() => metadataFilters(searchParams), [searchParams]);
+  const detailFilters = Object.values(metadata).filter(Boolean).length;
   const metadataActive = hasMetadataFilters(metadata);
   const changeMetadata = (patch: Partial<MetadataFilters>) => setSearchParams((current) => {
     const next = new URLSearchParams(current);
@@ -186,7 +189,7 @@ export default function LibraryPage() {
       filtered = filtered.filter((manga) => matchesLibraryPreferences({ downloaded: true, unread: manga.unreadCount > 0, started: manga.hasStartedReading, bookmarked: cachedChapters.some((chapter) => chapter.mangaId === manga.id && chapter.isBookmarked), completed: false }, filterChoices));
       if (isAvailabilityFilter(activeCategoryId)) filtered = filtered.filter((manga) => matchesAvailability(activeCategoryId, (localDownloadCounts.get(String(manga.id)) ?? 0) > 0, false));
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+        const q = searchQuery.trim().toLowerCase();
         filtered = filtered.filter((m) => m.title.toLowerCase().includes(q));
       }
       return filtered;
@@ -227,8 +230,8 @@ export default function LibraryPage() {
     // Apply front-end search filter
     filtered = filtered.filter((manga) => matchesLibraryPreferences(libraryTraits(manga, localDownloadCounts.get(String(manga.id)) ?? 0, bookmarks.data?.has(Number(manga.id)) ?? false), filterChoices));
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      filtered = filtered.filter((m) => m.title.toLowerCase().includes(q));
+      const q = searchQuery.trim().toLowerCase();
+      filtered = filtered.filter(({ title, author, artist }) => [title, author, artist].some(field => field?.toLowerCase().includes(q)));
     }
 
     return filtered.map((m) => ({
@@ -378,8 +381,14 @@ export default function LibraryPage() {
         <Link className="yomi-button yomi-button-primary" to="/browse/sources"><Plus aria-hidden="true" />{t("add_books")}</Link>
       </header>
       <LibraryFilters
-        search={<label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={t("search_library") + "…"} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label>}
+        search={<label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={isOfflineMode ? "Search titles…" : "Search title or creator…"} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label>}
         bookDetails={<LibraryMetadataFilters value={metadata} books={libData?.mangas.nodes} onChange={changeMetadata} offline={isOfflineMode} />}
+        detailFilters={detailFilters}
+        onClearDetails={() => changeMetadata({ creator: "", genre: "", source: "", tracking: "" })}
+        onPickBook={() => {
+          const choice = displayMangas[Math.floor(Math.random() * displayMangas.length)];
+          if (choice) navigate("/manga/" + choice.id, { state: { bookList: location.pathname + location.search } });
+        }}
         filterChoices={filterChoices}
         onFilterChoicesChange={changeFilters}
         perCategorySort={experience.perCategorySort}

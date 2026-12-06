@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://images.unsplash.com/**", (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900"><rect width="600" height="900" fill="#31574e"/></svg>' }));
 });
 test("category focus wraps, nested confirmation closes first, and Escape returns focus", async ({ page }) => {
-  await page.goto("/library"); const manager = page.getByRole("button", { name: "Manage Categories", exact: true }); await manager.click();
+  await page.goto("/library"); const manager = page.getByRole("button", { name: "Library actions", exact: true }); await manager.click(); await page.getByRole("button", { name: "Manage collections", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Manage Categories", exact: true }); const close = dialog.getByRole("button", { name: "Close category manager", exact: true });
   await expect(close).toBeFocused(); await page.keyboard.press("Shift+Tab"); await expect(dialog.getByRole("textbox", { name: "New category name", exact: true })).toBeFocused();
   await page.keyboard.press("Tab"); await expect(close).toBeFocused();

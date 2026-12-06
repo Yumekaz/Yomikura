@@ -10,7 +10,7 @@ async function libraryFixture(page: Page, count: number, baseURL: string, theme 
   await page.addInitScript(({ backend, theme }) => {
     localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, themeMode: theme, connectionStatus: "connected", profiles: [{ id: "visual", name: "Reading room", url: backend }], activeProfileId: "visual" } }));
   }, { backend, theme });
-  const books = Array.from({ length: count }, (_, index) => ({ id: index + 1, title: `Book ${String(index + 1).padStart(3, "0")}`, thumbnailUrl: `${baseURL}/demo/${index % 2 ? "paper-garden" : "moonlit-courier"}.webp`, unreadCount: index % 4, downloadCount: 0, lastReadChapter: null, categories: { nodes: count === 512 ? [{ id: 55 }] : [] } }));
+  const books = Array.from({ length: count }, (_, index) => ({ id: index + 1, author: index === 19 ? "Nightfold Studio" : null, title: `Book ${String(index + 1).padStart(3, "0")}`, thumbnailUrl: `${baseURL}/demo/${index % 2 ? "paper-garden" : "moonlit-courier"}.webp`, unreadCount: index % 4, downloadCount: 0, lastReadChapter: null, categories: { nodes: count === 512 ? [{ id: 55 }] : [] } }));
   if (missingCovers) {
     Object.assign(books[0], { thumbnailUrl: "", unreadCount: 0 });
     Object.assign(books[1], { thumbnailUrl: baseURL + "/missing-cover-fixture.webp" });
@@ -140,7 +140,9 @@ test("compact Library keeps Collection and Sort readable with 512 books and a lo
   await expect(page.getByRole("link", { name: "Book 512", exact: true })).toBeVisible();
 
   await page.getByRole("searchbox", { name: "Search library" }).fill("");
+  await page.getByRole("button", { name: "Display", exact: true }).click();
   await page.getByRole("button", { name: "List view", exact: true }).click();
+  await page.keyboard.press("Escape");
   const lastBook = page.getByRole("link", { name: /^Book 512\b/ });
   await expect(lastBook.locator("img")).toHaveAttribute("loading", "lazy");
   await lastBook.scrollIntoViewIfNeeded();
@@ -208,4 +210,40 @@ test("cold loading shows Yomikura artwork without motion when reduced motion is 
     await expect(art).toBeVisible();
     await expect(art).toHaveCSS("animation-name", "none");
   } finally { unblock(); }
+});
+
+test("Library toolbar groups actions, restores focus and respects reduced motion", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await libraryFixture(page, 40, baseURL!);
+  const filter = page.getByRole("button", { name: "Filters", exact: true });
+  const panel = page.getByRole("region", { name: "Filters", exact: true });
+  await filter.press("Enter");
+  await expect(panel).toBeFocused();
+  await expect.poll(() => panel.evaluate(element => parseFloat(getComputedStyle(element).transitionDuration))).toBeGreaterThan(0.1);
+  await panel.getByRole("button", { name: "Read status: Unread", exact: true }).click();
+  await expect(filter).toHaveAttribute("aria-expanded", "true");
+  await expect(panel.getByRole("button", { name: "Read status: Unread", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const activeFilter = panel.getByRole("button", { name: "Read status: Unread", exact: true });
+  await expect.poll(() => activeFilter.evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  const genre = panel.getByRole("combobox", { name: "Genre", exact: true });
+  await genre.press("Enter");
+  await expect(page.getByRole("listbox", { name: "Genre", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(genre).toBeFocused();
+  await expect(filter).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(filter).toBeFocused();
+  await expect(panel).toBeHidden();
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await filter.click();
+  await expect.poll(() => panel.evaluate(element => parseFloat(getComputedStyle(element).transitionDuration))).toBeLessThan(0.01);
+  await page.keyboard.press("Escape");
+  const search = page.getByRole("searchbox", { name: "Search library" });
+  await search.fill("Nightfold Studio");
+  await expect(page.getByRole("link", { name: "Book 020", exact: true })).toBeVisible();
+  const actions = page.getByRole("button", { name: "Library actions", exact: true });
+  await actions.click();
+  await page.getByRole("button", { name: "Surprise me", exact: true }).click();
+  await expect(page).toHaveURL(/\/manga\/20$/);
 });

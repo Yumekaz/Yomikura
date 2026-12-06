@@ -46,31 +46,31 @@ async function fixture(page: Page, options: {
   });
   return requests;
 }
-const openFilters = async (page: Page) => { await page.locator(".yomi-library-filter-panel > summary").click(); };
+const openFilters = async (page: Page) => { await page.getByRole("button", { name: "Filters", exact: true }).click(); };
 test("library inclusion and exclusion combine, survive reload, and keep publication completion distinct", async ({ page }) => {
   await fixture(page); await page.goto("/library");
   await expect(page.locator(".yomi-book")).toHaveCount(3);
   await openFilters(page);
-  await page.getByRole("checkbox", { name: "Started reading: any", exact: true }).click();
+  await page.getByRole("button", { name: "Started reading: Yes", exact: true }).click();
   await expect(page.locator(".yomi-book")).toHaveCount(2);
-  await page.getByRole("checkbox", { name: "Unread chapters: any", exact: true }).click();
+  await page.getByRole("button", { name: "Read status: Unread", exact: true }).click();
   await expect(page.locator(".yomi-book")).toHaveCount(1);
   await expect(page.locator(".yomi-book")).toContainText("Active story");
-  await page.getByRole("checkbox", { name: "Unread chapters: included", exact: true }).click();
+  await page.getByRole("button", { name: "Read status: No unread", exact: true }).click();
   await expect(page.locator(".yomi-book")).toContainText("Caught up story");
   await page.reload(); await openFilters(page);
-  await expect(page.getByRole("checkbox", { name: "Unread chapters: excluded", exact: true })).toHaveAttribute("aria-checked", "mixed");
+  await expect(page.getByRole("button", { name: "Read status: No unread", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Completed series: any", exact: true }).click();
+  await page.getByRole("button", { name: "Publication completed: Yes", exact: true }).click();
   await expect(page.locator(".yomi-book")).toContainText("Finished publication");
   await expect(page.locator(".yomi-book")).toHaveCount(1);
 });
 test("bookmark filter uses authoritative chapter membership and preserves filter on failure", async ({ page }) => {
   await fixture(page, { bookmarkError: true }); await page.goto("/library"); await openFilters(page);
-  await page.getByRole("checkbox", { name: "Bookmarked: any", exact: true }).click();
+  await page.getByRole("button", { name: "Bookmarked: Yes", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Bookmarks couldn’t be checked" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Retry bookmarks" })).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Bookmarked: included", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("button", { name: "Bookmarked: Yes", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 test("per-collection sort remembers separate choices", async ({ page }) => {
   await fixture(page); await page.goto("/library"); await openFilters(page);
@@ -83,7 +83,8 @@ test("per-collection sort remembers separate choices", async ({ page }) => {
   await expect(page.getByRole("combobox", { name: "Sort library", exact: true })).toContainText("Title");
   await page.getByRole("combobox", { name: "Sort library", exact: true }).click();
   await page.getByRole("option", { name: "Date added", exact: true }).click();
-  await page.getByRole("button", { name: "All books", exact: true }).click();
+  await page.getByRole("combobox", { name: "Collection", exact: true }).click();
+  await page.getByRole("option", { name: "All books", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Sort library", exact: true })).toContainText("Total chapters");
 });
 test("source pagination includes multi-language children and preserves pin and last-used actions", async ({ page }) => {
@@ -163,12 +164,12 @@ test("global search applies the language filter before calling extensions", asyn
 });
 test("filter sheet fits a narrow viewport and supports keyboard dismissal", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await fixture(page); await page.goto("/library"); await openFilters(page);
-  await expect(page.getByRole("checkbox", { name: "Completed series: any", exact: true })).toBeVisible();
-  const bounds = await page.locator(".yomi-library-filter-panel .yomi-filter-choices").boundingBox();
+  await expect(page.getByRole("button", { name: "Publication completed: Yes", exact: true })).toBeVisible();
+  const bounds = await page.getByRole("region", { name: "Filters", exact: true }).boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0); expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
-  await page.getByRole("checkbox", { name: "Completed series: any", exact: true }).focus();
+  await page.getByRole("button", { name: "Publication completed: Yes", exact: true }).focus();
   await page.keyboard.press("Escape");
-  await expect(page.locator(".yomi-library-filter-panel > summary")).toBeFocused();
-  await expect(page.locator(".yomi-library-filter-panel")).not.toHaveAttribute("open", "");
+  await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAttribute("aria-expanded", "false");
   expect((await new AxeBuilder({ page }).include(".yomi-library-tools").analyze()).violations).toEqual([]);
 });

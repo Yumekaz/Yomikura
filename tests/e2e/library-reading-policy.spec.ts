@@ -69,17 +69,17 @@ async function fixture(page: Page, beforeProgress?: () => Promise<void>) {
 }
 test("library download views cover all four combinations with correct title counts", async ({ page }) => {
   const { mangas } = await fixture(page);
-  await page.getByRole("button", { name: "On this device", exact: true }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Collection", exact: true }), "smart:on_device");
   await expect(page.getByText("2 books shown", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Device only", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Server only", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "On server", exact: true }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Collection", exact: true }), "smart:on_server");
   await expect(page.getByText("2 books shown", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Device only", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Downloaded", exact: true }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Collection", exact: true }), "smart:downloaded");
   await expect(page.getByText("3 books shown", { exact: true })).toBeVisible(); expect(mangas[0].downloadCount).toBe(0);
   await chooseOption(page.getByRole("combobox", { name: "Server profile", exact: true }), "second");
-  await page.getByRole("button", { name: "On this device", exact: true }).click(); await expect(page.getByText("0 books shown", { exact: true })).toBeVisible();
+  await chooseOption(page.getByRole("combobox", { name: "Collection", exact: true }), "smart:on_device"); await expect(page.getByText("0 books shown", { exact: true })).toBeVisible();
 });
 test("scanlator/unread policy is shared by Resume and next/previous and persists on reload", async ({ page }) => {
   const state = await fixture(page); await page.goto("/manga/42");
@@ -129,7 +129,8 @@ test("chapter download is visibly unavailable during a pending bookmark update",
 });
 test("library grid range follows the displayed order and bulk collections exclude hidden titles", async ({ page }) => {
   const state = await fixture(page);
-  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.getByRole("button", { name: "Library actions", exact: true }).click();
+  await page.getByRole("button", { name: "Select books", exact: true }).click();
   await page.getByRole("button", { name: "Both copies", exact: true }).click();
   await page.getByRole("button", { name: "No downloads", exact: true }).click({ modifiers: ["Shift"] });
   await expect(page.getByRole("button", { name: "Device only", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -145,8 +146,11 @@ test("library grid range follows the displayed order and bulk collections exclud
 });
 test("a list range stays keyboard operable and a filtered bulk download only uses visible titles", async ({ page }) => {
   const state = await fixture(page);
+  await page.getByRole("button", { name: "Display", exact: true }).click();
   await page.getByRole("button", { name: "List view", exact: true }).click();
-  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Library actions", exact: true }).click();
+  await page.getByRole("button", { name: "Select books", exact: true }).click();
   await page.getByRole("button", { name: "Server only", exact: true }).press("Space");
   await page.getByRole("button", { name: "Both copies", exact: true }).press("Shift+Space");
   await expect(page.getByRole("button", { name: "No downloads", exact: true })).toHaveAttribute("aria-pressed", "true");

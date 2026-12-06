@@ -79,7 +79,9 @@ test("a never-visited reader deep link and lazy settings route work with all bro
   await expect(image).toHaveAttribute("src", /^blob:/, { timeout: 15000 }); await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(600);
   await page.goto(`${origin}/settings/reader`); await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await page.goto(`${origin}/library`); await expect(page.getByText("Offline PWA fixture", { exact: true })).toBeVisible({ timeout: 15000 });
-  await expect(page.getByRole("button", { name: "On server", exact: true })).toBeDisabled();
+  await page.getByRole("combobox", { name: "Collection", exact: true }).click();
+  await expect(page.getByRole("option", { name: /^On server/ })).toBeDisabled();
+  await page.keyboard.press("Escape");
   await context.setOffline(false);
 });
 test("incomplete shell updates leave the active generation and saved pages intact", async ({ page, context }) => {

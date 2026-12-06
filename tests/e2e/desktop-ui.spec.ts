@@ -189,10 +189,14 @@ test("an interrupted local download resumes after reload", async ({ page }) => {
 
 test("library view and sort preferences survive reload", async ({ page }) => {
   await enterDemo(page);
+  await page.getByRole("button", { name: "Display", exact: true }).click();
   await page.getByRole("button", { name: "List view" }).click();
+  await page.keyboard.press("Escape");
   await chooseOption(page.getByLabel("Sort library"), "unread");
   await page.reload();
+  await page.getByRole("button", { name: "Display", exact: true }).click();
   await expect(page.getByRole("button", { name: "List view" })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
   await expect(page.getByLabel("Sort library")).toHaveAttribute("data-value", "unread");
   await expect(page.getByText("[Demo] Moonlit Courier", { exact: true })).toBeVisible();
 });
