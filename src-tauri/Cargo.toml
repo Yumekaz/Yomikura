@@ -22,9 +22,9 @@ form_urlencoded = "1.2"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
-sha2 = "0.10"
+sha2 = "0.11"
 uuid = { version = "1.23.2", features = ["v4"] }
-zip = { version = "=9.3.0", default-features = false }
+zip = { version = "=9.4.1", default-features = false }
 tauri = { version = "=2.12.5", features = ["tray-icon"] }
 tauri-plugin-log = "2"
 tauri-plugin-fs = "2"
@@ -39,6 +39,6 @@ tauri-plugin-updater = "=2.14.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "=0.39.1"
-windows = { version = "0.61.3", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_WinRT", "Security_Credentials_UI"] }
-windows-core = "=0.62.2"
-windows-future = "0.2.1"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_WinRT", "Security_Credentials_UI"] }
+windows-core = "=0.101.0"
+windows-future = "0.3.2"
