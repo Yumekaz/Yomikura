@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { chromium, expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 
@@ -246,4 +246,65 @@ test("Library toolbar groups actions, restores focus and respects reduced motion
   await actions.click();
   await page.getByRole("button", { name: "Surprise me", exact: true }).click();
   await expect(page).toHaveURL(/\/manga\/20$/);
+});
+
+test("Library menus keep page geometry stable with classic scrollbars", async ({ baseURL }, testInfo) => {
+  const { launchOptions, channel } = testInfo.project.use;
+  const browser = await chromium.launch({
+    ...launchOptions,
+    channel,
+    ignoreDefaultArgs: ["--hide-scrollbars"],
+    args: [...(launchOptions?.args ?? []), "--disable-features=OverlayScrollbar,FluentOverlayScrollbars"],
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 660 }, reducedMotion: "reduce" });
+    await libraryFixture(page, 40, baseURL!);
+    await page.evaluate(() => window.scrollTo({ top: 320, behavior: "instant" }));
+    const libraryGeometry = () => page.evaluate(() => {
+      const box = (selector: string) => {
+        const { x, y, width } = document.querySelector(selector)!.getBoundingClientRect();
+        return { x, y, width };
+      };
+      return { scroll: window.scrollY, toolbar: box(".yomi-shelf-controls"), grid: box(".yomi-book-grid") };
+    });
+    const baseline = await libraryGeometry();
+    expect(baseline.scroll).toBeGreaterThan(0);
+
+    for (const name of ["Sort library", "Collection", "Filters", "Display", "Library actions"]) {
+      const isSelect = name === "Sort library" || name === "Collection";
+      const trigger = page.getByRole(isSelect ? "combobox" : "button", { name, exact: true });
+      await trigger.click();
+      const panel = page.getByRole(isSelect ? "listbox" : "region", { name, exact: true });
+      await expect(panel).toBeVisible();
+      await expect.poll(libraryGeometry).toEqual(baseline);
+      if (name === "Filters") {
+        for (const field of ["Genre", "Source", "Tracking status"]) {
+          await panel.getByRole("combobox", { name: field, exact: true }).click();
+          await expect(page.getByRole("listbox", { name: field, exact: true })).toBeVisible();
+          await expect.poll(libraryGeometry).toEqual(baseline);
+          await page.keyboard.press("Escape");
+          await expect(page.getByRole("listbox", { name: field, exact: true })).toBeHidden();
+          await expect(panel).toBeVisible();
+        }
+      }
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+      await expect.poll(libraryGeometry).toEqual(baseline);
+    }
+
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    await expect(settings).toBeVisible();
+    const settingsGeometry = await libraryGeometry();
+    await settings.getByRole("combobox", { name: "Language", exact: true }).click();
+    await expect(page.getByRole("listbox", { name: "Language", exact: true })).toBeVisible();
+    await expect.poll(libraryGeometry).toEqual(settingsGeometry);
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeHidden();
+    await expect.poll(libraryGeometry).toEqual(baseline);
+  } finally {
+    await browser.close();
+  }
 });
