@@ -224,9 +224,13 @@ try {
   const executable = await installCandidate();
   page = await launchCandidate(executable);
   const desktopOrigin = new URL(page.url()).origin;
+  await page.getByRole("button", { name: "Skip to library setup" }).click();
   await page.getByText('Connect an existing library', { exact: true }).click();
   await page.getByLabel('Library address', { exact: true }).fill(origin);
-  await page.getByRole('button', { name: 'Connect & Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await page.getByRole('button', { name: 'Found', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Use this library', exact: true }).click();
+  await page.getByRole('button', { name: 'Open my reading room' }).click();
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
   assert.ok(await libraryRequest(page, origin), 'The same certificate and CORS policy must allow a library request when authentication is off');
   report.cases.httpsControl = 'PASS';

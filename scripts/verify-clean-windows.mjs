@@ -493,6 +493,7 @@ async function verifyInstalledJourney() {
   await launch();
   const desktopOrigin = new URL(page.url()).origin;
   const begin = Date.now();
+  await page.getByRole("button", { name: "Skip to library setup" }).click();
   const setup = page.getByRole('button', { name: 'Set up my library', exact: true });
   const interruptedSetup = libraryJourney === 'runtime-interruption';
   const patched = ['patched-chapter-metadata', 'patched-local-covers', 'runtime-interruption'].includes(libraryJourney) ? await patchedSuwayomi() : undefined;
@@ -522,6 +523,7 @@ async function verifyInstalledJourney() {
       await page.getByText('Choose where to keep my library', { exact: true }).click();
       await page.getByRole('button', { name: 'Portable mode', exact: true }).click();
     } else await setup.click();
+    await page.getByRole("button", { name: "Open my reading room" }).click({ timeout: 480000 });
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 480000 });
   }
   report.setupMs = Date.now() - begin;

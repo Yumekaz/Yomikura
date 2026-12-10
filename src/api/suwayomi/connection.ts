@@ -12,6 +12,18 @@ export class SuwayomiConnectionError extends Error {
   }
 }
 
+/** Check an address without establishing or remembering a library identity. */
+export async function probeServerConnection(baseUrl: string): Promise<string> {
+  const validation = validateServerBaseUrl(baseUrl);
+  if (!validation.valid) throw new SuwayomiConnectionError(validation.message);
+  const address = validation.normalizedUrl;
+  await assertManagedEngineSession(address);
+  const sdk = createGraphqlClient(`${address}/api/graphql`, { signal: AbortSignal.timeout(5000) });
+  const data = await sdk.ConnectionTest({});
+  if (!data?.__typename) throw new SuwayomiConnectionError("The address did not return a Suwayomi response.");
+  return address;
+}
+
 export async function testServerConnection(baseUrl: string, expectedLibraryId?: string): Promise<boolean> {
   const validation = validateServerBaseUrl(baseUrl);
   if (!validation.valid) {

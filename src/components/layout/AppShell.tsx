@@ -1,9 +1,9 @@
 import { ThemedSelect } from "../ui/ThemedSelect";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { BookOpen, Server, ShieldCheck, ArrowRight, Loader2, Sparkles, FolderOpen, HardDrive, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { BookOpen, Server, ShieldCheck, Check, ChevronDown, ArrowLeft, ArrowRight, Loader2, Sparkles, FolderOpen, HardDrive, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Link, NavLink, Outlet, useHref, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { primaryNav, utilityNav, type NavItem } from "../../app/navigation";
+import { desktopNav, primaryNav, settingsNav, utilityNav, type NavItem } from "../../app/navigation";
 import { useSettingsStore, isTauri } from "../../stores/useSettingsStore";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { PwaUpdateNotice } from "./PwaUpdateNotice";
@@ -20,9 +20,10 @@ import { ProgressSyncStatus } from "../ProgressSyncStatus";
 import { ReaderShortcutHelp } from "../../features/reader/ReaderShortcutHelp";
 import { readerShortcutAllowed } from "../../features/reader/readerKeyboard";
 import { LibraryUpdateNotice } from "../library/LibraryUpdateNotice";
+import { IncognitoBanner, IncognitoSwitch } from "../IncognitoReading";
 import { ReadingModeNotice } from "../ReadingModeNotice";
 import { BrandLogo, SidebarCompanion, SanctuaryArt } from "../Brand";
-import { applyPalette } from "../../theme/palettes";
+import { applyPalette, PALETTES, paletteFor } from "../../theme/palettes";
 import { DesktopDownloadLink } from "../onboarding/DesktopDownloadLink";
 import { DEFAULT_SERVER_BASE_URL, validateServerBaseUrl } from "../../config/server";
 import { LIBRARY_SESSION_EVENT } from "../../api/suwayomi/librarySession";
@@ -30,6 +31,7 @@ import { pendingLibraryRestore, LIBRARY_RESTORE_EVENT } from "../../api/suwayomi
 import { RestoreRecoveryPanel } from "../settings/RestoreRecoveryPanel";
 import { hasLibraryMetadata } from "../../api/suwayomi/libraryMetadata";
 import { rememberedLibrary } from "../../api/suwayomi/librarySession";
+import { probeServerConnection } from "../../api/suwayomi/connection";
 import { readLibraryIdentity } from "../../api/suwayomi/libraryIdentity";
 import { REMOTE_LIBRARY_MOVES_KEY } from "../../api/suwayomi/remoteLibraryLocations";
 import { allowManagedEngineSession, managedLibraryPortHints } from "../../api/suwayomi/managedLibraryLocations";
@@ -264,6 +266,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   return (
     <>{backgroundStartup}<div className={"yomi-app-shell text-slate-100" + (railCollapsed ? " yomi-rail-compact" : "")}>
       <a href={mainContentHref} className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-ink-950">{t("skip_content")}</a>
+      <IncognitoBanner />
       <aside className="yomi-sidebar">
         <div className="yomi-rail-heading">
           <BrandLockup />
@@ -279,13 +282,14 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
         </div>
 
         <nav className="yomi-primary-nav" id="yomikura-rail-links" aria-label="Primary navigation">
-          {primaryNav.map((item) => (
+          {desktopNav.map((item) => (
             <ShellNavLink key={item.path} item={item} />
           ))}
         </nav>
         <div className="yomi-sidebar-footer">
           <SidebarCompanion />
-          {utilityNav.map((item) => <ShellNavLink key={item.path} item={item} />)}
+          <IncognitoSwitch />
+          <ShellNavLink item={settingsNav} />
           <BackendHealthBadge />
         </div>
       </aside>
@@ -356,7 +360,18 @@ export function WelcomeOnboarding({
   background?: boolean;
 }) {
   const { serverDataPath, setServerDataPath, managedLibraryProfileId, activeProfileId } = useSettingsStore();
-  const [currentStep, setCurrentStep] = useState<"storage" | "backend" | "ready">(isTauri() ? "storage" : "ready");
+  const { themeMode, colorPalette, experience, setThemeMode, setColorPalette, updateExperience, highContrastMode } = useSettingsStore();
+  const inTauri = isTauri();
+  const [showAppearance, setShowAppearance] = useState(true);
+  const [showCompletion, setShowCompletion] = useState(false);
+  const [connectExisting, setConnectExisting] = useState(false);
+  const [previewPaper, setPreviewPaper] = useState(() =>
+    !background && !serverDataPath && colorPalette === "ember" && themeMode === "dark" && !experience.pureBlack && !highContrastMode
+  );
+  const appearance = previewPaper ? "light" : themeMode === "dark" && experience.pureBlack ? "black" : themeMode;
+  const lighting = [["system", "System"], ["light", "Warm Paper"], ["dark", "Evening Ink"], ["black", "OLED Black"]] as const;
+  const appearanceName = `${paletteFor(colorPalette).name} · ${lighting.find(([mode]) => mode === appearance)?.[1]}`;
+  const [currentStep, setCurrentStep] = useState<"storage" | "backend" | "ready">(inTauri ? "storage" : "ready");
   const [javaStatus, setJavaStatus] = useState<"checking" | "downloading" | "installed" | "missing">("checking");
   const [serverStatus, setServerStatus] = useState<"idle" | "preparing" | "starting" | "running" | "cancelled" | "error">("idle");
   const [stopping, setStopping] = useState(false);
@@ -364,10 +379,40 @@ export function WelcomeOnboarding({
   const [checkingFolder, setCheckingFolder] = useState(false);
   const [inputUrl, setInputUrl] = useState(serverBaseUrl === DEFAULT_SERVER_BASE_URL ? "" : serverBaseUrl);
   const [testStatus, setTestStatus] = useState<"idle" | "testing" | "success" | "error">("idle");
+  const [checkedAddress, setCheckedAddress] = useState<string>();
+  const [checkingAddress, setCheckingAddress] = useState(false);
   const [retryEpoch, setRetryEpoch] = useState(0);
   const stopAttempt = useRef<() => Promise<void>>(async () => {});
 
-  const inTauri = isTauri();
+  const showAppearanceStep = showAppearance && (currentStep !== "backend" || showCompletion);
+  const step = showAppearanceStep ? "appearance" : showCompletion ? "complete" : currentStep === "backend" ? "opening" : "library";
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
+  useEffect(() => {
+    if (step === previousStep.current) return;
+    previousStep.current = step;
+    if (!background) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      headingRef.current?.focus({ preventScroll: true });
+    }
+  }, [background, step]);
+
+  const previewPalette = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    if (previewPaper) applyPalette(element, colorPalette, false);
+    else if (element.dataset.palette) {
+      element.removeAttribute("style");
+      delete element.dataset.palette;
+    }
+  }, [colorPalette, previewPaper]);
+
+  const finishAppearance = (applyPaper: boolean) => {
+    if (applyPaper && previewPaper) {
+      setThemeMode("light");
+      setPreviewPaper(false);
+    }
+    setShowAppearance(false);
+  };
 
   const friendlyStartupError = (error: string) => {
     const normalized = error.toLowerCase();
@@ -526,7 +571,8 @@ export function WelcomeOnboarding({
             finishTimer = setTimeout(() => {
               if (isSelectedAttempt()) {
                 transitioningToReady = true;
-                onConnected();
+                if (background || pausedRestore) onConnected();
+                else setShowCompletion(true);
               }
             }, 1000);
             return true;
@@ -623,34 +669,53 @@ export function WelcomeOnboarding({
     return invoke<string>("get_portable_data_path");
   }, true);
 
-  const handleTestAndSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inputUrl.trim()) return;
+  const resetConnectionFeedback = () => {
+    setCheckedAddress(undefined);
+    setTestStatus("idle");
+    setLocalError("");
+  };
+
+  const handleCheckAddress = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (checkingAddress || testStatus === "testing") return;
+    resetConnectionFeedback();
+    setCheckingAddress(true);
+    try {
+      setCheckedAddress(await probeServerConnection(inputUrl));
+    } catch {
+      setTestStatus("error");
+    } finally {
+      setCheckingAddress(false);
+    }
+  };
+
+  const handleTestAndSave = async () => {
+    if (!checkedAddress || checkingAddress || testStatus === "testing") return;
 
     setTestStatus("testing");
     onBeginSetup();
     setLocalError("");
     if (inTauri && managedLibraryProfileId === activeProfileId) {
       const settings = useSettingsStore.getState();
-      settings.addProfile("Connected library", inputUrl.trim());
+      settings.addProfile("Connected library", checkedAddress);
       const profiles = useSettingsStore.getState().profiles;
       const added = profiles[profiles.length - 1];
       if (added) settings.setActiveProfileId(added.id);
     }
-    setServerBaseUrl(inputUrl.trim());
+    setServerBaseUrl(checkedAddress);
 
     try {
       const ok = await testConnection();
       if (ok) {
         setTestStatus("success");
-        onConnected();
+        setShowCompletion(true);
       } else {
         setTestStatus("error");
         setLocalError(errorMessage || "Failed to reach Suwayomi server.");
       }
-    } catch (err: any) {
+    } catch (err) {
       setTestStatus("error");
-      setLocalError(err.message || "Connection failed.");
+      setLocalError(err instanceof Error ? err.message : "Connection failed.");
     }
   };
 
@@ -702,68 +767,167 @@ export function WelcomeOnboarding({
   }
 
   return (
-    <div className="yomi-onboarding">
-      <div className="yomi-welcome-art" aria-hidden="true"><SanctuaryArt /><div><span>YOMIKURA</span><p>Stories feel brighter here.</p></div></div>
-      <div className="yomi-setup-panel">
-        {/* Brand Logo */}
-        <div className="yomi-welcome-logo">
-          <BrandLogo />
-        </div>
-
-        <h1 className="yomi-welcome-brand">
-          Yomikura
-        </h1>
-        
-        {(currentStep === "storage" || currentStep === "ready") && (
-          <div className="yomi-welcome-ready">
-            <h2>Your next story starts here.</h2>
-            <p>{inTauri ? "We’ll prepare your private library and everything it needs. Choose your books and start reading." : "The desktop app prepares your private library for you. Pick your sources, find a story, and make yourself at home."}</p>
-            {inTauri ? <>
-              <button type="button" disabled={checkingFolder} onClick={() => void handleSelectDefaultFolder()} className="yomi-button yomi-button-primary yomi-welcome-primary">Set up my library<ArrowRight aria-hidden="true" /></button>
-              <span className="yomi-welcome-hint">A one-time download. We’ll take care of the setup.</span>
-              <details className="yomi-setup-options"><summary>Choose where to keep my library</summary><p>Choose an empty folder or an existing Yomikura library. You can use another drive or keep your library beside the app.</p><div><button type="button" disabled={checkingFolder} className="yomi-button yomi-button-secondary" onClick={() => void handleSelectCustomFolder()}><FolderOpen aria-hidden="true" />Choose a folder</button><button type="button" disabled={checkingFolder} className="yomi-button yomi-button-secondary" onClick={() => void handleSelectPortableFolder()}><HardDrive aria-hidden="true" />Portable mode</button></div></details>
-              {localError && <p className="yomi-setup-error" role="alert">{localError}</p>}
-            </> : <><DesktopDownloadLink /><span className="yomi-welcome-hint">Install once. Your library opens right in the app.</span></>}
-            <details className="yomi-connect-details">
-              <summary>Connect an existing library</summary>
-              <p>Already have a Suwayomi library? Connect it here to read in your browser or on another device.</p>
-              <form onSubmit={handleTestAndSave}>
-                <label htmlFor="welcome-library-address">Library address</label>
-                <input id="welcome-library-address" type="url" required placeholder="Paste your library’s address" value={inputUrl} onChange={(event) => setInputUrl(event.target.value)} className="yomi-field" />
-                <button type="submit" disabled={testStatus === "testing"} className="yomi-button yomi-button-secondary">{testStatus === "testing" ? <><Loader2 className="animate-spin" />Connecting…</> : <><Server />Connect & Save</>}</button>
-                {testStatus === "error" && <p role="alert">We couldn’t reach your library. Check its address and connection, then try again.</p>}
-              </form>
-              {inTauri && testStatus === "error" && /^https:\/\//i.test(inputUrl) && <Link to="/settings/connection" className="yomi-text-link">Sign in from connection settings</Link>}
-              {testStatus === "error" && localError && <details className="yomi-error-details"><summary>Technical details</summary><pre>{localError}</pre></details>}
-            </details>
-            <Link to="/setup" className="yomi-button yomi-button-secondary">Read the browser setup guide<ArrowRight aria-hidden="true" /></Link>
-            <div className="yomi-demo-choice"><span>Just looking around?</span><button type="button" onClick={() => setMockMode(true)}>Explore Demo Library<ArrowRight aria-hidden="true" /></button></div>
+    <div className="yomi-onboarding" ref={previewPalette}>
+      <div className="yomi-welcome-art" aria-hidden="true">
+        <SanctuaryArt appearance={appearance} pureBlack={experience.pureBlack} />
+        <span className="yomi-onboarding-atmosphere">{appearanceName}</span>
+        <div className="yomi-welcome-caption"><p>Stories feel brighter here.</p></div>
+      </div>
+      <main className="yomi-setup-panel" data-setup-step={step} id="main-content" aria-labelledby="welcome-title">
+        <header className="yomi-setup-header">
+          <div className="yomi-setup-brand">
+            <div className="yomi-welcome-logo"><BrandLogo /></div>
+            <span className="yomi-welcome-brand">Yomikura</span>
           </div>
+          {step !== "complete" && step !== "opening" && testStatus !== "testing" && !checkingAddress && <button type="button" aria-label="Try demo · Explore Demo Library" className="yomi-onboarding-link" onClick={() => setMockMode(true)}>Try demo</button>}
+        </header>
+
+        {step === "appearance" && (
+          <section className="yomi-welcome-ready">
+            <div className="yomi-setup-intro">
+              <h1 id="welcome-title" ref={headingRef} tabIndex={-1}>Make yourself at home.</h1>
+              <p>Choose the lighting and colors for your reading room. You can change both anytime.</p>
+            </div>
+            <fieldset className="yomi-onboarding-choices"><legend>Room light</legend>
+              <div className="yomi-onboarding-light">
+                {lighting.map(([mode, label]) => (
+                  <button type="button" key={mode} aria-pressed={appearance === mode} onClick={() => {
+                    setPreviewPaper(false);
+                    setThemeMode(mode === "black" ? "dark" : mode);
+                    updateExperience({ pureBlack: mode === "black" });
+                  }}>{label}</button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="yomi-onboarding-choices"><legend>Color palette</legend>
+              <div className="yomi-onboarding-palettes">
+                {PALETTES.map((palette) => (
+                  <button type="button" key={palette.id} aria-pressed={colorPalette === palette.id} className="yomi-onboarding-palette" onClick={() => setColorPalette(palette.id)}>
+                    <span><strong>{palette.name}</strong><small>{palette.description}</small></span>
+                    <span className="yomi-onboarding-swatches" aria-hidden="true">{palette.swatches.map((swatch) => <i key={swatch} style={{ backgroundColor: swatch }} />)}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <div className="yomi-setup-cta">
+              <button type="button" className="yomi-onboarding-link" onClick={() => finishAppearance(false)}>{showCompletion ? "Back to summary" : "Skip to library setup"}</button>
+              <button type="button" className="yomi-button yomi-button-primary" onClick={() => finishAppearance(true)}>Continue <ArrowRight aria-hidden="true" /></button>
+            </div>
+          </section>
         )}
 
-        {currentStep === "backend" && (
-          <div className="yomi-local-setup" aria-live="polite">
+        {step === "library" && (
+          <section className="yomi-welcome-ready">
+            <div className="yomi-setup-intro">
+              <h1 id="welcome-title" ref={headingRef} tabIndex={-1}>Your next story starts<br className="yomi-library-title-break" /> here.</h1>
+              <p>{inTauri ? "We’ll prepare your private library automatically. No technical setup needed." : "Let the desktop app prepare your private library, or connect a Suwayomi library you already have."}</p>
+            </div>
+            {connectExisting ? (
+              <>
+                <button type="button" disabled={checkingAddress || testStatus === "testing"} className="yomi-onboarding-link justify-self-start" onClick={() => { resetConnectionFeedback(); setConnectExisting(false); }}><ArrowLeft aria-hidden="true" /> Use {inTauri ? "a private library" : "the desktop app"} instead</button>
+                <form id="welcome-connect-form" className="yomi-onboarding-card yomi-connect-form" onSubmit={handleCheckAddress}>
+                  <label htmlFor="welcome-library-address">Library address</label>
+                  <div className="yomi-address-row">
+                    <input id="welcome-library-address" type="url" required autoComplete="off" spellCheck={false} placeholder="http://127.0.0.1:4567" aria-invalid={testStatus === "error" || undefined} aria-describedby="welcome-address-status" value={inputUrl} disabled={checkingAddress || testStatus === "testing"} onChange={(event) => { setInputUrl(event.target.value); resetConnectionFeedback(); }} className="yomi-field" />
+                    <button type="submit" className="yomi-button yomi-button-secondary" data-found={!!checkedAddress && testStatus !== "error" && !checkingAddress} disabled={checkingAddress || testStatus === "testing"}>
+                      {checkingAddress ? "Checking…" : checkedAddress && testStatus !== "error" ? <><Check aria-hidden="true" />Found</> : "Check"}
+                    </button>
+                  </div>
+                  <p id="welcome-address-status" role={testStatus === "error" ? "alert" : "status"} className={testStatus === "error" ? "yomi-setup-error" : checkedAddress ? "yomi-found-address" : undefined}>
+                    {testStatus === "error" ? "We couldn’t reach your library. Check the address and try again." : checkedAddress ? "Library found. You can use this address." : "Suwayomi usually runs on port 4567."}
+                  </p>
+                  <details className="yomi-address-help">
+                    <summary>Need help connecting?</summary>
+                    <Link to={inTauri ? "/settings/connection" : "/setup"} className="yomi-onboarding-link">{inTauri ? "Open sign-in settings" : "Read the browser setup guide"} <ArrowRight aria-hidden="true" /></Link>
+                  </details>
+                  {testStatus === "error" && localError && <details className="yomi-error-details"><summary>Technical details</summary><pre>{localError}</pre></details>}
+                </form>
+              </>
+            ) : (
+              <>
+                <div className="yomi-onboarding-card yomi-private-library">
+                  <span className="yomi-setup-emblem"><BookOpen aria-hidden="true" /></span>
+                  <div><strong>Set up my private library</strong><p>Read your own comic files or pick reading sources inside Yomikura.</p></div>
+                </div>
+                <div className="yomi-library-options">
+                  <button type="button" disabled={checkingFolder} className="yomi-library-choice" onClick={() => { if (!inputUrl.trim()) setInputUrl(DEFAULT_SERVER_BASE_URL); setConnectExisting(true); }}>Connect an existing library <ChevronDown aria-hidden="true" /></button>
+                  {inTauri && (
+                  <details className="yomi-setup-options">
+                    <summary>Choose where to keep my library</summary>
+                    <p>Choose an empty folder or an existing Yomikura library. You can use another drive or keep your library beside the app.</p>
+                    <div>
+                      <button type="button" disabled={checkingFolder} className="yomi-button yomi-button-secondary" onClick={() => void handleSelectCustomFolder()}><FolderOpen aria-hidden="true" />Choose a folder</button>
+                      <button type="button" disabled={checkingFolder} className="yomi-button yomi-button-secondary" onClick={() => void handleSelectPortableFolder()}><HardDrive aria-hidden="true" />Portable mode</button>
+                    </div>
+                  </details>
+                  )}
+                </div>
+                {localError && <p className="yomi-setup-error" role="alert">{localError}</p>}
+              </>
+            )}
+            <div className="yomi-setup-cta">
+              <button type="button" disabled={checkingFolder || checkingAddress || testStatus === "testing"} className="yomi-button yomi-button-secondary" onClick={() => setShowAppearance(true)}><ArrowLeft aria-hidden="true" /> Back</button>
+              {connectExisting ? (
+                <button type="button" onClick={() => void handleTestAndSave()} disabled={!checkedAddress || checkingAddress || testStatus === "testing"} className="yomi-button yomi-button-primary">
+                  {testStatus === "testing" ? <><Loader2 className="animate-spin" aria-hidden="true" />Connecting…</> : <>Use this library <ArrowRight aria-hidden="true" /></>}
+                </button>
+              ) : !inTauri ? <DesktopDownloadLink /> : (
+                <button type="button" disabled={checkingFolder} onClick={() => void handleSelectDefaultFolder()} className="yomi-button yomi-button-primary">Set up my library <ArrowRight aria-hidden="true" /></button>
+              )}
+            </div>
+          </section>
+        )}
+
+        {step === "complete" && (
+          <section className="yomi-local-setup yomi-setup-centered">
+            <span className="yomi-setup-emblem"><ShieldCheck aria-hidden="true" /></span>
+            <div className="yomi-setup-intro">
+              <h1 id="welcome-title" ref={headingRef} tabIndex={-1}>You’re all set.</h1>
+              <p>{testStatus === "success" ? "Your existing library is connected." : "Your private library is ready for your first comic."}</p>
+            </div>
+            <dl className="yomi-onboarding-card yomi-setup-summary">
+              <div><dt>Atmosphere</dt><dd>{appearanceName}</dd></div>
+              <div><dt>Library</dt><dd>{testStatus === "success" ? "Existing Suwayomi library" : "Private library on this computer"}</dd></div>
+            </dl>
+            <div className="yomi-setup-cta">
+              <button type="button" className="yomi-button yomi-button-secondary" onClick={() => setShowAppearance(true)}>Change appearance</button>
+              <button type="button" className="yomi-button yomi-button-primary" onClick={onConnected}>Open my reading room <ArrowRight aria-hidden="true" /></button>
+            </div>
+            {testStatus !== "success" && <Link to="/browse/sources" className="yomi-onboarding-link" onClick={onConnected}>Add books</Link>}
+          </section>
+        )}
+
+        {step === "opening" && (
+          <section className="yomi-local-setup yomi-setup-centered" aria-live="polite">
             {javaStatus !== "missing" && serverStatus !== "error" && serverStatus !== "cancelled" ? <>
-              <span className="yomi-setup-emblem">{serverStatus === "running" ? <ShieldCheck aria-hidden="true" /> : <Loader2 className="animate-spin" aria-hidden="true" />}</span>
-              <h2>{serverStatus === "running" ? "Your library is ready." : "Making room for your stories…"}</h2>
-              <p>{javaStatus === "downloading" || serverStatus === "preparing" ? "Preparing the reading essentials." : "Opening your library as soon as it’s ready."}</p>
-              <ol className="yomi-setup-progress" aria-label="Library setup progress"><li data-complete={javaStatus === "installed"}><span aria-hidden="true">1</span>Prepare reading essentials</li><li data-complete={serverStatus === "running"}><span aria-hidden="true">2</span>Open your private library</li></ol>
+              <span className="yomi-setup-emblem"><BrandLogo /></span>
+              <div className="yomi-setup-intro">
+                <h1 id="welcome-title" ref={headingRef} tabIndex={-1}>{serverStatus === "running" ? "Your library is ready." : "Preparing your reading room…"}</h1>
+                <p>{javaStatus === "downloading" ? "Downloading the private Java runtime…" : serverStatus === "preparing" ? "Checking or downloading the Suwayomi server…" : serverStatus === "running" ? "Your library passed its readiness check." : "Starting your local library…"}</p>
+              </div>
+              <div className="yomi-onboarding-progress" role="progressbar" aria-label="Preparing your library" />
               {serverStatus === "starting" && <button type="button" disabled={stopping} className="yomi-button yomi-button-secondary" onClick={() => void cancelStartup()}>Cancel startup</button>}
             </> : <>
-              <span className="yomi-setup-emblem"><AlertTriangle aria-hidden="true" /></span><h2>{serverStatus === "cancelled" ? "Library startup paused." : "Your library couldn’t start."}</h2><p>{serverStatus === "cancelled" ? "Try again when you’re ready to open your local library." : friendlyStartupError(localError)}</p>
-              <div className="yomi-setup-actions"><button type="button" className="yomi-button yomi-button-primary" onClick={() => void triggerRetry()}><RefreshCw aria-hidden="true" />Try again</button><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void chooseAnotherStorage()}>Choose another folder</button></div>
+              <span className="yomi-setup-emblem"><AlertTriangle aria-hidden="true" /></span>
+              <div className="yomi-setup-intro">
+                <h1 id="welcome-title" ref={headingRef} tabIndex={-1}>{serverStatus === "cancelled" ? "Library startup paused." : "Your library couldn’t start."}</h1>
+                <p>{serverStatus === "cancelled" ? "Try again when you’re ready to open your local library." : friendlyStartupError(localError)}</p>
+              </div>
+              <div className="yomi-setup-cta"><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void chooseAnotherStorage()}>Choose another folder</button><button type="button" className="yomi-button yomi-button-primary" onClick={() => void triggerRetry()}><RefreshCw aria-hidden="true" />Try again</button></div>
               <Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} stage={javaStatus === "missing" ? "java" : "startup"} /></Suspense>
               <details className="yomi-error-details"><summary>Help with setup</summary><p>Retry when your connection is available. For a managed or work computer, a different folder may help.</p><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void openDiagnosticLogs()}>Open setup logs</button><pre>{localError}</pre><a href="https://adoptium.net/temurin/releases/?version=21&package=jre" target="_blank" rel="noreferrer">Manual runtime download</a></details>
-              <button type="button" className="yomi-quiet-button" onClick={() => setMockMode(true)}>Explore the demo while you wait</button>
+              <button type="button" className="yomi-onboarding-link" onClick={() => setMockMode(true)}>Explore the demo while you wait</button>
             </>}
-          </div>
+          </section>
         )}
 
-        {/* Footer legal disclaimer */}
-        <p className="yomi-welcome-footer">
-          Your books. Your reading room.
-        </p>
-      </div>
+        <footer className="yomi-welcome-footer">
+          <span>Your books. Your reading room.</span>
+          <span className="yomi-onboarding-step">
+            {step === "appearance" ? "Page I of III" : step === "complete" ? "Page III of III" : step === "opening" ? "Opening…" : "Page II of III"}
+          </span>
+        </footer>
+      </main>
     </div>
   );
 }
@@ -857,6 +1021,7 @@ function MobileNav() {
           <button type="button" className="yomi-button yomi-button-secondary" onClick={close}>{t("close")}</button>
         </div>
         <ProfileSwitcher onSwitch={close} />
+        <IncognitoSwitch />
         <div>{utilityNav.map((item) => <ShellNavLink key={item.path} item={item} onNavigate={close} />)}</div>
       </div>
     </div>}

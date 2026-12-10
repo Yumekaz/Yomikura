@@ -15,16 +15,16 @@ export type NavItem = {
   icon: ComponentType<{ className?: string }>;
 };
 
-export const primaryNav: NavItem[] = [
-  { label: "library", path: "/library", icon: Library },
-  { label: "discover", path: "/browse/sources", icon: Compass },
-  { label: "updates", path: "/updates", icon: Clock3 },
-  { label: "downloads", path: "/downloads", icon: Download },
-];
+const library: NavItem = { label: "library", path: "/library", icon: Library };
+const discover: NavItem = { label: "discover", path: "/browse/sources", icon: Compass };
+const updates: NavItem = { label: "updates", path: "/updates", icon: Clock3 };
+const downloads: NavItem = { label: "downloads", path: "/downloads", icon: Download };
+const history: NavItem = { label: "history", path: "/history", icon: History };
+export const settingsNav: NavItem = { label: "settings", path: "/settings", icon: Settings };
+
+export const primaryNav = [library, discover, updates, downloads];
+export const desktopNav = [library, updates, history, discover, downloads];
 
 export const browseNav: NavItem[] = [];
 
-export const utilityNav: NavItem[] = [
-  { label: "history", path: "/history", icon: History },
-  { label: "settings", path: "/settings", icon: Settings },
-];
+export const utilityNav = [history, settingsNav];

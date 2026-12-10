@@ -18,20 +18,27 @@ export function ReadingSpirit({ mood = "reading", className = "" }: { mood?: "re
 export function SidebarCompanion() {
   const palette = useSettingsStore((state) => state.colorPalette);
   const visible = useSettingsStore((state) => state.showReadingSpirit);
+  const incognito = useSettingsStore((state) => state.experience.incognito);
   if (!visible) return null;
   const id = paletteFor(palette).id;
+  const night = incognito ? `sidebar-incognito-${id}` : `sidebar-${id}-dark`;
+  const day = incognito ? `sidebar-incognito-${id}-light` : `sidebar-${id}-light`;
+  const size = incognito ? 768 : 384;
   return <figure className="yomi-sidebar-companion" aria-hidden="true">
     <div className="yomi-sidebar-scene">
-      <img className="yomi-sidebar-scene-dark" src={`identity/sidebar-${id}-dark.webp`} alt="" width={384} height={384} decoding="async" />
-      <img className="yomi-sidebar-scene-light" src={`identity/sidebar-${id}-light.webp`} alt="" width={384} height={384} decoding="async" />
+      <img className="yomi-sidebar-scene-dark" src={`identity/${night}.webp`} alt="" width={size} height={size} decoding="async" />
+      <img className="yomi-sidebar-scene-light" src={`identity/${day}.webp`} alt="" width={size} height={size} decoding="async" />
     </div>
-    <figcaption>Between the pages.</figcaption>
+    <figcaption>{incognito ? "Reading quietly." : "Between the pages."}</figcaption>
   </figure>;
 }
 
-export function SanctuaryArt() {
-  return <picture className="yomi-sanctuary-art" aria-hidden="true">
-    <img className="yomi-sanctuary-night" src="identity/sanctuary-ember.webp" alt="" />
-    <img className="yomi-sanctuary-day" src="identity/sanctuary-paper.webp" alt="" />
+export function SanctuaryArt({ appearance, pureBlack }: { appearance: "light" | "dark" | "system" | "black"; pureBlack: boolean }) {
+  const palette = useSettingsStore((state) => state.colorPalette);
+  const night = palette === "ember" ? "sanctuary-ember" : `sanctuary-${palette}-dark`;
+  const day = `sanctuary-${palette}-day`;
+  return <picture className="yomi-sanctuary-art" data-lighting={appearance} data-pure-black={pureBlack || undefined} aria-hidden="true">
+    {appearance === "system" && <source media="(prefers-color-scheme: light)" srcSet={`identity/${day}.webp`} />}
+    <img src={`identity/${appearance === "light" ? day : night}.webp`} alt="" />
   </picture>;
 }

@@ -73,6 +73,7 @@ export async function verifyInterruptedRuntimeSetup({ page, setup, rootDir, pidF
     await rmdir(jarPart);
 
     await retry.click();
+    await page.getByRole("button", { name: "Open my reading room" }).click({ timeout: 180000 });
     await expect(banner).toBeVisible({ timeout: 180000 });
     assert.equal(download.javaCounts.redirects, 3);
     assert.equal(download.counts.redirects, 3);

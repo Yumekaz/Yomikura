@@ -161,15 +161,92 @@ test("web setup recommends the installer and preserves the connection form throu
     await route.fulfill({ json: { data: method ? await method(variables) : { __typename: "Query" } } });
   });
   await page.goto("/library");
-  await expect(page.getByRole("link", { name: "Download Yomikura Desktop", exact: true })).toHaveAttribute("href", /\/releases\/download\/v1\/.*setup\.exe$/);
-  await page.getByText("Connect an existing library", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Make yourself at home." })).toBeVisible();
+  const onboardingFooter = page.locator(".yomi-welcome-footer");
+  await expect(onboardingFooter.getByText("Page I of III", { exact: true })).toBeVisible();
+  const expectNoPageScroll = async () => {
+    const dimensions = await page.evaluate(() => ({
+      height: document.documentElement.scrollHeight - window.innerHeight,
+      width: document.documentElement.scrollWidth - window.innerWidth,
+    }));
+    expect(dimensions.height).toBeLessThanOrEqual(0);
+    expect(dimensions.width).toBeLessThanOrEqual(0);
+  };
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 650 }, { width: 1024, height: 600 }, { width: 390, height: 640 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: /Moonstone/ })).toBeInViewport({ ratio: 1 });
+    await expect(onboardingFooter).toBeInViewport({ ratio: 1 });
+    await expectNoPageScroll();
+  }
+  await page.setViewportSize({ width: 1280, height: 650 });
+  const visibleArtwork = page.locator(".yomi-welcome-art img:visible");
+  const expectArtworkToFillPanel = async () => {
+    const panel = await page.locator(".yomi-welcome-art").boundingBox();
+    expect(panel).not.toBeNull();
+    expect(await visibleArtwork.boundingBox()).toEqual(panel);
+  };
+  await expectArtworkToFillPanel();
+  await expect(visibleArtwork).toHaveAttribute("src", "identity/sanctuary-ember-day.webp");
+  for (const [label, asset] of [["Sakura", "sakura"], ["Forest", "forest"], ["Moonstone", "moonstone"]]) {
+    await page.getByRole("button", { name: new RegExp(label) }).click();
+    await expect(visibleArtwork).toHaveAttribute("src", `identity/sanctuary-${asset}-day.webp`);
+  }
+  await expect.poll(() => visibleArtwork.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThanOrEqual(768);
+  await page.getByRole("button", { name: "Evening Ink", exact: true }).click();
+  await expect(visibleArtwork).toHaveCSS("filter", "none");
+  await expect(visibleArtwork).toHaveAttribute("src", "identity/sanctuary-moonstone-dark.webp");
+  await expect.poll(() => visibleArtwork.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThanOrEqual(768);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.getByRole("button", { name: "System", exact: true }).click();
+  await expect(visibleArtwork).toHaveAttribute("src", "identity/sanctuary-moonstone-dark.webp");
+  await expect.poll(() => visibleArtwork.evaluate((img: HTMLImageElement) => img.currentSrc)).toContain("/identity/sanctuary-moonstone-day.webp");
+  await page.getByRole("button", { name: "Warm Paper" }).click();
+  await expect(page.locator("html")).toHaveClass(/light-theme/);
+  const sakura = page.getByRole("button", { name: /Sakura/ });
+  await sakura.click();
+  await expect(sakura).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Download Yomikura Desktop", exact: true })).toBeVisible();
+  await expect(page.getByText("Set up my private library")).toBeVisible();
+  await page.getByRole("button", { name: "Connect an existing library" }).click();
+  for (const viewport of [{ width: 1280, height: 650 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByRole("button", { name: "Check", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Use this library", exact: true })).toBeDisabled();
+    await expectNoPageScroll();
+  }
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(sakura).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   const address = page.getByLabel("Library address", { exact: true });
   await address.fill("http://127.0.0.1:45678");
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(address).toHaveValue("http://127.0.0.1:45678");
-  await page.getByRole("button", { name: "Connect & Save", exact: true }).click();
+  await page.getByRole("button", { name: "Check", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("We couldn’t reach your library");
   await expect(address).toHaveValue("http://127.0.0.1:45678");
-  await address.fill(backend); await page.getByRole("button", { name: "Connect & Save", exact: true }).click();
+  await address.fill(backend);
+  await page.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Found", exact: true })).toBeVisible();
+  await expect(page.getByText("Library found. You can use this address.")).toHaveCSS("color", "rgb(23, 107, 53)");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "OLED Black", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByText("Library found. You can use this address.")).toHaveCSS("color", "rgb(134, 228, 164)");
+  await address.fill(`${backend}/changed`);
+  await expect(page.getByRole("button", { name: "Use this library", exact: true })).toBeDisabled();
+  await address.fill(backend);
+  await page.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Found", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Use this library", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "You’re all set." })).toBeVisible();
+  await expect(page.getByText("Existing Suwayomi library", { exact: true })).toBeVisible();
+  for (const viewport of [{ width: 1280, height: 650 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByRole("button", { name: "Open my reading room" })).toBeInViewport({ ratio: 1 });
+    await expectNoPageScroll();
+  }
+  await page.getByRole("button", { name: "Open my reading room" }).click();
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
 });

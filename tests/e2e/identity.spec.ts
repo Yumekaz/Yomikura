@@ -100,7 +100,7 @@ for (const mode of ["dark", "light"]) test(`first launch has a coherent ${mode} 
   await page.addInitScript((mode) => { localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { mockMode: false, themeMode: mode, colorPalette: "ember" } })); }, mode);
   await page.route("**/api/graphql", (route) => route.abort());
   await page.goto("/library");
-  await expect(page.getByRole("button", { name: "Explore Demo Library", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try demo · Explore Demo Library", exact: true })).toBeVisible();
   await expect(page.getByText(/localhost|127\.0\.0\.1|OpenJDK/).filter({ visible: true })).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   await noSeriousViolations(page);

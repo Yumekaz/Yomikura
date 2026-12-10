@@ -47,14 +47,23 @@ afterEach(async () => { await view?.unmount(); view = undefined; Object.definePr
 const calls = (command: string) => mocks.invoke.mock.calls.filter(([name]) => name === command);
 async function setup() {
   view = await render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><Harness /></MemoryRouter></QueryClientProvider>);
+  const skip = [...view.container.querySelectorAll("button")].find((button) => button.textContent === "Skip to library setup")!;
+  await act(async () => skip.click());
   const start = [...view.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Set up my library"));
   if (!start) throw new Error("Recommended setup action is missing");
   await act(async () => start.click());
 }
+async function openReadingRoom() {
+  const finish = () => [...view!.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Open my reading room"));
+  await vi.waitFor(() => expect(finish()).toBeDefined(), { timeout: 3000 });
+  expect(mocks.complete).not.toHaveBeenCalled();
+  await act(async () => finish()!.click());
+  expect(mocks.complete).toHaveBeenCalledOnce();
+}
 it("installs missing reading essentials and hands the verified native engine to the app without stopping it", async () => {
   mocks.hasJava = false;
   await setup();
-  await vi.waitFor(() => expect(mocks.complete).toHaveBeenCalledOnce(), { timeout: 3000 });
+  await openReadingRoom();
   expect(calls("download_and_install_jre")).toHaveLength(1);
   expect(calls("start_backend")).toHaveLength(1);
   expect(calls("stop_backend")).toHaveLength(0);
@@ -86,7 +95,7 @@ it("a failed startup can retry without an old cleanup killing its replacement", 
   mocks.failStart = false;
   const retry = [...view!.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Try again"))!;
   await act(async () => retry.click());
-  await vi.waitFor(() => expect(mocks.complete).toHaveBeenCalledOnce(), { timeout: 3000 });
+  await openReadingRoom();
   expect(calls("start_backend")).toHaveLength(2);
   expect(calls("stop_backend")).toHaveLength(1);
 });
@@ -102,14 +111,14 @@ it("cancels only the owned startup and ignores its late result after retry", asy
   mocks.startup = undefined;
   const retry = [...view!.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Try again"))!;
   await act(async () => { retry.click(); finishOld(4567); });
-  await vi.waitFor(() => expect(mocks.complete).toHaveBeenCalledOnce(), { timeout: 3000 });
+  await openReadingRoom();
   expect(calls("complete_backend_start")).toEqual([["complete_backend_start", { attempt: "attempt-2" }]]);
   expect(calls("stop_backend")).toHaveLength(1);
 });
 it("creates a local profile without overwriting an existing remote library", async () => {
   useSettingsStore.setState({ profiles: [{ id: "remote", name: "Home", url: "https://home.example" }], activeProfileId: "remote", serverBaseUrl: "https://home.example" });
   await setup();
-  await vi.waitFor(() => expect(mocks.complete).toHaveBeenCalledOnce(), { timeout: 3000 });
+  await openReadingRoom();
   expect(useSettingsStore.getState().profiles.find((profile) => profile.id === "remote")?.url).toBe("https://home.example");
   expect(useSettingsStore.getState().activeProfileId).not.toBe("remote");
 });

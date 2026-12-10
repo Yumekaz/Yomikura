@@ -94,8 +94,10 @@ export async function connectedFixtureAddress(page) {
 
 async function reconnect({ page, appOrigin, desktop, backend }) {
   if (desktop) {
+    await page.getByRole("button", { name: "Skip to library setup" }).click();
     const setup = page.getByRole("button", { name: "Set up my library", exact: true });
     await setup.click({ timeout: 30000 });
+    await page.getByRole("button", { name: "Open my reading room" }).click({ timeout: 90000 });
     await expect(page.getByRole("link", { name: title, exact: true }).first()).toBeVisible({ timeout: 90000 });
     return connectedFixtureAddress(page);
   }
@@ -133,7 +135,7 @@ export async function verifyPreservingResets({ page, appOrigin, backend, rootDir
   ]) {
     await page.goto(appOrigin + "/settings/advanced");
     await confirmReset(page, action, confirmations);
-    if (desktop) await expect(page.getByRole("button", { name: "Set up my library", exact: true })).toBeVisible();
+    if (desktop) await expect(page.getByRole("button", { name: "Skip to library setup", exact: true })).toBeVisible();
     else await expect(page).toHaveURL(/\/setup$/);
     const after = await settings(page);
     assert.equal(after.themeMode, theme);
@@ -170,7 +172,7 @@ export async function verifyNativeWipe({ page, appOrigin, saved, sentinels, hold
   });
 
   const current = await restartAfter(() => confirmReset(page, "Wipe and restart", wipeConfirmations));
-  await expect(current.getByRole("button", { name: "Set up my library", exact: true })).toBeVisible({ timeout: 45000 });
+  await expect(current.getByRole("button", { name: "Skip to library setup", exact: true })).toBeVisible({ timeout: 45000 });
   assert.equal(await current.evaluate(async () => {
     if (await caches.has("yomikura-page-cache")) {
       const cache = await caches.open("yomikura-page-cache");

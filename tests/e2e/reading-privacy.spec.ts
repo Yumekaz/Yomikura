@@ -6,13 +6,58 @@ test.use({ serviceWorkers: "block" });
 
 test("incognito reading leaves chapter progress, local activity and linked trackers untouched", async ({ page }) => {
   const state = trackerFixture({ linked: true }); await installTrackerFixture(page, [state]);
-  await page.goto("/settings/privacy"); await page.getByRole("checkbox", { name: "Incognito reading", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: "Incognito reading", exact: true })).toBeChecked();
+  await page.goto("/library");
+  const nav = page.getByRole("navigation", { name: "Primary navigation" });
+  await expect(nav.getByRole("link")).toHaveText(["Library", "Updates", "History", "Discover", "Downloads"]);
+  const incognito = page.getByRole("switch", { name: "Incognito reading" });
+  await incognito.click();
+  await expect(incognito).toBeChecked();
+  await expect(page.locator(".yomi-sidebar-scene img:visible")).toHaveAttribute("src", "identity/sidebar-incognito-ember.webp");
+  await expect.poll(() => page.locator(".yomi-sidebar-scene img:visible").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.getByText("Incognito reading is on.", { exact: false })).toBeVisible();
+  await page.goto("/settings/appearance");
+  const artwork = page.locator(".yomi-sidebar-scene img:visible");
+  for (const [palette, file] of [
+    ["Sakura", "sidebar-incognito-sakura"],
+    ["Forest", "sidebar-incognito-forest"],
+    ["Moonstone", "sidebar-incognito-moonstone"],
+    ["Ink & Ember", "sidebar-incognito-ember"],
+  ]) {
+    await page.getByRole("button", { name: palette, exact: true }).click();
+    await expect(artwork).toHaveAttribute("src", `identity/${file}.webp`);
+    await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 768)).toBe(true);
+  }
+  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await page.getByRole("button", { name: "Forest", exact: true }).click();
+  await expect(artwork).toHaveAttribute("src", "identity/sidebar-incognito-forest-light.webp");
+  await expect(incognito.locator(".yomi-incognito-track")).toHaveCSS("background-color", "rgb(63, 97, 55)");
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await expect(artwork).toHaveAttribute("src", "identity/sidebar-incognito-forest.webp");
   await finishTrackerChapter(page); await expect(page.getByText(/Incognito · Reading progress/)).toBeVisible();
   await page.getByRole("link", { name: "Back to manga details", exact: true }).click();
   expect(await trackingHeads(page)).toEqual([]); expect(state.chapter).toMatchObject({ lastPageRead: 0, isRead: false }); expect(state.trackCalls).toBe(0);
   await page.getByRole("button", { name: "Actions for Tracker chapter", exact: true }).click(); await page.getByRole("menuitem", { name: "Bookmark", exact: true }).click();
   await expect.poll(() => state.chapter.isBookmarked).toBe(true); expect(state.chapter.isRead).toBe(false);
+  await page.getByRole("button", { name: "Turn off Incognito", exact: true }).click();
+  await expect(incognito).not.toBeChecked();
+  await expect(incognito).toBeFocused();
+  await expect(page.locator(".yomi-sidebar-scene img[src*='incognito']")).toHaveCount(0);
+});
+test("Incognito can be toggled from More on phones", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 680 });
+  await installTrackerFixture(page, [trackerFixture()]);
+  await page.goto("/library");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  const more = page.getByRole("dialog", { name: "More destinations" });
+  const toggle = more.getByRole("switch", { name: "Incognito reading" });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await more.getByRole("button", { name: "Close", exact: true }).click();
+  const off = page.getByRole("button", { name: "Turn off Incognito" });
+  await expect(off).toBeInViewport();
+  await off.click();
+  await expect(off).toHaveCount(0);
 });
 test("automatic tracker pause retains progress and a deliberate sync remains available", async ({ page }) => {
   const state = trackerFixture({ linked: true }); await installTrackerFixture(page, [state]); await page.goto("/settings/privacy");

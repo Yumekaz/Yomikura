@@ -798,27 +798,7 @@ button:disabled { cursor: not-allowed; }
 .yomi-chapter-controls { background: transparent; }
 .yomi-chapter-controls .yomi-field { min-height: 34px; height: 34px; font-size: 11px; }
 .yomi-chapter-controls .yomi-button { min-height: 34px; font-size: 11px; }
-.yomi-onboarding { min-height: 100dvh; display: grid; grid-template-columns: minmax(300px, .9fr) minmax(450px, 1.1fr); background: var(--ink-950); color: var(--text); }
-.yomi-welcome-art { position: relative; min-height: 100%; overflow: hidden; background: #101a23; }
-.yomi-welcome-art > img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 48%; position: absolute; inset: 0; }
-.yomi-welcome-art > div { position: absolute; bottom: 50px; left: 44px; right: 44px; color: #f5efe2; text-shadow: 0 2px 14px #000; }
-.yomi-welcome-art span { font-size: 10px; letter-spacing: .18em; font-weight: 600; }
-.yomi-welcome-art p { margin-top: 7px; font-size: 34px; font-weight: 550; letter-spacing: -.05em; }
-.yomi-setup-panel { width: min(100%, 540px); margin: auto; padding: 54px 44px 36px; }
-.yomi-welcome-logo { height: 42px; width: 42px; overflow: hidden; border-radius: 10px; border: 1px solid var(--line-strong); display: inline-block; vertical-align: middle; }
-.yomi-welcome-brand { display: inline-block; margin: 0 0 0 12px; vertical-align: middle; font-size: 21px; font-weight: 650; letter-spacing: -.035em; color: var(--text-strong); }
-.yomi-welcome-ready { margin-top: 52px; }
-.yomi-welcome-ready > h2 { font-size: 34px; font-weight: 620; line-height: 1.15; letter-spacing: -.045em; color: var(--text-strong); max-width: 360px; }
-.yomi-welcome-ready > p { margin-top: 18px; font-size: 14px; line-height: 1.8; color: var(--text-muted); max-width: 370px; }
 .yomi-welcome-primary { margin-top: 32px; width: 100%; min-height: 44px; justify-content: space-between; padding: 0 16px; }
-.yomi-welcome-hint { display: block; margin-top: 12px; text-align: center; color: var(--text-muted); font-size: 10px; line-height: 1.6; }
-.yomi-connect-details { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 20px; }
-.yomi-connect-details summary { cursor: pointer; font-size: 12px; color: var(--text); }
-.yomi-connect-details p { margin-top: 14px; font-size: 12px; line-height: 1.7; color: var(--text-muted); }
-.yomi-connect-details form { display: grid; gap: 12px; margin-top: 16px; }
-.yomi-connect-details label { font-size: 11px; color: var(--text); }
-.yomi-connect-details pre { font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.yomi-welcome-footer { margin-top: 50px; font-size: 11px; color: var(--text-muted); }
 .yomi-storage-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; margin-top: 24px; }
 .yomi-storage-options > button { padding: 16px; box-shadow: none; }
 .yomi-storage-options > button:first-child { grid-column: 1 / -1; background: var(--ink-850); border-color: var(--line-strong); }
@@ -842,26 +822,8 @@ html.light-theme.high-contrast body, html.light-theme.high-contrast .text-slate-
 .yomi-setup-options { margin-top: 22px; color: var(--text); font-size: 12px; }
 .yomi-setup-options summary { cursor: pointer; }
 .yomi-setup-options p { margin: 12px 0; color: var(--text-muted); font-size: 12px; line-height: 1.7; }
-.yomi-setup-options > div, .yomi-setup-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.yomi-setup-options > div { display: flex; flex-wrap: wrap; gap: 10px; }
 .yomi-setup-error { color: #b4443f; font-size: 12px; line-height: 1.7; }
-.yomi-demo-choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--text-muted); font-size: 11px; }
-.yomi-demo-choice button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; color: var(--text); font-size: 12px; }
-.yomi-demo-choice svg { width: 14px; height: 14px; }
-.yomi-demo-choice button:hover, .yomi-quiet-button:hover { color: var(--text-strong); }
-.yomi-local-setup { margin-top: 50px; }
-.yomi-local-setup h2 { margin-top: 20px; color: var(--text-strong); font-family: var(--font-display); font-size: 30px; line-height: 1.25; letter-spacing: -.03em; }
-.yomi-local-setup > p { margin-top: 14px; color: var(--text-muted); font-size: 13px; line-height: 1.8; }
-.yomi-setup-emblem { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--ink-900); color: rgb(var(--yomi-signature)); }
-.yomi-setup-emblem svg { width: 22px; height: 22px; }
-.yomi-setup-progress { display: grid; gap: 14px; margin: 26px 0; padding: 20px 0; border-block: 1px solid var(--line); color: var(--text-muted); font-size: 12px; }
-.yomi-setup-progress li { display: flex; align-items: center; gap: 12px; }
-.yomi-setup-progress span { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 11px; }
-.yomi-setup-progress [data-complete="true"] { color: var(--text); }
-.yomi-setup-progress [data-complete="true"] span { color: var(--text-strong); background: rgba(var(--yomi-signature), .15); border-color: rgba(var(--yomi-signature), .3); }
-.yomi-setup-actions { margin-top: 24px; }
-.yomi-local-setup .yomi-error-details { margin-top: 22px; font-size: 12px; }
-.yomi-local-setup .yomi-error-details p { margin-block: 12px; line-height: 1.7; }
-.yomi-local-setup .yomi-error-details a { display: inline-block; margin-top: 12px; text-decoration: underline; text-underline-offset: 3px; }
 .yomi-quiet-button { margin-top: 22px; min-height: 36px; color: var(--text-muted); font-size: 12px; }
 @media (max-width: 520px) { .yomi-offline-notice { flex-wrap: wrap; gap: 10px; } .yomi-offline-notice > div { flex-basis: calc(100% - 34px); } .yomi-offline-notice button { margin-left: 29px; } }
 .light-theme :is(.yomi-app-shell,.yomi-settings-window) .text-slate-400, .light-theme :is(.yomi-app-shell,.yomi-settings-window) .text-slate-500 { color: var(--text-muted) !important; }
@@ -905,14 +867,6 @@ html.reduce-motion .yomi-book-cover { transform: none !important; }
   .yomi-history-actions .yomi-icon-button { width: 40px; height: 40px; }
   .yomi-discover-guide { flex-wrap: wrap; padding: 16px; gap: 12px; }
   .yomi-discover-guide > .yomi-button { margin-left: 40px; }
-  .yomi-onboarding { display: flex; flex-direction: column; }
-  .yomi-welcome-art { min-height: 170px; height: 170px; order: 1; margin: 0 22px 22px; border-radius: 10px; }
-  .yomi-welcome-art > img { object-position: 50% 62%; }
-  .yomi-welcome-art > div { display: none; }
-  .yomi-setup-panel { padding: 32px 24px; }
-  .yomi-welcome-ready { margin-top: 34px; }
-  .yomi-welcome-ready > h2 { font-size: 30px; }
-  .yomi-welcome-footer { margin-top: 32px; }
 }
 
 /* Ink & Ember · the spirit of a reading room. Palette tokens are set together
@@ -920,7 +874,7 @@ html.reduce-motion .yomi-book-cover { transform: none !important; }
 .yomi-logo-image { display: block; width: 100%; height: 100%; object-fit: contain; }
 .yomi-brand-mark { width: 42px; height: 42px; border: 0; border-radius: 0; box-shadow: none; background: none; }
 .yomi-brand { gap: 10px; padding: 0 8px; }
-.yomi-brand p, .yomi-welcome-brand { font-family: var(--font-display); font-size: 25px; font-weight: 600; letter-spacing: -.045em; line-height: 1.15; }
+.yomi-brand p { font-family: var(--font-display); font-size: 25px; font-weight: 600; letter-spacing: -.045em; line-height: 1.15; }
 .yomi-about-wordmark { font-family: var(--font-display); font-size: 32px; font-weight: 550; letter-spacing: -.04em; }
 .yomi-error-details { max-width: 420px; text-align: left; color: var(--text-muted); font-size: 12px; }
 .yomi-error-details summary { cursor: pointer; }
@@ -1060,18 +1014,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .yomi-book-selection.is-selected { background: var(--action-bg); border-color: rgb(var(--yomi-signature)); color: var(--action-text); }
 .yomi-demo-notice { background: var(--ink-900); }
 .yomi-utility-button.danger:hover { color: #e8998b; background: #a9382b18; }
-.yomi-welcome-logo { width: 48px; height: 48px; border: 0; border-radius: 0; overflow: visible; }
-.yomi-welcome-brand { font-size: 32px; margin-left: 11px; }
-.yomi-welcome-ready > h2 { font-family: var(--font-display); font-size: 40px; font-weight: 500; line-height: 1.17; letter-spacing: -.035em; }
-.yomi-welcome-art > div { left: 38px; right: 38px; bottom: 35px; }
-.yomi-welcome-art > div > p { font-family: var(--font-display); font-size: 31px; font-weight: 500; letter-spacing: -.025em; }
-.yomi-welcome-art > div > span { font-family: "Inter Variable", sans-serif; font-size: 9px; letter-spacing: .18em; }
 .yomi-sanctuary-art { position: absolute; inset: 0; display: block; }
 .yomi-sanctuary-art > img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 58%; }
-.yomi-sanctuary-art .yomi-sanctuary-day { display: none; }
-.light-theme .yomi-sanctuary-art .yomi-sanctuary-night { display: none; }
-.light-theme .yomi-sanctuary-art .yomi-sanctuary-day { display: block; }
-.light-theme .yomi-welcome-art > div { color: #fff8ea; text-shadow: 0 2px 12px #201509; }
 .light-theme h1, .light-theme h2, .light-theme h3, .light-theme h4 { color: var(--text-strong) !important; }
 .yomi-storage-options > button:first-child > span { background: var(--action-bg); color: var(--action-text); }
 .yomi-appearance { padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--ink-900); }
@@ -1149,8 +1093,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
   .yomi-palette-art .yomi-palette-spirit { display: none; }
   .yomi-palette-copy { padding: 11px; }
   .yomi-appearance-modes button, .yomi-density-options button { min-width: 82px; padding: 0 10px; }
-  .yomi-welcome-ready > h2 { font-size: 35px; }
-  .yomi-welcome-art { min-height: 210px; height: 210px; }
 }
 
 .yomi-statistics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); }
@@ -1167,9 +1109,230 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 @media (hover: hover) and (pointer: fine) { .yomi-calendar-day:hover { background: rgb(var(--yomi-signature) / .12); } }
 @media (max-width: 700px) { .yomi-statistics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .yomi-calendar-day { min-height: 48px; } }
 
+.yomi-incognito-switch {
+  display: flex; width: 100%; min-height: 40px; align-items: center; gap: 10px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 10px; color: var(--text); background: var(--ink-850);
+  font-size: 13px; font-weight: 600;
+}
+.yomi-incognito-switch:hover { background: var(--ink-800); }
+.yomi-incognito-switch > svg, .yomi-incognito-banner > svg { width: 17px; height: 17px; flex: none; }
+.yomi-incognito-switch[aria-checked="true"] { border-color: rgb(var(--yomi-signature)); }
+.yomi-incognito-track { position: relative; width: 33px; height: 19px; margin-inline-start: auto; flex: none; border-radius: 999px; background: var(--line-strong); }
+.yomi-incognito-track::before { content: ""; position: absolute; inset: 3px auto auto 3px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: transform 150ms ease; }
+.yomi-incognito-switch[aria-checked="true"] .yomi-incognito-track { background: var(--action-bg); }
+.yomi-incognito-switch[aria-checked="true"] .yomi-incognito-track::before { transform: translateX(14px); }
+.yomi-rail-compact .yomi-incognito-switch { justify-content: center; padding-inline: 0; }
+.yomi-rail-compact .yomi-incognito-switch :is(.yomi-incognito-label, .yomi-incognito-track) { display: none; }
+.yomi-rail-compact .yomi-incognito-switch[aria-checked="true"] { background: var(--ink-800); color: var(--text-strong); }
+.yomi-incognito-banner {
+  display: flex; justify-content: center; align-items: center; gap: 8px 12px; min-height: 38px; padding: 4px 12px;
+  background: var(--ink-800); color: var(--text-strong); box-shadow: inset 0 -1px var(--line-strong); font-size: 13px; line-height: 1.4;
+}
+.yomi-incognito-banner p { margin: 0; }
+.yomi-incognito-banner button { flex: none; min-height: 30px; padding-inline: 3px; color: var(--text-strong); text-decoration: underline; text-underline-offset: 3px; }
+.yomi-incognito-switch:focus-visible, .yomi-incognito-banner button:focus-visible { outline: 2px solid rgb(var(--yomi-signature)); outline-offset: 2px; }
+@media (min-width: 1024px) {
+  .yomi-app-shell:has(> .yomi-incognito-banner) { --incognito-top: 38px; }
+  .yomi-incognito-banner { position: sticky; top: 0; z-index: 40; height: var(--incognito-top); }
+  .yomi-sidebar, .yomi-library-tools, .yomi-book-toolbar { top: var(--incognito-top, 0px); }
+  .yomi-main { min-height: calc(100vh - var(--incognito-top, 0px)); }
+  .yomi-timeline-date { top: calc(24px + var(--incognito-top, 0px)); }
+}
+@media (prefers-reduced-motion: reduce) { .yomi-incognito-track::before { transition: none; } }
+.reduce-motion .yomi-incognito-track::before { transition: none; }
 .yomi-reading-mode-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 24px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--ink-900); color: var(--text-muted); font-size: 12px; line-height: 1.7; }
 .yomi-reading-mode-notice p, .yomi-reading-mode-notice > div { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .yomi-privacy-curtain { position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; background: var(--ink-950); color: var(--text); text-align: center; }
 .yomi-privacy-curtain h1 { font: 32px/1.2 'Playfair Display Variable', serif; }
 .yomi-privacy-curtain p { color: var(--text-muted); font-size: 13px; }
 a.yomi-text-link { text-decoration: underline; text-underline-offset: 3px; }
+
+
+/* First run shares the library palette and keeps the illustration at viewport height. */
+.yomi-onboarding {
+  display: grid;
+  grid-template-columns: minmax(0, 48fr) minmax(0, 52fr);
+  min-height: 100dvh;
+  background: var(--ink-950);
+  color: var(--text);
+}
+.yomi-welcome-art { position: sticky; top: 0; height: 100dvh; overflow: hidden; background: #151517; }
+.yomi-onboarding .yomi-sanctuary-art > img { object-position: 50% 60%; }
+.yomi-sanctuary-art[data-lighting="black"] > img { filter: brightness(.72); }
+@media (prefers-color-scheme: dark) {
+  .yomi-sanctuary-art[data-lighting="system"][data-pure-black] > img { filter: brightness(.72); }
+}
+.yomi-welcome-caption {
+  position: absolute;
+  inset: auto 0 0;
+  padding: clamp(20px, 4vw, 52px);
+  background: linear-gradient(transparent, #13100de0);
+  color: #fff6e6;
+}
+.yomi-welcome-caption > p { font: 500 clamp(28px, 3vw, 49px)/1.05 var(--font-display); letter-spacing: -.035em; }
+.yomi-onboarding-atmosphere {
+  position: absolute;
+  top: clamp(20px, 4vw, 52px);
+  inset-inline-start: clamp(20px, 4vw, 52px);
+  padding: 8px 14px;
+  border: 1px solid #fff3;
+  border-radius: 999px;
+  background: #17120ee8;
+  color: #fff6e6;
+  font-size: 13px;
+}
+.yomi-setup-panel {
+  --setup-gap: clamp(11px, 2dvh, 22px);
+  width: min(100%, 700px);
+  min-width: 0;
+  margin-inline: auto;
+  padding: clamp(16px, 4dvh, 42px) clamp(20px, 4vw, 56px);
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: var(--setup-gap);
+}
+.yomi-setup-header, .yomi-setup-brand { display: flex; align-items: center; }
+.yomi-setup-header { justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.yomi-setup-brand { gap: 10px; }
+.yomi-welcome-logo { width: 36px; flex: 0 0 36px; }
+.yomi-welcome-brand { color: var(--text-strong); font: 600 clamp(21px, 2.25vw, 30px)/1 var(--font-display); letter-spacing: -.035em; }
+.yomi-welcome-footer { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: var(--text-muted); font: italic 15px/1.35 var(--font-display); }
+.yomi-onboarding-step { margin-inline-start: auto; text-align: end; white-space: nowrap; }
+.yomi-welcome-ready, .yomi-local-setup { align-self: center; min-width: 0; display: grid; gap: var(--setup-gap); }
+.yomi-setup-intro { display: grid; gap: clamp(7px, 1.3dvh, 13px); }
+.yomi-setup-intro h1 {
+  margin: 0;
+  color: var(--text-strong);
+  font: 550 clamp(29px, min(4.1vw, 6.5dvh), 56px)/1.04 var(--font-display);
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+.yomi-setup-intro h1:focus { outline: none; }
+.yomi-setup-intro p, .yomi-onboarding-card p { margin: 0; color: var(--text); font-size: clamp(14px, 1.08vw, 17px); line-height: 1.45; }
+.yomi-onboarding-choices { margin: 0; padding: 0; min-width: 0; border: 0; }
+.yomi-onboarding-choices legend { margin-bottom: 6px; font-size: 13px; font-weight: 650; color: var(--text); }
+.yomi-onboarding-light {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px;
+  background: var(--ink-900);
+}
+.yomi-onboarding-light button { min-height: 40px; padding: 4px 6px; border-radius: 8px; color: var(--text); font-size: clamp(12px, 1vw, 15px); line-height: 1.15; }
+.yomi-onboarding-light button[aria-pressed="true"] { background: var(--ink-800); color: var(--text-strong); font-weight: 650; }
+.yomi-onboarding-palettes { display: grid; gap: 7px; }
+.yomi-onboarding-palette {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: clamp(48px, 7dvh, 72px);
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-align: start;
+  background: var(--ink-900);
+  color: var(--text-strong);
+  line-height: 1.25;
+}
+.yomi-onboarding-palette strong { font-size: 14px; }
+.yomi-onboarding-palette small { display: block; margin-top: 3px; color: var(--text-muted); font-size: 12px; }
+.yomi-onboarding-palette[aria-pressed="true"] { border-color: rgb(var(--yomi-signature)); background: var(--ink-850); }
+.yomi-onboarding-palette:hover, .yomi-onboarding-light button:hover { background: var(--ink-850); }
+.yomi-onboarding-swatches { display: flex; flex-shrink: 0; gap: 4px; }
+.yomi-onboarding-swatches i { width: 11px; height: 11px; border-radius: 50%; border: 1px solid var(--line-strong); }
+.yomi-setup-cta { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 9px; }
+.yomi-setup-cta .yomi-button { min-height: clamp(44px, 7dvh, 64px); padding: 8px 14px; border-radius: 11px; justify-content: center; text-align: center; font-size: clamp(14px, 1vw, 17px); }
+.yomi-setup-cta .yomi-button-primary { width: 100%; }
+.yomi-onboarding-link { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; color: var(--text); font-size: 13px; }
+.yomi-onboarding-link svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.yomi-onboarding-link:hover { color: var(--text-strong); text-decoration: underline; text-underline-offset: 3px; }
+.yomi-onboarding-card { padding: clamp(12px, 2.5dvh, 22px); border: 1px solid var(--line); border-radius: 14px; background: var(--ink-900); }
+.yomi-connect-form { display: grid; gap: 7px; }
+.yomi-connect-form label { font-size: 13px; font-weight: 650; color: var(--text-strong); }
+.yomi-connect-form input { width: 100%; min-height: 44px; }
+.yomi-connect-form input::placeholder { color: var(--text-muted); opacity: 1; }
+.yomi-connect-form p { font-size: 13px; color: var(--text-muted); }
+.yomi-connect-form .yomi-setup-error { color: var(--text-strong); font-weight: 650; }
+.yomi-connect-form .yomi-onboarding-link { justify-self: start; }
+.yomi-onboarding .yomi-error-details pre { margin-block: 6px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.yomi-private-library { display: flex; align-items: center; gap: 14px; }
+.yomi-private-library strong { display: block; margin-bottom: 4px; color: var(--text-strong); }
+.yomi-private-library p { font-size: 14px; }
+.yomi-library-options { display: grid; gap: 7px; }
+.yomi-library-options .yomi-setup-options { margin: 0; }
+.yomi-library-choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  text-align: start;
+  font-size: 14px;
+}
+.yomi-library-choice:hover { color: var(--text-strong); }
+.yomi-library-choice svg { width: 16px; flex: 0 0 16px; }
+.yomi-address-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.yomi-address-row input { font-family: ui-monospace, Consolas, monospace; }
+.yomi-address-row .yomi-button { min-height: 44px; justify-content: center; border-radius: 11px; background: var(--ink-950); }
+.yomi-address-help { margin-top: 5px; color: var(--text-muted); font-size: 13px; }
+.yomi-address-help summary { cursor: pointer; }
+.yomi-onboarding { --connection-success: #86e4a4; }
+.light-theme .yomi-onboarding, .yomi-onboarding[data-palette] { --connection-success: #176b35; }
+.yomi-connect-form .yomi-found-address, .yomi-address-row .yomi-button[data-found="true"] {
+  color: var(--connection-success);
+  font-weight: 600;
+}
+.yomi-address-row .yomi-button[data-found="true"] { border-color: color-mix(in srgb, var(--connection-success) 45%, var(--line)); }
+.yomi-setup-cta .yomi-welcome-primary { margin: 0; }
+.yomi-library-title-break { display: none; }
+@media (min-width: 1100px) {
+  .yomi-setup-panel[data-setup-step="library"] { width: min(70%, 630px); padding-inline: 0; }
+  .yomi-library-title-break { display: initial; }
+}
+.yomi-setup-centered { justify-items: center; text-align: center; }
+.yomi-setup-centered .yomi-setup-intro { max-width: 480px; }
+.yomi-setup-centered .yomi-setup-cta, .yomi-setup-summary { width: 100%; }
+.yomi-setup-emblem { display: grid; place-items: center; width: 45px; height: 45px; flex: 0 0 45px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--ink-850); color: rgb(var(--yomi-signature)); }
+.yomi-setup-emblem svg { width: 21px; height: 21px; }
+.yomi-setup-summary { display: grid; gap: 10px; margin: 0; text-align: start; }
+.yomi-setup-summary > div + div { padding-top: 8px; border-top: 1px solid var(--line); }
+.yomi-setup-summary dt { color: var(--text-muted); font-size: 12px; }
+.yomi-setup-summary dd { margin: 2px 0 0; color: var(--text-strong); font-weight: 600; }
+.yomi-onboarding-progress { width: min(220px, 70%); height: 5px; overflow: hidden; border-radius: 99px; background: var(--ink-800); }
+.yomi-onboarding-progress::after { display: block; width: 42%; height: 100%; border-radius: inherit; background: var(--action-bg); content: ""; animation: yomi-onboarding-wait 1.45s ease-in-out infinite alternate; }
+@keyframes yomi-onboarding-wait { from { transform: translateX(0); } to { transform: translateX(138%); } }
+@media (prefers-reduced-motion: reduce) { .yomi-onboarding-progress::after { animation: none; } }
+.reduce-motion .yomi-onboarding-progress::after { animation: none; }
+@media (min-width: 1200px) and (min-height: 800px) {
+  .yomi-setup-panel { width: min(100%, 748px); }
+  .yomi-welcome-ready, .yomi-local-setup { align-self: start; margin-top: clamp(24px, 4.8dvh, 52px); }
+  .yomi-setup-centered { margin-top: clamp(50px, 8dvh, 90px); }
+  .yomi-onboarding-choices legend { font-size: 14px; }
+  .yomi-onboarding-palette { padding-inline: 18px; }
+  .yomi-onboarding-palette strong { font-size: 16px; }
+  .yomi-onboarding-palette small { font-size: 13px; }
+  .yomi-setup-centered > .yomi-setup-emblem { width: 64px; height: 64px; padding: 12px; }
+}
+@media (max-height: 620px), (max-width: 800px) {
+  .yomi-onboarding-palettes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .yomi-onboarding-palette small { display: none; }
+}
+@media (max-width: 800px) {
+  .yomi-onboarding { grid-template-columns: minmax(0, 1fr); }
+  .yomi-welcome-art { display: none; }
+  .yomi-setup-panel { width: min(100%, 520px); padding: 16px; }
+  .yomi-setup-intro h1 { font-size: clamp(29px, 7.8vw, 39px); }
+}
+@media (max-width: 390px) {
+  .yomi-setup-brand { gap: 6px; }
+  .yomi-welcome-footer { font-size: 13px; }
+  .yomi-onboarding-palette { padding-inline: 8px; }
+  .yomi-onboarding-swatches { gap: 2px; }
+  .yomi-onboarding-swatches i { width: 8px; height: 8px; }
+  .yomi-setup-cta .yomi-button { padding-inline: 9px; }
+}

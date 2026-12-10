@@ -11,15 +11,18 @@ const libraryRoutesAllowance = 88 * 1024;
 const extensionRoutesAllowance = 27 * 1024;
 // Writes must check the address-change journal even before Connection settings opens.
 const remoteLibraryJournalAllowance = 3 * 1024;
+// Keep the full-height onboarding and day/night Incognito artwork available offline.
+const themedArtworkAllowance = 1792 * 1024;
+const onboardingAndIncognitoAllowance = 8 * 1024;
 const limits = {
   // Original palette-aware branding and self-hosted display type ship offline.
   // Preserve beta.5's measured application allowance, plus bounded legal text.
   // Keep the workspace chrome and offline fallback cover within a bounded allowance.
-  totalBytes: 3 * 1024 * 1024 + 80 * 1024 + 22 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance,
+  totalBytes: 3 * 1024 * 1024 + 80 * 1024 + 22 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + themedArtworkAllowance + onboardingAndIncognitoAllowance,
   licenseNoticeBytes: 128 * 1024,
-  identityBytes: 768 * 1024,
+  identityBytes: 768 * 1024 + themedArtworkAllowance,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
-  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance,
+  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance,
   readerPageBytes: 88 * 1024,
   readerChromeBytes: 12 * 1024,
   settingsPageBytes: 140 * 1024,
@@ -53,7 +56,7 @@ const limits = {
   readingTranslationPerLanguageBytes: 35 * 1024,
   setupGuideTranslationBytes: 15 * 1024,
   externalOpenAndBadgingBytes: 16 * 1024,
-  largestJavaScriptBytes: 350 * 1024,
+  largestJavaScriptBytes: 352 * 1024,
 };
 
 async function collect(directory) {

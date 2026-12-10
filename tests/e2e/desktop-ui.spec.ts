@@ -28,10 +28,28 @@ test("default onboarding uses the Ink and Ember identity", async ({ page }) => {
   await page.goto("/library");
   const demoButton = page.getByRole("button", { name: "Explore Demo Library" });
   await expect(demoButton).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("link", { name: "Download Yomikura Desktop", exact: true })).toHaveCSS("background-color", "rgb(182, 60, 45)");
+  await page.getByRole("button", { name: "Skip to library setup" }).click();
+  await expect(page.getByRole("link", { name: "Download Yomikura Desktop", exact: true })).toHaveCSS("background-color", "rgb(173, 57, 43)");
   await expect(demoButton).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  const brandAccent = await page.locator("html").evaluate((element) => getComputedStyle(element).getPropertyValue("--yomi-signature").trim());
-  expect(brandAccent).toBe("240, 153, 118");
+  const brandAccent = await page.locator(".yomi-onboarding").evaluate((element) => getComputedStyle(element).getPropertyValue("--yomi-signature").trim());
+  expect(brandAccent).toBe("145, 60, 44");
+});
+
+test("System Light uses the day painting with the saved Pure Black preference", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await enterDemo(page);
+  await page.goto("/settings/appearance");
+  await page.getByRole("button", { name: "System", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Pure black in dark mode" }).check();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("button", { name: "Connect your library" }).click();
+
+  const artwork = page.locator(".yomi-sanctuary-art img");
+  await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.currentSrc)).toContain("/identity/sanctuary-ember-day.webp");
+  await expect(artwork).toHaveCSS("filter", "none");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.currentSrc)).toContain("/identity/sanctuary-ember.webp");
+  await expect(artwork).toHaveCSS("filter", "brightness(0.72)");
 });
 
 test("desktop shell keeps one clear navigation hierarchy", async ({ page }) => {
@@ -60,7 +78,7 @@ test("demo mode explains its boundary and exits directly into server setup", asy
   await expect(page.locator(".yomi-demo-notice")).toBeVisible();
   await page.getByRole("button", { name: "Connect your library" }).click();
   await expect(page).toHaveURL(/\/library$/);
-  await expect(page.getByRole("heading", { name: "Your next story starts here.", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Make yourself at home.", exact: true })).toBeVisible();
   await expect(page.locator(".yomi-demo-notice")).toHaveCount(0);
 });
 
