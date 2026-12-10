@@ -1,4 +1,4 @@
-query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $first: Int, $after: Cursor) {
+query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $first: Int, $after: Cursor, $includeResume: Boolean! = false) {
   chapters(filter: $filter, order: $order, first: $first, after: $after) {
     pageInfo {
       hasNextPage
@@ -21,6 +21,15 @@ query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $fir
           inLibraryAt
           title
           thumbnailUrl
+          lastReadChapter @include(if: $includeResume) {
+            id
+            name
+            chapterNumber
+            lastReadAt
+            lastPageRead
+            pageCount
+            isRead
+          }
         }
     }
   }

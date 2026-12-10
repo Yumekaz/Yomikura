@@ -46,7 +46,7 @@ test("updates show partial progress and truthful server availability", async ({ 
 
 test.describe("Updates across a local clock change", () => {
   test.use({ timezoneId: "America/New_York" });
-  test("local day labels roll over and empty filters preserve pagination and book results", async ({ page }) => {
+  test("local day labels roll over and empty filters preserve pagination", async ({ page }) => {
     await fixture(page);
     await page.clock.install({ time: new Date("2026-03-09T03:59:00Z") });
     await page.route("**/api/graphql", async (route) => {
@@ -62,10 +62,6 @@ test.describe("Updates across a local clock change", () => {
           entry(10002, "Late Saturday", "2026-03-08T04:40:00Z"),
         ];
         await route.fulfill({ json: { data: { chapters: { nodes, pageInfo: { hasNextPage: !older, endCursor: older ? null : "older" } } } } });
-      } else if (request.operationName === "GetLibraryUpdateResults") {
-        await route.fulfill({ json: { data: { libraryUpdateStatus: { jobsInfo: { isRunning: false, skippedMangasCount: 1 },
-          mangaUpdates: [{ manga: { id: 10002, title: "Late Saturday" }, status: "FAILED" }],
-        } } } });
       } else await route.fallback();
     });
     await page.goto("/updates");
@@ -77,9 +73,6 @@ test.describe("Updates across a local clock change", () => {
     await expect(group("Last 7 days")).toContainText("Late Saturday");
     await chooseOption(page.getByRole("combobox", { name: "Reading status", exact: true }), "read");
     await expect(page.getByRole("heading", { name: "No matching chapters in the loaded pages" })).toBeVisible();
-    await page.getByText("Library check results", { exact: true }).click();
-    await expect(page.getByRole("list", { name: "Results by book" })).toContainText("Failed");
-    await expect(page.getByText("1 book skipped by library rules.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Load older chapters", exact: true }).click();
     await expect(group("Older")).toContainText("Older finished title");
   });

@@ -1374,10 +1374,11 @@ export type GetUpdatesQueryVariables = Exact<{
   order?: Array<ChapterOrderInput> | ChapterOrderInput | null | undefined;
   first?: number | null | undefined;
   after?: unknown;
+  includeResume?: boolean;
 }>;
 
 
-export type GetUpdatesQuery = { chapters: { pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, name: string, chapterNumber: number, isRead: boolean, lastPageRead: number, pageCount: number, isDownloaded: boolean, uploadDate: unknown, fetchedAt: unknown, scanlator: string | null, mangaId: number, manga: { id: number, inLibraryAt: unknown, title: string, thumbnailUrl: string | null } }> } };
+export type GetUpdatesQuery = { chapters: { pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, name: string, chapterNumber: number, isRead: boolean, lastPageRead: number, pageCount: number, isDownloaded: boolean, uploadDate: unknown, fetchedAt: unknown, scanlator: string | null, mangaId: number, manga: { id: number, inLibraryAt: unknown, title: string, thumbnailUrl: string | null, lastReadChapter?: { id: number, name: string, chapterNumber: number, lastReadAt: unknown, lastPageRead: number, pageCount: number, isRead: boolean } | null } }> } };
 
 export type GetHistoryQueryVariables = Exact<{
   filter?: ChapterFilterInput | null | undefined;
@@ -2734,7 +2735,7 @@ export const LoginTrackerOAuthDocument = gql`
 }
     `;
 export const GetUpdatesDocument = gql`
-    query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $first: Int, $after: Cursor) {
+    query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $first: Int, $after: Cursor, $includeResume: Boolean! = false) {
   chapters(filter: $filter, order: $order, first: $first, after: $after) {
     pageInfo {
       hasNextPage
@@ -2757,6 +2758,15 @@ export const GetUpdatesDocument = gql`
         inLibraryAt
         title
         thumbnailUrl
+        lastReadChapter @include(if: $includeResume) {
+          id
+          name
+          chapterNumber
+          lastReadAt
+          lastPageRead
+          pageCount
+          isRead
+        }
       }
     }
   }

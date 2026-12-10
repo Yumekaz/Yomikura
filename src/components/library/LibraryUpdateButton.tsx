@@ -12,7 +12,9 @@ function formatIntervalHours(hours: number): string {
   return `${hours} hours`;
 }
 
-export function LibraryUpdateButton({ showLastCheck = false, compact = false }: { showLastCheck?: boolean; compact?: boolean }) {
+export function LibraryUpdateButton({ showLastCheck = false, compact = false, primary = false }: {
+  showLastCheck?: boolean; compact?: boolean; primary?: boolean;
+}) {
   const backend = useProgressBackend();
   const { isRunning, isStarting, isStopping, finishedJobs, totalJobs, startedAt, startUpdate, canUpdate, stopUpdate, error, statusError, retryStatus, statusLoading } =
     useLibraryUpdate();
@@ -49,14 +51,15 @@ export function LibraryUpdateButton({ showLastCheck = false, compact = false }: 
       disabled={!canUpdate}
       data-tooltip={title}
       aria-label={label}
-      className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-ink-950/40 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-yomi-jade/30 hover:bg-yomi-jade/10 hover:text-yomi-mint disabled:cursor-not-allowed disabled:opacity-50"
+      className={primary ? "yomi-button yomi-button-primary shrink-0 disabled:opacity-50"
+        : "flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-ink-950/40 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-yomi-jade/30 hover:bg-yomi-jade/10 hover:text-yomi-mint disabled:cursor-not-allowed disabled:opacity-50"}
     >
       {isRunning || isStarting ? (
         <Loader2 className="h-3.5 w-3.5 animate-spin text-yomi-jade" />
       ) : (
         <RefreshCw className="h-3.5 w-3.5" />
       )}
-      {(!compact || isStarting || isRunning) && <span className="hidden sm:inline">{label}</span>}
+      {(!compact || isStarting || isRunning) && <span className={primary ? undefined : "hidden sm:inline"}>{label}</span>}
     </button>{isRunning && <button type="button" className="yomi-button yomi-button-secondary" disabled={isStopping} onClick={stopUpdate}>{isStopping ? "Stopping…" : "Stop updates"}</button>}
     {statusError && <button type="button" className="yomi-text-link text-xs" onClick={retryStatus}>Retry update status</button>}
     {error && <span className="text-xs text-red-400" role="alert">The library couldn’t confirm that request. Check its status and try again.</span>}

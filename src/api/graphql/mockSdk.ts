@@ -272,33 +272,29 @@ const mockImpl: any = {
     };
   },
 
-  async GetUpdates() {
-    return {
-      chapters: {
-        pageInfo: { hasNextPage: false, endCursor: null },
-        edges: [
-          {
-            node: {
-              id: 20001,
-              name: "Chapter 1: The Journey Begins",
-              chapterNumber: 1,
-              isRead: false,
-              lastPageRead: 0,
-              uploadDate: "2026-06-01T10:00:00Z",
-              fetchedAt: recentDemoTimestamp(),
-              scanlator: "Yomikura",
-              mangaId: 10001,
-              manga: {
-                id: 10001,
-                title: "[Demo] The Paper Garden",
-                inLibraryAt: String(Date.now() - 86400000),
-                thumbnailUrl: demoCover("paper-garden"),
-              },
-            },
-          },
-        ],
+  async GetUpdates({ includeResume }: { includeResume?: boolean } = {}) {
+    const { mangas } = await mockImpl.GetLibrary() as Awaited<ReturnType<Sdk["GetLibrary"]>>;
+    const nodes = mangas.nodes.filter(({ id }) => demoMembership.get(id) ?? true).map((book, index) => ({
+      id: book.id === 10001 ? 20001 : 20002,
+      name: "Chapter 1: The Journey Begins",
+      chapterNumber: 1,
+      isRead: false,
+      lastPageRead: 0,
+      pageCount: 2,
+      isDownloaded: false,
+      uploadDate: new Date(Date.now() - (index + 1) * 3_600_000).toISOString(),
+      fetchedAt: new Date(Date.now() - (index + 1) * 3_600_000).toISOString(),
+      scanlator: "Yomikura",
+      mangaId: book.id,
+      manga: {
+        id: book.id,
+        title: book.title,
+        inLibraryAt: String(Date.now() - 86_400_000),
+        thumbnailUrl: book.thumbnailUrl,
+        lastReadChapter: includeResume ? book.lastReadChapter : undefined,
       },
-    };
+    }));
+    return { chapters: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } };
   },
 
   async GetHistory() {
@@ -570,8 +566,9 @@ mockImpl.GetMangaDetails = async (variables: unknown) => {
   const { manga } = await demoMangaDetails(variables);
   return { manga: { ...manga, categories: { ...manga.categories, nodes: manga.categories.edges.map((edge: any) => edge.node) }, chapters: { ...manga.chapters, nodes: manga.chapters.edges.map((edge: any) => ({ ...edge.node, isBookmarked: demoBookmarks.get(edge.node.id) ?? false })) } } };
 };
-for (const name of ["GetUpdates", "GetHistory"]) {
-  const original = mockImpl[name];
-  mockImpl[name] = async (...args: unknown[]) => { const result = await original(...args); return { chapters: { ...result.chapters, nodes: result.chapters.edges.map((edge: any) => edge.node) } }; };
-}
+const demoHistory = mockImpl.GetHistory;
+mockImpl.GetHistory = async (...args: unknown[]) => {
+  const { chapters } = await demoHistory(...args);
+  return { chapters: { ...chapters, nodes: chapters.edges.map((edge: any) => edge.node) } };
+};
 export const mockSdk: Sdk = mockImpl as unknown as Sdk;

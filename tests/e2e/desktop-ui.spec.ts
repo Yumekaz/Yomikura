@@ -166,7 +166,11 @@ test("updates accepts ISO chapter dates without showing 1970", async ({ page }) 
   await page.goto("/updates");
   await expect(page.getByRole("heading", { name: "Updates" })).toBeVisible();
   await expect(page.getByText("1/1/1970")).toHaveCount(0);
-  await expect(page.getByText("Chapter 1: The Journey Begins")).toBeVisible();
+  const chapter = page.getByRole("article", { name: "The Paper Garden", exact: true })
+    .getByRole("group", { name: "Chapter 1: The Journey Begins", exact: true });
+  await expect(chapter.getByRole("link", { name: "Read Chapter 1: The Journey Begins", exact: true })).toBeVisible();
+  await chapter.getByRole("button", { name: "Download Chapter 1: The Journey Begins", exact: true }).click();
+  await expect(chapter.getByRole("img", { name: "Saved on this device", exact: true })).toBeVisible();
 });
 
 test("settings search opens an addressable section", async ({ page }) => {

@@ -16,12 +16,14 @@ test("discovery feed paginates beyond 100, keeps failed pages retryable, and sep
     } else { const method = (mockSdk as unknown as Record<string, (input: unknown) => Promise<unknown>>)[name!]; data = method ? await method(variables) : { __typename: "Query" }; }
     await route.fulfill({ json: { data } });
   });
-  await page.goto("/updates"); await expect(page.getByText("99 chapters loaded", { exact: true })).toBeVisible();
+  await page.goto("/updates");
+  const rows = page.getByRole("article", { name: "Discovery fixture", exact: true }).getByRole("group");
+  await expect(rows).toHaveCount(99);
   expect(requests[0].order[0].by).toBe("FETCHED_AT"); await expect(page.getByText("Discovery 1", { exact: true })).toBeVisible(); await expect(page.getByText("Discovery 2", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Load older chapters", exact: true }).click(); await expect(page.getByRole("button", { name: "Retry updates", exact: true })).toBeVisible({ timeout: 15000 });
   await expect(page.getByText("Discovery 1", { exact: true })).toBeVisible(); failNext = false;
-  await page.getByRole("button", { name: "Retry updates", exact: true }).click(); await expect(page.getByText("104 chapters loaded", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Retry updates", exact: true }).click(); await expect(page.locator(".yomi-update-chapter")).toHaveCount(104);
   await expect(page.getByText("Discovery 105", { exact: true })).toBeVisible(); await expect(page.getByText("Discovery 100", { exact: true })).toHaveCount(1);
   await chooseOption(page.getByLabel("Update date", { exact: true }), "published"); await expect.poll(() => requests[requests.length - 1].order[0].by).toBe("UPLOAD_DATE");
-  await expect(page.getByText("100 chapters loaded", { exact: true })).toBeVisible(); await expect(page.getByText("Discovery 2", { exact: true })).toBeVisible();
+  await expect(page.locator(".yomi-update-chapter")).toHaveCount(100); await expect(page.getByText("Discovery 2", { exact: true })).toBeVisible();
 });

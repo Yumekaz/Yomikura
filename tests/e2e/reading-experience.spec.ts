@@ -303,3 +303,94 @@ test("web setup recommends the installer and preserves the connection form throu
   await page.getByRole("button", { name: "Open my reading room" }).click();
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
 });
+
+test("Updates groups chapters by book, resumes saved progress, and confirms downloads", async ({ page }) => {
+  const data = await fixture(page);
+  const fetchedAt = Date.now() - 120_000;
+  const chapters = [data.chapters[53], data.chapters[52]];
+  const lastReadChapter = { ...data.chapters[50], lastReadAt: String(fetchedAt - 86_400_000) };
+  const downloads: number[] = [];
+  let queue: "QUEUED" | "DOWNLOADING" | "ERROR" | undefined;
+  let manualChecks = 0;
+
+  await page.route("**/api/graphql", async (route) => {
+    const request = route.request().postDataJSON();
+    switch (request.operationName) {
+      case "GetUpdates": {
+        const manga = { id: 10002, title: "Fixture comic", thumbnailUrl: "/demo/moonlit-courier.webp", inLibraryAt: String(fetchedAt - 172_800_000), lastReadChapter };
+        const nodes = chapters.map((chapter, index) => ({ ...chapter, manga, fetchedAt: String(fetchedAt - index * 86_400_000) }));
+        return route.fulfill({ json: { data: { chapters: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } } });
+      }
+      case "GetDownloadStatus":
+        return route.fulfill({ json: { data: { downloadStatus: { state: "STARTED", queue: queue
+          ? [{ state: queue, manga: { id: 10002, title: "Fixture comic" }, chapter: { id: chapters[0].id, name: chapters[0].name } }] : [] } } } });
+      case "EnqueueChapterDownload":
+        downloads.push(request.variables.input.id);
+        queue = "QUEUED";
+        return route.fulfill({ json: { data: { enqueueChapterDownload: { downloadStatus: { state: "STARTED" } } } } });
+      case "UpdateLibrary":
+        manualChecks++;
+        return route.fulfill({ json: { data: await mockSdk.UpdateLibrary({ input: {} }) } });
+      default:
+        return route.fallback();
+    }
+  });
+
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto("/updates");
+  const book = page.getByRole("article", { name: "Fixture comic", exact: true });
+  await expect(page.getByRole("button", { name: "Check for updates", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Refresh feed", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Library check results|chapters loaded/)).toHaveCount(0);
+  await expect(book).toHaveCount(1);
+  await expect(book.getByText("2 new chapters", { exact: true })).toBeVisible();
+  await expect(book.getByText(/Latest: Chapter 54/)).toBeVisible();
+  const newest = book.getByRole("group", { name: "Chapter 54", exact: true });
+  const previous = book.getByRole("group", { name: "Chapter 53", exact: true });
+  await expect(newest).toBeVisible();
+  await expect(previous).toBeVisible();
+  const rowColor = await newest.evaluate((row) => getComputedStyle(row).backgroundColor);
+  await newest.hover();
+  await expect(newest).not.toHaveCSS("background-color", rowColor);
+  await expect(previous).toHaveCSS("background-color", rowColor);
+  await page.mouse.move(1250, 240);
+  await newest.getByRole("link", { name: "Read Chapter 54", exact: true }).press("Tab");
+  await expect(newest.getByRole("button", { name: "Download Chapter 54", exact: true })).toBeFocused();
+  await expect(newest).not.toHaveCSS("background-color", rowColor);
+  const resume = book.getByRole("link", { name: "Resume Fixture comic, Chapter 51", exact: true });
+  await expect(resume).toHaveAttribute("href", "/reader/51");
+
+  await book.getByRole("button", { name: "Hide chapters for Fixture comic" }).click();
+  await expect(newest).toHaveCount(0);
+  await page.getByRole("button", { name: "Select chapters", exact: true }).click();
+  await expect(newest.getByRole("checkbox")).toBeVisible();
+  await expect(newest.getByRole("button", { name: "Download Chapter 54" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Done selecting", exact: true }).click();
+  await book.getByRole("button", { name: "Show chapters for Fixture comic" }).click();
+
+  expect(manualChecks).toBe(0);
+  await page.getByRole("button", { name: "Check for updates", exact: true }).click();
+  await expect.poll(() => manualChecks).toBe(1);
+  await newest.getByRole("button", { name: "Download Chapter 54", exact: true }).click();
+  await expect(newest.getByRole("img", { name: "Queued for download", exact: true })).toBeVisible();
+  expect(downloads).toEqual([54]);
+  await expect(newest.getByRole("img", { name: "Downloaded on server", exact: true })).toHaveCount(0);
+  await expect(previous.getByRole("button", { name: "Download Chapter 53", exact: true })).toBeEnabled();
+
+  queue = "DOWNLOADING";
+  await expect(newest.getByRole("img", { name: "Downloading", exact: true })).toBeVisible({ timeout: 8000 });
+  queue = "ERROR";
+  await newest.getByRole("button", { name: "Retry download of Chapter 54", exact: true }).click({ timeout: 8000 });
+  await expect(newest.getByRole("img", { name: "Queued for download", exact: true })).toBeVisible();
+  expect(downloads).toEqual([54, 54]);
+  chapters[0].isDownloaded = true;
+  queue = undefined;
+  await expect(newest.getByRole("img", { name: "Downloaded on server", exact: true })).toBeVisible({ timeout: 8000 });
+  await expect(page).toHaveURL(/\/updates$/);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await resume.click();
+  await expect(page).toHaveURL(/\/reader\/51$/);
+  await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
+});
