@@ -1,3 +1,4 @@
+import { goToReaderPage, openReaderPagePreviews } from "../../scripts/fixtures/reader-controls.mjs";
 import { expect, test, type Page } from "@playwright/test";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 import { chapterConnection } from "./fixtures/chapterConnection";
@@ -16,12 +17,15 @@ async function chooseMode(page: Page, mode: string) {
 }
 const picture = (chapter: number, index: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="${height}"><rect width="600" height="${height}" fill="${chapter === 12 ? "#264653" : "#563d55"}"/><text x="35" y="100" font-size="30" fill="white">Chapter ${chapter} / Page ${index + 1}</text></svg>`;
 
-async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; nextGate?: Promise<void>; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean; chapterSource?: boolean } = {}) {
+async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; nextGate?: Promise<void>; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean; chapterSource?: boolean; chapterCount?: number } = {}) {
   const records = new Map([
     [12, { name: "First chapter", number: 1, heights: options.single ? [400] : [400, 900, 700, 500], page: options.saved ?? 0, read: false, bookmarked: false }],
     [13, { name: "Second chapter", number: 2, heights: [500, 1000], page: 0, read: false, bookmarked: false }],
     [14, { name: "Third chapter", number: 3, heights: [650, 550, 800], page: 0, read: false, bookmarked: false }],
   ]);
+  for (let number = 4; number <= (options.chapterCount ?? 3); number++) {
+    records.set(number + 11, { name: `Chapter ${number}`, number, heights: [650, 550, 800], page: 0, read: false, bookmarked: false });
+  }
   const writes: { id: number; patch: { lastPageRead: number; isRead: boolean; isBookmarked?: boolean } }[] = [];
   const pageFetches: number[] = [];
   const metadataFetches: number[] = [];
@@ -111,7 +115,7 @@ test("cold webtoon restore and thumbnail jumps position real images with delayed
   await expect.poll(() => fullPage(page, 12, 2).evaluate((image) => Math.round(image.getBoundingClientRect().top))).toBeLessThan(180);
   await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
   for (const index of [0, 2, 3]) {
-    await page.getByRole("button", { name: `Go to page ${index + 1}`, exact: true }).click();
+    await goToReaderPage(page, index + 1);
     await expect(fullPage(page, 12, index)).toHaveCSS("opacity", "1");
     await expect(fullPage(page, 12, index)).toBeInViewport({ ratio: 0.2 });
     await expect(page.getByText(`${index + 1} of 4 pages`, { exact: true })).toBeVisible();
@@ -128,7 +132,7 @@ test("offscreen pages retain their measured height through cached remounts", asy
   const wrapper = page.locator('[data-reader-chapter="12"][data-reader-page="2"]');
   await expect(fullPage(page, 12, 2)).toHaveCSS("opacity", "1");
   const height = (await wrapper.boundingBox())!.height;
-  await page.getByRole("button", { name: "Go to page 4", exact: true }).click();
+  await goToReaderPage(page, 4);
   await expect(fullPage(page, 13, 0)).toHaveCSS("opacity", "1");
   await page.mouse.move(640, 400); await page.mouse.wheel(0, 2400);
   await expect(wrapper.locator("img")).toHaveCount(0);
@@ -140,7 +144,7 @@ test("offscreen pages retain their measured height through cached remounts", asy
 
 test("crossing an appended chapter updates controls, survives acknowledgement and reloads the active chapter", async ({ page }) => {
   const data = await fixture(page);
-  await page.getByRole("button", { name: "Go to page 4", exact: true }).click();
+  await goToReaderPage(page, 4);
   await expect(fullPage(page, 13, 0)).toHaveCSS("opacity", "1");
   await page.mouse.wheel(0, 1400);
   await fullPage(page, 13, 0).scrollIntoViewIfNeeded();
@@ -149,6 +153,7 @@ test("crossing an appended chapter updates controls, survives acknowledgement an
   await expect(page.getByText("1 of 2 pages", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Prev", exact: true })).toHaveAttribute("href", "/reader/12");
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveAttribute("href", "/reader/14");
+  await openReaderPagePreviews(page);
   await expect(page.getByRole("button", { name: /^Go to page \d+$/ })).toHaveCount(2);
   await expect.poll(() => data.writes.some((write) => write.id === 13)).toBe(true);
   expect(data.pageFetches.filter((id) => id === 12)).toHaveLength(1);
@@ -161,7 +166,7 @@ test("crossing an appended chapter updates controls, survives acknowledgement an
 
 test("paged mode and thumbnails use the active appended chapter", async ({ page }) => {
   const data = await fixture(page);
-  await page.getByRole("button", { name: "Go to page 4", exact: true }).click();
+  await goToReaderPage(page, 4);
   await expect(fullPage(page, 13, 0)).toHaveCSS("opacity", "1");
   await page.mouse.wheel(0, 1400); await fullPage(page, 13, 0).scrollIntoViewIfNeeded();
   await expect(page).toHaveURL(/\/reader\/13$/);
@@ -186,7 +191,7 @@ test("chapter actions follow the active strip chapter in a compact reader", asyn
   const bookmark = page.getByRole("button", { name: "Bookmark chapter", exact: true });
   const source = page.getByRole("link", { name: "Open source chapter", exact: true });
   await expect(source).toHaveAttribute("href", "https://reader-origin.example/chapter/12");
-  await page.getByRole("button", { name: "Go to page 4", exact: true }).click();
+  await goToReaderPage(page, 4);
   await expect(fullPage(page, 13, 0)).toHaveCSS("opacity", "1");
   await page.mouse.move(180, 400);
   await page.mouse.wheel(0, 800);
@@ -252,7 +257,7 @@ test("changing spread and switching to the strip keeps the selected page and lea
   await page.reload();
   await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
   expect(data.writes.every(({ id, patch }) => id !== 12 || !patch.isRead && patch.lastPageRead === 2)).toBe(true);
-  await page.getByRole("button", { name: "Go to page 4", exact: true }).click();
+  await goToReaderPage(page, 4);
   await expect(pagedImage(page, 4)).toHaveCSS("opacity", "1");
   await expect.poll(() => data.records.get(12)!.read).toBe(true);
 });
@@ -265,13 +270,13 @@ test("Fit Width starts tall pages at the top and resets the scroll offset when t
   await expect.poll(() => pagedImage(page, 2).evaluate((node) => node.getBoundingClientRect().top)).toBeGreaterThan(55);
   await surface.evaluate((node) => { node.scrollTop = 420; });
   await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBeGreaterThan(250);
-  await page.getByRole("button", { name: "Go to page 3", exact: true }).click();
+  await goToReaderPage(page, 3);
   await expect(pagedImage(page, 3)).toHaveCSS("opacity", "1");
   await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBe(0);
   await layout(page).click();
   await chooseMode(page, "Vertical pages");
   await layout(page).click();
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   await expect(pagedImage(page, 2)).toHaveCSS("opacity", "1");
   await surface.press("ArrowDown");
   await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBeGreaterThan(250);
@@ -303,7 +308,7 @@ test("vertical pages turn with arrow keys, one wheel gesture and the matching to
   });
   await expect(pagedImage(page, 3)).toHaveCSS("opacity", "1");
   await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
-  await page.mouse.click(210, 515); // Lower tap zone, above the visible footer.
+  await page.mouse.click(210, 600); // Lower tap zone, above the floating controls.
   await expect(pagedImage(page, 4)).toHaveCSS("opacity", "1");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(420);
 });
@@ -384,12 +389,46 @@ test("offline continuation resolves appended chapters from the device cache", as
   await expect(fullPage(page, 13, 0)).toHaveAttribute("src", /^blob:/);
 });
 
+test("floating tools and a chapter search keep the reading position until a chapter is opened", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await fixture(page, { saved: 1, chapterCount: 600 });
+  await expect(fullPage(page, 12, 1)).toHaveCSS("opacity", "1");
+  await expect(readingSurface(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByText("2 of 4 pages", { exact: true })).toBeVisible();
+  const position = () => fullPage(page, 12, 1).evaluate((image) => ({ top: image.getBoundingClientRect().top, scroll: window.scrollY }));
+  const before = await position();
+  const chapters = page.getByRole("button", { name: "Chapters", exact: true });
+  const picker = page.getByRole("region", { name: "Chapters", exact: true });
+  await chapters.click();
+  await expect(picker.getByRole("button", { name: /First chapter/ })).toHaveAttribute("aria-current", "true");
+  await picker.getByRole("searchbox", { name: "Search chapters" }).fill("600");
+  await expect(picker.getByRole("link")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(chapters).toBeFocused();
+  await page.mouse.click(635, 390);
+  await expect(chapters).toBeHidden();
+  expect(await position()).toEqual(before);
+  await page.mouse.click(595, 390);
+  await expect(chapters).toBeVisible();
+  expect(await position()).toEqual(before);
+  await chapters.click();
+  await picker.getByRole("searchbox", { name: "Search chapters" }).fill("600");
+  await picker.getByRole("link", { name: "Chapter 600", exact: true }).click();
+  await expect(page).toHaveURL(/\/reader\/611$/);
+  await expect(fullPage(page, 611, 0)).toHaveCSS("opacity", "1");
+});
+
 test("reconnecting restores uncached chapter continuation without resetting the active page", async ({ page }) => {
   const data = await fixture(page, { offline: true, cachedCount: 1 });
   await expect(fullPage(page, 12, 0)).toHaveCSS("opacity", "1");
   await expect(page.getByText("Offline continuation uses saved chapters only.", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await page.getByRole("button", { name: "Chapters", exact: true }).click();
+  const picker = page.getByRole("region", { name: "Chapters", exact: true });
+  await expect(picker.getByRole("button", { name: /First chapter/ })).toBeVisible();
+  await expect(picker.getByRole("link")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await goToReaderPage(page, 2);
   await expect(page.getByText("2 of 4 pages", { exact: true })).toBeVisible();
 
   data.setOnline(true);
@@ -418,7 +457,7 @@ test("moving backward after completion stays read when synchronization becomes u
   await expect.poll(() => data.records.get(12)!.read).toBe(true);
   await expect(page.getByRole("status", { name: "Progress synchronization" })).toHaveCount(0);
   data.setOnline(false);
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   await expect(fullPage(page, 12, 1)).toBeInViewport({ ratio: 0.2 });
   await expect(fullPage(page, 12, 1)).toHaveAttribute("src", /^blob:/);
   await expect(fullPage(page, 12, 1)).toHaveCSS("opacity", "1");
@@ -476,7 +515,7 @@ test("auto-scroll pauses on a failed append and resumes the same chapter after r
 // reader restoration from a server crash before a write was acknowledged.
 test("a saved middle page survives leaving, reopening and a cold reader reload", async ({ page }) => {
   const data = await fixture(page, { delayed: true });
-  await page.getByRole("button", { name: "Go to page 3", exact: true }).click();
+  await goToReaderPage(page, 3);
   await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
   await expect.poll(() => data.records.get(12)!.page).toBe(2);
   await page.getByRole("link", { name: "Back to manga details", exact: true }).click();
@@ -488,7 +527,7 @@ test("a saved middle page survives leaving, reopening and a cold reader reload",
   await expect(page.getByText("3 of 4 pages", { exact: true })).toBeVisible();
   await expect(fullPage(page, 12, 2)).toBeInViewport({ ratio: 0.2 });
   // Deliberate backward reading still changes the saved position.
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   await expect(page.getByText("2 of 4 pages", { exact: true })).toBeVisible();
   await expect.poll(() => data.records.get(12)!.page).toBe(1);
   await page.reload();

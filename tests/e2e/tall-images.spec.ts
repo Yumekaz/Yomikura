@@ -1,3 +1,4 @@
+import { goToReaderPage } from "../../scripts/fixtures/reader-controls.mjs";
 import { expect, test, type Page } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 const chapterName = "Chapter 1: The Journey Begins";
@@ -19,7 +20,7 @@ async function fixture(page: Page) {
 }
 test("tall device pages render as lossless tiles with stable restoration and canonical page counts", async ({ page }) => {
   await fixture(page); await page.goto("/reader/20001");
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   const tiles = page.locator('[data-reader-tile-layout="ready"]'); await expect(tiles).toHaveAttribute("data-tile-count", "3");
   await expect.poll(() => tiles.locator("img").first().evaluate((image) => (image as HTMLImageElement).naturalHeight)).toBe(4000);
   await expect(page.getByText("2 of 2 pages", { exact: true })).toBeVisible();
@@ -36,7 +37,7 @@ test("tall device pages render as lossless tiles with stable restoration and can
 test("a missing tile falls back to the complete original and downloads still own all their bytes", async ({ page }) => {
   const saved = await fixture(page), manifest = saved.pageTiles![0];
   await page.evaluate(async (url) => { await (await caches.open("yomikura-page-cache")).delete(url); }, manifest.tiles[1].url);
-  await page.goto("/reader/20001"); await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await page.goto("/reader/20001"); await goToReaderPage(page, 2);
   await expect(page.locator('[data-reader-tile-layout="ready"]')).toHaveCount(0);
   const original = page.getByRole("region", { name: "Reading surface", exact: true }).getByRole("img", { name: "Page 2", exact: true });
   await expect(original).toHaveCSS("opacity", "1");

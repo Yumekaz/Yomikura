@@ -1,3 +1,4 @@
+import { goToReaderPage, openReaderPagePreviews } from "./fixtures/reader-controls.mjs";
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises';
@@ -214,10 +215,10 @@ try {
     // Save from the old reader itself. A server-side update alone does not
     // establish the position recorded by the old device for offline use.
     await page.goto(`http://tauri.localhost/reader/${chapter.id}`);
-    await page.getByRole('button', { name: 'Go to page 1', exact: true }).click();
+    await goToReaderPage(page, 1);
     await until(async () => (await chapterProgress()).chapter.lastPageRead === 0);
     const pageTwo = page.getByRole('button', { name: 'Go to page 2', exact: true });
-    await pageTwo.click();
+    await goToReaderPage(page, 2);
     await expect(pageTwo).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 2', exact: true })).toHaveCSS('opacity', '1');
     await until(async () => (await chapterProgress()).chapter.lastPageRead === 1);
@@ -327,7 +328,7 @@ try {
     await page.goto(reader);
     const thirdPage = () => page.getByRole('button', { name: 'Go to page 3', exact: true });
     const thirdImage = () => page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 3', exact: true });
-    await thirdPage().click({ timeout: 30000 });
+    await goToReaderPage(page, 3, { timeout: 30000 });
     await expect(thirdImage()).toHaveAttribute('src', /^blob:/);
     const savedProgress = await until(() => pendingPage(chapter.id));
     assert.equal(savedProgress.patch.lastPageRead, 2);
@@ -390,6 +391,7 @@ try {
     backendProcess.kill();
     await until(async () => !await fetch(backend + '/api/graphql', { signal: AbortSignal.timeout(1000) }).then(() => true, () => false));
     await page.goto(`http://tauri.localhost/reader/${chapter.id}`);
+    await openReaderPagePreviews(page);
     await expect(page.getByRole('button', { name: 'Go to page 2', exact: true })).toHaveAttribute('aria-current', 'page', { timeout: 30000 });
     const image = page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 2', exact: true });
     await expect(image).toHaveAttribute('src', /^blob:/);
@@ -405,7 +407,7 @@ try {
         await page.goto(`http://tauri.localhost/reader/${reading.id}`);
         chapterVisits++;
         for (const number of [1, 2, 3]) {
-          await page.getByRole('button', { name: `Go to page ${number}`, exact: true }).click();
+          await goToReaderPage(page, number);
           await expect(page.locator('[id^="reader-page-"]').getByRole('img', { name: `Page ${number}`, exact: true })).toHaveCSS('opacity', '1', { timeout: 30000 });
           decodedPageVisits++;
           if (candidate) await delay(4000);
@@ -454,7 +456,7 @@ try {
     await until(async () => (await records())['yomikura-offline'].chapters?.some((item) => item.id === second.id));
     backendProcess.kill(); await until(async () => !await fetch(backend + '/api/graphql', { signal: AbortSignal.timeout(1000) }).then(() => true, () => false));
     await page.goto(`http://tauri.localhost/reader/${second.id}`);
-    await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+    await goToReaderPage(page, 2);
     const offlineImage = page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 2', exact: true });
     await expect(offlineImage).toHaveAttribute('src', /^blob:/); await expect(offlineImage).toHaveCSS('opacity', '1');
     await until(() => page.evaluate(async (chapterId) => {

@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./fixtures/reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -146,7 +147,7 @@ async function verifyAuthenticatedReading(browserControl, origin, originalHashes
   await page.getByRole('link', { name: 'Resume', exact: true }).first().click();
   const chapterId = Number(new URL(page.url()).pathname.split('/').at(-1));
   assert.ok(Number.isSafeInteger(chapterId) && chapterId > 0);
-  await page.getByRole('button', { name: 'Go to page 3', exact: true }).click();
+  await goToReaderPage(page, 3);
   const pageThree = page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 3', exact: true });
   await expect(pageThree).toHaveCSS('opacity', '1');
   await expect(pageThree).toHaveAttribute('src', /^blob:/);

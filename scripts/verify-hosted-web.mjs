@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./fixtures/reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -99,7 +100,7 @@ async function expectSavedPages(page, base, chapterId, expected) {
   assert.equal(page.url(), readerUrl);
   for (const [index, hash] of expected.entries()) {
     const number = index + 1;
-    await page.getByRole('button', { name: `Go to page ${number}`, exact: true }).click();
+    await goToReaderPage(page, number);
     const image = page.locator('[id^="reader-page-"]').getByRole('img', { name: `Page ${number}`, exact: true });
     await expect(image).toHaveCSS('opacity', '1');
     const displayedHash = await image.evaluate(async (element) => {

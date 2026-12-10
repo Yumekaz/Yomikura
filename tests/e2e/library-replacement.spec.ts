@@ -1,3 +1,4 @@
+import { goToReaderPage } from "../../scripts/fixtures/reader-controls.mjs";
 import { expect, test } from "@playwright/test";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 import { chapterConnection } from "./fixtures/chapterConnection";
@@ -38,7 +39,7 @@ test("replacement library quarantines offline progress and retains earlier pages
   online = false;
   await page.goto("/reader/12");
   await expect(page.getByText("1 of 2 pages", { exact: false })).toBeVisible();
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   await expect(page.getByText("2 of 2 pages", { exact: false })).toBeVisible();
   marker = second; online = true;
   await page.goto("/settings/offline");

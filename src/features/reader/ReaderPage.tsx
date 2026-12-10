@@ -40,7 +40,7 @@ import { atPageEdge, useVerticalPager } from "./useVerticalPager";
 import { FIT_MODES, MAX_STRIP_PAGE_GAP, scrollsPagedImage } from "../../stores/readerExperience";
 
 const canTapReadingSurface = (target: EventTarget) => target instanceof Element &&
-  !target.closest("button,a,input,textarea,select,summary,.yomi-reader-top,.yomi-reader-bottom,.yomi-reader-vertical-nav,[role=dialog],[role=alert],[role=listbox]");
+  !target.closest("button,a,input,textarea,select,summary,.yomi-reader-chrome,.yomi-reader-vertical-nav,[role=dialog],[role=alert],[role=listbox]");
 const ReaderChapterActions = lazy(() => import("./ReaderChapterActions"));
 
 export default function ReaderPage() {
@@ -102,7 +102,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   const [showOverlay, setShowOverlay] = useState(true);
   const [chapterBookmarks, setChapterBookmarks] = useState<Record<number, boolean>>({});
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [footerHeight, setFooterHeight] = useState(204);
+  const [footerHeight, setFooterHeight] = useState(62);
   const footerObserver = useRef<ResizeObserver>();
   const onFooterRef = useCallback((element: HTMLDivElement | null) => {
     footerObserver.current?.disconnect(); if (!element) return;
@@ -335,6 +335,12 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   const siblingChapters = useMemo(() => {
     return readingSequence.data?.chapters ?? [];
   }, [readingSequence.data]);
+  const pickerChapters = useMemo(() => {
+    const chapters = readingSequence.data?.knownChapters;
+    if (connectionStatus === "error") return chapters?.filter((entry) => entry.id === activeChapter?.id || entry.savedOnDevice);
+    if (experience.downloadedOnly) return chapters?.filter((entry) => entry.id === activeChapter?.id || entry.availableOffline);
+    return chapters;
+  }, [readingSequence.data, connectionStatus, experience.downloadedOnly, activeChapter?.id]);
 
   const { prevChapterId, nextChapterId } = useMemo(() => {
     if (!activeChapter || siblingChapters.length === 0) return {};
@@ -451,7 +457,8 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     const gesture = zoomProgressFence.current;
     if (ready && !gesture?.pinching.current && Date.now() >= (gesture?.suppressUntil.current ?? 0)) saveProgress(owner, cursor.pageIndex, endVisible);
   }, [navigate, saveProgress, sessionToken]);
-  const visibleFooterInset = showOverlay ? footerHeight + 16 : 40;
+  // Keep artwork and the chapter-end threshold at the same position when the controls hide.
+  const visibleFooterInset = footerHeight + 16;
   const webtoon = useWebtoonNavigation(readerMode === "WEBTOON", publishCursor, visibleFooterInset, canTapReadingSurface);
   const aligningStrip = !!webtoon.target;
   const tapTop = showOverlay ? webtoon.headerHeight : 0;
@@ -623,8 +630,12 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   }, [idxA, idxB, readerMode, pageSpread, pages.length, nextChapterId, prevChapterId, navigate, changePageWithTransition, readerPreferences.pauseBetweenChapters, transitionTarget, splitWide, splitHalf, splitKey, readerPreferences.widePages, wideImages, activeChapter?.id, isTransitioning]);
   useVerticalPager(readingSurface, readerMode === "VERTICAL" && !!pages.length && !showShortcuts, navigatePage, canTapReadingSurface, zoom.scale > 1);
 
-  const tapZones = useMemo(() => readerTapZones(readerMode, readerNavigationMode, readerPreferences), [readerMode, readerNavigationMode, readerPreferences]);
-  useEffect(() => () => clearTimeout(pointerClickTimer.current), [tapZones, tapTop, tapBottom]);
+  const { tapLayout, invertTapZones, webtoonTapNavigation } = readerPreferences;
+  const tapZones = useMemo(() => readerTapZones(readerMode, readerNavigationMode, { tapLayout, invertTapZones, webtoonTapNavigation }),
+    [readerMode, readerNavigationMode, tapLayout, invertTapZones, webtoonTapNavigation]);
+  // A status banner can resize the header after a pointer click. The queued tap
+  // already has the geometry from the click and should still run.
+  useEffect(() => () => clearTimeout(pointerClickTimer.current), [tapZones]);
 
   const handlePageClick = useCallback((e: React.MouseEvent) => {
     clearTimeout(pointerClickTimer.current);
@@ -1014,6 +1025,12 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         mangaId={activeChapter.mangaId}
         mangaTitle={activeChapter.mangaTitle}
         chapterName={activeChapter.name}
+        chapterPicker={{
+          chapters: pickerChapters,
+          activeChapterId: activeChapter.id, currentPage, pending: readingSequence.isPending,
+          failed: readingSequence.isError, onRetry: () => void readingSequence.refetch(),
+        }}
+        railOnLeft={readerPreferences.verticalNavigator && !readerPreferences.navigatorLeft && pages.length > 1}
         currentPage={currentPage}
         previewRadius={Math.min(preloadCount, 2)}
         totalPages={pages.length}

@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
@@ -155,7 +156,7 @@ async function verifyImageFolder({ page, appOrigin, backend, title, fixtures, fo
   const book = await openLocalTitle(page, appOrigin, title);
   await page.locator('a.yomi-chapter-content').filter({ has: page.getByText('Chapter 05', { exact: true }) }).click();
   assert.equal(await hashDisplayedPage(page, backend, 1), sha256(await readFile(first)));
-  await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+  await goToReaderPage(page, 2);
   assert.equal(await hashDisplayedPage(page, backend, 2), sha256(await readFile(second)));
   assert.deepEqual(await readFile(damaged), badBytes);
   return { selectedFolder: desktop, hostFolder: !desktop, cancelledWithoutCopy: desktop,

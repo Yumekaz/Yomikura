@@ -1,3 +1,4 @@
+import { openReaderPagePreviews } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { waitForFixture } from './hosted-suwayomi.mjs';
@@ -31,6 +32,7 @@ function updateChapter(backend, id, patch) {
 
 async function readerAt(page, appOrigin, id, position) {
   await page.goto(appOrigin + '/reader/' + id);
+  await openReaderPagePreviews(page);
   await expect(readerPageButton(page, position)).toHaveAttribute('aria-current', 'page', { timeout: 25000 });
   const image = page.getByRole('region', { name: 'Reading surface', exact: true }).getByRole('img', { name: 'Page ' + position, exact: true });
   await expect(image).toHaveCSS('opacity', '1', { timeout: 15000 });

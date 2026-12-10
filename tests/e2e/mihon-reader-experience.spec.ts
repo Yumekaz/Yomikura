@@ -4,6 +4,7 @@ import { chapterConnection } from "./fixtures/chapterConnection";
 import type { ReaderExperience } from "../../src/stores/readerExperience";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
+import { openReaderPagePreviews } from "../../scripts/fixtures/reader-controls.mjs";
 const backend = "http://127.0.0.1:45679";
 async function fixture(page: Page, options: { mode?: string; wide?: boolean; crop?: boolean; count?: number; reader?: Partial<ReaderExperience>; navigation?: "edge" | "wide" | "disabled" } = {}) {
   const count = options.count ?? 3;
@@ -42,7 +43,7 @@ test("the wide tap guide matches mouse navigation at its labels and in the reade
   expect(box.width).toBeCloseTo(1400 * .42, 0);
   await page.mouse.click(910, 330);
   await expect(images(page).getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
-  await page.mouse.click(1380, 330);
+  await page.mouse.click(1380, 115);
   await expect(images(page).getByRole("img", { name: "Page 3", exact: true })).toBeVisible();
 });
 
@@ -52,11 +53,11 @@ test("manual scrolling cancels a queued tap before it can turn the page", async 
   const first = images(page).getByRole("img", { name: "Page 1", exact: true });
   await expect(first).toHaveCSS("opacity", "1");
   await page.clock.install();
-  await page.mouse.click(page.viewportSize()!.width - 20, 340);
+  await page.mouse.click(page.viewportSize()!.width - 20, 115);
   await page.locator("[data-reader-session]").dispatchEvent("wheel", { deltaY: 16 });
   await page.clock.runFor(300);
   await expect(first).toBeVisible();
-  await page.mouse.click(page.viewportSize()!.width - 20, 340);
+  await page.mouse.click(page.viewportSize()!.width - 20, 115);
   await page.clock.runFor(300);
   await expect(images(page).getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
 });
@@ -148,8 +149,9 @@ test("paper background and persistent page numbers follow actual navigation", as
   await expect(page.locator("[data-reader-session]")).toHaveCSS("background-color", "rgb(244, 236, 220)");
   const surface = page.getByRole("region", { name: "Reading surface", exact: true });
   await surface.click({ position: { x: 450, y: 300 } });
-  await expect(page.getByLabel("Reading position", { exact: true })).toHaveText("1 / 3");
-  await surface.press("ArrowRight"); await expect(page.getByLabel("Reading position", { exact: true })).toHaveText("2 / 3");
+  const pageNumber = page.getByRole("status", { name: "Reading position", exact: true });
+  await expect(pageNumber).toHaveText("1 / 3");
+  await surface.press("ArrowRight"); await expect(pageNumber).toHaveText("2 / 3");
 });
 test("a split landscape spread completes only after its second half", async ({ page }) => {
   const state = await fixture(page, { wide: true, count: 1, reader: { widePages: "split", doubleTapZoom: false } }); await page.goto("/reader/12");
@@ -274,6 +276,8 @@ test("a compact overlay keeps its footer height and can seek inside a long chapt
 
   const seek = dock.getByRole("slider", { name: "Reading position", exact: true });
   const strip = dock.getByRole("group", { name: "Reading position", exact: true });
+  await expect(strip).toHaveCount(0);
+  await openReaderPagePreviews(page);
   const bar = (await seek.boundingBox())!;
   expect(await strip.getByRole("button").count()).toBeLessThanOrEqual(11);
   await page.mouse.move(bar.x + bar.width * .67, bar.y + bar.height / 2);

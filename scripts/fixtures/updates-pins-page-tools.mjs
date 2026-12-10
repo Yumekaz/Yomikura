@@ -1,3 +1,4 @@
+import { openReaderPagePreviews } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -152,6 +153,7 @@ async function verifyOfflineTools(fixture, book, stop) {
 
 async function verifySavedPageExports(fixture, record, first) {
   const { page, backend, desktop } = fixture;
+  await openReaderPagePreviews(page);
   const oldPosition = page.getByRole('button', { name: 'Go to page 1', exact: true });
   await expect(oldPosition).toHaveAttribute('aria-current', 'page');
   const actions = page.getByRole('button', { name: 'Page actions', exact: true });

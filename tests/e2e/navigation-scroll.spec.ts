@@ -1,3 +1,4 @@
+import { goToReaderPage } from "../../scripts/fixtures/reader-controls.mjs";
 import { expect, test } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => {
@@ -43,7 +44,7 @@ test("the book Back control restores the library's active search", async ({ page
 
 test("the book Back control restores a filtered History list", async ({ page }) => {
   await page.goto("/reader/20001");
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   await page.getByRole("link", { name: "Back to manga details", exact: true }).click();
   await page.getByRole("link", { name: "History", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search reading history", exact: true });

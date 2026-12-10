@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./fixtures/reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -223,7 +224,7 @@ async function verifyReaderLayout(chapterId) {
   await expect.poll(() => surface.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(200);
   await surface.evaluate((node) => { node.scrollTop = 200; });
   await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBeGreaterThan(180);
-  await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+  await goToReaderPage(page, 2);
   await expect(art(2)).toHaveCSS('opacity', '1');
   await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBe(0);
   report.checks.push('Fit Width displayed the top of the tall page and reset the reader scroll after choosing a different page.');
@@ -1204,7 +1205,7 @@ async function verifyInstalledJourney() {
   const originalHashes = await savedPageHashes();
   assert.ok(originalHashes.length >= 4, 'The release should retain all four fixture pages before restart');
   await page.getByRole('link', { name: 'Resume', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Go to page 3', exact: true }).click();
+  await goToReaderPage(page, 3);
   const pageThree = () => page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 3', exact: true });
   await expect(pageThree()).toHaveCSS('opacity', '1');
   const readerPath = new URL(page.url()).pathname;

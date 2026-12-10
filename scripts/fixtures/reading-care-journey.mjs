@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { copyFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -52,7 +53,7 @@ async function verifyReaderSizing({ page, appOrigin, backend, first, resize }) {
   await page.getByRole('option', { name: 'Left to right', exact: true }).click();
   await group.getByRole('button', { name: 'Screen', exact: true }).click();
   await layout.click();
-  await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+  await goToReaderPage(page, 2);
   await expect(position).toBeVisible();
   await expect(pageTwo).toHaveCSS('opacity', '1');
   const chapter = async () => (await fixtureGraphql(backend, 'query($id:Int!){chapter(id:$id){lastPageRead isRead}}', { id: first })).chapter;

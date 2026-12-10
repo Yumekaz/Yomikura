@@ -1,3 +1,4 @@
+import { goToReaderPage } from "../../scripts/fixtures/reader-controls.mjs";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { mkdir } from "node:fs/promises";
@@ -55,7 +56,7 @@ async function fixture(page: Page, options: { failLastPage?: boolean; failMiddle
   });
   await page.goto("/reader/12");
   await expect(page.getByText("Chapter 59", { exact: true }).first()).toBeVisible();
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   if (!failSecondPage) {
     await expect(page.getByRole("region", { name: "Reading surface", exact: true })).toHaveAttribute("aria-busy", "false");
     await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 2", exact: true })).toHaveCSS("opacity", "1");
@@ -120,7 +121,7 @@ test("a failed middle image allows a later position to save without reading comp
   const data = await fixture(page, { failMiddlePage: true });
   const failed = page.getByText("Failed to load page 2", { exact: true });
   await expect(failed).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: "Go to page 3", exact: true }).click();
+  await goToReaderPage(page, 3);
   const ending = page.getByRole("region", { name: "Chapter end", exact: true });
   await ending.scrollIntoViewIfNeeded();
   await expect(ending.getByText("Some pages couldn’t be loaded.", { exact: true })).toBeVisible();
@@ -132,7 +133,7 @@ test("a failed middle image allows a later position to save without reading comp
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(failed).toHaveCount(0);
   await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 2", exact: true })).toHaveCSS("opacity", "1");
-  await page.getByRole("button", { name: "Go to page 3", exact: true }).click();
+  await goToReaderPage(page, 3);
   // Wait for the thumbnail jump to finish before scrolling past the last page.
   // Otherwise its next animation frame can undo the scroll to the ending.
   await expect(page.getByRole("region", { name: "Reading surface", exact: true })).toHaveAttribute("aria-busy", "false");

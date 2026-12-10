@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -202,7 +203,7 @@ export async function verifyStripPerformance(fixture, { baseline = false } = {})
       if (!baseline) assert.ok(initial.length <= 2, `Slow prefetch fetched ${initial.length} pages before scrolling: ${initial}`);
       const jump = index === 1 ? failedIndex : 10;
       const startedJump = Date.now();
-      await goToPage(page, jump).click();
+      await goToReaderPage(page, jump + 1);
       if (index === 1) {
         const error = artwork(page, chapter.id, jump);
         const retry = error.getByRole("button", { name: "Retry", exact: true });

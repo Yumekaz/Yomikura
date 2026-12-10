@@ -1,15 +1,21 @@
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Sliders, Play, Pause, BookOpen, Maximize, Minimize, Keyboard } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Sliders, Play, Pause, BookOpen, Maximize, Minimize, Keyboard, LayoutPanelTop, X } from "lucide-react";
 import { FitMode, PageSpread, ReaderMode, type ImageFilters, useSettingsStore } from "../../stores/useSettingsStore";
 import { useReaderImageSource } from "./useReaderImageSource";
 import { ProgressSyncStatus } from "../../components/ProgressSyncStatus";
 import { StripPageGap } from "../../components/settings/StripPageGap";
 import { FIT_MODES, READER_MODES } from "../../stores/readerExperience";
 import { useTranslation } from "../../hooks/useTranslation";
+import type { ChapterPickerProps } from "./ReaderChapterPicker";
+import "./readerChrome.css";
 
 const ReaderImageFilters = lazy(() => import("./ReaderImageFilters"));
+const ReaderChapterPicker = lazy(() => import("./ReaderChapterPicker"));
+const readerTools = [["chapters", BookOpen], ["layout", LayoutPanelTop], ["filters", Sliders], ["scroll", Play]] as const;
+const panelLabels = { chapters: "reader_chapter_picker", layout: "layout", filters: "filters", scroll: "scroll", pages: "reader_page_previews" } as const;
+type ReaderPanel = keyof typeof panelLabels;
 
 const modeLabels = { LTR: "mode_ltr", RTL: "mode_rtl", VERTICAL: "mode_vertical", WEBTOON: "mode_strip" } as const;
 const fitLabels = { FIT_SCREEN: "scaling_screen", FIT_WIDTH: "scaling_width", FIT_HEIGHT: "scaling_height", ORIGINAL_SIZE: "scaling_original", SMART_FIT: "scaling_smart" } as const;
@@ -45,13 +51,11 @@ function LayoutChoices<T extends string>({ label, value, onChange, options }: {
 
 function ChapterLink({ id, previous }: { id?: number; previous?: boolean }) {
   const { t } = useTranslation();
-  const contents = previous
-    ? <><ChevronLeft aria-hidden="true" className="h-4 w-4" /> {t("reader_previous_short")}</>
-    : <>{t("reader_next_short")} <ChevronRight aria-hidden="true" className="h-4 w-4" /></>;
-  const base = "flex items-center gap-1 p-2 text-xs font-semibold";
+  const contents = previous ? <ChevronLeft aria-hidden="true" /> : <ChevronRight aria-hidden="true" />;
+  const title = t(previous ? "reader_previous_chapter" : "reader_end_next");
   return id
-    ? <Link to={`/reader/${id}`} title={t(previous ? "reader_previous_chapter" : "reader_end_next")} className={`${base} text-slate-300 hover:text-white`}>{contents}</Link>
-    : <span className={`${base} text-slate-400`} aria-disabled="true">{contents}</span>;
+    ? <Link to={`/reader/${id}`} title={title} aria-label={t(previous ? "reader_previous_short" : "reader_next_short")} className="yomi-reader-control">{contents}</Link>
+    : <span className="yomi-reader-control" aria-hidden="true">{contents}</span>;
 }
 
 interface ReaderOverlayProps {
@@ -65,6 +69,8 @@ interface ReaderOverlayProps {
   mangaId: number | undefined;
   chapterName: string;
   mangaTitle: string;
+  chapterPicker: ChapterPickerProps;
+  railOnLeft: boolean;
   currentPage: number;
   totalPages: number;
   previewRadius: number;
@@ -107,6 +113,8 @@ export function ReaderOverlay({
   mangaId,
   chapterName,
   mangaTitle,
+  chapterPicker,
+  railOnLeft,
   currentPage,
   totalPages,
   previewRadius,
@@ -138,15 +146,26 @@ export function ReaderOverlay({
   onToggleAutoScroll,
 }: ReaderOverlayProps) {
   const { t } = useTranslation();
-  const [activeSubTab, setActiveSubTab] = useState<"layout" | "filters" | "scroll" | "none">("none");
+  const [activeSubTab, setActiveSubTab] = useState<ReaderPanel>();
   const [seekPreview, setSeekPreview] = useState<number | null>(null);
   const seeking = useRef(false);
   const panelId = useId();
   const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (activeSubTab !== "none") panel.current?.focus({ preventScroll: true });
-  }, [activeSubTab]);
+  const controls = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (controls.current) controls.current.inert = !show;
+    if (show && activeSubTab) panel.current?.focus({ preventScroll: true });
+    if (!show) { setActiveSubTab(undefined); seeking.current = false; setSeekPreview(null); }
+  }, [show, activeSubTab]);
   const panelTrigger = useRef<HTMLButtonElement | null>(null);
+  const togglePanel = (tab: ReaderPanel, trigger: HTMLButtonElement) => {
+    if (activeSubTab === tab && panelTrigger.current === trigger) setActiveSubTab(undefined);
+    else { panelTrigger.current = trigger; setActiveSubTab(tab); }
+  };
+  const closePanel = () => {
+    setActiveSubTab(undefined);
+    panelTrigger.current?.focus({ preventScroll: true });
+  };
   const settleSeek = (page?: number) => {
     const wasSeeking = seeking.current;
     seeking.current = false;
@@ -167,47 +186,72 @@ export function ReaderOverlay({
     setAutoScrollSpeed,
   } = useSettingsStore();
 
-  if (!show) return null;
+  const shownPage = seekPreview ?? currentPage;
+  const panelLabel = activeSubTab ? t(panelLabels[activeSubTab]) : "";
 
   return (
-    <div className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-between select-none">
-      {/* Top Nav */}
-      <div ref={onHeaderRef} className="yomi-reader-top pointer-events-auto px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+    <div ref={controls} className="yomi-reader-chrome" data-rail-left={railOnLeft || undefined} aria-hidden={show ? undefined : true}
+      onKeyDown={(event) => {
+        if (!activeSubTab || event.defaultPrevented) return;
+        if (event.key === "Escape") { event.stopPropagation(); closePanel(); }
+        else if (event.target === panel.current) event.stopPropagation();
+      }}>
+      <div ref={onHeaderRef} className="yomi-reader-top">
+        <div className="yomi-reader-header-row">
+        <div className="flex min-w-0 items-center gap-2">
           <Link
             to={mangaId ? `/manga/${mangaId}` : "/library"}
             aria-label={t("back_to_book")}
-            className="shrink-0 rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white"
+            className="yomi-reader-control yomi-reader-back"
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft aria-hidden="true" />
           </Link>
-          <div className="flex min-w-0 flex-col">
-            <span className="text-xs sm:text-xs text-slate-400 line-clamp-1">{mangaTitle}</span>
-            <span className="text-xs sm:text-sm font-semibold text-slate-200 line-clamp-1">{chapterName}</span>
-          </div>
+          <button type="button" className="yomi-reader-title" title={t("view_chapters")} aria-expanded={activeSubTab === "chapters"}
+            aria-controls={activeSubTab === "chapters" ? panelId : undefined} onClick={(event) => togglePanel("chapters", event.currentTarget)}>
+            <span><span>{mangaTitle}</span><strong>{chapterName}</strong></span><ChevronDown aria-hidden="true" />
+          </button>
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label={t("reader_shortcuts")} title={t("reader_shortcuts")} onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={t(fullscreen ? "reader_leave_fullscreen" : "reader_enter_fullscreen")} onClick={onToggleFullscreen}>{fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}</button>}</div>
+        <div className="yomi-reader-header-tools">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label={t("reader_shortcuts")} title={t("reader_shortcuts")} onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={t(fullscreen ? "reader_leave_fullscreen" : "reader_enter_fullscreen")} title={t(fullscreen ? "reader_leave_fullscreen" : "reader_enter_fullscreen")} onClick={onToggleFullscreen}>{fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}</button>}</div>
         </div>
         <ProgressSyncStatus />
       </div>
 
-      {/* Bottom Nav */}
-      <div ref={onFooterRef} className="yomi-reader-bottom yomi-reader-dock pointer-events-auto" onKeyDown={(event) => {
-        if (event.key === "Escape" && activeSubTab !== "none") {
-          event.stopPropagation();
-          setActiveSubTab("none");
-          panelTrigger.current?.focus();
-        } else if (event.target === panel.current) {
-          event.stopPropagation();
-        }
-      }}>
-        
-        {/* Sub-tab panels */}
-        {activeSubTab !== "none" && (
-          <div ref={panel} id={panelId} role="region" tabIndex={-1} aria-label={t(activeSubTab)} className="yomi-reader-panel yomi-reader-popover flex flex-col gap-3 overflow-y-auto overscroll-contain p-3 animate-fade-in">
-            
-            {/* 1. LAYOUT CONTROLS */}
+      <div ref={onFooterRef} className="yomi-reader-bottom yomi-reader-dock">
+        <div className="yomi-reader-seek">
+          <ChapterLink id={prevChapterId} previous />
+          {totalPages > 1 && <input type="range" aria-label={t("reader_position")}
+            aria-valuetext={t("page_position", { page: shownPage + 1, total: totalPages })}
+            min={0} max={totalPages - 1} value={shownPage} dir={readerMode === "RTL" ? "rtl" : "ltr"}
+            style={{ "--reader-progress": `${100 * shownPage / (totalPages - 1)}%`, "--reader-progress-side": readerMode === "RTL" ? "left" : "right" } as CSSProperties}
+            onPointerDown={() => { seeking.current = true; }}
+            onPointerUp={(event) => settleSeek(event.currentTarget.valueAsNumber)}
+            onPointerCancel={() => settleSeek()}
+            onBlur={() => settleSeek()}
+            onChange={(event) => {
+              const page = event.currentTarget.valueAsNumber;
+              if (seeking.current) setSeekPreview(page);
+              else onJumpToPage(page);
+            }} />}
+          <button type="button" className="yomi-reader-control yomi-reader-page-count" data-reader-page-previews={currentPage + 1} aria-expanded={activeSubTab === "pages"}
+            aria-controls={activeSubTab === "pages" ? panelId : undefined} title={t("reader_page_previews")}
+            onClick={(event) => togglePanel("pages", event.currentTarget)}>
+            <span className="sr-only">{t("reader_page_previews")}</span>
+            <span className="sr-only">{t("reader_pages_total", { page: shownPage + 1, total: totalPages })}</span>
+            <span aria-hidden="true">{shownPage + 1} <span>/ {totalPages}</span></span>
+          </button>
+          <ChapterLink id={nextChapterId} />
+        </div>
+        <div className="yomi-reader-rail" role="group" aria-label={t("reader_controls")}>
+          {readerTools.map(([tab, Icon]) => <button key={tab} type="button" className="yomi-reader-control" aria-expanded={activeSubTab === tab}
+            aria-label={t(panelLabels[tab])} title={t(panelLabels[tab])} aria-controls={activeSubTab === tab ? panelId : undefined}
+            onClick={(event) => togglePanel(tab, event.currentTarget)}><Icon aria-hidden="true" /></button>)}
+          {zoomControls}
+        </div>
+        {activeSubTab && (
+          <div ref={panel} id={panelId} role="region" tabIndex={-1} aria-label={panelLabel} data-panel={activeSubTab} className="yomi-reader-panel yomi-reader-popover">
+            <div className="yomi-reader-panel-heading"><strong>{panelLabel}</strong></div>
+            {activeSubTab === "chapters" && <Suspense fallback={<p role="status">{t("loading_chapters")}</p>}><ReaderChapterPicker {...chapterPicker} onClose={closePanel} /></Suspense>}
+
             {activeSubTab === "layout" && (
               <div className="flex flex-col gap-4">
                 <div className="yomi-reader-setting-row">
@@ -332,38 +376,17 @@ export function ReaderOverlay({
                 </div>
               </div>
             )}
-          </div>
-        )}
-
-        {/* Thumbnail Page Navigator Dock */}
-        {totalPages > 0 && (
-          <div className="yomi-reader-page-controls">
-            <div className="yomi-reader-seek">
-              {totalPages > 1 && <input type="range" aria-label={t("reader_position")}
-                aria-valuetext={t("page_position", { page: (seekPreview ?? currentPage) + 1, total: totalPages })}
-                min={0} max={totalPages - 1} value={seekPreview ?? currentPage}
-                dir={readerMode === "RTL" ? "rtl" : "ltr"}
-                onPointerDown={() => { seeking.current = true; }}
-                onPointerUp={(event) => settleSeek(event.currentTarget.valueAsNumber)}
-                onPointerCancel={() => settleSeek()}
-                onBlur={() => settleSeek()}
-                onChange={(event) => {
-                  const page = event.currentTarget.valueAsNumber;
-                  if (seeking.current) setSeekPreview(page);
-                  else onJumpToPage(page);
-                }} />}
-              <span>{t("reader_pages_total", { page: (seekPreview ?? currentPage) + 1, total: totalPages })}</span>
-            </div>
-            <div className="yomi-reader-thumbnails" role="group" aria-label={t("reader_position")}>
+            {activeSubTab === "pages" && <div className="yomi-reader-thumbnails" role="group" aria-label={t("reader_position")}>
               {pageButtons.map((idx) => {
                 const isCurrent = idx === currentPage;
                 return (
                   <button
                     key={idx}
+                    type="button"
                     onClick={() => onJumpToPage(idx)}
                     aria-label={t("reader_go_to_page", { page: idx + 1 })}
                     aria-current={isCurrent ? "page" : undefined}
-                    className={`relative h-8 w-7 flex-shrink-0 overflow-hidden rounded border transition-[border-color,opacity,transform] duration-150 ${
+                    className={`relative h-14 w-10 flex-shrink-0 overflow-hidden rounded border transition-[border-color,opacity] duration-150 ${
                       isCurrent
                         ? "border-yomi-jade opacity-100"
                         : "border-white/5 opacity-60 hover:opacity-100"
@@ -377,35 +400,10 @@ export function ReaderOverlay({
                   </button>
                 );
               })}
-            </div>
+            </div>}
+            <button type="button" className="yomi-reader-control yomi-reader-panel-close" aria-label={t("close")} onClick={closePanel}><X aria-hidden="true" /></button>
           </div>
         )}
-
-        {/* Progress Text & Settings Tabs Row */}
-        <div className="yomi-reader-actions">
-          <ChapterLink id={prevChapterId} previous />
-          <div className="flex items-center gap-1 rounded-lg bg-ink-900 p-0.5 border border-white/5">
-            {([
-              ["layout", BookOpen],
-              ["filters", Sliders],
-              ["scroll", Play],
-            ] as const).map(([tab, Icon]) => (
-              <button type="button" key={tab} aria-expanded={activeSubTab === tab} aria-controls={activeSubTab === tab ? panelId : undefined}
-                onClick={(event) => {
-                  panelTrigger.current = event.currentTarget;
-                  setActiveSubTab(activeSubTab === tab ? "none" : tab);
-                }}
-                className={`rounded-md px-2.5 py-1 text-xs font-bold transition uppercase flex items-center gap-1 ${
-                  activeSubTab === tab ? "bg-yomi-jade text-ink-950 shadow" : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
-                }`}>
-                <Icon className="h-3 w-3" />
-                {t(tab)}
-              </button>
-            ))}
-          </div>
-          <ChapterLink id={nextChapterId} />
-          {zoomControls}
-        </div>
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { openReaderPagePreviews } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -10,9 +11,13 @@ import { fixtureGraphql } from './runtime-compatibility.mjs';
 
 const img = (page, number) => page.getByRole('region', { name: 'Reading surface', exact: true })
   .getByRole('img', { name: 'Page ' + number, exact: true });
-const position = (page, number) => expect(readerPageButton(page, number)).toHaveAttribute('aria-current', 'page');
+async function position(page, number) {
+  await openReaderPagePreviews(page);
+  await expect(readerPageButton(page, number)).toHaveAttribute('aria-current', 'page');
+}
 
 async function showPage(page, number) {
+  await openReaderPagePreviews(page);
   await readerPageButton(page, number).click();
   await position(page, number);
 }

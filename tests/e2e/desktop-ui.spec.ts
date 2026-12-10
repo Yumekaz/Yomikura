@@ -1,3 +1,4 @@
+import { goToReaderPage } from "../../scripts/fixtures/reader-controls.mjs";
 import { chooseOption } from "./fixtures/themedSelect";
 import { expect, test } from "@playwright/test";
 
@@ -125,7 +126,7 @@ test("reader opens a demo chapter and exposes a usable page", async ({ page }) =
   await expect(page.getByRole("button", { name: "Reset reader zoom", exact: true })).toHaveText("120%");
   await page.screenshot({ path: ".cache/reader-release-review/reader-demo-zoom.png" });
   await page.getByRole("button", { name: "Reset reader zoom", exact: true }).click();
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   await expect(page.getByRole("region", { name: "Reading surface", exact: true })).toHaveAttribute("aria-busy", "false");
   await page.mouse.move(640, 350); await page.mouse.wheel(0, 100000);
   const ending = page.getByRole("region", { name: "Chapter end", exact: true });

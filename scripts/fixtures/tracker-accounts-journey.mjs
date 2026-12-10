@@ -1,3 +1,4 @@
+import { openReaderPagePreviews } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chromium, expect } from '@playwright/test';
@@ -113,6 +114,7 @@ const settingsPath = '/settings/advanced#tracker-accounts';
 
 async function finishChapter(page, appOrigin, chapter, backend) {
   await page.goto(appOrigin + '/reader/' + chapter.id);
+  await openReaderPagePreviews(page);
   await readerPageButton(page, 3).click({ timeout: 20000 });
   await expect.poll(() => fixtureChapter(backend, chapter.id), { timeout: 20000 }).toMatchObject({ isRead: true, lastPageRead: 2 });
 }
