@@ -41,7 +41,8 @@
         "template": "./installer/installer.nsi",
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
-        "uninstallerIcon": "icons/icon.ico"
+        "uninstallerIcon": "icons/icon.ico",
+        "uninstallerHeaderImage": "installer/lifecycle-banner.bmp"
       }
     },
     "icon": [

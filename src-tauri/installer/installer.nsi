@@ -144,8 +144,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ; Enable header images for installer and uninstaller pages when either image is configured.
 !if "${HEADERIMAGE}" != ""
   !define MUI_HEADERIMAGE
-!else if "${UNINSTALLERHEADERIMAGE}" != ""
-  !define MUI_HEADERIMAGE
+
 !endif
 
 ; Installer header image
@@ -153,10 +152,6 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !define MUI_HEADERIMAGE_BITMAP "${HEADERIMAGE}"
 !endif
 
-; Uninstaller header image
-!if "${UNINSTALLERHEADERIMAGE}" != ""
-  !define MUI_HEADERIMAGE_UNBITMAP "${UNINSTALLERHEADERIMAGE}"
-!endif
 
 ; Uninstaller icon
 !if "${UNINSTALLERICON}" != ""
@@ -170,8 +165,51 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-!insertmacro MUI_PAGE_WELCOME
+!macro BrandedLifecyclePage TITLE SUBTITLE MESSAGE DETAIL BUTTON
+  !insertmacro MUI_HEADER_TEXT "${TITLE}" "${SUBTITLE}"
+  nsDialogs::Create 1018
+  Pop $R0
+  ${If} $R0 == error
+    Abort
+  ${EndIf}
+  ${IfThen} $(^RTL) = 1 ${|} nsDialogs::SetRTL $(^RTL) ${|}
+  !if "${UNINSTALLERHEADERIMAGE}" != ""
+    InitPluginsDir
+    Push $OUTDIR
+    SetOutPath "$PLUGINSDIR"
+    File /oname=lifecycle-banner.bmp "${UNINSTALLERHEADERIMAGE}"
+    Pop $R1
+    SetOutPath "$R1"
+    ${NSD_CreateBitmap} 0 0 100% 92u ""
+    Pop $R1
+    System::Alloc 16
+    Pop $2
+    System::Call 'user32::GetClientRect(p $R1, p r2)'
+    System::Call '*$2(i, i, i .r3, i .r4)'
+    System::Free $2
+    System::Call 'user32::LoadImageW(p 0, w "$PLUGINSDIR\lifecycle-banner.bmp", i 0, i r3, i r4, i 0x10) p .r5'
+    SendMessage $R1 ${STM_SETIMAGE} ${IMAGE_BITMAP} $5
+  !endif
+  ${NSD_CreateLabel} 0 103u 100% 29u "${MESSAGE}"
+  Pop $R2
+  ${NSD_CreateLabel} 0 135u 100% 20u "${DETAIL}"
+  Pop $R2
+  GetDlgItem $R2 $HWNDPARENT 1
+  ${NSD_SetText} $R2 "${BUTTON}"
+  nsDialogs::Show
+  !if "${UNINSTALLERHEADERIMAGE}" != ""
+    ${If} $5 != 0
+      System::Call 'gdi32::DeleteObject(p r5)'
+    ${EndIf}
+  !endif
+!macroend
+
+Page custom BrandedWelcome
+
+Function BrandedWelcome
+  Call SkipIfPassive
+  !insertmacro BrandedLifecyclePage "Install Yomikura" "Set up your reading room." "Yomikura brings your comics and library into one place." "Choose an installation folder on the next screen." "$(^NextBtn)"
+FunctionEnd
 
 ; 2. License Page (if defined)
 !if "${LICENSE}" != ""
@@ -449,14 +487,13 @@ Function RunMainBinary
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
 FunctionEnd
 
-; Uninstaller Pages
-; 1. Confirm uninstall page
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "Uninstalling preserves your Yomikura settings, libraries, and downloads."
-!define MUI_PAGE_CUSTOMFUNCTION_PRE un.SkipIfPassive
-!insertmacro MUI_UNPAGE_CONFIRM
-
-; 2. Uninstalling Page
+UninstPage custom un.BrandedConfirmation
 !insertmacro MUI_UNPAGE_INSTFILES
+
+Function un.BrandedConfirmation
+  Call un.SkipIfPassive
+  !insertmacro BrandedLifecyclePage "Uninstall Yomikura" "Remove the app from this computer." "Uninstalling preserves your Yomikura settings, libraries, and downloads." "$INSTDIR" "$(^UninstallBtn)"
+FunctionEnd
 
 ;Languages
 ; PageReinstall reads the misspelled `choowHowToInstall` as a fallback, and makensis warns
