@@ -1,4 +1,4 @@
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowUp, ChevronDown, FolderEdit, Grid2X2, List, ListChecks, MoreHorizontal, Shuffle, SlidersHorizontal, X } from "lucide-react";
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { LibraryUpdateButton } from "../../components/library/LibraryUpdateButton";
@@ -47,6 +47,16 @@ type Panel = "filters" | "display" | "actions";
 export function LibraryFilters(props: LibraryFiltersProps) {
   const { t } = useTranslation();
   const [panel, setPanel] = useState<Panel | null>(props.detailFilters ? "filters" : null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current;
+    if (!toolbar) return;
+    const updateScrollState = () => toolbar.toggleAttribute("data-scrolled", window.scrollY > 0);
+    updateScrollState();
+    window.addEventListener("scroll", updateScrollState, { passive: true });
+    return () => window.removeEventListener("scroll", updateScrollState);
+  }, [props.isSelectMode]);
   const setOpen = (name: Panel) => (open: boolean) => setPanel(current => open ? name : current === name ? null : current);
   const runAction = (action?: () => void) => (event: MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.closest(".yomi-toolbar-anchor")?.querySelector("button")?.focus({ preventScroll: true });
@@ -70,7 +80,7 @@ export function LibraryFilters(props: LibraryFiltersProps) {
     ["smart:on_server", "On server"],
   ];
 
-  return <div className="yomi-library-tools">
+  return <div ref={toolbarRef} className="yomi-library-tools">
     <div className="yomi-shelf-controls">
       {props.search}
       <div className="yomi-shelf-sort">

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 import { chapterConnection } from "./fixtures/chapterConnection";
 const backend = "http://127.0.0.1:45679";
-async function fixture(page: Page, options: { allRead?: boolean; marathon?: boolean } = {}) {
+async function fixture(page: Page, options: { allRead?: boolean; marathon?: boolean; cardActivity?: boolean } = {}) {
   const now = Date.now() - 60_000;
   const chapters = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, mangaId: 10002, name: `Chapter ${index + 1}`, chapterNumber: index + 1, sourceOrder: index + 1, isRead: !!options.allRead || index < 50, isBookmarked: false, isDownloaded: false, lastPageRead: index < 50 ? 2 : index === 50 ? 1 : 0, pageCount: 3, scanlator: "Group A", uploadDate: "2026-10-25" }));
   const second = { ...chapters[0], id: 2000, mangaId: 20002, isRead: false, name: "Other chapter", chapterNumber: 1 };
@@ -26,7 +26,7 @@ async function fixture(page: Page, options: { allRead?: boolean; marathon?: bool
       const original = await mockSdk.GetMangaDetails({ id: 10002 });
       data = { manga: { ...original.manga, initialized: true, title: "Fixture comic", author: "Story creator", artist: "Art creator", thumbnailUrl: null, chapters: { nodes: chapters }, categories: { nodes: [] } } };
     } else if (name === "GetLibrary") data = { mangas: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [
-      { id: 10002, title: "Fixture comic", thumbnailUrl: null, unreadCount: chapters.filter((chapter) => !chapter.isRead).length, downloadCount: 0, lastReadChapter: null, categories: { nodes: [] } },
+      { id: 10002, title: "Fixture comic", thumbnailUrl: null, unreadCount: chapters.filter((chapter) => !chapter.isRead).length, downloadCount: 0, lastReadChapter: options.cardActivity ? { ...chapters[50], lastReadAt: String(now + 51) } : null, categories: { nodes: [] } },
       { id: 20002, title: "Another comic", thumbnailUrl: null, unreadCount: 1, downloadCount: 0, lastReadChapter: null, categories: { nodes: [] } },
     ] } };
     else if (name === "FindHistoryBookIds") {
@@ -84,6 +84,59 @@ test("Resume advances from 50 completed chapters to chapter 51 in either display
 test("the library Continue card advances past a completed latest chapter", async ({ page }) => {
   await fixture(page); await page.goto("/library");
   await expect(page.getByRole("region", { name: "Continue reading", exact: true }).getByRole("link", { name: "Continue reading", exact: true })).toHaveAttribute("href", "/reader/51");
+});
+
+test("Library card quick resume opens the saved chapter and shows chapter-only progress", async ({ page }) => {
+  await fixture(page, { cardActivity: true });
+  await page.goto("/library");
+  const book = page.locator(".yomi-book-grid").getByRole("link", { name: "Fixture comic", exact: true });
+  const card = page.locator(".yomi-library-card").filter({ has: page.getByRole("link", { name: "Fixture comic", exact: true }) });
+  const cover = card.locator(".yomi-book-cover");
+  const play = card.getByRole("button", { name: "Resume Fixture comic", exact: true });
+  const progress = card.getByRole("progressbar", { name: "Current chapter progress for Fixture comic" });
+  await expect(play).toHaveCSS("opacity", "0");
+  await expect(progress).toHaveCSS("opacity", "0");
+  await expect(progress).toHaveAttribute("aria-valuetext", "Page 2 of 3");
+  await expect(progress).toHaveCSS("height", "3px");
+  await expect(progress.locator("span")).toHaveAttribute("style", /66\.666/);
+  const another = page.locator(".yomi-library-card").filter({ has: page.getByRole("link", { name: "Another comic", exact: true }) });
+  await expect(another.getByRole("button")).toHaveCount(0);
+  await expect(another.getByRole("progressbar")).toHaveCount(0);
+
+  await book.hover();
+  await expect(cover).toHaveCSS("transform", "matrix(1.012, 0, 0, 1.012, 0, -5)");
+  await expect(play).toHaveCSS("opacity", "1");
+  await expect(play).toHaveCSS("width", "36px");
+  await expect(progress).toHaveCSS("opacity", "1");
+  await expect(book.locator("h2")).toHaveCSS("color", "rgb(240, 153, 118)");
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settings.getByRole("button", { name: "Appearance", exact: true }).click();
+  await settings.getByRole("button", { name: "Light", exact: true }).click();
+  await settings.getByRole("button", { name: "Forest", exact: true }).click();
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+  await book.hover();
+  await expect(book.locator("h2")).toHaveCSS("color", "rgb(71, 102, 59)");
+  await expect(play).toHaveCSS("background-color", "rgb(71, 102, 59)");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(cover).toHaveCSS("transform", "none");
+
+  await page.getByRole("button", { name: "Library actions", exact: true }).click();
+  await page.getByRole("button", { name: "Select books", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Fixture comic", exact: true })).toBeVisible();
+  await expect(page.locator(".yomi-book-grid").getByRole("button", { name: /Resume/ })).toHaveCount(0);
+  await expect(page.locator(".yomi-book-grid").getByRole("progressbar")).toHaveCount(0);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+
+  await book.click();
+  await expect(page).toHaveURL(/\/manga\/10002$/);
+  await page.goBack();
+  await book.press("Tab");
+  await expect(play).toBeFocused();
+  await expect(play).toHaveCSS("opacity", "1");
+  await play.press("Enter");
+  await expect(page).toHaveURL(/\/reader\/51$/);
+  await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
 });
 
 test("history keeps one latest activity per comic and continues a completed chapter forwards", async ({ page }) => {

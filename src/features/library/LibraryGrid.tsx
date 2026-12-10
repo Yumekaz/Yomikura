@@ -1,11 +1,13 @@
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { useState, useEffect, useRef } from "react";
 import { BookLink } from "../../app/BookNavigation";
-import { Check } from "lucide-react";
+import { Check, Play } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { LibraryEmptyState } from "./LibraryEmptyState";
 import { LibraryCover } from "../../components/library/LibraryCover";
 import { rangeKey } from "../../hooks/useRangeSelection";
+import type { LibraryCardReading } from "./libraryCardReading";
 
 function findScrollParent(element: HTMLElement): HTMLElement | Window {
   let current = element.parentElement;
@@ -40,6 +42,8 @@ export function libraryGridLayout(width: number, density: "compact" | "normal" |
 
 interface LibraryGridProps {
   mangas: LibraryManga[];
+  reading?: ReadonlyMap<number, LibraryCardReading>;
+  offlineChapterIds?: ReadonlySet<number>;
   serverBaseUrl: string;
   isSelectMode?: boolean;
   selectedMangaIds?: Set<string | number>;
@@ -48,8 +52,9 @@ interface LibraryGridProps {
   onClearFilters?: () => void;
 }
 
-export function LibraryGrid({ mangas, serverBaseUrl, isSelectMode = false, selectedMangaIds = new Set(), onToggleSelectManga, filtered, onClearFilters }: LibraryGridProps) {
+export function LibraryGrid({ mangas, reading, offlineChapterIds, serverBaseUrl, isSelectMode = false, selectedMangaIds = new Set(), onToggleSelectManga, filtered, onClearFilters }: LibraryGridProps) {
   const { coverDensity } = useSettingsStore();
+  const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [containerHeight, setContainerHeight] = useState(900);
@@ -88,16 +93,37 @@ export function LibraryGrid({ mangas, serverBaseUrl, isSelectMode = false, selec
         {visibleMangas.map((manga) => {
           const imageUrl = manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl) : "identity/missing-cover.webp";
           const selected = selectedMangaIds.has(manga.id);
+          const activity = isSelectMode ? undefined : reading?.get(Number(manga.id));
+          const position = activity?.position;
+          const resume = activity && (!offlineChapterIds || offlineChapterIds.has(activity.chapterId));
+          const title = manga.title.replace(/^\[Demo\]\s*/, "");
+          const resumeLabel = `Resume ${title}`;
           const body = <>
             <div className={`yomi-book-cover ${selected ? "is-selected" : ""}`}>
               <LibraryCover bookId={Number(manga.id)} src={imageUrl} alt="" loading="lazy" decoding="async" />
+              {position && <div className="yomi-card-chapter-progress" role="progressbar" aria-label={`Current chapter progress for ${title}`}
+                aria-valuemin={0} aria-valuemax={position.total} aria-valuenow={position.page} aria-valuetext={`Page ${position.page} of ${position.total}`}>
+                <span style={{ width: `${position.page / position.total * 100}%` }} />
+              </div>}
               {isSelectMode ? <span className={`yomi-book-selection ${selected ? "is-selected" : ""}`}><Check aria-hidden="true" /></span> : manga.unreadCount > 0 && <span className="yomi-unread-badge" id={"unread-" + manga.id} aria-label={`${manga.unreadCount} unread chapters`}>{manga.unreadCount}</span>}
             </div>
             <div className="yomi-book-caption">
-              <h2 title={manga.title}>{manga.title.replace(/^\[Demo\]\s*/, "")}</h2>
+              <h2 title={manga.title}>{title}</h2>
             </div>
           </>;
-          return isSelectMode ? <button key={manga.id} type="button" aria-label={manga.title} aria-pressed={selected} onClick={(event) => onToggleSelectManga?.(manga.id, event.shiftKey)} onKeyDown={(event) => { if (rangeKey(event)) onToggleSelectManga?.(manga.id, true); }} className="yomi-book">{body}</button> : <BookLink key={manga.id} aria-label={manga.title} aria-describedby={manga.unreadCount ? "unread-" + manga.id : undefined} bookId={manga.id} onContextMenu={(event) => { event.preventDefault(); onToggleSelectManga?.(manga.id); }} className="yomi-book">{body}</BookLink>;
+          return isSelectMode ? <button key={manga.id} type="button" aria-label={manga.title} aria-pressed={selected} onClick={(event) => onToggleSelectManga?.(manga.id, event.shiftKey)} onKeyDown={(event) => { if (rangeKey(event)) onToggleSelectManga?.(manga.id, true); }} className="yomi-book">{body}</button> : (
+            <div key={manga.id} className="yomi-library-card">
+              <BookLink aria-label={manga.title} aria-describedby={manga.unreadCount ? "unread-" + manga.id : undefined} bookId={manga.id} onContextMenu={(event) => { event.preventDefault(); onToggleSelectManga?.(manga.id); }} className="yomi-book">{body}</BookLink>
+              {resume && <div className="yomi-card-cover-actions">
+                <button type="button" className="yomi-card-resume" aria-label={resumeLabel} title={resumeLabel} onClick={(event) => {
+                  event.stopPropagation();
+                  navigate(`/reader/${activity.chapterId}`);
+                }}>
+                  <Play fill="currentColor" strokeWidth={0} aria-hidden="true" />
+                </button>
+              </div>}
+            </div>
+          );
         })}
       </div>
       <div style={{ height: Math.max(0, (totalRows - endRow) * rowHeight) }} aria-hidden="true" />

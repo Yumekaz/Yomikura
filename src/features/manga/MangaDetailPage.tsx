@@ -21,6 +21,7 @@ import { refreshBookFromSource, safeSourceUrl } from "./bookActions";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { AddToLibraryDialog } from "../../components/library/AddToLibraryDialog";
 import { LibraryCover } from "../../components/library/LibraryCover";
+import { DEFAULT_BOOK_COVER, missingCoverFor } from "../../theme/palettes";
 import { isProtectedLibraryImage, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
 import { isMetadataSnapshot, metadataScope } from "../../api/suwayomi/libraryMetadata";
 import { BookBackLink } from "../../app/BookNavigation";
@@ -34,7 +35,7 @@ const BookShortcutAction = lazy(() => import("./BookShortcutAction"));
 export default function MangaDetailPage() {
   const { t } = useTranslation();
   const { mangaId } = useParams<{ mangaId: string }>();
-  const { serverBaseUrl, mockMode, chapterPolicies, experience, connectionStatus } = useSettingsStore();
+  const { serverBaseUrl, mockMode, chapterPolicies, experience, connectionStatus, colorPalette } = useSettingsStore();
   const coverAccentEnabled = useCoverAccentEnabled();
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isMigrationOpen, setIsMigrationOpen] = useState(false);
@@ -190,7 +191,7 @@ export default function MangaDetailPage() {
   const firstUnreadChapter = continuation.unread;
 
   const imageUrl = useMemo(() => {
-    if (!manga?.thumbnailUrl) return "identity/missing-cover.webp";
+    if (!manga?.thumbnailUrl) return DEFAULT_BOOK_COVER;
     return resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl);
   }, [manga?.thumbnailUrl, serverBaseUrl]);
 
@@ -201,7 +202,8 @@ export default function MangaDetailPage() {
   const [decodedCover, setDecodedCover] = useState<{ key: string; url: string }>();
   const coverKey = JSON.stringify([imageUrl, serverBaseUrl, authRevision]);
   const needsAuth = !mockMode && isProtectedLibraryImage(imageUrl, serverBaseUrl);
-  const coverArt = customCover?.url ?? (needsAuth ? decodedCover?.key === coverKey ? decodedCover.url : "" : imageUrl);
+  const sourceCover = needsAuth ? (decodedCover?.key === coverKey ? decodedCover.url : "") : imageUrl;
+  const coverArt = customCover?.url ?? (sourceCover === DEFAULT_BOOK_COVER ? missingCoverFor(colorPalette) : sourceCover);
   useEffect(() => {
     return applyCoverAccentFromImage(coverArt, coverAccentEnabled);
   }, [coverArt, coverAccentEnabled]);

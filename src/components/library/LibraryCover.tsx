@@ -5,10 +5,13 @@ import { assertLibrarySession } from "../../api/suwayomi/librarySession";
 import { isProtectedLibraryImage, protectedImage, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
 import { useVisibleImage } from "../../hooks/useVisibleImage";
 import { useCustomCover } from "../../hooks/useCustomCover";
+import { DEFAULT_BOOK_COVER, missingCoverFor } from "../../theme/palettes";
 
 /** Cache only covers actually viewed; page availability is managed separately. */
-export function LibraryCover({ src, onError, loading, cache = true, bookId, ...props }: ImgHTMLAttributes<HTMLImageElement> & { cache?: boolean; bookId?: number }) {
-  const { serverBaseUrl, mockMode, connectionStatus } = useSettingsStore();
+export function LibraryCover({ src: requestedSource, onError, loading, cache = true, bookId, ...props }: ImgHTMLAttributes<HTMLImageElement> & { cache?: boolean; bookId?: number }) {
+  const { serverBaseUrl, mockMode, connectionStatus, colorPalette } = useSettingsStore();
+  const src = requestedSource === DEFAULT_BOOK_COVER ? undefined : requestedSource;
+  const fallback = missingCoverFor(colorPalette);
   const revision = useDesktopAuthRevision();
   const protectedSource = !!src && !mockMode && isProtectedLibraryImage(src, serverBaseUrl);
   const { ref, ready } = useVisibleImage((protectedSource || !!bookId && !mockMode) && loading === "lazy");
@@ -53,9 +56,9 @@ export function LibraryCover({ src, onError, loading, cache = true, bookId, ...p
     return () => { abort.abort(); objectUrls.forEach((url) => URL.revokeObjectURL(url)); };
   }, [src, scope, identity, serverBaseUrl, connectionStatus, protectedSource, ready]);
   const stored = saved?.identity === identity ? saved.url : undefined;
-  const displayed = failed === identity ? stored ?? "identity/missing-cover.webp" : protectedSource
+  const displayed = failed === identity ? stored ?? fallback : protectedSource
     ? (live?.identity === identity ? live.url : stored)
-    : (connectionStatus !== "connected" ? stored ?? src : src) || "identity/missing-cover.webp";
+    : (connectionStatus !== "connected" ? stored ?? src : src) || fallback;
   const customUrl = custom && custom.url !== failedCustom ? custom.url : undefined;
   return <img ref={ref} draggable={false} {...props} loading={loading} src={customUrl ?? displayed} onError={(event) => {
     if (customUrl) setFailedCustom(customUrl); else setFailed(identity);

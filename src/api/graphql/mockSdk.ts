@@ -66,7 +66,10 @@ const mockImpl: any = {
             downloadCount: 0,
             sourceId: "mock-source", status: "COMPLETED", chapters: { totalCount: 2 }, inLibraryAt: "1780272000001",
             author: "Yomikura", artist: "Yomikura", genre: ["Demo", "Fantasy", "Indie"], source: { name: "Yomikura Playground" }, trackRecords: { totalCount: 0 },
-            lastReadChapter: { id: 20002 },
+            lastReadChapter: {
+              id: 20002, name: "Chapter 1: The Journey Begins", chapterNumber: 1,
+              lastReadAt: recentDemoTimestamp(), lastPageRead: 0, pageCount: 2, isRead: false,
+            },
             categories: { nodes: demoCategoryNodes(10002) },
           },
         ],

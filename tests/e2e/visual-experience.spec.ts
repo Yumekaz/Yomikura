@@ -218,6 +218,21 @@ test("missing and failed covers use the branded cover while real art stays intac
     await expect.poll(() => art.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   }
   await expect(page.getByRole("link", { name: "Book 003", exact: true }).locator("img")).toHaveAttribute("src", /demo\/moonlit-courier\.webp$/);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settings.getByRole("button", { name: "Appearance", exact: true }).click();
+  await settings.getByRole("button", { name: "Sakura", exact: true }).click();
+
+  for (const appearance of ["Dark", "Light"]) {
+    await settings.getByRole("button", { name: appearance, exact: true }).click();
+    for (const name of ["Book 001", "Book 002"]) {
+      const art = page.locator(".yomi-book-grid").locator(`a[aria-label="${name}"] img`);
+      await expect(art).toHaveAttribute("src", /identity\/missing-cover-sakura\.webp$/);
+      await expect.poll(() => art.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    }
+  }
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Book 003", exact: true }).locator("img")).toHaveAttribute("src", /demo\/moonlit-courier\.webp$/);
   await expect(page.getByText("Ready to read", { exact: true })).toHaveCount(0);
 });
 
@@ -284,7 +299,16 @@ test("Library menus keep page geometry stable with classic scrollbars", async ({
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 660 }, reducedMotion: "reduce" });
     await libraryFixture(page, 40, baseURL!);
+    const glass = page.locator(".yomi-library-tools");
+    const appearance = () => glass.evaluate(element => {
+      const style = getComputedStyle(element, "::before");
+      return { border: style.borderBottomColor, shadow: style.boxShadow, filter: style.backdropFilter };
+    });
+    await expect.poll(appearance).toMatchObject({ border: "rgba(0, 0, 0, 0)", shadow: "none", filter: "blur(14px) saturate(1.4)" });
     await page.evaluate(() => window.scrollTo({ top: 320, behavior: "instant" }));
+    await expect(glass).toHaveAttribute("data-scrolled", "");
+    await expect.poll(async () => (await appearance()).shadow).not.toBe("none");
+    await expect.poll(async () => (await appearance()).border).not.toBe("rgba(0, 0, 0, 0)");
     const libraryGeometry = () => page.evaluate(() => {
       const box = (selector: string) => {
         const { x, y, width } = document.querySelector(selector)!.getBoundingClientRect();
@@ -294,6 +318,10 @@ test("Library menus keep page geometry stable with classic scrollbars", async ({
     });
     const baseline = await libraryGeometry();
     expect(baseline.scroll).toBeGreaterThan(0);
+    const toolbarBox = (await glass.boundingBox())!;
+    expect(toolbarBox.y).toBe(0);
+    expect(toolbarBox.x).toBeCloseTo(await page.locator(".yomi-sidebar").evaluate(rail => rail.getBoundingClientRect().right), 0);
+    expect(toolbarBox.x + toolbarBox.width).toBeCloseTo(await page.evaluate(() => document.documentElement.clientWidth), 0);
 
     for (const name of ["Sort library", "Collection", "Filters", "Display", "Library actions"]) {
       const isSelect = name === "Sort library" || name === "Collection";
@@ -332,4 +360,34 @@ test("Library menus keep page geometry stable with classic scrollbars", async ({
   } finally {
     await browser.close();
   }
+});
+
+test("Library glass spans ultrawide and phone viewports while controls align with books", async ({ page, baseURL }) => {
+  await libraryFixture(page, 40, baseURL!);
+  const glass = page.locator(".yomi-library-tools");
+  const controls = page.locator(".yomi-shelf-controls");
+  const grid = page.locator(".yomi-book-grid");
+
+  for (const width of [2200, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.evaluate(() => window.scrollTo({ top: 320, behavior: "instant" }));
+    await expect.poll(async () => (await glass.boundingBox())?.y).toBe(0);
+    const pane = await page.locator(".yomi-library-page").boundingBox();
+    const toolbar = (await glass.boundingBox())!;
+    const books = (await grid.boundingBox())!;
+    const content = (await controls.boundingBox())!;
+    expect(toolbar.y).toBe(0);
+    expect(toolbar.x).toBe(pane?.x);
+    expect(toolbar.width).toBe(pane?.width);
+    expect(content.x).toBe(books.x);
+    expect(content.width).toBe(books.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  }
+
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const filters = page.getByRole("region", { name: "Filters", exact: true });
+  await expect(filters).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect(glass).not.toHaveAttribute("data-scrolled", "");
 });

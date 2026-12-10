@@ -15,7 +15,7 @@ import { LibraryList } from "./LibraryList";
 import { ContinueReading } from "./ContinueReading";
 import { invalidateChapterState } from "../../api/suwayomi/chapterState";
 import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backendIdentity";
-import { writeChapterProgress } from "../../api/suwayomi/progressSync";
+import { readProgressHistory, writeChapterProgress } from "../../api/suwayomi/progressSync";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { availabilityCounts, deviceChapterCounts, isAvailabilityFilter, matchesAvailability } from "./downloadAvailability";
 import { EMPTY_LIBRARY_FILTERS, normalizeLibraryFilters, type LibraryFilterSet } from "../../stores/experiencePreferences";
@@ -27,6 +27,7 @@ import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
 import { useBookListView } from "../../app/BookNavigation";
 import { useRangeSelection } from "../../hooks/useRangeSelection";
 import { LibraryMetadataFilters } from "./LibraryMetadataFilters";
+import { libraryCardReading } from "./libraryCardReading";
 import { filterLibraryMetadata, hasMetadataFilters, metadataFilters, type LibraryMetadataFilters as MetadataFilters } from "./libraryMetadataSearch";
 
 interface BulkCategorySelection {
@@ -247,6 +248,16 @@ export default function LibraryPage() {
     }));
   }, [libData, searchQuery, downloadedFallback, cachedChapters, activeCategoryId, localDownloadCounts, bookmarks.data, metadata, metadataActive, JSON.stringify(filterChoices)]);
 
+  const gridReading = libraryViewMode === "grid" && !isSelectMode;
+  const { data: readingHistory } = useQuery({
+    queryKey: ["history", "local", serverBaseUrl, mockMode],
+    queryFn: () => readProgressHistory(progressBackend(serverBaseUrl, mockMode)),
+    enabled: gridReading && !!serverBaseUrl,
+  });
+  const cardReading = useMemo(() => gridReading
+    ? libraryCardReading(downloadedFallback ? mangas : libData?.mangas.nodes ?? [], readingHistory ?? [], mockMode)
+    : undefined, [gridReading, downloadedFallback, mangas, libData, readingHistory, mockMode]);
+
   const displayMangas = useMemo(() => {
     return [...mangas].sort((a, b) => compareLibraryBooks(a, b, sortMode, sortDescending));
   }, [sortDescending, sortMode, mangas]);
@@ -437,7 +448,7 @@ export default function LibraryPage() {
             <img src="yomikura-logo.png" alt="" />
           </div>
         ) : (
-          libraryViewMode === "grid" ? <LibraryGrid mangas={displayMangas} filtered={!!searchQuery || metadataActive || activeCategoryId !== null || activeFilterCount > 0} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} /> : <LibraryList mangas={displayMangas} filtered={!!searchQuery || metadataActive || activeCategoryId !== null || activeFilterCount > 0} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} />
+          libraryViewMode === "grid" ? <LibraryGrid mangas={displayMangas} reading={cardReading} offlineChapterIds={isOfflineMode ? cachedChapterIds : undefined} filtered={!!searchQuery || metadataActive || activeCategoryId !== null || activeFilterCount > 0} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} /> : <LibraryList mangas={displayMangas} filtered={!!searchQuery || metadataActive || activeCategoryId !== null || activeFilterCount > 0} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} />
         )}
       </div>
 

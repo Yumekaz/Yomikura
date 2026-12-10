@@ -14,11 +14,13 @@ const remoteLibraryJournalAllowance = 3 * 1024;
 // Keep the full-height onboarding and day/night Incognito artwork available offline.
 const themedArtworkAllowance = 1792 * 1024;
 const onboardingAndIncognitoAllowance = 8 * 1024;
+// Allow three optimized 360 x 540 palette cover fallbacks in the offline shell.
+const fallbackCoverAllowance = 48 * 1024;
 const limits = {
   // Original palette-aware branding and self-hosted display type ship offline.
   // Preserve beta.5's measured application allowance, plus bounded legal text.
   // Keep the workspace chrome and offline fallback cover within a bounded allowance.
-  totalBytes: 3 * 1024 * 1024 + 80 * 1024 + 22 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + themedArtworkAllowance + onboardingAndIncognitoAllowance,
+  totalBytes: 3 * 1024 * 1024 + 80 * 1024 + 22 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + themedArtworkAllowance + onboardingAndIncognitoAllowance + fallbackCoverAllowance,
   licenseNoticeBytes: 128 * 1024,
   identityBytes: 768 * 1024 + themedArtworkAllowance,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
@@ -27,7 +29,7 @@ const limits = {
   readerChromeBytes: 12 * 1024,
   settingsPageBytes: 140 * 1024,
   historyAndDownloadsBytes: 29 * 1024,
-  libraryRoutesBytes: 94 * 1024,
+  libraryRoutesBytes: 96 * 1024,
   startupAttemptsBytes: 3 * 1024,
   portableStorageBytes: 4 * 1024,
   conditionalProgressBytes: 2 * 1024,
