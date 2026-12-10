@@ -171,7 +171,7 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
                     onClick={() => handleSaveRename(cat.id)}
                     disabled={updating}
                     className="p-1.5 text-yomi-jade hover:bg-yomi-jade/10 rounded transition"
-                    title="Save Rename"
+                    aria-label={"Save name for " + cat.name} data-tooltip="Save Rename"
                   >
                     {updating ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -183,7 +183,7 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
                   <button
                     onClick={() => handleStartEdit(cat)}
                     className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-white/5 rounded transition"
-                    title="Rename"
+                    aria-label={"Rename category " + cat.name} data-tooltip="Rename"
                   >
                     <Edit2 className="h-4 w-4" />
                   </button>
@@ -194,7 +194,7 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
                   }}
                   aria-label={`Delete category ${cat.name}`}
                   className="p-1.5 text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded transition"
-                  title="Delete"
+                  data-tooltip="Delete"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>

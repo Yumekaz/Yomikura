@@ -305,7 +305,7 @@ export default function GlobalSearchPage() {
             <button
               onClick={() => navigate("/browse")}
               className="yomi-utility-button"
-              title="Back"
+              aria-label="Back" data-tooltip=""
             >
               <ArrowLeft className="h-5 w-5" />
             </button>

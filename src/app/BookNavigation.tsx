@@ -49,7 +49,7 @@ export function BookBackLink({ children, className }: { children: ReactNode; cla
   const name = typeof from === "string" && listName(from.split(/[?#]/, 1)[0]);
   const navigate = useNavigate();
   const label = `Back to ${name || "library"}`;
-  return <Link className={className} to={name && typeof from === "string" ? from : "/library"} aria-label={label} title={label} onClick={(event) => {
+  return <Link className={className} to={name && typeof from === "string" ? from : "/library"} aria-label={label} data-tooltip="" onClick={(event) => {
     if (name && window.history.state?.idx > 0 && isPrimaryClick(event)) {
       event.preventDefault();
       navigate(-1);

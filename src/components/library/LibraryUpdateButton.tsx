@@ -47,7 +47,7 @@ export function LibraryUpdateButton({ showLastCheck = false, compact = false }: 
       type="button"
       onClick={() => startUpdate()}
       disabled={!canUpdate}
-      title={title}
+      data-tooltip={title}
       aria-label={label}
       className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-ink-950/40 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-yomi-jade/30 hover:bg-yomi-jade/10 hover:text-yomi-mint disabled:cursor-not-allowed disabled:opacity-50"
     >

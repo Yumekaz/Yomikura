@@ -7,10 +7,10 @@ interface Props {
   trigger: ReactNode;
   children: ReactNode;
   panelClass?: string;
-  title?: string;
+  tooltip?: string;
 }
 
-export function LibraryToolbarPanel({ label, open, onOpenChange, trigger, children, panelClass = "", title }: Props) {
+export function LibraryToolbarPanel({ label, open, onOpenChange, trigger, children, panelClass = "", tooltip }: Props) {
   const id = useId();
   const anchor = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -47,7 +47,7 @@ export function LibraryToolbarPanel({ label, open, onOpenChange, trigger, childr
     button.current?.focus({ preventScroll: true });
     onOpenChange(false);
   }}>
-    <button ref={button} type="button" className="yomi-toolbar-button" aria-label={label} title={title ?? label}
+    <button ref={button} type="button" className="yomi-toolbar-button" aria-label={label} data-tooltip={tooltip ?? ""}
       aria-controls={id} aria-expanded={open} onClick={() => onOpenChange(!open)}>
       {trigger}
     </button>

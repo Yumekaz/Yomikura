@@ -253,10 +253,10 @@ export default function MangaDetailPage() {
         <span className={stickyResume ? "" : "is-quiet"}>{manga.title}</span>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {stickyResume && (firstUnreadChapter || continuation.first) && <Link to={`/reader/${(firstUnreadChapter || continuation.first)!.id}`} aria-label={`Resume ${manga.title}`} className="yomi-button yomi-button-primary"><Play />{t(firstUnreadChapter ? "resume_reading" : "read_again")}</Link>}
-          <button type="button" className="yomi-icon-button" aria-label={t("refresh_book")} title={isOfflineMode ? "Reconnect to refresh this book and its chapters" : t("refresh_book")} disabled={refreshing || isOfflineMode} onClick={() => void refreshBook()}><RefreshCw className={refreshing ? "animate-spin" : ""} /></button>
+          <button type="button" className="yomi-icon-button" aria-label={t("refresh_book")} data-tooltip={isOfflineMode ? "Reconnect to refresh this book and its chapters" : t("refresh_book")} disabled={refreshing || isOfflineMode} onClick={() => void refreshBook()}><RefreshCw className={refreshing ? "animate-spin" : ""} /></button>
           {sourceUrl && <>
-            <a className="yomi-icon-button" aria-label={t("open_book_source")} title={t("open_book_source")} href={sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /></a>
-            <button type="button" className="yomi-icon-button" aria-label={t("copy_book_link")} title={t("copy_book_link")} onClick={async () => { try { await navigator.clipboard.writeText(sourceUrl); notify(t("book_link_copied"), "success"); } catch { notify("The link couldn’t be copied. Open the source website to share its address.", "error"); } }}><Copy /></button>
+            <a className="yomi-icon-button" aria-label={t("open_book_source")} data-tooltip="" href={sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /></a>
+            <button type="button" className="yomi-icon-button" aria-label={t("copy_book_link")} data-tooltip="" onClick={async () => { try { await navigator.clipboard.writeText(sourceUrl); notify(t("book_link_copied"), "success"); } catch { notify("The link couldn’t be copied. Open the source website to share its address.", "error"); } }}><Copy /></button>
           </>}
         </div>
       </div>
@@ -332,7 +332,7 @@ export default function MangaDetailPage() {
                   <button
                     onClick={handleLibraryClick}
                     disabled={isOfflineMode}
-                    title={isOfflineMode ? "Reconnect to change library membership or categories" : undefined}
+                    data-tooltip={isOfflineMode ? "Reconnect to change library membership or categories" : undefined}
                     className={`yomi-button flex-1 sm:flex-none ${
                       manga.inLibrary
                         ? "yomi-button-secondary"

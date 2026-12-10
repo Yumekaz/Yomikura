@@ -177,7 +177,7 @@ export default function DownloadsPage() {
             }}
             disabled={isActionPending || queue.length === 0}
             className="yomi-button yomi-button-secondary disabled:opacity-50"
-            title="Clear server queue"
+            data-tooltip="Clear server queue"
           >
             Clear queue
           </button>
@@ -248,7 +248,7 @@ export default function DownloadsPage() {
 
                 <button type="button" className="yomi-icon-button shrink-0 aria-disabled:opacity-40" aria-label={"Move up " + item.chapter.name}
                   aria-disabled={isActionPending || target.isDemo || !target.libraryId || !canMoveQueuedDownload(queue, index)}
-                  title="Move queued download up"
+                  data-tooltip="Move queued download up"
                   onClick={() => {
                     if (isActionPending || target.isDemo || !target.libraryId || !canMoveQueuedDownload(queue, index)) return;
                     priority.mutate({ backend: target, chapterId: Number(item.chapter.id), aheadOf: Number(queue[index - 1].chapter.id) });
@@ -259,7 +259,7 @@ export default function DownloadsPage() {
                   }}
                   disabled={isActionPending}
                   className="yomi-utility-button danger disabled:opacity-50"
-                  title="Remove from Queue"
+                  aria-label={"Remove " + item.chapter.name + " from queue"} data-tooltip="Remove from Queue"
                 >
                   <Trash2 className="h-5 w-5" />
                 </button>
@@ -294,7 +294,7 @@ function SavedDownloads({ chapters, activeDownloads, repairAvailable, onRepair, 
       const label = [progress.mangaTitle, progress.chapterName].filter(Boolean).join(" · ") || "Chapter download";
       return <div key={id} className="yomi-commandbar"><div className="yomi-commandbar-copy"><span className={`status ${progress.status === "error" ? "is-error" : progress.status === "queued" ? "is-idle" : ""}`} /><div><strong>{progress.waitingForNetwork ? "Waiting for an unmetered connection" : progress.status === "queued" ? "Queued" : progress.status === "error" ? progress.repair ? "Repair needs attention" : "Download needs attention" : progress.repair ? "Repairing" : "Saving"} · {label}</strong><span>{progress.total ? `${progress.progress} of ${progress.total} pages` : "Preparing pages"}{progress.attempts ? ` · attempt ${progress.attempts}` : ""}{progress.error ? ` · ${progress.error}` : ""}</span></div></div><div className="flex items-center gap-2">{progress.status === "error" && <button className="yomi-button yomi-button-secondary" onClick={() => void onRetry(Number(id))}>Retry</button>}<button className="yomi-icon-button danger" aria-label={`Cancel download · ${label}`} onClick={() => onCancel(Number(id))}><X /></button></div></div>;
     })}
-    {chapters.length === 0 && active.length === 0 ? <div className="yomi-route-empty"><div><ReadingSpirit mood="resting" className="yomi-empty-spirit" /><h2>{t("none_saved_chapters")}</h2><p>{isTauri() || canSaveBrowserChapters() ? t("save_chapters_hint") : t("browser_save_hint")}</p><Link to="/library" className="yomi-button yomi-button-primary mt-5">{t("choose_book")}</Link></div></div> : chapters.length > 0 && <div className="yomi-surface">{chapters.map((chapter) => <div className="yomi-surface-row" key={chapter.cacheKey}><div className="yomi-catalog-icon"><BookOpen /></div><div className="yomi-row-copy"><Link className="yomi-row-title" to={`/manga/${chapter.mangaId}`}>{chapter.mangaTitle}</Link><p>{chapter.name} · {chapter.pageCount} pages · {chapter.totalSizeBytes ? formatBytes(chapter.totalSizeBytes) : "size managed by browser"}</p></div><Link className="yomi-button yomi-button-secondary" to={`/reader/${chapter.id}`}>Read</Link><button type="button" className="yomi-icon-button shrink-0" disabled={!repairAvailable || !!activeDownloads[chapter.id]} aria-label={`Repair download of ${chapter.name}`} title={repairAvailable ? "Repair download" : "Reconnect to repair the download"} onClick={() => void onRepair(chapter)}><Wrench aria-hidden="true" /></button><button className="yomi-icon-button danger" aria-label={`Remove offline download ${chapter.name}`} onClick={() => void onDelete(chapter)}><Trash2 /></button></div>)}</div>}
+    {chapters.length === 0 && active.length === 0 ? <div className="yomi-route-empty"><div><ReadingSpirit mood="resting" className="yomi-empty-spirit" /><h2>{t("none_saved_chapters")}</h2><p>{isTauri() || canSaveBrowserChapters() ? t("save_chapters_hint") : t("browser_save_hint")}</p><Link to="/library" className="yomi-button yomi-button-primary mt-5">{t("choose_book")}</Link></div></div> : chapters.length > 0 && <div className="yomi-surface">{chapters.map((chapter) => <div className="yomi-surface-row" key={chapter.cacheKey}><div className="yomi-catalog-icon"><BookOpen /></div><div className="yomi-row-copy"><Link className="yomi-row-title" to={`/manga/${chapter.mangaId}`}>{chapter.mangaTitle}</Link><p>{chapter.name} · {chapter.pageCount} pages · {chapter.totalSizeBytes ? formatBytes(chapter.totalSizeBytes) : "size managed by browser"}</p></div><Link className="yomi-button yomi-button-secondary" to={`/reader/${chapter.id}`}>Read</Link><button type="button" className="yomi-icon-button shrink-0" disabled={!repairAvailable || !!activeDownloads[chapter.id]} aria-label={`Repair download of ${chapter.name}`} data-tooltip={repairAvailable ? "Repair download" : "Reconnect to repair the download"} onClick={() => void onRepair(chapter)}><Wrench aria-hidden="true" /></button><button className="yomi-icon-button danger" aria-label={`Remove offline download ${chapter.name}`} onClick={() => void onDelete(chapter)}><Trash2 /></button></div>)}</div>}
   </section>;
 }
 

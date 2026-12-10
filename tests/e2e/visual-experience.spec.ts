@@ -127,6 +127,14 @@ test("compact Library keeps Collection and Sort readable with 512 books and a lo
   }
   expect(await page.getByRole("link", { name: /^Book / }).count()).toBeLessThan(512);
   await collections.press("Enter");
+  const menu = page.getByRole("listbox", { name: "Collection", exact: true });
+  const reading = menu.getByRole("group", { name: "Reading status", exact: true });
+  const saved = menu.getByRole("group", { name: "Saved books", exact: true });
+  await expect(reading.getByRole("option", { name: "Reading", exact: true })).toBeVisible();
+  await expect(saved.getByRole("option", { name: "Downloaded", exact: true })).toBeVisible();
+  await expect(menu.getByRole("option", { name: /^(Reading status|Saved books)$/i })).toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  await expect(reading.getByRole("option", { name: "Reading", exact: true })).toBeFocused();
   const last = page.getByRole("option", { name: longCollection, exact: true });
   await page.keyboard.press("End");
   await expect(last).toBeFocused();
@@ -162,6 +170,21 @@ test("desktop Library keeps its controls on screen and remembers the icon rail",
   await expect(page.getByRole("combobox", { name: "Collection" })).toBeInViewport();
   const rail = page.locator(".yomi-sidebar");
   const toggle = rail.getByRole("button", { name: /sidebar$/ });
+  const library = rail.getByRole("link", { name: "Library", exact: true });
+  const history = rail.getByRole("link", { name: "History", exact: true });
+  await expect(library).toHaveAttribute("aria-current", "page");
+  for (const item of [
+    library,
+    rail.getByRole("link", { name: "Settings", exact: true }),
+    rail.getByRole("switch", { name: "Incognito reading", exact: true }),
+  ]) {
+    await expect(item).toHaveCSS("font-size", "16px");
+  }
+  await expect(history).toHaveCSS("border-radius", "14px");
+  await history.hover();
+  await expect(history).not.toHaveCSS("box-shadow", "none");
+  await expect(library).toHaveCSS("box-shadow", "none");
+  await expect.poll(() => library.evaluate(element => getComputedStyle(element, "::before").height)).toBe("22px");
   const confirmMotion = async (from: number, to: number) => {
     const frames = await toggle.evaluate(async (button, target) => {
       const rail = button.closest("aside")!;
@@ -180,7 +203,7 @@ test("desktop Library keeps its controls on screen and remembers the icon rail",
     expect(frames.at(-1)?.width).toBe(to);
     for (const { width, inset } of frames) expect(Math.abs(width - inset)).toBeLessThan(1);
   };
-  await confirmMotion(216, 70);
+  await confirmMotion(240, 70);
   await expect(rail.locator(".yomi-sidebar-companion")).toBeHidden();
   await expect(rail.getByRole("link", { name: "Statistics", exact: true })).toHaveCount(0);
   for (const height of [800, 600, 480, 420]) {
@@ -201,13 +224,111 @@ test("desktop Library keeps its controls on screen and remembers the icon rail",
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.reload();
   await expect(page.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
-  await confirmMotion(70, 216);
+  await confirmMotion(70, 240);
   await expect(rail.locator(".yomi-sidebar-companion")).toBeVisible();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect.poll(() => rail.evaluate(element => parseFloat(getComputedStyle(element).transitionDuration))).toBeLessThan(0.01);
   await toggle.press("Enter");
   await expect(rail).toHaveCSS("width", "70px");
   await expect(toggle).toBeFocused();
+});
+
+test("sidebar icons respond to destination changes and respect reduced motion", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await libraryFixture(page, 8, baseURL!, "light");
+  const navigation = page.getByRole("navigation", { name: "Primary navigation" });
+  const link = (name: string) => navigation.getByRole("link", { name, exact: true });
+  const glyph = (name: string) => link(name).locator("svg");
+  await expect(glyph("Library")).toHaveCSS("animation-name", "none");
+  await expect(glyph("Updates")).toHaveClass(/lucide-newspaper/);
+  await expect(glyph("History")).toHaveClass(/lucide-history/);
+
+  let previous = "Library";
+  for (const destination of ["Updates", "History", "Discover", "Downloads", "Library"]) {
+    await link(destination).click();
+    await expect(link(destination)).toHaveAttribute("aria-current", "page");
+    await expect(glyph(destination)).toHaveCSS("animation-name", "yomi-nav-icon-enter");
+    await expect(glyph(previous)).toHaveCSS("animation-name", "yomi-nav-icon-leave");
+    previous = destination;
+  }
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await link("Updates").click();
+  await expect(link("Updates")).toHaveAttribute("aria-current", "page");
+  await expect(glyph("Updates")).toHaveCSS("animation-name", "none");
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settings.getByRole("button", { name: "Appearance", exact: true }).click();
+  await settings.getByRole("checkbox", { name: "Reduce motion", exact: true }).check();
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+  await link("History").click();
+  await expect(link("History")).toHaveAttribute("aria-current", "page");
+  await expect(glyph("History")).toHaveCSS("animation-name", "none");
+  await link("Library").click();
+  await link("Updates").hover();
+  await page.locator(".yomi-sidebar").screenshot({ path: evidence + "/sidebar-rounded-light.png" });
+});
+
+test("custom tooltips follow mouse and keyboard without taking focus", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await libraryFixture(page, 8, baseURL!, "light");
+  await expect(page.locator("#root [title]")).toHaveCount(0);
+
+  const rail = page.locator(".yomi-sidebar");
+  const history = rail.getByRole("link", { name: "History", exact: true });
+  const tooltip = page.getByRole("tooltip");
+  await history.hover();
+  await expect(tooltip).toHaveText("History");
+  const [triggerBox, tooltipBox] = await Promise.all([history.boundingBox(), tooltip.boundingBox()]);
+  expect(tooltipBox!.x).toBeGreaterThanOrEqual(triggerBox!.x + triggerBox!.width - 1);
+  await page.mouse.move(tooltipBox!.x + tooltipBox!.width / 2, tooltipBox!.y + tooltipBox!.height / 2, { steps: 8 });
+  await expect(tooltip).toHaveText("History");
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveCount(0);
+
+  await page.mouse.move(800, 580);
+  const collapse = rail.getByRole("button", { name: "Collapse sidebar", exact: true });
+  await collapse.focus();
+  await expect(tooltip).toHaveText("Collapse sidebar");
+  await expect(collapse).toBeFocused();
+  await expect(collapse).toHaveAttribute("aria-describedby", (await tooltip.getAttribute("id"))!);
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveCount(0);
+  await expect(collapse).toBeFocused();
+  await expect(collapse).not.toHaveAttribute("aria-describedby", /.+/);
+  await page.keyboard.press("Enter");
+  await expect(rail.getByRole("button", { name: "Expand sidebar", exact: true })).toBeFocused();
+});
+
+test("the Incognito notice fits the desktop content pane in both rail widths", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await libraryFixture(page, 40, baseURL!, "light");
+  const rail = page.locator(".yomi-sidebar");
+  const toolbar = page.locator(".yomi-library-tools");
+  const notice = page.locator(".yomi-main > .yomi-incognito-banner");
+  const switchControl = rail.getByRole("switch", { name: "Incognito reading", exact: true });
+  await switchControl.click();
+  await expect(notice).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 480, behavior: "instant" }));
+
+  const verifyPlacement = async () => {
+    const [railBox, noticeBox, toolbarBox] = await Promise.all([rail.boundingBox(), notice.boundingBox(), toolbar.boundingBox()]);
+    expect(railBox!.y).toBe(0);
+    expect(noticeBox!.y).toBe(0);
+    expect(noticeBox!.x).toBeCloseTo(railBox!.x + railBox!.width, 0);
+    expect(noticeBox!.x + noticeBox!.width).toBeCloseTo(await page.evaluate(() => document.documentElement.clientWidth), 0);
+    expect(toolbarBox!.y).toBeCloseTo(noticeBox!.y + noticeBox!.height, 0);
+  };
+  await verifyPlacement();
+  await rail.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
+  await expect(rail).toHaveCSS("width", "70px");
+  await verifyPlacement();
+  await notice.getByRole("button", { name: "Turn off Incognito", exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(switchControl).toBeFocused();
+  expect((await toolbar.boundingBox())!.y).toBe(0);
 });
 
 test("missing and failed covers use the branded cover while real art stays intact", async ({ page, baseURL }) => {

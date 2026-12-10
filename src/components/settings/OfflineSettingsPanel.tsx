@@ -108,7 +108,7 @@ export function OfflineSettingsPanel({
                     }
                   }}
                   className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition shrink-0"
-                  title="Delete Cache"
+                  data-tooltip="Delete Cache"
                   aria-label={`Remove offline download ${chapter.name}`}
                 >
                   <Trash2 className="h-4 w-4" />

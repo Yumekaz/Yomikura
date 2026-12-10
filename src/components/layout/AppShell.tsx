@@ -1,5 +1,5 @@
 import { ThemedSelect } from "../ui/ThemedSelect";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BookOpen, Server, ShieldCheck, Check, ChevronDown, ArrowLeft, ArrowRight, Loader2, Sparkles, FolderOpen, HardDrive, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Link, NavLink, Outlet, useHref, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -266,12 +266,11 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   return (
     <>{backgroundStartup}<div className={"yomi-app-shell text-slate-100" + (railCollapsed ? " yomi-rail-compact" : "")}>
       <a href={mainContentHref} className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-ink-950">{t("skip_content")}</a>
-      <IncognitoBanner />
       <aside className="yomi-sidebar">
         <div className="yomi-rail-heading">
           <BrandLockup />
           <button type="button" className="yomi-icon-button" aria-controls="yomikura-rail-links" aria-expanded={!railCollapsed}
-            aria-label={railCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={railCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={toggleRail}>
+            aria-label={railCollapsed ? "Expand sidebar" : "Collapse sidebar"} data-tooltip="" onClick={toggleRail}>
             {railCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
           </button>
         </div>
@@ -294,6 +293,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
         </div>
       </aside>
       <main id="main-content" className="yomi-main" tabIndex={-1}>
+        <IncognitoBanner />
         <div className="px-4 pt-2 lg:px-0">
           <UpdateNotificationBanner />
           {!isGuideRoute && <ExtensionUpdateNotice />}
@@ -932,6 +932,17 @@ export function WelcomeOnboarding({
   );
 }
 
+function SidebarNavIcon({ icon: Icon, selected }: { icon: NavItem["icon"]; selected: boolean }) {
+  const glyph = useRef<SVGSVGElement>(null);
+  const previous = useRef(selected);
+  useLayoutEffect(() => {
+    if (previous.current === selected) return;
+    previous.current = selected;
+    if (glyph.current) glyph.current.dataset.navMotion = selected ? "enter" : "leave";
+  }, [selected]);
+  return <Icon ref={glyph} aria-hidden="true" />;
+}
+
 function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
   const location = useLocation();
   const { pathname } = location;
@@ -949,12 +960,16 @@ function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => 
       state={settingsBackdrop ? { settingsBackdrop } : undefined}
       data-settings-launch={settingsBackdrop ? "" : undefined}
       aria-label={label}
-      title={label}
+      data-tooltip=""
+      data-tooltip-side="right"
+      data-nav-destination={item.label}
       onClick={onNavigate}
     >
       {({ isActive }) => (
         <>
-          <Icon className="h-[18px] w-[18px]" />
+          {onNavigate || item === settingsNav
+            ? <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+            : <SidebarNavIcon icon={Icon} selected={isActive || isDiscovery} />}
           <span>{label}</span>
           {item.path === "/browse/sources" && <ExtensionUpdatesBadge />}
         </>

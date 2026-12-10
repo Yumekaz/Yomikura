@@ -68,7 +68,7 @@ test("desktop shell keeps one clear navigation hierarchy", async ({ page }) => {
       bodyBackground: getComputedStyle(document.body).backgroundColor,
     };
   });
-  expect(layout.sidebarWidth).toBe(216);
+  expect(layout.sidebarWidth).toBe(240);
   expect(layout.overflow).toBeLessThanOrEqual(0);
   expect(layout.bodyBackground).toBe("rgb(17, 15, 13)");
 });

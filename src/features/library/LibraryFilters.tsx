@@ -91,13 +91,13 @@ export function LibraryFilters(props: LibraryFiltersProps) {
           <option value="date_added">Date added</option><option value="total_chapters">Total chapters</option>
         </ThemedSelect>
         <button type="button" className="yomi-toolbar-button yomi-sort-direction" aria-label={props.sortDescending ? "Sort ascending" : "Sort descending"}
-          title={props.sortDescending ? "Sort ascending" : "Sort descending"} onClick={() => props.onSortDirectionChange(!props.sortDescending)}>
+          data-tooltip="" onClick={() => props.onSortDirectionChange(!props.sortDescending)}>
           <ArrowUp data-descending={props.sortDescending || undefined} aria-hidden="true" />
         </button>
       </div>
 
       <LibraryToolbarPanel label="Filters" open={panel === "filters"} onOpenChange={setOpen("filters")} panelClass="yomi-toolbar-filter-panel"
-        title={filterCount ? "Filters · " + filterCount + " active" : "Filters"}
+        tooltip={filterCount ? "Filters · " + filterCount + " active" : "Filters"}
         trigger={<><SlidersHorizontal aria-hidden="true" /><span className="yomi-toolbar-label">Filters</span>{filterCount > 0 && <span className="yomi-toolbar-filter-count" aria-hidden="true">{filterCount}</span>}<ChevronDown className="yomi-toolbar-caret" aria-hidden="true" /></>}>
         <LibraryFilterChoices value={props.filterChoices} onChange={props.onFilterChoicesChange}
           perCategorySort={props.perCategorySort} onPerCategorySortChange={props.onPerCategorySortChange}
@@ -134,7 +134,7 @@ export function LibraryFilters(props: LibraryFiltersProps) {
       <ThemedSelect aria-label="Collection" id="library-collection" className="yomi-collection-select" value={props.activeCategoryId ?? ""}
         onValueChange={(value) => props.onCategorySelect(value || null)}>
         <option value="">All books</option>
-        <optgroup label="Reading">
+        <optgroup label={t("reading_status")}>
           <option value="smart:reading">{t("reading")}</option>
           <option value="smart:plan_to_read">{t("plan_to_read")}</option>
           <option value="smart:completed">{t("completed")}</option>

@@ -514,7 +514,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
                           <button
                             onClick={() => startEditProfile(p)}
                             className="p-1.5 rounded hover:bg-white/5 text-slate-400 hover:text-slate-200 transition"
-                            title="Edit Profile"
+                            aria-label={"Edit " + p.name + " profile"} data-tooltip="Edit Profile"
                           >
                             <Edit2 className="h-4 w-4" />
                           </button>
@@ -524,7 +524,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
                             }}
                             disabled={profiles.length <= 1}
                             className="p-1.5 rounded hover:bg-red-500/10 text-slate-400 hover:text-red-400 transition disabled:opacity-30 disabled:pointer-events-none"
-                            title="Delete Profile"
+                            data-tooltip="Delete Profile"
                             aria-label={`Delete ${p.name} profile`}
                           >
                             <Trash2 className="h-4 w-4" />

@@ -40,8 +40,8 @@ export default function CoverActions({ scope, book, title, source, custom }: {
       event.currentTarget.value = "";
       if (file) void perform(file);
     }} />
-    <button type="button" className="yomi-icon-button" title="Choose cover for this device" aria-label="Choose cover" disabled={busy} onClick={() => input.current?.click()}><ImagePlus aria-hidden="true" /></button>
-    <button type="button" className="yomi-icon-button" title="Export displayed cover" aria-label="Export cover" disabled={busy || !source && !custom} onClick={() => void perform("export")}><Download aria-hidden="true" /></button>
-    {custom && <button type="button" className="yomi-icon-button" title="Restore original cover" aria-label="Reset cover" disabled={busy} onClick={() => void perform("reset")}><RotateCcw aria-hidden="true" /></button>}
+    <button type="button" className="yomi-icon-button" data-tooltip="Choose cover for this device" aria-label="Choose cover" disabled={busy} onClick={() => input.current?.click()}><ImagePlus aria-hidden="true" /></button>
+    <button type="button" className="yomi-icon-button" data-tooltip="Export displayed cover" aria-label="Export cover" disabled={busy || !source && !custom} onClick={() => void perform("export")}><Download aria-hidden="true" /></button>
+    {custom && <button type="button" className="yomi-icon-button" data-tooltip="Restore original cover" aria-label="Reset cover" disabled={busy} onClick={() => void perform("reset")}><RotateCcw aria-hidden="true" /></button>}
   </div>;
 }

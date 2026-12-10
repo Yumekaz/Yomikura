@@ -54,7 +54,7 @@ function ChapterLink({ id, previous }: { id?: number; previous?: boolean }) {
   const contents = previous ? <ChevronLeft aria-hidden="true" /> : <ChevronRight aria-hidden="true" />;
   const title = t(previous ? "reader_previous_chapter" : "reader_end_next");
   return id
-    ? <Link to={`/reader/${id}`} title={title} aria-label={t(previous ? "reader_previous_short" : "reader_next_short")} className="yomi-reader-control">{contents}</Link>
+    ? <Link to={`/reader/${id}`} data-tooltip={title} aria-label={t(previous ? "reader_previous_short" : "reader_next_short")} className="yomi-reader-control">{contents}</Link>
     : <span className="yomi-reader-control" aria-hidden="true">{contents}</span>;
 }
 
@@ -206,12 +206,12 @@ export function ReaderOverlay({
           >
             <ArrowLeft aria-hidden="true" />
           </Link>
-          <button type="button" className="yomi-reader-title" title={t("view_chapters")} aria-expanded={activeSubTab === "chapters"}
+          <button type="button" className="yomi-reader-title" data-tooltip={t("view_chapters")} aria-expanded={activeSubTab === "chapters"}
             aria-controls={activeSubTab === "chapters" ? panelId : undefined} onClick={(event) => togglePanel("chapters", event.currentTarget)}>
             <span><span>{mangaTitle}</span><strong>{chapterName}</strong></span><ChevronDown aria-hidden="true" />
           </button>
         </div>
-        <div className="yomi-reader-header-tools">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label={t("reader_shortcuts")} title={t("reader_shortcuts")} onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={t(fullscreen ? "reader_leave_fullscreen" : "reader_enter_fullscreen")} title={t(fullscreen ? "reader_leave_fullscreen" : "reader_enter_fullscreen")} onClick={onToggleFullscreen}>{fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}</button>}</div>
+        <div className="yomi-reader-header-tools">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label={t("reader_shortcuts")} data-tooltip="" onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={t(fullscreen ? "reader_leave_fullscreen" : "reader_enter_fullscreen")} data-tooltip="" onClick={onToggleFullscreen}>{fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}</button>}</div>
         </div>
         <ProgressSyncStatus />
       </div>
@@ -233,7 +233,7 @@ export function ReaderOverlay({
               else onJumpToPage(page);
             }} />}
           <button type="button" className="yomi-reader-control yomi-reader-page-count" data-reader-page-previews={currentPage + 1} aria-expanded={activeSubTab === "pages"}
-            aria-controls={activeSubTab === "pages" ? panelId : undefined} title={t("reader_page_previews")}
+            aria-controls={activeSubTab === "pages" ? panelId : undefined} data-tooltip={t("reader_page_previews")}
             onClick={(event) => togglePanel("pages", event.currentTarget)}>
             <span className="sr-only">{t("reader_page_previews")}</span>
             <span className="sr-only">{t("reader_pages_total", { page: shownPage + 1, total: totalPages })}</span>
@@ -243,7 +243,7 @@ export function ReaderOverlay({
         </div>
         <div className="yomi-reader-rail" role="group" aria-label={t("reader_controls")}>
           {readerTools.map(([tab, Icon]) => <button key={tab} type="button" className="yomi-reader-control" aria-expanded={activeSubTab === tab}
-            aria-label={t(panelLabels[tab])} title={t(panelLabels[tab])} aria-controls={activeSubTab === tab ? panelId : undefined}
+            aria-label={t(panelLabels[tab])} data-tooltip="" aria-controls={activeSubTab === tab ? panelId : undefined}
             onClick={(event) => togglePanel(tab, event.currentTarget)}><Icon aria-hidden="true" /></button>)}
           {zoomControls}
         </div>

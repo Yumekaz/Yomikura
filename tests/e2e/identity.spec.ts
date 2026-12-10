@@ -19,6 +19,24 @@ async function noSeriousViolations(page: Page) {
   expect(result.violations.filter((item) => ["critical", "serious"].includes(item.impact ?? "")).map((item) => ({ id: item.id, targets: item.nodes.map((node) => node.target) }))).toEqual([]);
 }
 
+async function expectPaletteArtToFit(page: Page) {
+  const mascots = page.locator(".yomi-palette-spirit");
+  await expect(mascots).toHaveCount(4);
+  for (const mascot of await mascots.all()) {
+    await expect(mascot).toBeVisible();
+    await expect.poll(() => mascot.evaluate((image: HTMLImageElement) => {
+      const preview = image.parentElement!;
+      const art = preview.getBoundingClientRect();
+      const sprite = image.getBoundingClientRect();
+      const wordmark = preview.querySelector("span")!;
+      return image.naturalWidth > 0 && sprite.width > 0 &&
+        sprite.left >= art.left && sprite.right <= art.right &&
+        sprite.top >= art.top && sprite.bottom <= art.bottom &&
+        preview.scrollWidth <= preview.clientWidth && wordmark.scrollWidth <= wordmark.clientWidth;
+    })).toBe(true);
+  }
+}
+
 async function openCompactSettings(page: Page) {
   await page.getByRole("navigation", { name: "Mobile navigation", exact: true }).getByRole("button", { name: "More", exact: true }).click();
   const destinations = page.getByRole("dialog", { name: "More destinations", exact: true });
@@ -37,6 +55,7 @@ for (const palette of ["ember", "sakura", "forest", "moonstone"]) for (const mod
     await page.screenshot({ path: `${evidence}/library-${palette}-${mode}.png` });
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Appearance and theme", exact: true })).toBeVisible();
+    await expectPaletteArtToFit(page);
     await noSeriousViolations(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `${evidence}/appearance-${palette}-${mode}.png` });
@@ -80,6 +99,7 @@ test("identity remains usable on a phone with reduced motion", async ({ page }) 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await demo(page, "sakura", "light");
   await openCompactSettings(page);
+  await expectPaletteArtToFit(page);
   await noSeriousViolations(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await page.screenshot({ path: `${evidence}/appearance-mobile.png` });

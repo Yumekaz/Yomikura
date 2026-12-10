@@ -5,7 +5,7 @@ export function IncognitoSwitch() {
   const enabled = useSettingsStore((state) => state.experience.incognito);
   const updateExperience = useSettingsStore((state) => state.updateExperience);
   return (
-    <button type="button" role="switch" aria-checked={enabled} aria-label="Incognito reading" title="Incognito reading"
+    <button type="button" role="switch" aria-checked={enabled} aria-label="Incognito reading" data-tooltip="" data-tooltip-side="right"
       className="yomi-incognito-switch" onClick={() => updateExperience((current) => ({ incognito: !current.incognito }))}>
       <EyeOff aria-hidden="true" />
       <span className="yomi-incognito-label">Incognito</span>
