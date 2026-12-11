@@ -113,3 +113,23 @@ Use a dedicated VM with a known label and VM ID. Start with a clean Windows snap
 | Abrupt VM power loss and post-boot full package recovery | NOT RUN | Dedicated persistent VM and controlled power cuts as described above. |
 
 The infrastructure reduces the remaining manual scope. It does not qualify an installer on its own. Keep P1 gated until the relevant automated lanes and VM cases have exact-byte evidence.
+
+## Hosted exact-package results · 2026-12-11
+
+The private hosted runs used the original 10,871,245-byte installer and the source and SHA-256 recorded above. The checkout-only preflight verified the private SHA-256 harness. The built-in read-only Actions token downloaded the temporary private prerelease asset, and the Windows jobs independently checked the installer digest. No candidate rebuild was used.
+
+| Lane | Outcome | Observed evidence |
+| --- | --- | --- |
+| Default | PASS · 5/5 | Default install, Registry and shortcuts, registered removal, and same-folder reinstall passed. All seven protected hashes matched. |
+| Passive | PASS · 4/4 | Passive install and registered removal passed. All seven protected hashes matched. |
+| Same-byte update | PASS · 5/5 | Silent install, same-byte update mode, and registered removal passed. All seven protected hashes matched. This exercised same-byte mode. |
+| Blocked uninstall and recovery | FAIL · 5/6 after diagnostic follow-up | The registered command returned 0 with the final uninstaller removal still pending. The exact retained command subsequently completed recovery and the same-folder reinstall passed. All seven protected hashes matched. |
+| Custom and multi-volume | FAIL · 5/7 after diagnostic follow-up | At 4,341,760 free bytes, low-space setup refused with exit 2. An invalid destination under an ordinary file returned 0 and installed to the default directory. A valid custom install passed. With the executable locked, uninstall left both binaries intact but returned 0. Removal with the NTFS fixture library detached, reattachment and same-folder reinstall passed. All nine protected hashes matched. |
+| Public v1.0.25 upgrade and reader recovery | PASS | The public installer matched its published SHA-256. The candidate upgraded in place while the legacy uninstaller was held exclusively open and its hash stayed unchanged. The test reopened the synthetic library after registered removal and reinstall, verified note, bookmark, progress and cached page data, and completed 46 chapter visits and 138 decoded page visits before the offline/reconnect checks. Four upgrade file hashes and five removal/reinstall file hashes matched their baselines. |
+| Managed Suwayomi smoke | PASS | Verified Java and managed Suwayomi startup, process exit, registered removal and seven protected hash pairs. Startup took 17.1s and combined working set was 931.9 MB. The installed backend's introspected GraphQL schema also validated all 85 exact candidate operations locally. Only public operation fixtures were sent to the hosted harness. |
+
+The installed matrix has **24 PASS and 3 FAIL across 27 assertions** after the targeted follow-ups. Hosted VHD attachment worked. The three failures are candidate behavior at the installer or registered uninstaller boundary. The recovery journal independently recorded an incomplete operation despite exit 0. Diagnostic continuations retained the FAIL rows and verified remaining postconditions on the same candidate. No file-integrity check was relaxed.
+
+The remaining-suite run and the Recovery/Volumes diagnostic used 16m 47s on Windows and 38s on Linux, measured from job start and completion timestamps. The cancelled queued duplicate started no jobs. That is approximately USD 0.17 at the base runner rates before allowances or any billing rounding. Local evidence includes the run and job metadata, per-lane reports, paired hashes, scoped diagnostics, redacted journals and the cleanup record. The temporary prerelease, its tag, and both installer-only Actions artifacts were removed.
+
+P1 remains **NO-GO**. The candidate's false-success paths require correction and requalification on a separately identified installer. The separate VM gates still cover interactive Setup and Windows Settings removal under an ordinary account, actual removable storage and drive-letter changes, independently running Java where required, and abrupt VM power loss with post-boot journal recovery. A signed updater rehearsal remains a separate isolated gate with approved signing evidence and no production feed change. The registered command, fixed VHD simulation, and process-level interruption provide only their scoped evidence.
