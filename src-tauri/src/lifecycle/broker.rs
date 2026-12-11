@@ -86,6 +86,13 @@ fn stage(
     }
 }
 
+pub fn published(state: &Directory, hash: &str) -> Result<bool> {
+    Ok(fingerprint(state, &launcher_leaf(hash)?)?
+        .as_deref()
+        .map(super::digest)
+        == Some(hash))
+}
+
 pub fn publish(state: &Directory, input: &Directory, hash: &str) -> Result<()> {
     let leaf = launcher_leaf(hash)?;
     if let Some(existing) = fingerprint(state, &leaf)? {

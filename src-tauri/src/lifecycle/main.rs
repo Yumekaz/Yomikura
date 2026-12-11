@@ -531,18 +531,16 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
 }
 
 fn finish_install(path: &Path, version: &str) -> Result<()> {
-    let (_state, db) = catalog()?;
+    let (state, db) = catalog()?;
     let path = Directory::open(path)?;
     let op = bind_pending(&db, &path)?
         .ok_or_else(|| blocked("No installation is awaiting registration."))?;
+    let launcher = required(&db, &op, "launcher")?;
     if !matches!(op.kind, OperationKind::Install | OperationKind::Update)
+        || !broker::published(&state, &launcher)?
         || required(&db, &op, "version")? != version
         || windows::uninstall_string("DisplayVersion")?.as_deref() != Some(version)
-        || !matches_registration(
-            &path,
-            APP,
-            &broker::command(&path, &required(&db, &op, "launcher")?)?,
-        )?
+        || !matches_registration(&path, APP, &broker::command(&path, &launcher)?)?
         || fingerprint(&path, APP)?.as_deref() != Some(required(&db, &op, "app")?.as_str())
         || fingerprint(&path, UNINSTALL)?.as_deref()
             != Some(required(&db, &op, "uninstaller")?.as_str())
@@ -823,6 +821,7 @@ mod tests {
         let hash = digest(&authored);
         broker::publish(&control, &source, hash)?;
         let leaf = format!("uninstall-{hash}.exe");
+        assert!(broker::published(&control, hash)?);
         let published = fingerprint(&control, &leaf)?.unwrap();
         assert_eq!(digest(&published), hash);
         broker::publish(&control, &source, hash)?;
@@ -831,6 +830,7 @@ mod tests {
             Some(published.as_str())
         );
         fs::write(control.path().join(&leaf), b"unrelated replacement")?;
+        assert!(!broker::published(&control, hash)?);
         assert!(broker::publish(&control, &source, hash).is_err());
         assert_eq!(
             fs::read(control.path().join(&leaf))?,
