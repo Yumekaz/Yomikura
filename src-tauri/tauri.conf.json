@@ -42,7 +42,9 @@
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
-        "uninstallerHeaderImage": "installer/lifecycle-banner.bmp"
+        "headerImage": "installer/lifecycle-install.bmp",
+        "uninstallerHeaderImage": "installer/lifecycle-uninstall.bmp",
+        "installerHooks": "installer/lifecycle-ui.nsh"
       }
     },
     "icon": [

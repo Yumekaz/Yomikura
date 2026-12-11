@@ -1,6 +1,6 @@
 ; Based on Tauri's MIT-licensed tauri-cli-v2.12.4 Windows installer template.
 ; Copyright (c) 2017 - Present Tauri Apps Contributors. See LICENSE_TAURI_MIT.
-; Yomikura removes the recursive app-data deletion option from uninstall.
+; Yomikura preserves reading data by default and only discards verified local data on request.
 Unicode true
 ManifestDPIAware true
 ; Add in `dpiAwareness` `PerMonitorV2` to manifest for Windows 10 1607+ (note this should not affect lower versions since they should be able to ignore this and pick up `dpiAware` `true` set by `ManifestDPIAware true`)
@@ -80,6 +80,15 @@ Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
 
+Var YomiStockMode
+Var YomiUserAccepted
+Var YomiCleanupAvailable
+Var YomiCleanupComplete
+Var YomiFreeSpace
+Var YomiAppSpace
+Var YomiDataSpace
+!insertmacro YomiLifecycleVariables
+
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
 OutFile "${OUTFILE}"
@@ -141,18 +150,6 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !define MUI_WELCOMEFINISHPAGE_BITMAP "${SIDEBARIMAGE}"
 !endif
 
-; Enable header images for installer and uninstaller pages when either image is configured.
-!if "${HEADERIMAGE}" != ""
-  !define MUI_HEADERIMAGE
-
-!endif
-
-; Installer header image
-!if "${HEADERIMAGE}" != ""
-  !define MUI_HEADERIMAGE_BITMAP "${HEADERIMAGE}"
-!endif
-
-
 ; Uninstaller icon
 !if "${UNINSTALLERICON}" != ""
   !define MUI_UNICON "${UNINSTALLERICON}"
@@ -163,54 +160,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_LANGDLL_REGISTRY_KEY "${MANUPRODUCTKEY}"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 
-; Installer pages, must be ordered as they appear
-; 1. Welcome Page
-!macro BrandedLifecyclePage TITLE SUBTITLE MESSAGE DETAIL BUTTON
-  !insertmacro MUI_HEADER_TEXT "${TITLE}" "${SUBTITLE}"
-  nsDialogs::Create 1018
-  Pop $R0
-  ${If} $R0 == error
-    Abort
-  ${EndIf}
-  ${IfThen} $(^RTL) = 1 ${|} nsDialogs::SetRTL $(^RTL) ${|}
-  !if "${UNINSTALLERHEADERIMAGE}" != ""
-    InitPluginsDir
-    Push $OUTDIR
-    SetOutPath "$PLUGINSDIR"
-    File /oname=lifecycle-banner.bmp "${UNINSTALLERHEADERIMAGE}"
-    Pop $R1
-    SetOutPath "$R1"
-    ${NSD_CreateBitmap} 0 0 100% 92u ""
-    Pop $R1
-    System::Alloc 16
-    Pop $2
-    System::Call 'user32::GetClientRect(p $R1, p r2)'
-    System::Call '*$2(i, i, i .r3, i .r4)'
-    System::Free $2
-    System::Call 'user32::LoadImageW(p 0, w "$PLUGINSDIR\lifecycle-banner.bmp", i 0, i r3, i r4, i 0x10) p .r5'
-    SendMessage $R1 ${STM_SETIMAGE} ${IMAGE_BITMAP} $5
-  !endif
-  ${NSD_CreateLabel} 0 103u 100% 29u "${MESSAGE}"
-  Pop $R2
-  ${NSD_CreateLabel} 0 135u 100% 20u "${DETAIL}"
-  Pop $R2
-  GetDlgItem $R2 $HWNDPARENT 1
-  ${NSD_SetText} $R2 "${BUTTON}"
-  nsDialogs::Show
-  !if "${UNINSTALLERHEADERIMAGE}" != ""
-    ${If} $5 != 0
-      System::Call 'gdi32::DeleteObject(p r5)'
-    ${EndIf}
-  !endif
-!macroend
-
-Page custom BrandedWelcome
-
-Function BrandedWelcome
-  Call SkipIfPassive
-  !insertmacro BrandedLifecyclePage "Install Yomikura" "Set up your reading room." "Yomikura brings your comics and library into one place." "Choose an installation folder on the next screen." "$(^NextBtn)"
-FunctionEnd
-
+; Installer pages, in display order. The normal desktop flow has one Ready page.
 ; 2. License Page (if defined)
 !if "${LICENSE}" != ""
   !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
@@ -258,6 +208,11 @@ Function FindWixInstall
 FunctionEnd
 
 Function PageReinstall
+  ; Current-user upgrades normally replace the binary in place. Keep the
+  ; native choice for established stock, downgrade, and WiX workflows.
+  ${If} $YomiStockMode <> 1
+    Abort
+  ${EndIf}
   ; Uninstall previous WiX installation if exists.
   Call FindWixInstall
   ${If} $R6 != ""
@@ -451,22 +406,24 @@ Function PageLeaveReinstall
   reinst_done:
 FunctionEnd
 
-; 5. Choose install directory page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+; The stock pages remain available for maintenance and command-line install modes.
+!define MUI_PAGE_CUSTOMFUNCTION_PRE YomiStockPage
 !insertmacro MUI_PAGE_DIRECTORY
 
 ; 6. Start menu shortcut page
 Var AppStartMenuFolder
 !if "${STARTMENUFOLDER}" != ""
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE YomiStockPage
   !define MUI_STARTMENUPAGE_DEFAULTFOLDER "${STARTMENUFOLDER}"
 !else
   !define MUI_PAGE_CUSTOMFUNCTION_PRE Skip
 !endif
 !insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
 
-; 7. Installation page
+Page custom YomiReady YomiCommit
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW YomiRunning
 !insertmacro MUI_PAGE_INSTFILES
+Page custom YomiComplete
 
 ; 8. Finish page
 ;
@@ -480,20 +437,19 @@ Var AppStartMenuFolder
 ; Show run app after installation.
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_PAGE_CUSTOMFUNCTION_PRE YomiStockPage
 !insertmacro MUI_PAGE_FINISH
 
 Function RunMainBinary
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
 FunctionEnd
 
-UninstPage custom un.BrandedConfirmation
+!define MUI_PAGE_CUSTOMFUNCTION_PRE un.YomiStockPage
+!insertmacro MUI_UNPAGE_CONFIRM
+UninstPage custom un.YomiReady un.YomiCommit
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.YomiRunning
 !insertmacro MUI_UNPAGE_INSTFILES
-
-Function un.BrandedConfirmation
-  Call un.SkipIfPassive
-  !insertmacro BrandedLifecyclePage "Uninstall Yomikura" "Remove the app from this computer." "Uninstalling preserves your Yomikura settings, libraries, and downloads." "$INSTDIR" "$(^UninstallBtn)"
-FunctionEnd
+UninstPage custom un.YomiComplete
 
 ;Languages
 ; PageReinstall reads the misspelled `choowHowToInstall` as a fallback, and makensis warns
@@ -511,7 +467,14 @@ LangString choowHowToInstall 0 ""
   !include "{{this}}"
 {{/each}}
 
+!insertmacro YomiLifecycleFunctions "" "Install" "${HEADERIMAGE}" "${INSTALLERICON}"
+!insertmacro YomiLifecycleFunctions "un." "Uninstall" "${UNINSTALLERHEADERIMAGE}" "${UNINSTALLERICON}"
+
 Function .onInit
+  StrCpy $YomiDesktopShortcut 1
+  StrCpy $YomiOpenWhenFinished 1
+  StrCpy $YomiUserAccepted 0
+  StrCpy $YomiStockMode 0
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
@@ -559,6 +522,32 @@ Function .onInit
     !insertmacro MULTIUSER_INIT
   !endif
 
+  !if "${INSTALLMODE}" != "currentUser"
+    StrCpy $YomiStockMode 1
+  !endif
+  !if "${LICENSE}" != ""
+    StrCpy $YomiStockMode 1
+  !endif
+  ${If} ${Silent}
+  ${OrIf} $PassiveMode = 1
+  ${OrIf} $UpdateMode = 1
+    StrCpy $YomiStockMode 1
+  ${Else}
+    Call FindWixInstall
+    ${If} $R6 != ""
+      StrCpy $YomiStockMode 1
+    ${Else}
+      ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
+      ${If} $R0 != ""
+        nsis_tauri_utils::SemverCompare "${VERSION}" $R0
+        Pop $R0
+        ${If} $R0 = -1
+          StrCpy $YomiStockMode 1
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
   ; Abort downgrades if they are disabled, in the modes that skip the reinstall page choice:
   ; silent, passive and update
   !if "${ALLOWDOWNGRADES}" == "false"
@@ -593,6 +582,12 @@ Function .onInit
 FunctionEnd
 
 Section WebView2
+  ${If} $YomiStockMode = 0
+  ${AndIf} $YomiUserAccepted <> 1
+    Call YomiFailed
+    Abort "Setup could not confirm your installation choice."
+  ${EndIf}
+  !insertmacro YomiLifecycleProgress "" "Checking the reading room..." "WebView2 runtime" 5
   ; Check if Webview2 is already installed and skip this section
   ${If} ${RunningX64}
     ReadRegStr $4 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
@@ -610,6 +605,7 @@ Section WebView2
     ${If} $UpdateMode <> 1
       !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
         Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
+        !insertmacro YomiLifecycleProgress "" "Downloading the WebView2 runtime..." "MicrosoftEdgeWebview2Setup.exe" 10
         DetailPrint "$(webview2Downloading)"
         NSISdl::download "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$TEMP\MicrosoftEdgeWebview2Setup.exe"
         Pop $0
@@ -642,13 +638,18 @@ Section WebView2
       Goto webview2_done
 
       install_webview2:
+        ${GetFileName} "$6" $R0
+        !insertmacro YomiLifecycleProgress "" "Installing WebView2..." "$R0" 14
         DetailPrint "$(installingWebview2)"
         ; $6 holds the path to the webview2 installer
-        ExecWait "$6 ${WEBVIEW2INSTALLERARGS} /install" $1
-        ${If} $1 = 0
+        ClearErrors
+        ExecWait '"$6" ${WEBVIEW2INSTALLERARGS} /install' $1
+        ${IfNot} ${Errors}
+        ${AndIf} $1 = 0
           DetailPrint "$(webview2InstallSuccess)"
         ${Else}
           DetailPrint "$(webview2InstallError)"
+          Call YomiFailed
           Abort "$(webview2AbortError)"
         ${EndIf}
       webview2_done:
@@ -685,7 +686,13 @@ Section WebView2
 SectionEnd
 
 Section Install
-  SetOutPath $INSTDIR
+  !insertmacro YomiLifecycleProgress "" "Preparing your reading room..." "" 20
+  ClearErrors
+  SetOutPath "$INSTDIR"
+  ${If} ${Errors}
+    Call YomiFailed
+    Abort "Windows could not open the installation folder."
+  ${EndIf}
 
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
@@ -694,21 +701,46 @@ Section Install
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   ; Copy main executable
+  !insertmacro YomiLifecycleProgress "" "Installing Yomikura Desktop..." "${MAINBINARYNAME}.exe" 35
+  ClearErrors
   File "${MAINBINARYSRCPATH}"
+  ${If} ${Errors}
+    Call YomiFailed
+    Abort "Windows could not write the Yomikura executable. Check the installation folder."
+  ${EndIf}
+  !insertmacro YomiLifecycleProgress "" "Installing supporting files..." "" 55
 
   ; Copy resources
+  ClearErrors
   {{#each resources_dirs}}
     CreateDirectory "$INSTDIR\\{{this}}"
   {{/each}}
+  ${If} ${Errors}
+    Call YomiFailed
+    Abort "Windows could not create a Yomikura support folder."
+  ${EndIf}
   {{#each resources}}
+    !insertmacro YomiLifecycleProgress "" "Installing supporting files..." "{{this.[1]}}" 55
+    ClearErrors
     File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+    ${If} ${Errors}
+      Call YomiFailed
+      Abort "Windows could not install a Yomikura support file."
+    ${EndIf}
   {{/each}}
 
   ; Copy external binaries
   {{#each binaries}}
+    !insertmacro YomiLifecycleProgress "" "Installing supporting files..." "{{this}}" 55
+    ClearErrors
     File /a "/oname={{this}}" "{{no-escape @key}}"
+    ${If} ${Errors}
+      Call YomiFailed
+      Abort "Windows could not install a Yomikura support file."
+    ${EndIf}
   {{/each}}
 
+  !insertmacro YomiLifecycleProgress "" "Registering Yomikura..." "" 70
   ; Create file associations
   {{#each file_associations as |association| ~}}
     {{#each association.ext as |ext| ~}}
@@ -734,7 +766,12 @@ Section Install
   {{/each}}
 
   ; Create uninstaller
+  ClearErrors
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  ${If} ${Errors}
+    Call YomiFailed
+    Abort "Windows could not write the Yomikura uninstaller. Check the installation folder."
+  ${EndIf}
 
   ; Save $INSTDIR in registry for future installations
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
@@ -776,16 +813,30 @@ Section Install
     WriteRegStr SHCTX "${UNINSTKEY}" "HelpLink" "${HOMEPAGE}"
   !endif
 
+  ; Verify the registration that Windows will use to remove the installed app.
+  ClearErrors
+  ReadRegStr $R0 SHCTX "${UNINSTKEY}" "UninstallString"
+  ReadRegStr $R1 SHCTX "${UNINSTKEY}" "DisplayVersion"
+  ${If} ${Errors}
+  ${OrIf} $R0 != "$\"$INSTDIR\uninstall.exe$\""
+  ${OrIf} $R1 != "${VERSION}"
+    Call YomiFailed
+    Abort "Windows could not register the Yomikura installation."
+  ${EndIf}
+
+  !insertmacro YomiLifecycleProgress "" "Adding shortcuts..." "${PRODUCTNAME}.lnk" 85
   ; Create start menu shortcut
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut
     Call CreateDestinationShortcuts
   !insertmacro MUI_STARTMENU_WRITE_END
 
-  ; Create desktop shortcut for silent and passive installers
-  ; because finish page will be skipped
+  ; Silent and passive installs retain their existing shortcut behavior.
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
+    Call CreateOrUpdateDesktopShortcut
+  ${ElseIf} $YomiStockMode = 0
+  ${AndIf} $YomiDesktopShortcut = 1
     Call CreateOrUpdateDesktopShortcut
   ${EndIf}
 
@@ -797,6 +848,7 @@ Section Install
   ${If} $PassiveMode = 1
     SetAutoClose true
   ${EndIf}
+  Call YomiSucceeded
 SectionEnd
 
 Function .onInstSuccess
@@ -812,7 +864,21 @@ Function .onInstSuccess
   ${EndIf}
 FunctionEnd
 
+Function .onInstFailed
+  Call YomiFailed
+FunctionEnd
+
+Function un.onUninstFailed
+  Call un.YomiFailed
+FunctionEnd
+
 Function un.onInit
+  StrCpy $YomiKeepLibrary 1
+  StrCpy $YomiUserAccepted 0
+  StrCpy $YomiStockMode 0
+  !if "${INSTALLMODE}" != "currentUser"
+    StrCpy $YomiStockMode 1
+  !endif
   !insertmacro SetContext
 
   !if "${INSTALLMODE}" == "both"
@@ -830,9 +896,20 @@ Function un.onInit
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
   ${EndIf}
+  ${If} ${Silent}
+  ${OrIf} $PassiveMode = 1
+  ${OrIf} $UpdateMode = 1
+    StrCpy $YomiStockMode 1
+  ${EndIf}
 FunctionEnd
 
 Section Uninstall
+  ${If} $YomiStockMode = 0
+  ${AndIf} $YomiUserAccepted <> 1
+    Call un.YomiFailed
+    Abort "Setup could not confirm your uninstall choice."
+  ${EndIf}
+  !insertmacro YomiLifecycleProgress "un." "Checking active reading sessions..." "${MAINBINARYNAME}.exe" 8
 
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
@@ -840,9 +917,12 @@ Section Uninstall
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
-  ; Delete the app directory and its content from disk
-  ; Copy main executable
+  !insertmacro YomiLifecycleProgress "un." "Removing Yomikura Desktop..." "${MAINBINARYNAME}.exe" 25
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    Call un.YomiFailed
+    Abort "Yomikura could not be removed. Close it and try again."
+  ${EndIf}
 
   ; Delete resources
   {{#each resources}}
@@ -889,6 +969,7 @@ Section Uninstall
   {{/each}}
   RMDir "$INSTDIR"
 
+  !insertmacro YomiLifecycleProgress "un." "Cleaning up shortcuts and registry..." "${PRODUCTNAME}.lnk" 65
   ; Remove shortcuts if not updating
   ${If} $UpdateMode <> 1
     !insertmacro DeleteAppUserModelId
@@ -936,8 +1017,13 @@ Section Uninstall
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
   ${EndIf}
 
-  ; Reader data may include an existing Suwayomi library or a redirected folder.
-  ; Retain it so reinstall and in-place updates can reconnect to the same data.
+  ; Only the interactive Ready page can authorize removal. The helper
+  ; revalidates the exact data paths before acting.
+  ${If} $YomiStockMode = 0
+  ${AndIf} $YomiKeepLibrary = 0
+    !insertmacro YomiLifecycleProgress "un." "Removing verified local data..." "" 88
+    Call un.YomiRemoveOwnedData
+  ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL
     !insertmacro NSIS_HOOK_POSTUNINSTALL
@@ -948,7 +1034,190 @@ Section Uninstall
   ${OrIf} $UpdateMode = 1
     SetAutoClose true
   ${EndIf}
+  ${If} $YomiKeepLibrary = 0
+  ${AndIf} $YomiCleanupComplete <> 1
+    ; The app was removed, but the completion page needs to report the
+    ; incomplete data operation without marking it as 100 percent complete.
+    StrCpy $YomiLifecycleDone 1
+    SetErrorLevel 2
+  ${Else}
+    Call un.YomiSucceeded
+  ${EndIf}
 SectionEnd
+
+
+Function YomiStockPage
+  Call SkipIfPassive
+  ${If} $YomiStockMode <> 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function un.YomiStockPage
+  Call un.SkipIfPassive
+  ${If} $YomiStockMode <> 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function YomiConfirmInstallLocation
+  StrCpy $YomiUserAccepted 0
+  ; Keep in-place upgrades and prevent installs into a populated directory.
+  ${If} $INSTDIR == ""
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Choose a dedicated folder for Yomikura."
+    Abort
+  ${EndIf}
+  GetFullPathName $R0 "$INSTDIR"
+  System::Call 'shlwapi::PathIsRootW(w "$R0")i.r1'
+  ${If} $R0 == ""
+  ${OrIf} $1 != 0
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Choose a dedicated folder for Yomikura."
+    Abort
+  ${EndIf}
+
+  ReadRegStr $R1 SHCTX "${MANUPRODUCTKEY}" ""
+  ${If} $R1 != ""
+    GetFullPathName $R1 "$R1"
+    ${If} ${FileExists} "$R1\${MAINBINARYNAME}.exe"
+    ${AndIf} $R0 != $R1
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Yomikura is already installed at $R1. Uninstall it before choosing a different installation folder."
+      Abort
+    ${EndIf}
+  ${EndIf}
+
+  StrCpy $R2 "$R0"
+  yomi_install_path_parent:
+    System::Call 'kernel32::GetFileAttributesW(w "$R2")i.r2 ?e'
+    Pop $3
+    ${If} $2 = -1
+      ${If} $3 <> 2
+      ${AndIf} $3 <> 3
+        MessageBox MB_ICONEXCLAMATION|MB_OK "Choose an installation folder that Windows can access."
+        Abort
+      ${EndIf}
+    ${Else}
+      IntOp $3 $2 & 0x410
+      ${If} $3 <> 0x10
+        MessageBox MB_ICONEXCLAMATION|MB_OK "Choose a regular installation folder without redirected parents."
+        Abort
+      ${EndIf}
+    ${EndIf}
+    System::Call 'shlwapi::PathIsRootW(w "$R2")i.r2'
+    ${If} $2 = 0
+      ${GetParent} "$R2" $R3
+      ${If} $R3 == ""
+        MessageBox MB_ICONEXCLAMATION|MB_OK "Choose an absolute installation folder on an available drive."
+        Abort
+      ${EndIf}
+      StrCpy $R2 "$R3"
+      Goto yomi_install_path_parent
+    ${EndIf}
+
+  ${If} $R0 != $R1
+    ClearErrors
+    FindFirst $R2 $R3 "$R0\*"
+    ${IfNot} ${Errors}
+      yomi_check_install_content:
+        ${If} $R3 != ""
+        ${AndIf} $R3 != "."
+        ${AndIf} $R3 != ".."
+          FindClose $R2
+          MessageBox MB_ICONEXCLAMATION|MB_OK "Choose an empty folder or create a new folder for Yomikura."
+          Abort
+        ${EndIf}
+        FindNext $R2 $R3
+        ${IfNot} ${Errors}
+          Goto yomi_check_install_content
+        ${EndIf}
+        FindClose $R2
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+  StrCpy $INSTDIR "$R0"
+  StrCpy $YomiUserAccepted 1
+FunctionEnd
+
+Function un.YomiPrepareCleanup
+  StrCpy $YomiCleanupAvailable 0
+  StrCpy $YomiDataSpace 0
+  StrCpy $YomiKeepLibrary 1
+  ClearErrors
+  ReadRegDWORD $R0 SHCTX "${UNINSTKEY}" "EstimatedSize"
+  ${IfNot} ${Errors}
+  ${AndIf} $R0 > 0
+    IntOp $R0 $R0 + 1023
+    IntOp $R0 $R0 / 1024
+    StrCpy $YomiAppSpace $R0
+  ${Else}
+    StrCpy $YomiAppSpace ""
+  ${EndIf}
+  ClearErrors
+
+  InitPluginsDir
+  Push $OUTDIR
+  SetOutPath "$PLUGINSDIR"
+  File /oname=lifecycle-cleanup.ps1 "${YOMI_LIFECYCLE_SOURCE}\lifecycle-cleanup.ps1"
+  Pop $R0
+  SetOutPath "$R0"
+
+  ; RemoteSigned applies to the child process only. The script comes from
+  ; the installer payload, and enterprise policy can still deny execution.
+  nsExec::ExecToStack /TIMEOUT=15000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PLUGINSDIR\lifecycle-cleanup.ps1" -Mode Inspect'
+  Pop $R0
+  Pop $R1
+  ${If} $R0 == "0"
+    StrCpy $YomiDataSpace $R1
+    StrCpy $YomiCleanupAvailable 1
+  ${ElseIf} $R0 != "2"
+    StrCpy $YomiCleanupAvailable -1
+  ${EndIf}
+  Call un.YomiMeasureOwnedData
+FunctionEnd
+
+Function un.YomiMeasureOwnedData
+  ${If} $YomiKeepLibrary = 1
+    ${If} $YomiCleanupAvailable = -1
+      StrCpy $YomiFreeSpace "Local data could not be verified. It will be kept."
+    ${ElseIf} $YomiAppSpace == ""
+      StrCpy $YomiFreeSpace "App files are removed. The library stays here."
+    ${Else}
+      StrCpy $YomiFreeSpace "About $YomiAppSpace MB freed. Your library stays here."
+    ${EndIf}
+  ${ElseIf} $YomiAppSpace == ""
+    StrCpy $YomiFreeSpace "About $YomiDataSpace MB of verified local data, plus app files."
+  ${Else}
+    IntOp $R0 $YomiAppSpace + $YomiDataSpace
+    StrCpy $YomiFreeSpace "About $R0 MB freed. Imported comics and backups are kept."
+  ${EndIf}
+FunctionEnd
+
+Function un.YomiConfirmCleanup
+  StrCpy $YomiUserAccepted 0
+  ${If} $YomiKeepLibrary = 1
+    StrCpy $YomiUserAccepted 1
+    Return
+  ${EndIf}
+  ${If} $YomiCleanupAvailable <> 1
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Local data could not be verified. Keep the library to continue."
+    Abort
+  ${EndIf}
+  MessageBox MB_ICONEXCLAMATION|MB_YESNO|MB_DEFBUTTON2 "Permanently remove Yomikura's verified default local library database, local settings, and device copies? Imported comics, backups, server downloads and libraries in other locations will be kept." IDYES +2
+  Abort
+  StrCpy $YomiUserAccepted 1
+FunctionEnd
+
+Function un.YomiRemoveOwnedData
+  StrCpy $YomiCleanupComplete 0
+  ${If} $YomiCleanupAvailable <> 1
+    Return
+  ${EndIf}
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PLUGINSDIR\lifecycle-cleanup.ps1" -Mode Remove'
+  Pop $R0
+  Pop $R1
+  ${If} $R0 == "0"
+    StrCpy $YomiCleanupComplete 1
+  ${EndIf}
+FunctionEnd
 
 Function RestorePreviousInstallLocation
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
