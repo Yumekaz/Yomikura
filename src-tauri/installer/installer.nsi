@@ -24,6 +24,7 @@ ManifestDPIAwareness PerMonitorV2
 
 !include MUI2.nsh
 !include FileFunc.nsh
+!include TextFunc.nsh
 !include x64.nsh
 !include WordFunc.nsh
 !include "utils.nsh"
@@ -33,6 +34,7 @@ ManifestDPIAwareness PerMonitorV2
 !include "StrFunc.nsh"
 ${StrCase}
 ${StrLoc}
+${StrRep}
 
 {{#if installer_hooks}}
 !include "{{installer_hooks}}"
@@ -100,6 +102,8 @@ Var NoShortcutMode
 Var YomiStockMode
 Var YomiUserAccepted
 Var YomiLifecycleError
+Var YomiExplicitDestination
+Var YomiRemoveCommand
 !insertmacro YomiLifecycleVariables
 
 Name "${PRODUCTNAME}"
@@ -235,6 +239,8 @@ UninstPage custom un.YomiComplete
 !macro YomiStopInInit MESSAGE
   DetailPrint "${MESSAGE}"
   ${IfNot} ${Silent}
+  ${AndIf} $PassiveMode != 1
+  ${AndIf} $UpdateMode != 1
     MessageBox MB_ICONSTOP|MB_OK "${MESSAGE}"
   ${EndIf}
   SetErrorLevel 2
@@ -268,6 +274,37 @@ FunctionEnd
 !insertmacro YomiEmbedHelper ""
 !insertmacro YomiEmbedHelper "un."
 
+; NSIS consumes /D= before .onInit and can discard its invalid path.
+; Recover only the exact final suffix removed by the pinned NSIS bootstrap.
+Function YomiReadDestination
+  StrCpy $YomiExplicitDestination 0
+  System::Call 'kernel32::GetCommandLineW() p.r0'
+  System::Call 'kernel32::lstrlenW(p r0) i.r1'
+  ${If} $1 >= ${NSIS_MAX_STRLEN}
+    !insertmacro YomiStopInInit "The Setup command is too long. Run Setup again with a shorter destination."
+  ${EndIf}
+  System::Call '*$0(&w${NSIS_MAX_STRLEN} .r1)'
+  StrLen $2 $CMDLINE
+  StrCpy $3 $1 $2
+  ${If} $3 != $CMDLINE
+    !insertmacro YomiStopInInit "Setup could not verify the command line. Use a final unquoted /D= argument."
+  ${EndIf}
+  StrCpy $3 $1 "" $2
+  ${If} $3 != ""
+    StrCpy $0 $3 4
+    ${If} $0 != " /D="
+      !insertmacro YomiStopInInit "Setup could not read the requested folder. Use a final unquoted /D= argument."
+    ${EndIf}
+    StrCpy $INSTDIR $3 "" 4
+    StrCpy $YomiExplicitDestination 1
+  ${Else}
+    ${GetOptions} "$CMDLINE" "/D=" $R0
+    ${IfNot} ${Errors}
+      !insertmacro YomiStopInInit "Use /D= as the final, unquoted Setup argument."
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   StrCpy $YomiDesktopShortcut 1
   StrCpy $YomiOpenWhenFinished 1
@@ -294,7 +331,9 @@ Function .onInit
     !insertmacro YomiStopInInit "Setup found an older Windows Installer package. Its files and uninstall program were left untouched."
   ${EndIf}
 
-  ${If} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"
+  Call YomiReadDestination
+  ${If} $YomiExplicitDestination == 0
+  ${AndIf} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"
     StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCTNAME}"
     Call RestorePreviousInstallLocation
   ${EndIf}
@@ -464,6 +503,13 @@ Section Install
     Call YomiFailed
     Abort "Setup could not extract the Yomikura executable."
   ${EndIf}
+  ClearErrors
+  File "/oname=$PLUGINSDIR\yomikura-payload\yomikura-uninstall-launcher.exe" "${YOMI_LIFECYCLE_SOURCE}\.generated\yomikura-uninstall-launcher.exe"
+  ${If} ${Errors}
+    Call YomiFailed
+    Abort "Setup could not extract the uninstall controller."
+  ${EndIf}
+  ClearErrors
   WriteUninstaller "$PLUGINSDIR\yomikura-payload\${YOMI_UNINSTALLER}"
   ${If} ${Errors}
     Call YomiFailed
@@ -478,6 +524,13 @@ Section Install
     Call YomiFailed
     Abort "Yomikura could not be installed. $R1"
   ${EndIf}
+  ${TrimNewLines} "$R1" $R1
+  StrLen $R0 $R1
+  ${If} $R0 != 64
+    Call YomiFailed
+    Abort "Setup could not read the verified uninstall controller identity."
+  ${EndIf}
+  StrCpy $YomiRemoveCommand "$\"$LOCALAPPDATA\app.yomikura\lifecycle\uninstall-$R1.exe$\" run-uninstaller $\"$INSTDIR$\""
 
   !insertmacro YomiLifecycleProgress "" "Registering Yomikura..." "" 70
   ; Register additional protocol integrations only when their slot is empty
@@ -523,7 +576,7 @@ Section Install
     WriteRegStr SHCTX "${UNINSTKEY}" "HelpLink" "${HOMEPAGE}"
   !endif
 
-  WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\${YOMI_UNINSTALLER}$\""
+  WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$YomiRemoveCommand"
 
   ; Verify the shell points to the new uninstall entry before reporting success.
   ClearErrors
@@ -532,7 +585,7 @@ Section Install
   ReadRegStr $R2 SHCTX "${UNINSTKEY}" "InstallLocation"
   ReadRegStr $R3 SHCTX "${MANUPRODUCTKEY}" ""
   ${If} ${Errors}
-  ${OrIf} $R0 != "$\"$INSTDIR\${YOMI_UNINSTALLER}$\""
+  ${OrIf} $R0 != $YomiRemoveCommand
   ${OrIf} $R1 != "${VERSION}"
   ${OrIf} $R2 != "$\"$INSTDIR$\""
   ${OrIf} $R3 != $INSTDIR
@@ -605,7 +658,6 @@ Function un.onInit
   !endif
 
   !insertmacro MUI_UNGETLANGUAGE
-  !insertmacro YomiAcquireSetupMutex
 
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
@@ -616,6 +668,12 @@ Function un.onInit
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
   ${EndIf}
+  !insertmacro YomiAcquireSetupMutex
+  ${GetOptions} $CMDLINE "/BROKER=" $R0
+  ${If} ${Errors}
+    !insertmacro YomiStopInInit "Use the verified uninstall controller from Windows Settings or the retained recovery command."
+  ${EndIf}
+  StrCpy $YomiRemoveCommand "$\"$LOCALAPPDATA\app.yomikura\lifecycle\uninstall-$R0.exe$\" run-uninstaller $\"$INSTDIR$\""
   ${If} ${Silent}
   ${OrIf} $PassiveMode = 1
   ${OrIf} $UpdateMode = 1
@@ -641,7 +699,7 @@ Section Uninstall
   ${If} $R0 != ""
     ReadRegStr $R1 SHCTX "${UNINSTKEY}" "InstallLocation"
     ReadRegStr $R2 SHCTX "${UNINSTKEY}" "DisplayIcon"
-    ${If} $R0 != "$\"$INSTDIR\${YOMI_UNINSTALLER}$\""
+    ${If} $R0 != $YomiRemoveCommand
     ${OrIf} $R1 != "$\"$INSTDIR$\""
     ${OrIf} $R2 != "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
       Call un.YomiFailed
@@ -696,7 +754,7 @@ Section Uninstall
   ReadRegStr $R1 SHCTX "${UNINSTKEY}" "InstallLocation"
   ReadRegStr $R2 SHCTX "${UNINSTKEY}" "DisplayIcon"
   ${If} $R0 != ""
-    ${If} $R0 != "$\"$INSTDIR\${YOMI_UNINSTALLER}$\""
+    ${If} $R0 != $YomiRemoveCommand
     ${OrIf} $R1 != "$\"$INSTDIR$\""
     ${OrIf} $R2 != "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
       Call un.YomiFailed
@@ -730,7 +788,7 @@ Section Uninstall
     ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayName"
     ${If} $R0 != ""
       Call un.YomiFailed
-      Abort "Yomikura was removed, but its Windows entry is still visible. Retry with $INSTDIR\${YOMI_UNINSTALLER}."
+      Abort "Yomikura was removed, but its Windows entry is still visible. Retry with the same uninstall controller: $YomiRemoveCommand."
     ${EndIf}
     DeleteRegValue SHCTX "${UNINSTKEY}" "InstallLocation"
     DeleteRegKey /ifempty SHCTX "${UNINSTKEY}"
@@ -741,7 +799,7 @@ Section Uninstall
   Pop $R1
   ${If} $R0 != "0"
     Call un.YomiFailed
-    Abort "The app was removed, but final cleanup needs attention. Use the retained $INSTDIR\${YOMI_UNINSTALLER} to retry if it is available. $R1"
+    Abort "The app was removed, but final cleanup needs attention. Retry with the same uninstall controller: $YomiRemoveCommand. $R1"
   ${EndIf}
 
   ${If} $PassiveMode = 1
@@ -778,6 +836,30 @@ FunctionEnd
 
 Function YomiPreflight
   StrCpy $YomiLifecycleError ""
+  ${StrLoc} $R0 "$INSTDIR" "$\"" ">"
+  ${If} $R0 != ""
+    StrCpy $YomiLifecycleError "Choose an ordinary installation folder without quotation marks."
+    Return
+  ${EndIf}
+  StrLen $R0 $INSTDIR
+  StrLen $R1 $LOCALAPPDATA
+  IntOp $R0 $R0 + $R1
+  IntOp $R0 $R0 + 128
+  ${If} $R0 >= ${NSIS_MAX_STRLEN}
+    StrCpy $YomiLifecycleError "Choose a shorter installation folder so Windows can register Uninstall."
+    Return
+  ${EndIf}
+  ${StrRep} $INSTDIR "$INSTDIR" "/" "\"
+  StrCpy $R0 $INSTDIR 1
+  ${StrCase} $R0 $R0 "U"
+  StrCpy $R1 $INSTDIR "" 1
+  StrCpy $INSTDIR "$R0$R1"
+  yomi_trim_destination:
+    StrCpy $R0 $INSTDIR 1 -1
+    StrCmp $R0 "\" 0 yomi_destination_normalized
+    StrCpy $INSTDIR $INSTDIR -1
+    Goto yomi_trim_destination
+  yomi_destination_normalized:
   ReadRegStr $R0 SHCTX "${UNINSTKEY}" "UninstallString"
   ${If} $R0 != ""
     ReadRegStr $R1 SHCTX "${MANUPRODUCTKEY}" ""
@@ -788,12 +870,7 @@ Function YomiPreflight
       StrCpy $YomiLifecycleError "Choose the existing Yomikura installation folder to continue."
       Return
     ${EndIf}
-    ; An existing registration never authorizes invoking its uninstaller.
-    ${If} $R0 != "$\"$R1\${YOMI_UNINSTALLER}$\""
-    ${AndIf} $R0 != "$\"$R1\uninstall.exe$\""
-      StrCpy $YomiLifecycleError "Setup could not verify the existing uninstall registration."
-      Return
-    ${EndIf}
+    ; The native installer validates the prior uninstall command against its receipt.
     ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
     ${If} $R0 == ""
       StrCpy $YomiLifecycleError "Setup could not read the existing Yomikura version."

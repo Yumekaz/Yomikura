@@ -16,6 +16,7 @@ if ($ExpectedSha256 -and (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or
   throw 'Pinned lifecycle qualification smoke is limited to the hosted Windows workflow.'
 }
 . (Join-Path $PSScriptRoot "smoke-process-ownership.ps1")
+. (Join-Path $PSScriptRoot "qualification-uninstall-command.ps1")
 $installer = (Resolve-Path -LiteralPath $InstallerPath).Path
 if ($ExpectedSha256 -and ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $ExpectedSha256)) {
   throw 'Installer SHA-256 does not match the qualification pin.'
@@ -366,12 +367,18 @@ $uninstaller = ([regex]::Match($uninstallCommand, '^\s*"([^"]+)"').Groups[1].Val
 if (-not $uninstaller) { $uninstaller = ($uninstallCommand -split '\s+')[0].Trim('"') }
 if (-not (Test-Path -LiteralPath $uninstaller)) { throw "Registered uninstaller was not found: $uninstaller" }
 
-if ($ExpectedSha256) {
+$registeredExecutable = $uninstaller
+$registeredArguments = "/S"
+if ($ExpectedSha256 -or $entry.UninstallString -match '" run-uninstaller "') {
   $record = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Yomikura'
   $expected = Join-Path (Split-Path -Parent $appPath) 'yomikura-uninstall.exe'
-  if ($record.UninstallString -ne ('"' + $expected + '"') -or $uninstaller -ne $expected) {
-    throw 'Qualification requires the new registered per-user uninstaller.'
+  $command = Resolve-QualificationUninstall $record.UninstallString (Split-Path -Parent $appPath)
+  if ($command.worker -ne $expected -or !(Test-Path -LiteralPath $command.worker -PathType Leaf)) {
+    throw 'Qualification requires the verified registered per-user uninstaller.'
   }
+  $registeredExecutable = $command.executable
+  $registeredArguments = $command.prefix + '/S'
+  $uninstaller = $command.worker
   Write-Host "Registered uninstaller SHA-256 $((Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash)"
 }
 
@@ -404,7 +411,7 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_OS -eq 'Windows') {
     $preservedFixtures[$settingsPath] = (Get-FileHash -LiteralPath $settingsPath -Algorithm SHA256).Hash
   }
 }
-$uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
+$uninstallProcess = Start-Process -FilePath $registeredExecutable -ArgumentList $registeredArguments -Wait -PassThru
 if ($uninstallProcess.ExitCode -ne 0) { throw "Uninstaller exited with code $($uninstallProcess.ExitCode)" }
 Start-Sleep -Seconds 2
 if (Test-Path -LiteralPath $appPath) { throw "Application executable remains after uninstall: $appPath" }

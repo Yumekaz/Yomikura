@@ -88,7 +88,9 @@ async function install(filename, legacyUninstaller = '') {
       $installedExe = ($e.DisplayIcon -replace ',\d+$', '').Trim([char]34)
       if ($lock) {
         $expected = Join-Path (Split-Path -Parent $installedExe) 'yomikura-uninstall.exe'
-        if ($e.UninstallString -ne ('"' + $expected + '"') -or !(Test-Path -LiteralPath $expected -PathType Leaf)) {
+        . (Join-Path (Get-Location) 'scripts/qualification-uninstall-command.ps1')
+        $command = Resolve-QualificationUninstall $e.UninstallString (Split-Path -Parent $installedExe)
+        if ($command.worker -ne $expected -or !(Test-Path -LiteralPath $expected -PathType Leaf)) {
           throw 'The verified replacement uninstaller was not registered.'
         }
       }
@@ -403,11 +405,13 @@ try {
       $root = Split-Path -Parent $env:UPGRADE_QUALIFICATION_APP
       $uninstaller = Join-Path $root 'yomikura-uninstall.exe'
       $entry = Get-ItemProperty -LiteralPath $key
-      if ($entry.UninstallString -ne ('"' + $uninstaller + '"') -or $entry.InstallLocation -ne ('"' + $root + '"')) {
+      . (Join-Path (Get-Location) 'scripts/qualification-uninstall-command.ps1')
+      $command = Resolve-QualificationUninstall $entry.UninstallString $root
+      if ($command.worker -ne $uninstaller -or $entry.InstallLocation -ne ('"' + $root + '"')) {
         throw 'Replacement uninstaller registration did not match the fixture.'
       }
       $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $uninstaller).Hash.ToLowerInvariant()
-      $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+      $process = Start-Process -FilePath $command.executable -ArgumentList ($command.prefix + '/S') -Wait -PassThru
       if ($process.ExitCode) { throw "Registered uninstall failed with exit code $($process.ExitCode)." }
       try { $remaining = Get-ItemProperty -LiteralPath $key }
       catch [System.Management.Automation.ItemNotFoundException] { $remaining = $null }

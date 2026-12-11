@@ -614,6 +614,11 @@ Function ${PREFIX}YomiSucceeded
 FunctionEnd
 
 Function ${PREFIX}YomiFailed
+  SetErrorLevel 2
+  ${If} $PassiveMode == 1
+  ${OrIf} $UpdateMode == 1
+    Quit
+  ${EndIf}
   ${If} $YomiProgressMeter == ""
   ${OrIf} $YomiProgressMeter == 0
     Return

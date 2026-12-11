@@ -8,6 +8,7 @@ param(
   [ValidateSet('Plan','Default','Passive','Update','Volumes','Recovery')][string]$Scenario = 'Plan'
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'qualification-uninstall-command.ps1')
 $ProgressPreference = 'SilentlyContinue'
 
 $baselineRevision = 'e25e5f110b6bd1d4f89471a3f3ce06bf8c5e8846'
@@ -128,7 +129,7 @@ function Assert-Installed([string]$Root) {
   if (!$record -or $record.DisplayName -cne 'Yomikura' -or !$record.DisplayVersion -or
       $record.InstallLocation -ne ('"' + $Root + '"') -or
       $record.DisplayIcon -ne ('"' + $app + '"') -or
-      $record.UninstallString -ne ('"' + $remove + '"')) {
+      !$record.UninstallString) {
     throw 'Installer reported success without the expected HKCU registration.'
   }
   foreach ($file in @($app,$remove)) {
@@ -137,7 +138,8 @@ function Assert-Installed([string]$Root) {
       throw 'The installed package file is absent or redirected.'
     }
   }
-  return @{ appPath = $app; removePath = $remove; appSha256 = (Get-Digest $app); uninstallerSha256 = (Get-Digest $remove) }
+  $command = Resolve-QualificationUninstall $record.UninstallString $Root
+  return @{ executable = $command.executable; prefix = $command.prefix; appPath = $app; removePath = $remove; appSha256 = (Get-Digest $app); uninstallerSha256 = (Get-Digest $remove) }
 }
 
 function Assert-Shortcuts([string]$AppPath) {
@@ -168,7 +170,7 @@ function Remove-ThroughRegistration([string]$Root,[string]$Flags) {
   $installed = Assert-Installed $Root
   # The record must match a generated local uninstaller exactly. Never execute a Registry command string.
   $report.uninstallerSha256 = $installed.uninstallerSha256
-  Invoke-Package 'registered-uninstall-command' $installed.removePath $Flags $true
+  Invoke-Package 'registered-uninstall-command' $installed.executable ($installed.prefix + $Flags) $true
   Assert-Uninstalled $Root
 }
 function Get-FixtureDisk([string]$ImagePath) {
@@ -280,9 +282,14 @@ try {
     $invalid = Join-Path $scratch 'existing-file.txt'
     [IO.File]::WriteAllText($invalid, 'protected destination ancestor')
     $invalidHash = Get-Digest $invalid
-    Invoke-Package 'invalid-destination-setup' $installer "/S /D=$invalid\Yomikura" $false
-    $invalidAfter = Get-Digest $invalid
-    if ((Get-Record) -or ($invalidAfter -ne $invalidHash)) { throw 'Invalid destination rejection changed state.' }
+    foreach ($entry in @(@{ id = 'silent'; flags = '/S' }, @{ id = 'passive'; flags = '/P' }, @{ id = 'update'; flags = '/P /UPDATE' })) {
+      Invoke-Package ('invalid-destination-' + $entry.id) $installer "$($entry.flags) /D=$invalid\Yomikura" $false
+      if ((Get-Record) -or (Test-Path -LiteralPath (Join-Path $default 'app.exe')) -or
+          (Test-Path -LiteralPath (Join-Path $default 'yomikura-uninstall.exe')) -or
+          (Get-Digest $invalid) -ne $invalidHash) {
+        throw 'Invalid destination rejection altered the fixture or installed into the default directory.'
+      }
+    }
     $fixtures['invalid-destination-ancestor'] = @{ path = $invalid; hash = $invalidHash }
     Pass-Case 'invalid-destination'
   }
@@ -332,7 +339,7 @@ try {
     Begin-Case 'busy-uninstall-refusal'
     $held = [IO.File]::Open($installed.appPath, 'Open', 'Read', 'Read')
     try {
-      Invoke-Package 'uninstall-with-locked-executable' $installed.removePath '/S' $false
+      Invoke-Package 'uninstall-with-locked-executable' $installed.executable ($installed.prefix + '/S') $false
       $afterAttempt = Assert-Installed $root
       if ($afterAttempt.appSha256 -ne $firstAppHash -or $afterAttempt.uninstallerSha256 -ne $installed.uninstallerSha256) {
         throw 'Locked app removal changed package files.'
@@ -362,7 +369,7 @@ try {
     $report.uninstallerSha256 = $registered.uninstallerSha256
     $held = [IO.File]::Open($registered.removePath, 'Open', 'Read', 'Read')
     try {
-      Invoke-Package 'uninstall-with-locked-uninstaller' $registered.removePath '/S' $false
+      Invoke-Package 'uninstall-with-locked-uninstaller' $registered.executable ($registered.prefix + '/S') $false
       if ((Test-Path -LiteralPath $registered.appPath) -or (Get-Record).UninstallString -or
           (Get-Digest $registered.removePath) -ne $registered.uninstallerSha256) {
         throw 'The expected partial removal state was not observed.'
@@ -374,7 +381,7 @@ try {
     # The original path was verified before removal, then checked by hash while
     # it was locked. The Registry entry intentionally no longer exists.
     if ((Get-Digest $registered.removePath) -ne $registered.uninstallerSha256) { throw 'Retained uninstaller bytes changed.' }
-    Invoke-Package 'resume-retained-uninstaller' $registered.removePath '/S' $true
+    Invoke-Package 'resume-retained-uninstaller' $registered.executable ($registered.prefix + '/S') $true
     Assert-Uninstalled $root
     Pass-Case 'resume-pending-removal'
   } else {

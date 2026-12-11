@@ -1,5 +1,7 @@
 #![cfg(windows)]
+#![cfg_attr(yomi_gui_launcher, windows_subsystem = "windows")]
 
+mod broker;
 mod catalog;
 mod paths;
 mod policy;
@@ -81,7 +83,7 @@ fn required(db: &Catalog, operation: &Operation, key: &str) -> Result<String> {
     })
 }
 
-fn matches_registration(root: &Directory, exe: &str, uninstaller: &str) -> Result<bool> {
+fn matches_registration(root: &Directory, exe: &str, expected_remove: &str) -> Result<bool> {
     let (Some(location), Some(icon), Some(remove)) = (
         windows::uninstall_string("InstallLocation")?,
         windows::uninstall_string("DisplayIcon")?,
@@ -96,9 +98,7 @@ fn matches_registration(root: &Directory, exe: &str, uninstaller: &str) -> Resul
     // Older Tauri writes the icon as a quoted application path, optionally with icon index 0.
     let icon = icon.strip_suffix(",0").unwrap_or(&icon);
     let expected_icon = registration.path().join(exe);
-    let expected_remove = registration.path().join(uninstaller);
-    Ok(Path::new(icon.trim_matches('"')) == expected_icon
-        && remove == format!("\"{}\"", expected_remove.display()))
+    Ok(Path::new(icon.trim_matches('"')) == expected_icon && remove == expected_remove)
 }
 
 fn check_registered_destination(path: &Path) -> Result<()> {
@@ -198,7 +198,7 @@ fn protect_data_paths(path: &Path, observations: &[String]) -> Result<()> {
         let protected = known.join("app.yomikura");
         if path_prefix(&protected, path) || path_prefix(path, &protected) {
             return Err(blocked(
-                "Choose an installation folder outside Yomikura’s application data.",
+                "Choose an installation folder outside YomikuraÃ¢â‚¬â„¢s application data.",
             ));
         }
     }
@@ -362,7 +362,11 @@ fn require_app_idle(root: &Directory) -> Result<()> {
 fn is_public_legacy(root: &Directory, current: &str) -> Result<bool> {
     Ok(digest(current) == LEGACY_APP
         && windows::uninstall_string("DisplayVersion")?.as_deref() == Some("1.0.25")
-        && matches_registration(root, APP, "uninstall.exe")?)
+        && matches_registration(
+            root,
+            APP,
+            &format!(r#""{}""#, root.path().join("uninstall.exe").display()),
+        )?)
 }
 
 fn verified_app_replacement(current: &str, receipt: &str, legacy_registration: bool) -> bool {
@@ -383,6 +387,8 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
     }
     let uninstaller =
         fingerprint(&input, UNINSTALL)?.ok_or_else(|| blocked("Missing staged uninstaller."))?;
+    let launcher = fingerprint(&input, broker::PAYLOAD)?
+        .ok_or_else(|| blocked("Missing staged uninstall controller."))?;
     check_registered_destination(path)?;
     if validate_destination(path)?
         < input.open_file(APP)?.metadata()?.len() + input.open_file(UNINSTALL)?.metadata()?.len()
@@ -393,7 +399,7 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
     }
     let observations = legacy_observations()?;
     protect_data_paths(path, &observations)?;
-    let (_state, db) = catalog()?;
+    let (state, db) = catalog()?;
     let path = Directory::open_or_create(path)?;
     if let Some(op) = bind_pending(&db, &path)? {
         if op.kind == OperationKind::Uninstall
@@ -430,6 +436,16 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
                     )
                     || (!current_uninstaller.is_empty()
                         && current_uninstaller != required(&db, &prior, "uninstaller")?)
+                    || (!public_legacy
+                        && windows::uninstall_string("UninstallString")?.is_some()
+                        && !matches_registration(
+                            &path,
+                            APP,
+                            &broker::receipt_command(
+                                &path,
+                                evidence(&db, &prior, "launcher")?.as_deref(),
+                            )?,
+                        )?)
                 {
                     return Err(blocked(
                         "The registered application files no longer match their lifecycle receipt.",
@@ -466,6 +482,7 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
                     ("version", version),
                     ("incoming-app", digest(&app)),
                     ("incoming-uninstaller", digest(&uninstaller)),
+                    ("launcher", digest(&launcher)),
                     ("previous-app", &expected_app),
                     ("previous-uninstaller", &expected_uninstaller),
                 ],
@@ -481,11 +498,13 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
     if required(&db, &op, "version")? != version
         || required(&db, &op, "incoming-app")? != digest(&app)
         || required(&db, &op, "incoming-uninstaller")? != digest(&uninstaller)
+        || required(&db, &op, "launcher")? != digest(&launcher)
     {
         return Err(blocked(
             "Resume the existing operation with its original installer.",
         ));
     }
+    broker::publish(&state, &input, digest(&launcher))?;
     db.intent(&op, "registration")?;
     publish(
         &db,
@@ -507,6 +526,7 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
         &app,
         &required(&db, &op, "previous-app")?,
     )?;
+    println!("{}", digest(&launcher));
     Ok(())
 }
 
@@ -518,7 +538,11 @@ fn finish_install(path: &Path, version: &str) -> Result<()> {
     if !matches!(op.kind, OperationKind::Install | OperationKind::Update)
         || required(&db, &op, "version")? != version
         || windows::uninstall_string("DisplayVersion")?.as_deref() != Some(version)
-        || !matches_registration(&path, APP, UNINSTALL)?
+        || !matches_registration(
+            &path,
+            APP,
+            &broker::command(&path, &required(&db, &op, "launcher")?)?,
+        )?
         || fingerprint(&path, APP)?.as_deref() != Some(required(&db, &op, "app")?.as_str())
         || fingerprint(&path, UNINSTALL)?.as_deref()
             != Some(required(&db, &op, "uninstaller")?.as_str())
@@ -571,7 +595,14 @@ fn uninstall(path: &Path, finish: bool) -> Result<()> {
             let app = required(&db, &receipt, "app")?;
             let uninstaller = required(&db, &receipt, "uninstaller")?;
             if required(&db, &receipt, "root")? != path.identity()?
-                || !matches_registration(&path, APP, UNINSTALL)?
+                || !matches_registration(
+                    &path,
+                    APP,
+                    &broker::receipt_command(
+                        &path,
+                        evidence(&db, &receipt, "launcher")?.as_deref(),
+                    )?,
+                )?
                 || fingerprint(&path, APP)?
                     .as_deref()
                     .is_some_and(|value| value != app)
@@ -581,6 +612,7 @@ fn uninstall(path: &Path, finish: bool) -> Result<()> {
                     "The current install folder or files no longer match their receipt.",
                 ));
             }
+            let launcher = evidence(&db, &receipt, "launcher")?.unwrap_or_default();
             begin(
                 &db,
                 OperationKind::Uninstall,
@@ -589,10 +621,23 @@ fn uninstall(path: &Path, finish: bool) -> Result<()> {
                     ("root", &path.identity()?),
                     ("app", &app),
                     ("uninstaller", &uninstaller),
+                    ("launcher", &launcher),
                 ],
             )?
         }
     };
+    if !finish && windows::uninstall_string("UninstallString")?.is_some() {
+        let launcher = evidence(&db, &op, "launcher")?;
+        if !matches_registration(
+            &path,
+            APP,
+            &broker::receipt_command(&path, launcher.as_deref().filter(|hash| !hash.is_empty()))?,
+        )? {
+            return Err(blocked(
+                "The Windows uninstall command changed. The installation was kept.",
+            ));
+        }
+    }
     if finish {
         complete_removal(&db, &path, &op)?;
     } else {
@@ -667,6 +712,25 @@ fn run(args: &[String]) -> Result<()> {
 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args
+        .first()
+        .is_some_and(|command| command == "run-uninstaller")
+    {
+        let result = match args.as_slice() {
+            [_, path, flags @ ..] => broker::run(Path::new(path), flags),
+            _ => Err(blocked("Run the verified Windows uninstall command again.")),
+        };
+        std::process::exit(match result {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("{error}");
+                if args.len() == 2 {
+                    windows::uninstall_error(&error.to_string());
+                }
+                2
+            }
+        });
+    }
     if let [command, name] = args.as_slice() {
         if command == "emit-app-digest" {
             // This build-only command provides text to MakeNSIS. It never
@@ -684,6 +748,7 @@ fn main() {
         }
     }
     match run(&args) {
+        Ok(()) if args.first().is_some_and(|command| command == "install") => (),
         Ok(()) => println!("Verified."),
         Err(error) => {
             eprintln!("{error}");
@@ -735,6 +800,43 @@ mod tests {
             }
             let _ = fs::remove_dir(&self.0);
         }
+    }
+
+    #[test]
+    fn destination_below_an_ordinary_file_is_refused_without_touching_it() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let source = fixture.dir("source")?;
+        let ancestor = source.path().join("ordinary file.txt");
+        fs::write(&ancestor, b"protected fixture")?;
+        assert!(validate_destination(&ancestor.join("Yomikura")).is_err());
+        assert_eq!(fs::read(&ancestor)?, b"protected fixture");
+        Ok(())
+    }
+
+    #[test]
+    fn published_launcher_is_immutable_and_receipt_compatible() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let source = fixture.dir("source")?;
+        let control = fixture.dir("lifecycle")?;
+        fs::write(source.path().join(broker::PAYLOAD), b"verified controller")?;
+        let authored = fingerprint(&source, broker::PAYLOAD)?.unwrap();
+        let hash = digest(&authored);
+        broker::publish(&control, &source, hash)?;
+        let leaf = format!("uninstall-{hash}.exe");
+        let published = fingerprint(&control, &leaf)?.unwrap();
+        assert_eq!(digest(&published), hash);
+        broker::publish(&control, &source, hash)?;
+        assert_eq!(
+            fingerprint(&control, &leaf)?.as_deref(),
+            Some(published.as_str())
+        );
+        fs::write(control.path().join(&leaf), b"unrelated replacement")?;
+        assert!(broker::publish(&control, &source, hash).is_err());
+        assert_eq!(
+            fs::read(control.path().join(&leaf))?,
+            b"unrelated replacement"
+        );
+        Ok(())
     }
 
     #[test]

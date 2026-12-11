@@ -347,3 +347,26 @@ pub fn require_app_closed(executable: &std::path::Path) -> io::Result<()> {
     }
     result
 }
+
+// The interactive registered launcher has no console. Failures before launching
+// the NSIS worker still need a visible error; automation receives only its status.
+pub fn uninstall_error(message: &str) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(
+            owner: *mut std::ffi::c_void,
+            text: *const u16,
+            title: *const u16,
+            kind: u32,
+        ) -> i32;
+    }
+    let text: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+    let title: Vec<u16> = "Yomikura Uninstall"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // Both strings are live NUL-terminated UTF-16 buffers.
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), 0x10);
+    }
+}
