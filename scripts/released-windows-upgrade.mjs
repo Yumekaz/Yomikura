@@ -19,6 +19,14 @@ const candidate = process.env.YOMIKURA_CANDIDATE_INSTALLER;
 const stableTarget = process.env.YOMIKURA_STABLE_UPDATE_TARGET;
 const verifyStaleShell = process.env.YOMIKURA_WINDOWS_STALE_SHELL === '1';
 const verifyRollback = process.env.YOMIKURA_WINDOWS_ROLLBACK === '1';
+const qualifyReinstall = process.env.YOMIKURA_QUALIFICATION_REINSTALL === '1';
+const expectedCandidateHash = process.env.YOMIKURA_EXPECTED_INSTALLER_SHA256;
+if (qualifyReinstall) {
+  assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
+  assert.equal(process.env.GITHUB_EVENT_NAME, 'workflow_dispatch');
+  assert.equal(process.env.GITHUB_WORKFLOW, 'Windows lifecycle qualification');
+  assert.ok(candidate && !verifyRollback && /^[a-f0-9]{64}$/.test(expectedCandidateHash ?? ''));
+}
 if (stableTarget) {
   assert.ok(!candidate, 'Use the stable feed or a manual candidate installer in separate runs');
   assert.equal(from, 'v1.0.25');
@@ -89,6 +97,12 @@ async function install(filename, legacyUninstaller = '') {
       if ($lock) { $lock.Dispose() }
     }
 `, { UPGRADE_INSTALLER: filename, UPGRADE_LEGACY_UNINSTALLER: legacyUninstaller });
+}
+async function openNotes(page) {
+  // The public v1.0.25 client uses an expander. The candidate opens a dialog.
+  const dialogButton = page.getByRole('button', { name: 'Notes', exact: true });
+  if (await dialogButton.isVisible()) await dialogButton.click();
+  else await page.locator('summary').filter({ hasText: 'My notes' }).click();
 }
 async function closeApp() {
   await browser.close().catch(() => {});
@@ -205,6 +219,10 @@ try {
   const installerPath = path.join(root, 'old-setup.exe'); await writeFile(installerPath, bytes);
   const targetArtifact = candidate ? { commit: target, sha256: hash(await readFile(candidate)) } : { tag: target, sha256: targetInstaller.digest.slice(7) };
   report.installer = { fromSha256: installer.digest.slice(7), target: targetArtifact };
+  if (candidate && expectedCandidateHash) {
+    assert.match(expectedCandidateHash, /^[a-f0-9]{64}$/);
+    assert.equal(targetArtifact.sha256, expectedCandidateHash, 'Candidate bytes do not match the requested installer.');
+  }
   await writeFile(path.join(root, 'releases.json'), JSON.stringify({ old: { tag: from, digest: installer.digest, bytes: bytes.length }, target: targetArtifact }, null, 2));
   const jarPath = path.join(process.env.RUNNER_TEMP, 'yomikura-reliability-deps/Suwayomi-Server-v2.3.2243.jar'); await mkdir(path.dirname(jarPath), { recursive: true });
   const jarDigest = '821141b32e170d4a02d3cbdfed577ed8f07bd22383ff5f4132ebb5ae40e98dd5';
@@ -268,7 +286,7 @@ try {
   assert.deepEqual(progressBefore.chapter, { isRead: false, lastPageRead: 1, isBookmarked: true });
   await writeFile(path.join(root, 'progress-before.json'), JSON.stringify(progressBefore));
   if (testNotes) {
-    await page.locator('summary').filter({ hasText: 'My notes' }).click();
+    await openNotes(page);
     await page.getByLabel('A note for Upgrade Story', { exact: true }).fill('Keep this unsynced upgrade-test note.');
     await expect(page.getByText('Saved on this device. Sync to keep it with your library.', { exact: true })).toBeVisible();
   }
@@ -288,6 +306,27 @@ try {
     report.rollback = { previousProgressSchema: await progressVersion() };
     assert.equal(report.rollback.previousProgressSchema, 1);
   }
+  const fixtureFiles = qualifyReinstall ? {
+    importedImage: path.join(library, 'local/Upgrade Story/Chapter 1/001.webp'),
+    legacyUninstaller: path.join(path.dirname(installed), 'uninstall.exe'),
+    portableLibrary: path.join(path.dirname(installed), 'YomikuraPortable/protected.txt'),
+    backup: path.join(process.env.LOCALAPPDATA, 'app.yomikura/library-backups/protected.txt'),
+  } : {};
+  const snapshot = async (files = fixtureFiles) => Object.fromEntries(await Promise.all(
+    Object.entries(files).map(async ([label, file]) => {
+      const bytes = await readFile(file).catch((error) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      return [label, bytes === null ? null : hash(bytes)];
+    }),
+  ));
+  for (const name of qualifyReinstall ? ['portableLibrary', 'backup'] : []) {
+    await mkdir(path.dirname(fixtureFiles[name]), { recursive: true });
+    await writeFile(fixtureFiles[name], 'Qualification sentinel for ' + name, { flag: 'wx' });
+  }
+  const beforeUpgrade = qualifyReinstall ? await snapshot() : null;
+  if (beforeUpgrade) assert.ok(Object.values(beforeUpgrade).every(Boolean), 'A protected upgrade fixture is missing.');
   report.checks.push('Official old installer digest verified, real Local library loaded and chapter saved through UI');
   await page.screenshot({ path: path.join(root, 'before-upgrade.png') });
   if (candidate) {
@@ -299,6 +338,11 @@ try {
     const legacyAfter = hash(await readFile(legacyUninstaller));
     assert.equal(legacyAfter, legacyBefore, 'The legacy uninstaller was changed');
     report.legacyUninstaller = { exclusiveLockHeldDuringUpgrade: true, beforeSha256: legacyBefore, afterSha256: legacyAfter };
+    if (beforeUpgrade) {
+      const afterUpgrade = await snapshot();
+      report.protectedUpgrade = { before: beforeUpgrade, after: afterUpgrade };
+      assert.deepEqual(afterUpgrade, beforeUpgrade, 'Protected library files changed during the upgrade.');
+    }
     report.checks.push('Upgrade succeeded with the legacy uninstaller held unavailable and Windows registered the replacement');
     const afterHash = hash(await readFile(installed));
     assert.notEqual(afterHash, olderExecutable, 'The candidate executable must replace the released executable');
@@ -341,12 +385,59 @@ try {
   report.checks.push(`${candidate ? 'Candidate installed in place and launched' : 'Real updater installed target release and relaunched'}; library membership, partial progress, bookmark, saved record, server profile and theme survived`);
   if (testNotes) {
     await page.goto(`http://tauri.localhost/manga/${book.id}`);
-    await page.locator('summary').filter({ hasText: 'My notes' }).click();
+    await openNotes(page);
     await expect(page.getByLabel('A note for Upgrade Story', { exact: true })).toHaveValue('Keep this unsynced upgrade-test note.');
     report.checks.push('The unsynced note saved through the earlier installed UI survived the upgrade');
   }
   report.checks.push('Every saved page retained its original SHA-256 and byte length');
   await page.screenshot({ path: path.join(root, 'after-upgrade.png') });
+  if (qualifyReinstall) {
+    await closeApp();
+    fixtureFiles.nativeSettings = path.join(configDirectory, 'yomikura-settings.json');
+    const beforeUninstall = await snapshot();
+    assert.ok(Object.values(beforeUninstall).every(Boolean), 'A protected uninstall fixture is missing.');
+    report.reinstall = { beforeUninstall, status: 'FAIL' };
+    const uninstallerSha256 = await ps(String.raw`
+      $ErrorActionPreference = 'Stop'
+      $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Yomikura'
+      $root = Split-Path -Parent $env:UPGRADE_QUALIFICATION_APP
+      $uninstaller = Join-Path $root 'yomikura-uninstall.exe'
+      $entry = Get-ItemProperty -LiteralPath $key
+      if ($entry.UninstallString -ne ('"' + $uninstaller + '"') -or $entry.InstallLocation -ne ('"' + $root + '"')) {
+        throw 'Replacement uninstaller registration did not match the fixture.'
+      }
+      $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $uninstaller).Hash.ToLowerInvariant()
+      $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+      if ($process.ExitCode) { throw "Registered uninstall failed with exit code $($process.ExitCode)." }
+      try { $remaining = Get-ItemProperty -LiteralPath $key }
+      catch [System.Management.Automation.ItemNotFoundException] { $remaining = $null }
+      foreach ($field in 'DisplayName','DisplayIcon','InstallLocation','UninstallString') {
+        if ($remaining -and $remaining.PSObject.Properties[$field]) { throw "Uninstall left behind $field." }
+      }
+      if ((Test-Path -LiteralPath $env:UPGRADE_QUALIFICATION_APP) -or (Test-Path -LiteralPath $uninstaller)) {
+        throw 'Registered uninstall reported success with binaries still present.'
+      }
+      $digest
+`, { UPGRADE_QUALIFICATION_APP: installed });
+    assert.match(uninstallerSha256, /^[a-f0-9]{64}$/);
+    const afterUninstall = await snapshot();
+    report.reinstall = { uninstallerSha256, beforeUninstall, afterUninstall, status: 'FAIL' };
+    assert.deepEqual(afterUninstall, beforeUninstall);
+    assert.equal(await install(candidate), installed);
+    report.reinstall.afterReinstall = await snapshot();
+    assert.deepEqual(report.reinstall.afterReinstall, beforeUninstall);
+    appProcess = spawn(installed, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9237 --remote-debugging-address=127.0.0.1' }, stdio: 'ignore' });
+    await attach();
+    await page.goto('http://tauri.localhost/library');
+    await expect(page.getByRole('link', { name: 'Upgrade Story', exact: true }).first()).toBeVisible();
+    assert.deepEqual(await cachedDigests(), savedBytes);
+    assert.deepEqual(await chapterProgress(), progress);
+    await page.goto('http://tauri.localhost/manga/' + book.id);
+    await openNotes(page);
+    await expect(page.getByLabel('A note for Upgrade Story', { exact: true })).toHaveValue('Keep this unsynced upgrade-test note.');
+    report.reinstall.status = 'PASS';
+    report.checks.push('Registered command removal and same-folder reinstall preserved the profile, library, note, page hashes and protected sentinels.');
+  }
   if (verifyRollback) {
     const reader = `http://tauri.localhost/reader/${chapter.id}`;
     const bookAddress = `http://tauri.localhost/manga/${book.id}`;
@@ -404,7 +495,7 @@ try {
     await expect(thirdImage()).toHaveAttribute('src', /^blob:/);
     await expect(thirdImage()).toHaveCSS('opacity', '1');
     await page.goto(bookAddress);
-    await page.locator('summary').filter({ hasText: 'My notes' }).click();
+    await openNotes(page);
     await expect(noteField()).toHaveValue(newerNote);
     assert.deepEqual(await cachedDigests(), savedBytes);
 

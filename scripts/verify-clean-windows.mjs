@@ -476,6 +476,11 @@ async function verifyInstalledJourney() {
   let installer = bootstrap;
   if (bootstrap) {
     report.candidateSha256 = createHash('sha256').update(await readFile(candidate)).digest('hex');
+    const expectedCandidateHash = process.env.YOMIKURA_EXPECTED_INSTALLER_SHA256;
+    if (expectedCandidateHash) {
+      assert.match(expectedCandidateHash, /^[a-f0-9]{64}$/);
+      assert.equal(report.candidateSha256, expectedCandidateHash, 'Signed staging candidate bytes do not match the pin.');
+    }
     feed = await startStagingFeed(candidate);
   } else {
     const directory = path.join(process.env.RUNNER_TEMP, 'yomikura-clean-installer');

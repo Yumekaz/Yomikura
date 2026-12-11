@@ -5,12 +5,16 @@ param(
   [string]$JavaHomePath = "",
   [string]$BackendJarCachePath = "",
   [int]$StartupTimeoutSeconds = 240,
-  [int]$MaxCombinedWorkingSetMb = 1536
+  [int]$MaxCombinedWorkingSetMb = 1536,
+  [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSha256
 )
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "smoke-process-ownership.ps1")
 $installer = (Resolve-Path -LiteralPath $InstallerPath).Path
+if ($ExpectedSha256 -and ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $ExpectedSha256)) {
+  throw 'Installer SHA-256 does not match the qualification pin.'
+}
 if ((Get-Item -LiteralPath $installer).Length -lt 1MB) { throw "Installer is unexpectedly small: $installer" }
 
 $backendVersion = "2.4.2373"
@@ -357,6 +361,15 @@ $uninstaller = ([regex]::Match($uninstallCommand, '^\s*"([^"]+)"').Groups[1].Val
 if (-not $uninstaller) { $uninstaller = ($uninstallCommand -split '\s+')[0].Trim('"') }
 if (-not (Test-Path -LiteralPath $uninstaller)) { throw "Registered uninstaller was not found: $uninstaller" }
 
+if ($ExpectedSha256) {
+  $record = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Yomikura'
+  $expected = Join-Path (Split-Path -Parent $appPath) 'yomikura-uninstall.exe'
+  if ($record.UninstallString -ne ('"' + $expected + '"') -or $uninstaller -ne $expected) {
+    throw 'Qualification requires the new registered per-user uninstaller.'
+  }
+  Write-Host "Registered uninstaller SHA-256 $((Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash)"
+}
+
 Write-Host "Uninstalling $uninstaller"
 # Use fixtures owned by the GitHub runner. Preserve both the default library
 # location and the selected library, and preserve unrelated install-dir files.
@@ -398,6 +411,14 @@ foreach ($fixture in $preservedFixtures.GetEnumerator()) {
       (Get-FileHash -LiteralPath $fixture.Key -Algorithm SHA256).Hash -ne $fixture.Value) {
     throw "Uninstall removed or changed a retained file: $($fixture.Key)"
   }
+}
+if ($ExpectedSha256) {
+  try { $remaining = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Yomikura' }
+  catch [System.Management.Automation.ItemNotFoundException] { $remaining = $null }
+  foreach ($field in 'DisplayName','DisplayIcon','InstallLocation','UninstallString') {
+    if ($remaining -and $remaining.PSObject.Properties[$field]) { throw "Uninstall left behind $field." }
+  }
+  if (Test-Path -LiteralPath $uninstaller) { throw 'Registered uninstaller reported success but remained installed.' }
 }
 Write-Host "Installer lifecycle smoke test passed"
 exit 0
