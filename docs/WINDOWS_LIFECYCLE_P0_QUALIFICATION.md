@@ -99,6 +99,8 @@ For isolated installed tests, use the existing **Verify** Windows installer smok
 
 ## P0 acceptance
 
+This checklist preserves the initial local qualification scope. See [corrected hosted results](WINDOWS_LIFECYCLE_P0_Q2.md#corrected-candidate-hosted-requalification--2026-12-11) and the [final acceptance disposition](WINDOWS_LIFECYCLE_P0_Q3.md#final-functional-follow-up) for subsequent acceptance.
+
 - [x] Save the starting and corrected code in local checkpoints.
 - [x] Build and identify the exact local package and validate the embedded payloads.
 - [x] Verify core path, ownership, process, concurrency, and journal behavior on disposable Windows fixtures.
@@ -107,7 +109,7 @@ For isolated installed tests, use the existing **Verify** Windows installer smok
 - [ ] Confirm old uninstaller replacement and protected data hashes on each installed scope.
 - [ ] Qualify signed updater handoff, real backend shutdown boundary, low disk, detached volumes, and VM power loss.
 
-The required isolated acceptance rows are release blockers. Keep P1 gated until the exact installed-package evidence closes them.
+The unchecked rows were release blockers at this initial checkpoint. The subsequent results linked above record their disposition.
 
 ## P0-Q2 qualification infrastructure
 

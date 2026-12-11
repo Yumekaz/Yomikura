@@ -1,6 +1,6 @@
 # P0-Q3 Windows lifecycle qualification plan
 
-**P1 remains NO-GO.** The corrected P0-C installer passed all 27 hosted assertions, the public v1.0.25 upgrade and reader recovery, and Managed Suwayomi. This runbook tracks the additional persistent-guest and signing evidence separately.
+**P0 functional qualification is complete. GO for local P1 engineering.** The approved P0-C installer passed all 27 hosted assertions, the public v1.0.25 upgrade and reader recovery, and Managed Suwayomi. The final follow-up records the USB recovery and updater correction. Package promotion remains gated separately.
 
 Use the accepted NSIS x64 per-user installer from source `820fd0b5a4800dd01c42053ba10f9d6cfed359c5`. It is 11,146,977 bytes with SHA-256 `c654d673f32c33927df6575e537e2d94857924ccf65007f56be20849c23dec58`. Preserve the original candidate and its recorded failures. See the [hosted matrix](WINDOWS_LIFECYCLE_P0_Q2.md#corrected-candidate-hosted-requalification--2026-12-11).
 
@@ -78,7 +78,7 @@ An independent agent reviewed the candidate source, isolation boundary and accep
 
 Each power-loss trial started from a separate restore of `P0Q3-clean`. The controller waited for a case-specific guest marker after verifying the VM UUID, configuration and both VDI ancestry chains. It then ran VirtualBox `controlvm <guest UUID> poweroff` and restarted the same two active VDI children. All three pre-retry catalog copies were BLOCKED for read-only inspection. The guest retries exited `0`, matched protected hashes and produced complete redacted journals with verified steps. Preserve the hypervisor markers, Windows events, digests, package postconditions and both sets of journal evidence together.
 
-The guest was shut down and restored to `P0Q3-clean` after the completed trials. Both candidate packages were rehashed and the hosted matrix remains available. Remaining functional acceptance keeps P1 at NO-GO. Windows publisher trust applies separately to production distribution.
+The guest was shut down and restored to `P0Q3-clean` after these trials. Both candidate packages were rehashed and the hosted matrix remains available. The final follow-up closes the remaining functional gates. Windows publisher trust applies separately to production distribution.
 
 ## Disposable-key updater evidence
 
@@ -109,6 +109,10 @@ Independent source review identified and rechecked the rejected-checkpoint retry
 The local correction embeds `yomikura-lifecycle.exe` SHA-256 `7206b993224342e1d77dd41207482c557c2e88ae0a23980d566cb08773f5a198` and `yomikura-uninstall-launcher.exe` SHA-256 `efaee9747ce10081d25422c406084c3e64401c4e1dcc2a8ea83d669f21e5886f`. The matrix tracks the new package separately from both historical candidates.
 
 **Registered USB and original-path recovery — PASS within the existing P0 procedure.** A standard user selected the physical USB through the exact P0-C app’s native folder picker, started the managed backend and opened a synthetic chapter. After the USB changed from `E:` to `U:`, a separate synthetic volume occupied `E:` with an unrelated file at the expected path. The app displayed a connection retry state, validation rejected the folder and no managed backend started. After restoring `E:` to the USB, the same library marker and chapter reopened and decoded. Both protected USB pages, the fixed-volume sentinel and the substitute folder listing and file hash matched across the trial. Automatic rediscovery under the changed letter was outside this narrow pass. Static review identified that an empty writable substitute at the old path can be treated as a new setup destination. The nonempty substitute test does not qualify that case.
+
+**Indefinitely stalled cache write — PASS with the correction installed in the test bootstrap.** On the offline standard-user VM, the original production-signed P0-C payload was fetched once. The second WebView2 cache write remained unresolved. The UI reported refusal approximately 17 seconds after clicking Update. The installed executable, backend PID, IndexedDB records and three protected file hashes matched across the refusal. The uninstall registration stayed at 1.0.25 and the lifecycle catalog contained only the completed bootstrap installation. After the app was closed and reopened, the checkpoint reused the original verified page URL and checksum and published all four pages. The protected content file, jar and unrelated volume sentinel retained their original hashes.
+
+The installed bootstrap executable matched the NSIS-embedded payload SHA-256 `f9803cc50bbf22a90479ccaaf26fb1e9cf1ea51305ab30272b472be9cb750a99`. The original P0-C failure remains historical. The correction's separately identified local 1.0.26 package still awaits exact-byte release qualification and signing before any promotion. P1 engineering may proceed locally after owner direction. No publication is part of this result.
 
 ## Production-key signing evidence
 

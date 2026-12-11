@@ -186,4 +186,4 @@ The original candidate returned exit 0 for the three refusal cases above. The co
 
 Measured compute: 15m 38s on Windows plus 9s on Linux, measured from runner job start and completion timestamps. The temporary private prerelease, tag and installer-only Actions artifact were removed after evidence retrieval.
 
-**P1 remains NO-GO.** Hosted registered uninstall and fixed-VHD tests provide scoped evidence. The dedicated VM gates still cover interactive Setup and Windows Settings uninstall under a standard user, actual removable storage and drive-letter changes, and abrupt VM power loss followed by journal recovery. The signed updater rehearsal still needs separately approved compatible signing evidence and isolated execution.
+At the hosted checkpoint, P1 remained gated pending the disposable-VM and signing checks. The [Q3 final functional acceptance](WINDOWS_LIFECYCLE_P0_Q3.md#final-functional-follow-up) records the later results and closes local P0 qualification. The hosted evidence applies to the identified installer bytes. The separately built updater correction needs its own release qualification and signatures before promotion.
