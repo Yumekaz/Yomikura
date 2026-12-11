@@ -90,3 +90,7 @@ Start P1 with exact package qualification, including interruption and same-user 
 - A clean Windows VM was unavailable. The P0 checklist retains exact-package installation, in-place legacy upgrade, uninstallation, stable updater and sudden power-loss testing as pending. Earlier Windows package results do not cover this new helper.
 
 If the NSIS network fetch fails, Tauri can reuse a local tool cache. For this build the cached NSIS 3.13 archive and Tauri's NSIS plug-in were rechecked against the pinned bundler hashes, then staged under the isolated Cargo target directory. A local-only config overlay set bundle.useLocalToolsDir to true and bundle.createUpdaterArtifacts to false. The final bundling command reused the previously patched release application.
+
+## P0-Q follow-up
+
+See [Windows lifecycle qualification](WINDOWS_LIFECYCLE_P0_QUALIFICATION.md) for the corrected candidate, exact SHA-256 values, updated acceptance matrix, and remaining installed-package gates. P1 remains gated.
