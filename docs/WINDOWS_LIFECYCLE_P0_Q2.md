@@ -133,3 +133,36 @@ The installed matrix has **24 PASS and 3 FAIL across 27 assertions** after the t
 The remaining-suite run and the Recovery/Volumes diagnostic used 16m 47s on Windows and 38s on Linux, measured from job start and completion timestamps. The cancelled queued duplicate started no jobs. That is approximately USD 0.17 at the base runner rates before allowances or any billing rounding. Local evidence includes the run and job metadata, per-lane reports, paired hashes, scoped diagnostics, redacted journals and the cleanup record. The temporary prerelease, its tag, and both installer-only Actions artifacts were removed.
 
 P1 remains **NO-GO**. The candidate's false-success paths require correction and requalification on a separately identified installer. The separate VM gates still cover interactive Setup and Windows Settings removal under an ordinary account, actual removable storage and drive-letter changes, independently running Java where required, and abrupt VM power loss with post-boot journal recovery. A signed updater rehearsal remains a separate isolated gate with approved signing evidence and no production feed change. The registered command, fixed VHD simulation, and process-level interruption provide only their scoped evidence.
+
+## P0-C correction and separate candidate
+
+**P1 remains NO-GO.** The original hosted result above is historical evidence for the original installer. The corrective package has its own identity and all of its installed qualification results remain NOT RUN.
+
+### Root causes and correction
+
+- NSIS consumes the final unquoted `/D=` argument and shortens `$CMDLINE`. Its directory initialization rejects a regular-file ancestor and replaces that destination with its compiled placeholder before `.onInit`. Setup then treated the placeholder as an omitted destination and selected the default directory. The corrected startup recovers the exact suffix from `GetCommandLineW`, keeps the path explicit, and checks it with the existing native preflight. The interactive ready page permits choosing another folder after the error. Silent, passive, and update modes return a failure instead of selecting the default. [NSIS 3.13 command parsing](https://github.com/NSIS-Dev/nsis/blob/v313/Source/exehead/Main.c#L217-L260) · [Directory initialization](https://github.com/NSIS-Dev/nsis/blob/v313/Source/exehead/Ui.c#L279-L368)
+- Both uninstall failures share one exit-code boundary. NSIS's installed bootstrapper copies itself to a temporary location and closes the child process handle immediately. The Rust helper reported a blocked file or pending finalization to the child. The initial executable still returned 0 because it only reported launch success. A new registered native controller verifies the sealed receipt, runs a pinned temporary worker synchronously through NSIS's internal directory argument, and propagates its exit code. Before accepting exit 0 it verifies the completed journal, absent app/worker, and removed registration. The blocked worker and journal remain available for retry. Errors signal exit 2 across the package path. [NSIS 3.13 uninstall bootstrap](https://github.com/NSIS-Dev/nsis/blob/v313/Source/exehead/Main.c#L364-L394)
+- The digest-named controller lives with retained lifecycle metadata so its running image cannot block removal from the installation folder. The generated NSIS worker inside that folder is an internal component. Windows registration and recovery use the verified controller command. Construction, staging, and cleanup of temporary worker bytes use exclusive creation and identity checks. No controller sweep, forced termination, or new authority over library files is introduced. Setup checks the controller digest again before sealing successful registration.
+
+### Local verification and remaining work
+
+| Requirement | Corrective evidence |
+|---|---|
+| Original invalid folder | Local NSIS fixture retained the exact raw folder when passed with `/S`, `/P`, and `/P /UPDATE`. An ordinary-file ancestor was refused by the native fixture without changing its contents. The updated hosted case also checks no package or registration appears at the default location. |
+| Locked app and locked uninstall worker | Synthetic NSIS fixture reproduced stock bootstrap exit 0 and directly waited worker exit 2. Updated hosted tests invoke the receipt-compatible registered controller and retain the original hash and recovery assertions. Real package results remain NOT RUN. |
+| Native lifecycle fixtures | 27 passed. The subprocess fixture entry point was ignored by the test runner and was invoked by the dedicated tests. Includes protected file, immutable launcher, locking, and journal checks. |
+| Independent review | A separate static reviewer traced the original hosted evidence, pinned NSIS source, registration and path changes, the native worker and receipt flow, and qualification callers. The reviewer identified a missing final controller rehash, then confirmed the correction at the final source revision. Review did not execute an installer. |
+| Hosted requalification | Local-only candidate-bound workflow prepared and linted. Its Plan reports all 27 assertions NOT RUN. After explicit approval, push only the private test harness, transfer the pinned bytes through a temporary private prerelease, and rerun Default, Passive, Update, Recovery, Volumes, public v1.0.25 upgrade/reader recovery and Managed Suwayomi. |
+| VM and signed updater | Pending interactive Setup correction and Windows Settings removal, standard-user and removable-volume behavior, abrupt VM power loss and post-boot recovery, and the separate signed updater rehearsal. Registered-command and process-level tests cover their own boundaries. |
+
+### Corrective artifact
+
+| Field | Identity |
+|---|---|
+| Source revision | `820fd0b5a4800dd01c42053ba10f9d6cfed359c5` |
+| Installer SHA-256 | `c654d673f32c33927df6575e537e2d94857924ccf65007f56be20849c23dec58` |
+| Size | 11,146,977 bytes |
+| Embedded Rust lifecycle helper SHA-256 | `2f26e7319393c3e73fc915dfd0f4a60b3cb7cd0ea773e9101b4a425955cf3d1a` |
+| Embedded native uninstall controller SHA-256 | `c11eae647fb53462a68c232060591599d0389726f7a29cc2e0013ea9a9084d93` |
+| Configuration | Windows x64 per-user NSIS 3.13, Tauri release build, Rust 1.100.1, unsigned local bundle, updater artifact generation disabled. |
+| Original candidate | Original SHA-256 reverified as `e755ad6660abb5165b9d7e34eeef002eb20880c9cfc2c3ceeb4f047c2cc031b8`. Original installer and evidence retained. |
