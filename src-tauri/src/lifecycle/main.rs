@@ -3,6 +3,13 @@
 
 mod broker;
 mod catalog;
+// P1-M2 foundations have no production entry point until the M3 bridge.
+#[allow(dead_code)]
+mod generation_directories;
+#[allow(dead_code)]
+mod generation_journal;
+#[allow(dead_code)]
+mod generation_stage;
 mod paths;
 mod policy;
 mod windows;
