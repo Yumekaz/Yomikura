@@ -10,6 +10,11 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if ($ExpectedSha256 -and (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or
+    $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
+    $env:GITHUB_WORKFLOW -cne 'Windows lifecycle qualification')) {
+  throw 'Pinned lifecycle qualification smoke is limited to the hosted Windows workflow.'
+}
 . (Join-Path $PSScriptRoot "smoke-process-ownership.ps1")
 $installer = (Resolve-Path -LiteralPath $InstallerPath).Path
 if ($ExpectedSha256 -and ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $ExpectedSha256)) {

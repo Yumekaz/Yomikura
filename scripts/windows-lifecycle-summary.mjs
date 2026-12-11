@@ -29,6 +29,14 @@ const outstanding = [
   ['Standard-user install and separately running Java', 'Requires a standard-user guest or an explicitly configured runner.'],
 ];
 
+function matchingHashes(before, after) {
+  if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return false;
+  const entries = Object.entries(before);
+  return entries.length > 0
+    && entries.length === Object.keys(after).length
+    && entries.every(([id, hash]) => /^[a-f0-9]{64}$/.test(hash ?? '') && after[id] === hash);
+}
+
 export async function readQualification(directory, source, digest) {
   const rows = [];
   for (const [lane, label] of Object.entries(lanes)) {
@@ -51,9 +59,17 @@ export async function readQualification(directory, source, digest) {
     if (!bound) {
       status = 'FAIL';
       reason = 'Evidence identity is missing or mismatched.';
-    } else if (status === 'PASS' && lane === 'Legacy' && report.reinstall?.status !== 'PASS') {
+    } else if (status === 'PASS' && lane === 'Legacy' &&
+      (report.reinstall?.status !== 'PASS' ||
+        !/^[a-f0-9]{64}$/.test(report.reinstall.uninstallerSha256 ?? '') ||
+        !matchingHashes(report.protectedUpgrade?.before, report.protectedUpgrade?.after) ||
+        !matchingHashes(report.reinstall.beforeUninstall, report.reinstall.afterUninstall) ||
+        !matchingHashes(report.reinstall.beforeUninstall, report.reinstall.afterReinstall))) {
       status = 'FAIL';
-      reason = 'Successful upgrade report is missing the required reinstall result.';
+      reason = 'Upgrade or reinstall hashes are missing or changed.';
+    } else if (status === 'PASS' && ['Managed', 'Native'].includes(lane) && report.exitCode !== 0) {
+      status = 'FAIL';
+      reason = 'The successful lane is missing a clean test process exit.';
     } else if (status === 'PASS' && packageCases[lane] &&
       (report.scenario !== lane || !Array.isArray(report.cases) ||
         report.cases.length !== packageCases[lane].length ||

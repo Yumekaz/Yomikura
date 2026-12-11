@@ -108,3 +108,7 @@ For isolated installed tests, use the existing **Verify** Windows installer smok
 - [ ] Qualify signed updater handoff, real backend shutdown boundary, low disk, detached volumes, and VM power loss.
 
 The required isolated acceptance rows are release blockers. Keep P1 gated until the exact installed-package evidence closes them.
+
+## P0-Q2 qualification infrastructure
+
+See [P0-Q2 Windows qualification infrastructure](WINDOWS_LIFECYCLE_P0_Q2.md) for the manual CI workflow, local validation, and remaining VM acceptance procedures.

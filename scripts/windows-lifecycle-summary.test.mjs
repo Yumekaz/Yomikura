@@ -33,7 +33,7 @@ test('scope and exact artifact identity are retained even with only partial evid
     cases: required.map((id) => ({ id, status: 'PASS' })),
     protectedFiles: [{ before: fixtureHash, after: fixtureHash, status: 'PASS' }],
   });
-  await write('Native', { result: 'PASS', source, evidenceLayer: 'native-fixture' });
+  await write('Native', { result: 'PASS', source, evidenceLayer: 'native-fixture', exitCode: 0 });
   const report = await readQualification(root, source, digest);
   assert.equal(report.lanes.find(({ lane }) => lane === 'Default').status, 'PASS');
   assert.equal(report.lanes.find(({ lane }) => lane === 'Native').status, 'PASS');
@@ -49,7 +49,16 @@ test('rejects different installer bytes, changed fixtures, and incomplete remova
     cases: required.map((id) => ({ id, status: 'PASS' })),
     protectedFiles: [{ before: fixtureHash, after: 'd'.repeat(64), status: 'PASS' }],
   });
-  await write('Legacy', { result: 'PASS', installer: { target: { commit: source, sha256: digest } } });
+  await write('Legacy', {
+    result: 'PASS',
+    installer: { target: { commit: source, sha256: digest } },
+    protectedUpgrade: { before: { book: fixtureHash }, after: { book: fixtureHash } },
+    reinstall: {
+      status: 'PASS', uninstallerSha256: digest,
+      beforeUninstall: { book: fixtureHash }, afterUninstall: { book: fixtureHash },
+      afterReinstall: { book: 'd'.repeat(64) },
+    },
+  });
   await write('Volumes', { result: 'BLOCKED', source, installerSha256: digest, scenario: 'Volumes' });
   const report = await readQualification(root, source, digest);
   for (const lane of ['Managed', 'Default', 'Legacy']) {
