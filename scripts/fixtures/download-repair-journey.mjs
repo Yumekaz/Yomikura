@@ -3,6 +3,16 @@ import { expect } from '@playwright/test';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
 import { waitForFixture } from './hosted-suwayomi.mjs';
 
+export async function saveChapterOnDevice(page, { name, desktop }) {
+  if (desktop) {
+    await page.getByRole("button", { name: "Save " + name + " for offline reading", exact: true }).click();
+  } else {
+    const label = "Actions for " + name;
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.getByRole("menu", { name: label }).getByRole("menuitem", { name: "Save on this device", exact: true }).click();
+  }
+}
+
 export async function savedChapter(page, { id, backend }) {
   return page.evaluate(async ({ id, backend }) => {
     const read = (request) => new Promise((resolve, reject) => {

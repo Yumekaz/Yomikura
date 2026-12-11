@@ -153,6 +153,7 @@ export async function verifyWebLaunchShortcuts(page, origin) {
 
 export async function verifyWebBookShortcut(page, origin, book) {
   await page.goto(`${origin}/manga/${book.id}`);
+  await page.getByRole('button', { name: 'More book actions', exact: true }).click();
   await page.getByRole('button', { name: 'Create book shortcut link', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Book shortcut link', exact: true });
   await expect(input).toHaveValue(/\/open-book#[a-f0-9]{32}$/);

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Bold, Italic, List, ListOrdered } from "lucide-react";
 import { createGraphqlClient } from "../../api/graphql/client";
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { acknowledgeBookNote, bookNoteScope, getBookNoteDraft, noteHasConflict, saveBookNoteDraft, type BookNoteDraft } from "./bookNoteStorage";
@@ -13,6 +14,7 @@ export default function NotesEditor({ backend, mangaId, title }: { backend: Prog
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Loading your note…");
   const [conflict, setConflict] = useState<BookNote>();
+  const editor = useRef<HTMLTextAreaElement>(null);
   const latest = useRef<BookNoteDraft>();
   const writes = useRef<Promise<void>>(Promise.resolve());
   const alive = useRef(true);
@@ -62,6 +64,33 @@ export default function NotesEditor({ backend, mangaId, title }: { backend: Prog
     }).catch(() => { if (alive.current) setMessage("Your note could not be saved. Keep a copy and try again."); });
   };
 
+  const format = (action: "bold" | "italic" | "list" | "numbered") => {
+    const field = editor.current;
+    if (!field || !ready || busy) return;
+    let { selectionStart: start, selectionEnd: end } = field;
+    let nextStart: number, nextEnd: number, inserted: string;
+    if (action === "list" || action === "numbered") {
+      start = start > 0 ? value.lastIndexOf("\n", start - 1) + 1 : 0;
+      const nextLine = value.indexOf("\n", end);
+      end = nextLine < 0 ? value.length : nextLine;
+      inserted = value.slice(start, end).split("\n").map((line, index) => {
+        const content = line.replace(/^(?:- |\d+\. )/, "");
+        return (action === "list" ? "- " : (index + 1) + ". ") + content;
+      }).join("\n");
+      nextStart = nextEnd = start + inserted.length;
+    } else {
+      const marker = action === "bold" ? "**" : "*";
+      inserted = marker + value.slice(start, end) + marker;
+      nextStart = start + marker.length;
+      nextEnd = end + marker.length;
+    }
+    const next = value.slice(0, start) + inserted + value.slice(end);
+    if (next.length > maxBookNoteLength) return;
+    edit(next);
+    field.focus({ preventScroll: true });
+    requestAnimationFrame(() => field.setSelectionRange(nextStart, nextEnd));
+  };
+
   const sync = async (reviewed?: { note: BookNote; text: string }) => {
     setBusy(true);
     setMessage("Saving your note…");
@@ -99,12 +128,20 @@ export default function NotesEditor({ backend, mangaId, title }: { backend: Prog
   };
 
   return <div className="yomi-note-editor">
-    <label htmlFor={`note-${mangaId}`}>A note for {title}</label>
-    <textarea id={`note-${mangaId}`} rows={5} maxLength={maxBookNoteLength} disabled={!ready || busy} value={value}
-      onChange={(event) => edit(event.target.value)} placeholder="Leave a thought for your next visit…" className="yomi-field" />
+    <label className="sr-only" htmlFor={`note-${mangaId}`}>A note for {title}</label>
+    <div className="yomi-note-pad">
+      <div className="yomi-note-formatting" role="group" aria-label="Note formatting">
+        <button type="button" className="yomi-icon-button" aria-label="Bold" data-tooltip="Bold (Markdown)" disabled={!ready || busy} onClick={() => format("bold")}><Bold aria-hidden="true" /></button>
+        <button type="button" className="yomi-icon-button" aria-label="Italic" data-tooltip="Italic (Markdown)" disabled={!ready || busy} onClick={() => format("italic")}><Italic aria-hidden="true" /></button>
+        <button type="button" className="yomi-icon-button" aria-label="Bullet list" data-tooltip="Bullet list (Markdown)" disabled={!ready || busy} onClick={() => format("list")}><List aria-hidden="true" /></button>
+        <button type="button" className="yomi-icon-button" aria-label="Numbered list" data-tooltip="Numbered list (Markdown)" disabled={!ready || busy} onClick={() => format("numbered")}><ListOrdered aria-hidden="true" /></button>
+      </div>
+      <textarea ref={editor} id={`note-${mangaId}`} rows={5} maxLength={maxBookNoteLength} disabled={!ready || busy} value={value}
+        onChange={(event) => edit(event.target.value)} placeholder="Leave a thought for your next visit…" className="yomi-field" />
+    </div>
     <div className="yomi-note-status">
       <p role="status">{message}</p>
-      <button className="yomi-button yomi-button-secondary" disabled={!ready || busy} onClick={() => void sync()}>Sync note</button>
+      <button className="yomi-button yomi-button-primary" disabled={!ready || busy} onClick={() => void sync()}>Sync note</button>
     </div>
     {conflict && <div className="yomi-note-conflict">
       <h3>{conflict.versions.length > 1 ? "Note versions in your library" : "Note in your library"}</h3>

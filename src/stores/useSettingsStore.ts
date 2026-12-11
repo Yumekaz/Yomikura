@@ -257,7 +257,7 @@ export const useSettingsStore = create<SettingsState>()(
       highContrastMode: false,
       reducedMotion: false,
       infiniteChapterReading: true,
-      coverDynamicTheme: false,
+      coverDynamicTheme: true,
       portableMode: false,
       portableReturnPath: null,
 
@@ -534,7 +534,7 @@ export const useSettingsStore = create<SettingsState>()(
           highContrastMode: false,
           reducedMotion: false,
           infiniteChapterReading: true,
-          coverDynamicTheme: false,
+          coverDynamicTheme: true,
           portableMode: false,
           portableReturnPath: null,
         });

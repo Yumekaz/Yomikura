@@ -64,6 +64,7 @@ test("automatic tracker pause retains progress and a deliberate sync remains ava
   await page.getByRole("checkbox", { name: "Update linked trackers after reading", exact: true }).click(); await finishTrackerChapter(page);
   await expect.poll(() => state.chapter.isRead).toBe(true); await page.getByRole("link", { name: "Back to manga details", exact: true }).click();
   expect(state.trackCalls).toBe(0); await expect(page.getByText(/Tracker sync pending/)).toBeVisible();
+  await page.getByRole("button", { name: "Book tracking", exact: true }).click();
   await page.getByRole("button", { name: "Sync linked trackers", exact: true }).click(); await expect.poll(() => state.remote.get(501)).toBe(1);
 });
 test("completing a chapter marks matching editions read without recording another reading event", async ({ page }) => {

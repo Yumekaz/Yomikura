@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2, Link2Off, Loader2, RefreshCw } from "lucide-react";
+import { Link2Off, Loader2, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { editTrackerRecord, synchronizeLinkedTrackersNow, trackerExternalUrl, trackingErrorMessage, unlinkTrackerRecord, type BoundTrackerRecord } from "../../api/suwayomi/trackingActions";
@@ -43,20 +43,18 @@ function BookTrackers({ backend, mangaId, mangaTitle }: { backend: ProgressBacke
   if (isError) return <div className="rounded-xl border border-white/10 bg-ink-900 p-4 text-center"><p role="alert" className="text-sm text-red-300">Trackers could not be loaded: {trackingErrorMessage(error)}</p><button type="button" onClick={() => void refetch()} className="yomi-button yomi-button-secondary mt-3"><RefreshCw />Retry trackers</button></div>;
   const trackers = data?.trackers.nodes ?? [];
   const records = data?.manga.trackRecords.nodes ?? [];
-  return <section aria-label="Tracking" className="mt-6 space-y-4 rounded-xl border border-white/5 bg-ink-900 p-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold text-slate-100">Tracking</h3><p className="mt-1 text-xs text-slate-400">Link the matching work and synchronize completed chapters with your trackers.</p></div>
-      {!!records.length && <button type="button" disabled={busy} onClick={() => {
+  return <div className="yomi-book-tracker-list">
+    {!!records.length && <button type="button" disabled={busy} onClick={() => {
         let confirmed = 0;
         void run(async () => { confirmed = (await synchronizeLinkedTrackersNow(backend, mangaId)).confirmed; }, () => { if (confirmed) notify("Linked tracker progress was confirmed.", "success"); });
       }} className="yomi-button yomi-button-secondary"><RefreshCw className={busy ? "animate-spin" : ""} />Sync linked trackers</button>}
-    </div>
     {errorMsg && <p role="alert" className="text-xs text-red-300">{errorMsg}</p>}
-    <div className="grid gap-4 sm:grid-cols-2">{trackers.map((tracker) => {
+    <div className="yomi-book-tracker-cards">{trackers.map((tracker) => {
       const record = records.find((item) => item.trackerId === tracker.id);
       const loggedIn = tracker.isLoggedIn && !tracker.isTokenExpired;
       const remoteUrl = trackerExternalUrl(record?.remoteUrl, backend.serverBaseUrl);
-      return <section key={tracker.id} aria-label={tracker.name} className="flex flex-col rounded-lg border border-white/5 bg-ink-950/40 p-4">
-        <div className="flex items-center justify-between gap-3"><h4 className="flex items-center gap-2 text-sm font-semibold text-slate-200"><Link2 aria-hidden="true" className="h-5 w-5 shrink-0 text-slate-400" />{tracker.name}</h4>
+      return <section key={tracker.id} aria-label={tracker.name} className="yomi-book-tracker-card" data-linked={!!record || undefined}>
+        <div className="yomi-book-tracker-heading"><h4>{tracker.name}</h4>
           {!loggedIn ? <Link to="/settings/advanced#tracker-accounts" className="text-xs text-yomi-jade underline">{tracker.isTokenExpired ? "Sign in again" : "Tracker settings"}</Link>
             : record ? <span className="rounded bg-yomi-jade/10 px-2 py-0.5 text-xs font-semibold text-yomi-jade">Linked</span> : <button type="button" aria-label={`Link ${tracker.name}`} disabled={busy} onClick={() => { setSearchingTracker(tracker.id); setEditing(undefined); setErrorMsg(""); }} className="yomi-button yomi-button-primary">Link Track</button>}
         </div>
@@ -70,5 +68,5 @@ function BookTrackers({ backend, mangaId, mangaTitle }: { backend: ProgressBacke
       </section>;
     })}</div>
     {!trackers.length && <p className="py-4 text-center text-sm text-slate-400">No trackers are available on this server.</p>}
-  </section>;
+  </div>;
 }

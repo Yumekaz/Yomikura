@@ -44,15 +44,18 @@ export function BookLink({ bookId, ...props }: Omit<LinkProps, "to" | "replace" 
   return <Link {...props} to={`/manga/${bookId}`} state={{ bookList: pathname + search + hash }} data-book-link={bookId} />;
 }
 
-export function BookBackLink({ children, className }: { children: ReactNode; className: string }) {
+export function BookBackLink({ children, className }: { children: ReactNode | ((destination: string) => ReactNode); className: string }) {
   const from: unknown = useLocation().state?.bookList;
   const name = typeof from === "string" && listName(from.split(/[?#]/, 1)[0]);
   const navigate = useNavigate();
-  const label = `Back to ${name || "library"}`;
+  const destination = name || "library";
+  const label = `Back to ${destination}`;
   return <Link className={className} to={name && typeof from === "string" ? from : "/library"} aria-label={label} data-tooltip="" onClick={(event) => {
     if (name && window.history.state?.idx > 0 && isPrimaryClick(event)) {
       event.preventDefault();
       navigate(-1);
     }
-  }}>{children}</Link>;
+  }}>
+    {typeof children === "function" ? children(destination) : children}
+  </Link>;
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
-import { savedChapter } from "./download-repair-journey.mjs";
+import { saveChapterOnDevice, savedChapter } from "./download-repair-journey.mjs";
 import { addFixtureBooks, fixtureChapter, fixtureLocalBooks } from "./library-recovery-journey.mjs";
 import { fixtureGraphql } from "./runtime-compatibility.mjs";
 
@@ -118,8 +118,7 @@ export async function verifyPreservingResets({ page, appOrigin, backend, rootDir
   await fixtureGraphql(backend, "mutation($id:Int!){updateChapter(input:{id:$id,patch:{isBookmarked:true,lastPageRead:1}}){chapter{id}}}", { id: chapter.id });
   const originalProgress = await fixtureChapter(backend, chapter.id);
   await page.goto(appOrigin + "/manga/" + book.id);
-  const save = desktop ? "Save Chapter 1 for offline reading" : "Save Chapter 1 on this device";
-  await page.getByRole("button", { name: save, exact: true }).click();
+  await saveChapterOnDevice(page, { name: "Chapter 1", desktop });
   await expect(page.getByRole("button", { name: "Remove offline download of Chapter 1", exact: true })).toBeVisible({ timeout: 60000 });
   const original = await savedChapter(page, { id: chapter.id, backend });
   assert.ok(original?.hashes.length && original.hashes.every(Boolean));

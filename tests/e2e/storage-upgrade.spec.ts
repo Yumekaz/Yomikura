@@ -121,6 +121,6 @@ test("closing old tabs unblocks the storage upgrade and resumes saved reading", 
 
   await page.goto("/manga/42");
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible({ timeout: 15_000 });
-  await page.locator("summary").filter({ hasText: "My notes" }).click();
+  await page.getByRole("button", { name: "My notes", exact: true }).click();
   await expect(page.getByRole("textbox", { name: `A note for ${title}`, exact: true })).toHaveValue(note);
 });

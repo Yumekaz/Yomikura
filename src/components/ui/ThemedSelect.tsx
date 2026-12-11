@@ -42,7 +42,9 @@ export function ThemedSelect({ value, defaultValue, onValueChange, children, cla
   const encode = (candidate: string) => candidate === "" ? empty : candidate;
   const [uncontrolled, setUncontrolled] = useState(String(defaultValue ?? choices[0]?.value ?? ""));
   const current = String(value ?? uncontrolled);
-  const label = choices.find((choice) => choice.value === current)?.label ?? placeholder;
+  const selected = choices.find((choice) => choice.value === current);
+  const keyboardChoice = selected && !selected.disabled ? selected : choices.find((choice) => !choice.disabled);
+  const label = selected?.label ?? placeholder;
   const triggerId = id ?? `select-${generatedId}`;
 
   return <Select.Root value={encode(current)} onValueChange={(next) => {
@@ -60,11 +62,12 @@ export function ThemedSelect({ value, defaultValue, onValueChange, children, cla
         onEscapeKeyDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}>
         <Select.ScrollUpButton className="yomi-select-scroll"><ChevronUp aria-hidden="true" /></Select.ScrollUpButton>
-        <Select.Viewport className="yomi-select-options" tabIndex={0}>
+        <Select.Viewport className="yomi-select-options">
           {sections.map((section, index) => {
             const heading = section[0].group;
             const options = section.map((choice) => (
-              <Select.Item key={choice.value} value={encode(choice.value)} disabled={choice.disabled} className="yomi-select-option" data-value={choice.value}>
+              <Select.Item key={choice.value} value={encode(choice.value)} disabled={choice.disabled} className="yomi-select-option"
+                tabIndex={choice.disabled ? undefined : choice === keyboardChoice ? 0 : -1} data-value={choice.value}>
                 <Select.ItemText>{choice.label}</Select.ItemText><Select.ItemIndicator><Check aria-hidden="true" /></Select.ItemIndicator>
               </Select.Item>
             ));

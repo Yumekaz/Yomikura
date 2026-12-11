@@ -1,64 +1,80 @@
-import { useSettingsStore } from "../stores/useSettingsStore";
+import { useCallback, useState } from "react";
 
-function rgbToAccentString(r: number, g: number, b: number): string {
-  return `${r}, ${g}, ${b}`;
+const cachedColors = new Map<string, string>();
+const maxCachedCovers = 160;
+
+type Shade = { weight: number; red: number; green: number; blue: number };
+
+function sampleTopShade(image: HTMLImageElement) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 40;
+  canvas.height = 24;
+  const context = canvas.getContext("2d");
+  if (!context || !image.naturalWidth || !image.naturalHeight) return;
+
+  context.imageSmoothingEnabled = false;
+  const top = Math.max(1, Math.floor(image.naturalHeight * .3));
+  context.drawImage(image, 0, 0, image.naturalWidth, top, 0, 0, canvas.width, canvas.height);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  const shades = new Map<number, Shade>();
+  for (let index = 0; index < data.length; index += 4) {
+    const red = data[index], green = data[index + 1], blue = data[index + 2], alpha = data[index + 3];
+    const light = Math.max(red, green, blue), dark = Math.min(red, green, blue);
+    const chroma = light - dark;
+    if (alpha < 128 || light <= 28 || dark >= 228 || chroma < 10) continue;
+
+    // Group similar shades before averaging so unrelated hues do not mix into gray.
+    const shade = (red >> 5) * 64 + (green >> 5) * 8 + (blue >> 5);
+    const weight = alpha / 255 * (.6 + chroma / 255);
+    const entry = shades.get(shade) ?? { weight: 0, red: 0, green: 0, blue: 0 };
+    entry.weight += weight;
+    entry.red += red * weight;
+    entry.green += green * weight;
+    entry.blue += blue * weight;
+    shades.set(shade, entry);
+  }
+  let dominant: Shade | undefined;
+  for (const entry of shades.values()) {
+    if (!dominant || entry.weight > dominant.weight) dominant = entry;
+  }
+  if (!dominant) return;
+  const { red, green, blue, weight } = dominant;
+  return "rgb(" + [red, green, blue].map(channel => Math.round(channel / weight)).join(", ") + ")";
 }
 
-/** A cover may tint its detail surface; it must not overwrite the user's theme. */
-export function applyCoverAccentFromImage(
-  imageUrl: string,
-  enabled: boolean
-): (() => void) | undefined {
-  if (!enabled || !imageUrl) return;
-  let active = true;
-
-  const img = new Image();
-  img.crossOrigin = "anonymous";
-  img.onload = () => {
-    if (!active) return;
+export function useCoverAccent(coverKey: string | undefined) {
+  const [sample, setSample] = useState<{ key: string; color: string }>();
+  const sampleCover = useCallback((image: HTMLImageElement) => {
+    if (!coverKey || cachedColors.has(coverKey)) return;
     try {
-      const canvas = document.createElement("canvas");
-      const size = 32;
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0, size, size);
-      const { data } = ctx.getImageData(0, 0, size, size);
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let count = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const alpha = data[i + 3];
-        if (alpha < 40) continue;
-        r += data[i];
-        g += data[i + 1];
-        b += data[i + 2];
-        count++;
+      const color = sampleTopShade(image);
+      if (!color) return;
+      cachedColors.set(coverKey, color);
+      if (cachedColors.size > maxCachedCovers) {
+        const oldest = cachedColors.keys().next().value;
+        if (oldest !== undefined) cachedColors.delete(oldest);
       }
-      if (count === 0) return;
-      r = Math.round(r / count);
-      g = Math.round(g / count);
-      b = Math.round(b / count);
-      document.documentElement.style.setProperty(
-        "--cover-accent",
-        rgbToAccentString(r, g, b)
-      );
+      setSample({ key: coverKey, color });
     } catch {
-      // CORS or canvas taint — keep user accent
+      // A cross-origin image can display even when the browser prohibits pixel reads.
     }
-  };
-  img.src = imageUrl;
-  document.documentElement.classList.add("cover-atmosphere");
-  return () => {
-    active = false;
-    img.onload = null;
-    document.documentElement.classList.remove("cover-atmosphere");
-    document.documentElement.style.removeProperty("--cover-accent");
-  };
-}
+  }, [coverKey]);
 
-export function useCoverAccentEnabled(): boolean {
-  return useSettingsStore((s) => s.coverDynamicTheme);
+  const sampleCoverBlob = useCallback(async (blob: Blob, signal: AbortSignal) => {
+    if (!coverKey || cachedColors.has(coverKey) || signal.aborted) return;
+    const url = URL.createObjectURL(blob);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      if (!signal.aborted) sampleCover(image);
+    } catch {
+      // Keep the palette wash if the already-fetched cover cannot be decoded.
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }, [coverKey, sampleCover]);
+
+  const color = coverKey ? cachedColors.get(coverKey) ?? (sample?.key === coverKey ? sample.color : undefined) : undefined;
+  return { color, sampleCover, sampleCoverBlob };
 }

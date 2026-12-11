@@ -2,7 +2,7 @@ import { MoreHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "../../hooks/useTranslation";
-export function ChapterRowFrame({ name, selected, selecting, read, bookmarked, busy, onRead, onBookmark, onSelect, children }: { name: string; selected: boolean; selecting: boolean; read: boolean; bookmarked: boolean; busy: boolean; onRead: () => void; onBookmark: () => void; onSelect: () => void; children: ReactNode }) {
+export function ChapterRowFrame({ name, selected, selecting, read, bookmarked, busy, onRead, onBookmark, onSelect, onSaveToDevice, children }: { name: string; selected: boolean; selecting: boolean; read: boolean; bookmarked: boolean; busy: boolean; onRead: () => void; onBookmark: () => void; onSelect: () => void; onSaveToDevice?: () => void; children: ReactNode }) {
   const { t } = useTranslation();
   const root = useRef<HTMLDivElement>(null), menu = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false), [drag, setDrag] = useState(0);
@@ -44,7 +44,10 @@ export function ChapterRowFrame({ name, selected, selecting, read, bookmarked, b
     <div className="yomi-chapter-row-body" style={drag ? { transform: `translateX(${drag}px)` } : undefined}>{children}</div>
     {!selecting && <button ref={trigger} type="button" disabled={busy} className="yomi-icon-button yomi-chapter-more" aria-label={t("chapter_actions_for", { chapter: name })} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><MoreHorizontal /></button>}
     {open && !selecting && createPortal(<div ref={menu} className="yomi-context-menu yomi-chapter-context-menu" style={menuPosition ? { top: menuPosition.top, left: menuPosition.left } : { top: 0, left: 0, opacity: 0, pointerEvents: "none" }} role="menu" aria-label={t("chapter_actions_for", { chapter: name })} onKeyDown={(event) => { const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]; if (["ArrowDown", "ArrowUp", "Home", "End", "Escape"].includes(event.key)) { event.preventDefault(); event.stopPropagation(); if (event.key === "Escape") close(); else { const current = items.indexOf(document.activeElement as HTMLButtonElement); const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; items[next]?.focus(); } } }} onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node) && event.relatedTarget !== trigger.current) setOpen(false); }}>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => { close(); onRead(); }}>{t(read ? "mark_unread" : "mark_read")}</button><button type="button" role="menuitem" disabled={busy} onClick={() => { close(); onBookmark(); }}>{t(bookmarked ? "chapter_remove_bookmark" : "bookmark_chapter")}</button><button type="button" role="menuitem" onClick={() => { setOpen(false); onSelect(); }}>{t("chapter_select_one")}</button>
+      <button type="button" role="menuitem" disabled={busy} onClick={() => { close(); onRead(); }}>{t(read ? "mark_unread" : "mark_read")}</button>
+      <button type="button" role="menuitem" disabled={busy} onClick={() => { close(); onBookmark(); }}>{t(bookmarked ? "chapter_remove_bookmark" : "bookmark_chapter")}</button>
+      {onSaveToDevice && <button type="button" role="menuitem" disabled={busy} onClick={() => { close(); onSaveToDevice(); }}>{t("save_on_device")}</button>}
+      <button type="button" role="menuitem" onClick={() => { setOpen(false); onSelect(); }}>{t("chapter_select_one")}</button>
     </div>, root.current?.closest(".yomi-privacy-content") ?? document.body)}
   </div>;
 }

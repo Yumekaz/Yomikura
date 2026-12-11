@@ -33,7 +33,7 @@ test("book refresh confirms new metadata and never resets read state or bookmark
   await page.goto("/manga/42");
   await expect(page.getByText("Original book details.", { exact: true })).toBeVisible();
   const refresh = page.getByRole("button", { name: "Refresh book and chapters", exact: true });
-  await expect(refresh).toHaveAttribute("title", "Refresh book and chapters");
+  await expect(refresh).toHaveAttribute("data-tooltip", "Refresh book and chapters");
   await refresh.click();
   await expect(page.getByText("Updated details from the source.", { exact: true })).toBeVisible();
   await expect(page.getByText("Book details and chapters refreshed.", { exact: true })).toBeVisible();
@@ -52,7 +52,8 @@ test("the source website control opens a separate browser tab with its safe orig
   await context.route("https://source.example/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Original source website</h1>" }));
   await page.goto("/manga/42");
   const source = page.getByRole("link", { name: "Open book on source website", exact: true });
-  await expect(source).toHaveAttribute("title", "Open book on source website");
+  await page.getByRole("button", { name: "More book actions", exact: true }).click();
+  await expect(source).toHaveAttribute("href", "https://source.example/series/fixture");
   const popupPromise = context.waitForEvent("page");
   await source.click();
   const popup = await popupPromise;

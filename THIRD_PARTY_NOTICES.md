@@ -52,6 +52,12 @@ Extension indexes (e.g. community repository JSON catalogs) are **not** shipped 
 
 The current reading-spirit identity and book-and-spirit logo were recreated from the user's supplied Yomikura identity references. Palette variants, sanctuary scenes, mascot poses and the fictional demo stories were generated for this project with the built-in image-generation tool. They do not incorporate existing comic pages or franchise characters. Asset provenance is recorded in `public/identity/README.md` and `public/demo/README.md`.
 
+## Fluent System Icons
+
+- **Project:** [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons)
+- **License:** MIT. Packaged license: [fluent-system-icons-MIT.txt](public/licenses/fluent-system-icons-MIT.txt).
+- **Role:** The Book Details Notes button uses the [Note Edit 24 Regular glyph](https://github.com/microsoft/fluentui-system-icons/blob/main/assets/Note%20Edit/SVG/ic_fluent_note_edit_24_regular.svg).
+
 ## Radix UI
 
 - **Project:** [Radix Primitives](https://www.radix-ui.com/primitives)

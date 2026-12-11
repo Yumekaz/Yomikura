@@ -1,4 +1,4 @@
-import { useEffect, useState, type ImgHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ImgHTMLAttributes } from "react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { metadataScope, readCover, saveCover } from "../../api/suwayomi/libraryMetadata";
 import { assertLibrarySession } from "../../api/suwayomi/librarySession";
@@ -8,7 +8,13 @@ import { useCustomCover } from "../../hooks/useCustomCover";
 import { DEFAULT_BOOK_COVER, missingCoverFor } from "../../theme/palettes";
 
 /** Cache only covers actually viewed; page availability is managed separately. */
-export function LibraryCover({ src: requestedSource, onError, loading, cache = true, bookId, ...props }: ImgHTMLAttributes<HTMLImageElement> & { cache?: boolean; bookId?: number }) {
+export function LibraryCover({ src: requestedSource, onError, loading, cache = true, bookId, onCoverBlob, ...props }: ImgHTMLAttributes<HTMLImageElement> & {
+  cache?: boolean;
+  bookId?: number;
+  onCoverBlob?: (blob: Blob, signal: AbortSignal) => void;
+}) {
+  const reportCover = useRef(onCoverBlob);
+  reportCover.current = onCoverBlob;
   const { serverBaseUrl, mockMode, connectionStatus, colorPalette } = useSettingsStore();
   const src = requestedSource === DEFAULT_BOOK_COVER ? undefined : requestedSource;
   const fallback = missingCoverFor(colorPalette);
@@ -43,12 +49,15 @@ export function LibraryCover({ src: requestedSource, onError, loading, cache = t
           blob = await protectedImage(src, serverBaseUrl, abort.signal);
           if (blob) publish(blob, setLive);
         } else {
-          const response = await fetch(src, { signal: abort.signal });
+          // The visible cover can have a cached response without CORS headers.
+          const response = await fetch(src, { signal: abort.signal, cache: reportCover.current ? "reload" : undefined });
           if (response.ok && response.headers.get("content-type")?.startsWith("image/")) blob = await response.blob();
         }
         if (!blob || !scope || abort.signal.aborted) return;
         await assertLibrarySession(serverBaseUrl, JSON.parse(scope)[1]);
-        if (!abort.signal.aborted) await saveCover(scope, src, blob);
+        if (abort.signal.aborted) return;
+        if (!protectedSource) reportCover.current?.(blob, abort.signal);
+        await saveCover(scope, src, blob);
       } catch {
         if (protectedSource && !abort.signal.aborted) setFailed(identity);
       }

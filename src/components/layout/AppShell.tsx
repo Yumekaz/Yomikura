@@ -294,7 +294,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
       </aside>
       <main id="main-content" className="yomi-main" tabIndex={-1}>
         <IncognitoBanner />
-        <div className="px-4 pt-2 lg:px-0">
+        <div className="yomi-shell-notices px-4 pt-2 lg:px-0">
           <UpdateNotificationBanner />
           {!isGuideRoute && <ExtensionUpdateNotice />}
         </div>

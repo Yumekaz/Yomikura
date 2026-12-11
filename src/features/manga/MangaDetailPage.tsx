@@ -1,15 +1,14 @@
-import { lazy, Suspense, useMemo, useState, useEffect, useRef } from "react";
+import { lazy, Suspense, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Copy, ExternalLink, Loader2, Play, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Check, Copy, ExternalLink, Link2, Loader2, MoreHorizontal, Play, RefreshCw, Tag } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
-import { applyCoverAccentFromImage, useCoverAccentEnabled } from "../../hooks/useCoverAccent";
+import { useCoverAccent } from "../../hooks/useCoverAccent";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { SourceRecoveryPanel } from "../../components/source/SourceRecoveryPanel";
 import { ChapterList, Chapter } from "./ChapterList";
-import { MangaCategoryModal } from "./MangaCategoryModal";
-import { TrackerPanel } from "./TrackerPanel";
+import { BookDetailDialog } from "./BookDetailDialog";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { SourceMigrationModal } from "../../components/source/SourceMigrationModal";
 import { normalizeChapterPolicy, readingPolicy, resumeChapter, selectChapters } from "./chapterPolicy";
@@ -22,28 +21,31 @@ import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { AddToLibraryDialog } from "../../components/library/AddToLibraryDialog";
 import { LibraryCover } from "../../components/library/LibraryCover";
 import { DEFAULT_BOOK_COVER, missingCoverFor } from "../../theme/palettes";
-import { isProtectedLibraryImage, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
+import { useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
 import { isMetadataSnapshot, metadataScope } from "../../api/suwayomi/libraryMetadata";
 import { BookBackLink } from "../../app/BookNavigation";
 import { metadataSearchLink } from "../library/libraryMetadataSearch";
 import { useCustomCover } from "../../hooks/useCustomCover";
 import { useTranslation } from "../../hooks/useTranslation";
 
+import { LibraryToolbarPanel } from "../library/LibraryToolbarPanel";
+import "./bookDetails.css";
+
+const TrackerPanel = lazy(() => import("./TrackerPanel").then(({ TrackerPanel }) => ({ default: TrackerPanel })));
 const CoverActions = lazy(() => import("./CoverActions"));
+const MangaCategoryModal = lazy(() => import("./MangaCategoryModal"));
+const BookTags = lazy(() => import("./BookTags"));
 const BookShortcutAction = lazy(() => import("./BookShortcutAction"));
 
 export default function MangaDetailPage() {
   const { t } = useTranslation();
   const { mangaId } = useParams<{ mangaId: string }>();
-  const { serverBaseUrl, mockMode, chapterPolicies, experience, connectionStatus, colorPalette } = useSettingsStore();
-  const coverAccentEnabled = useCoverAccentEnabled();
-  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
-  const [isMigrationOpen, setIsMigrationOpen] = useState(false);
-  const [isAddOpen, setIsAddOpen] = useState(false);
+  const { serverBaseUrl, mockMode, chapterPolicies, experience, connectionStatus, colorPalette, coverDynamicTheme: coverAccentEnabled } = useSettingsStore();
   const { notify } = useFeedback();
-  const [synopsisOpen, setSynopsisOpen] = useState(false), [stickyResume, setStickyResume] = useState(false), [refreshing, setRefreshing] = useState(false);
-  const actionsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { setIsCategoryModalOpen(false); setIsMigrationOpen(false); setIsAddOpen(false); }, [mangaId]);
+  const [synopsisOpen, setSynopsisOpen] = useState(false), [refreshing, setRefreshing] = useState(false);
+  const overview = useRef<HTMLElement>(null);
+  const [panel, setPanel] = useState<"cover" | "notes" | "tracking" | "categories" | "membership" | "add" | "migration" | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const { loadCachedChapters, cachedChapters, cachedChapterIds } = useDownloadStore();
 
@@ -200,19 +202,20 @@ export default function MangaDetailPage() {
   try { coverScope = !mockMode && manga ? metadataScope(serverBaseUrl) : undefined; } catch { /* Invalid profiles remain editable. */ }
   const customCover = useCustomCover(coverScope, manga?.id);
   const [decodedCover, setDecodedCover] = useState<{ key: string; url: string }>();
-  const coverKey = JSON.stringify([imageUrl, serverBaseUrl, authRevision]);
-  const needsAuth = !mockMode && isProtectedLibraryImage(imageUrl, serverBaseUrl);
-  const sourceCover = needsAuth ? (decodedCover?.key === coverKey ? decodedCover.url : "") : imageUrl;
-  const coverArt = customCover?.url ?? (sourceCover === DEFAULT_BOOK_COVER ? missingCoverFor(colorPalette) : sourceCover);
+  const coverSource = customCover?.url ?? imageUrl;
+  const coverKey = JSON.stringify([policyBackend.key, policyBackend.libraryId, mangaId, coverSource, authRevision, colorPalette]);
+  const fallbackCover = missingCoverFor(colorPalette);
+  const displayedCover = decodedCover?.key === coverKey ? decodedCover.url : undefined;
+  const coverArt = displayedCover ?? fallbackCover;
+  const accentKey = customCover || manga?.thumbnailUrl
+    ? JSON.stringify([policyBackend.key, coverScope, mangaId, imageUrl, customCover?.revision, authRevision])
+    : undefined;
+  const { color, sampleCover, sampleCoverBlob } = useCoverAccent(accentKey);
+  const coverAccent = coverAccentEnabled ? color : undefined;
   useEffect(() => {
-    return applyCoverAccentFromImage(coverArt, coverAccentEnabled);
-  }, [coverArt, coverAccentEnabled]);
-  useEffect(() => { setSynopsisOpen(false); setStickyResume(false); }, [mangaId, policyBackend.key]);
-  useEffect(() => {
-    const node = actionsRef.current; if (!node) return;
-    const observer = new IntersectionObserver(([entry]) => setStickyResume(!entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 60)), { rootMargin: "-60px 0px 0px 0px" });
-    observer.observe(node); return () => observer.disconnect();
-  }, [manga?.id, isLoading, isOfflineMode]);
+    setSynopsisOpen(false); setPanel(null); setMoreOpen(false);
+    if (overview.current) overview.current.scrollTop = 0;
+  }, [mangaId, policyBackend.key, policyBackend.libraryId]);
   const sourceUrl = safeSourceUrl(data?.manga?.realUrl);
   const refreshBook = async () => {
     setRefreshing(true);
@@ -238,51 +241,44 @@ export default function MangaDetailPage() {
     );
   }
 
-  const handleLibraryClick = () => {
-    if (manga.inLibrary) {
-      setIsCategoryModalOpen(true);
-    } else {
-      setIsAddOpen(true);
-    }
-  };
+  const canOrganize = manga.inLibrary && !isOfflineMode;
+  const showTags = canOrganize && (mockMode || !!policyBackend.libraryId);
 
   return (
-    <div className="yomi-manga-detail min-h-screen overflow-x-clip pb-20 lg:pb-0">
-      <div className="yomi-book-toolbar">
-        <BookBackLink className="yomi-icon-button"><ArrowLeft aria-hidden="true" /></BookBackLink>
-        <span className={stickyResume ? "" : "is-quiet"}>{manga.title}</span>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          {stickyResume && (firstUnreadChapter || continuation.first) && <Link to={`/reader/${(firstUnreadChapter || continuation.first)!.id}`} aria-label={`Resume ${manga.title}`} className="yomi-button yomi-button-primary"><Play />{t(firstUnreadChapter ? "resume_reading" : "read_again")}</Link>}
-          <button type="button" className="yomi-icon-button" aria-label={t("refresh_book")} data-tooltip={isOfflineMode ? "Reconnect to refresh this book and its chapters" : t("refresh_book")} disabled={refreshing || isOfflineMode} onClick={() => void refreshBook()}><RefreshCw className={refreshing ? "animate-spin" : ""} /></button>
-          {sourceUrl && <>
-            <a className="yomi-icon-button" aria-label={t("open_book_source")} data-tooltip="" href={sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /></a>
-            <button type="button" className="yomi-icon-button" aria-label={t("copy_book_link")} data-tooltip="" onClick={async () => { try { await navigator.clipboard.writeText(sourceUrl); notify(t("book_link_copied"), "success"); } catch { notify("The link couldn’t be copied. Open the source website to share its address.", "error"); } }}><Copy /></button>
-          </>}
-        </div>
-      </div>
+    <div className="yomi-manga-detail min-h-screen overflow-x-clip pb-20 lg:pb-0"
+      data-pure-black={experience.pureBlack || undefined} data-cover-sampled={!!coverAccent || undefined}
+      style={coverAccent ? { "--book-cover-color": coverAccent } as CSSProperties : undefined}>
+      {coverAccentEnabled && <div key={accentKey} className="yomi-book-wash" aria-hidden="true" />}
       <div className="yomi-book-layout">
-        <section className="yomi-book-overview relative" aria-labelledby="book-title">
-          {/* Blurred background */}
-          <div
-            className="yomi-manga-backdrop absolute inset-0 z-0 h-full w-full bg-cover bg-center"
-            style={{ backgroundImage: coverArt ? `url(${coverArt})` : undefined }}
-          />
-
-          {/* Content Container */}
-          <div className="yomi-detail-summary relative z-10">
+        <BookBackLink className="yomi-button yomi-button-secondary yomi-book-back">
+          {destination => <><ArrowLeft aria-hidden="true" /><span>{destination[0].toUpperCase() + destination.slice(1)}</span></>}
+        </BookBackLink>
+        <div className="yomi-book-actions" role="group" aria-label="Book actions">
+          <button type="button" className="yomi-icon-button" aria-label="Notes" data-tooltip=""
+            aria-haspopup="dialog" onClick={() => setPanel("notes")}><BookNotesIcon /></button>
+          {canOrganize && <>
+            <button type="button" className="yomi-icon-button" aria-label={t("migrate_source")} data-tooltip="" aria-haspopup="dialog"
+              onClick={() => setPanel("migration")}><ArrowRightLeft aria-hidden="true" /></button>
+            <button type="button" className="yomi-icon-button" aria-label="Edit categories" data-tooltip="" aria-haspopup="dialog"
+              onClick={() => setPanel("categories")}><Tag aria-hidden="true" /></button>
+          </>}
+          <button type="button" className="yomi-icon-button" aria-label={t("refresh_book")} data-tooltip={isOfflineMode ? "Reconnect to refresh this book and its chapters" : t("refresh_book")} disabled={refreshing || isOfflineMode} onClick={() => void refreshBook()}><RefreshCw aria-hidden="true" className={refreshing ? "animate-spin" : ""} /></button>
+        </div>
+        <section ref={overview} className="yomi-book-overview yomi-book-scroll" aria-labelledby="book-title" tabIndex={0}>
+          <div className="yomi-detail-summary">
             <div className="yomi-book-intro">
-              {/* Cover Image */}
               <div className="yomi-book-intro-cover">
-                <div className="yomi-manga-cover relative aspect-[2/3] overflow-hidden">
-                  <LibraryCover src={customCover?.url ?? imageUrl} alt={manga.title} className="absolute inset-0 h-full w-full object-cover" onLoad={needsAuth && !customCover ? (event) => setDecodedCover({ key: coverKey, url: event.currentTarget.currentSrc }) : undefined} />
-                </div>
-                {coverScope && <Suspense fallback={null}>
-                  <CoverActions key={`${coverScope}:${manga.id}`} scope={coverScope} book={manga.id} title={manga.title} source={manga.thumbnailUrl ? imageUrl : undefined} custom={customCover?.blob} />
-                </Suspense>}
+                <button type="button" className="yomi-manga-cover relative block w-full aspect-[2/3] overflow-hidden" data-tooltip=""
+                  aria-label="Preview cover" aria-haspopup="dialog" onClick={() => setPanel("cover")}>
+                  <LibraryCover key={coverKey} src={coverSource} alt="" className="absolute inset-0 h-full w-full object-cover"
+                    onCoverBlob={customCover || color ? undefined : sampleCoverBlob} onLoad={({ currentTarget }) => {
+                      const url = currentTarget.currentSrc;
+                      if (!url.endsWith(fallbackCover)) sampleCover(currentTarget);
+                      setDecodedCover(current => current?.key === coverKey && current.url === url ? current : { key: coverKey, url });
+                    }} />
+                </button>
               </div>
-
-              {/* Manga Info */}
-              <div className="min-w-0 flex-1 flex flex-col justify-end">
+              <div className="yomi-book-identity">
                 <h1 id="book-title" className="max-w-3xl [overflow-wrap:anywhere] text-3xl font-semibold tracking-[-0.035em] text-white lg:text-4xl">
                   {manga.title}
                 </h1>
@@ -301,82 +297,72 @@ export default function MangaDetailPage() {
                     : <span>{manga.source.name}</span>)}
                 </div>
 
-                {/* Action Buttons */}
-                <div ref={actionsRef} className="mt-6 flex flex-wrap gap-3">
-                  {isChaptersLoading ? (
-                    <button
-                      disabled
-                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 px-6 py-3 font-semibold text-slate-400 sm:flex-none"
-                    >
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t("loading_chapters")}
-                    </button>
-                  ) : firstUnreadChapter ? (
-                    <Link
-                      to={`/reader/${firstUnreadChapter.id}`}
-                      className="yomi-button yomi-button-primary flex-1 sm:flex-none"
-                    >
-                      <Play className="h-4 w-4 fill-current" />
-                      {t("resume_reading")}
-                    </Link>
-                  ) : continuation.first ? (
-                    <Link to={`/reader/${continuation.first.id}`} className="yomi-button yomi-button-secondary flex-1 sm:flex-none"><Play className="h-4 w-4" />{t("read_again")}</Link>
-                  ) : (
-                    <button
-                      disabled
-                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 px-6 py-3 font-semibold text-slate-400 sm:flex-none"
-                    >
-                      {t("no_chapters")}
-                    </button>
-                  )}
-                  <button
-                    onClick={handleLibraryClick}
-                    disabled={isOfflineMode}
-                    data-tooltip={isOfflineMode ? "Reconnect to change library membership or categories" : undefined}
-                    className={`yomi-button flex-1 sm:flex-none ${
-                      manga.inLibrary
-                        ? "yomi-button-secondary"
-                        : "yomi-button-secondary text-yomi-jade"
-                    }`}
-                  >
-                    {t(manga.inLibrary ? "in_library" : "add_to_library")}
-                  </button>
-                  {manga.inLibrary && !isOfflineMode && (
-                    <button
-                      onClick={() => setIsMigrationOpen(true)}
-                      className="yomi-button yomi-button-secondary flex-1 sm:flex-none"
-                    >
-                      {t("migrate_source")}
-                    </button>
-                  )}
-                </div>
-
-                {!isOfflineMode && (
-                  <Suspense fallback={null}><BookShortcutAction key={`${policyBackend.key}:${manga.id}`} id={manga.id} title={manga.title} /></Suspense>
-                )}
-
-                {/* Genres */}
-                {manga.genre && manga.genre.length > 0 && (
-                  <div className="mt-6 flex flex-wrap gap-2">
-                    {manga.genre.map((g) => (
-                      <Link
-                        key={g}
-                        to={metadataSearchLink("genre", g)}
-                        className="rounded-full border border-white/5 bg-ink-850 px-3 py-1.5 text-xs text-slate-300 hover:border-white/10 hover:text-white transition duration-200"
-                      >
-                        {g}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-
-                {/* Description */}
-                {loadingDetails && <p className="mt-5 text-sm text-slate-400" role="status">Getting book details…</p>}
-                {detailsFailed && <div className="mt-5 text-sm text-slate-400" role="status">Book details couldn’t be loaded. You can still read the available chapters. <button type="button" onClick={() => void retryDetails()} className="ml-1 text-yomi-jade underline underline-offset-4">Retry book details</button></div>}
-                {manga.description && (
-                  <div className="mt-6"><p id="book-synopsis" className={`whitespace-pre-line text-sm leading-relaxed text-slate-400 ${synopsisOpen ? "" : "line-clamp-3"}`}>{manga.description}</p>{manga.description.length > 280 && <button className="yomi-text-link mt-2 text-xs" aria-controls="book-synopsis" aria-expanded={synopsisOpen} onClick={() => setSynopsisOpen(!synopsisOpen)}>{t(synopsisOpen ? "show_less" : "read_synopsis")}</button>}</div>
-                )}
               </div>
+            </div>
+
+            <div className="yomi-book-primary-actions">
+              {isChaptersLoading ? (
+                <button disabled className="yomi-button yomi-button-secondary yomi-book-read">
+                  <Loader2 aria-hidden="true" className="animate-spin" />{t("loading_chapters")}
+                </button>
+              ) : firstUnreadChapter ? (
+                <Link to={`/reader/${firstUnreadChapter.id}`} aria-label={t("resume_reading")}
+                  className="yomi-button yomi-button-primary yomi-book-read" data-tooltip={firstUnreadChapter.name}>
+                  <Play aria-hidden="true" fill="currentColor" />
+                  <span>{t("resume_reading")}{firstUnreadChapter.chapterNumber > 0 && ` · Ch. ${firstUnreadChapter.chapterNumber}`}</span>
+                </Link>
+              ) : continuation.first ? (
+                <Link to={`/reader/${continuation.first.id}`} className="yomi-button yomi-button-secondary yomi-book-read">
+                  <Play aria-hidden="true" />{t("read_again")}
+                </Link>
+              ) : <button disabled className="yomi-button yomi-button-secondary yomi-book-read">{t("no_chapters")}</button>}
+              <button type="button" aria-haspopup="dialog" onClick={() => setPanel(manga.inLibrary ? "membership" : "add")} disabled={isOfflineMode}
+                data-tooltip={isOfflineMode ? "Reconnect to change library membership or categories" : undefined}
+                className="yomi-button yomi-button-secondary">
+                {manga.inLibrary && <Check aria-hidden="true" />}
+                {t(manga.inLibrary ? "in_library" : "add_to_library")}
+              </button>
+              {(sourceUrl || (!isOfflineMode && policyBackend.libraryId)) &&
+                <LibraryToolbarPanel label="More book actions" open={moreOpen} onOpenChange={setMoreOpen}
+                  panelClass="yomi-book-more" trigger={<MoreHorizontal aria-hidden="true" />}>
+                  <div className="yomi-toolbar-actions">
+                    {sourceUrl && <>
+                      <a className="yomi-button yomi-button-secondary" aria-label={t("open_book_source")} href={sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" />{t("open_book_source")}</a>
+                      <button type="button" onClick={async () => {
+                        try { await navigator.clipboard.writeText(sourceUrl); notify(t("book_link_copied"), "success"); }
+                        catch { notify("The link couldn’t be copied. Open the source website to share its address.", "error"); }
+                      }}><Copy aria-hidden="true" />{t("copy_book_link")}</button>
+                    </>}
+                    {!isOfflineMode && !!policyBackend.libraryId && <Suspense fallback={null}>
+                      <BookShortcutAction key={`${policyBackend.key}:${manga.id}`} id={manga.id} title={manga.title} />
+                    </Suspense>}
+                  </div>
+                </LibraryToolbarPanel>}
+            </div>
+
+            {loadingDetails && <p className="mt-4 text-sm text-slate-400" role="status">Getting book details…</p>}
+            {detailsFailed && <div className="mt-4 text-sm text-slate-400" role="status">Book details couldn’t be loaded. You can still read the available chapters. <button type="button" onClick={() => void retryDetails()} className="ml-1 text-yomi-jade underline underline-offset-4">Retry book details</button></div>}
+            {(manga.description || !!manga.genre?.length || showTags) && <div className="yomi-book-synopsis">
+              {manga.description && <>
+                <p id="book-synopsis" className={`whitespace-pre-line ${synopsisOpen ? "" : "line-clamp-3"}`}>{manga.description}</p>
+                {manga.description.length > 280 && <button className="yomi-text-link mt-2 text-xs" aria-controls="book-synopsis" aria-expanded={synopsisOpen}
+                  onClick={() => setSynopsisOpen(!synopsisOpen)}>{t(synopsisOpen ? "show_less" : "read_synopsis")}</button>}
+              </>}
+              {!!manga.genre?.length && <div className="yomi-book-genres">
+                {manga.genre.map((genre) => <Link key={genre} className="yomi-chip" to={metadataSearchLink("genre", genre)}>{genre}</Link>)}
+              </div>}
+              {showTags && <Suspense fallback={null}>
+                <BookTags key={[policyBackend.key, policyBackend.libraryId, manga.id].join(":")}
+                  backend={policyBackend} mangaId={manga.id} title={manga.title} />
+              </Suspense>}
+            </div>}
+            <div className="yomi-book-shortcuts">
+              <button type="button" aria-label="My notes" aria-haspopup="dialog" onClick={() => setPanel("notes")}>
+                <BookNotesIcon /><strong>My notes</strong><span>Thoughts, reminders and little details</span>
+              </button>
+              <button type="button" aria-label="Book tracking" aria-haspopup="dialog" onClick={() => setPanel("tracking")}>
+                <Link2 aria-hidden="true" /><strong>Tracking</strong><span>Link trackers and sync progress</span>
+              </button>
             </div>
           </div>
         </section>
@@ -403,28 +389,47 @@ export default function MangaDetailPage() {
             )}
           </div>
 
-          <BookNotes backend={policyBackend} mangaId={manga.id} title={manga.title} />
-          <TrackerPanel mangaId={manga.id} mangaTitle={manga.title} />
         </div>
       </div>
 
-      {/* Categories Selection Modal */}
-      <MangaCategoryModal
-        isOpen={isCategoryModalOpen}
-        onClose={() => setIsCategoryModalOpen(false)}
-        mangaId={manga.id}
-        currentCategoryIds={currentCategoryIds}
-      />
-      {isAddOpen && !isOfflineMode && <AddToLibraryDialog mangaId={manga.id} mangaTitle={manga.title} onClose={() => setIsAddOpen(false)} />}
+      {panel === "cover" && <BookDetailDialog title="Cover preview" subtitle={manga.title} variant="cover" onClose={() => setPanel(null)}>
+        <img className="yomi-book-cover-preview" src={coverArt} alt={manga.title} draggable={false} />
+        {coverScope && <Suspense fallback={null}>
+          <CoverActions key={`${coverScope}:${manga.id}`} scope={coverScope} book={manga.id} title={manga.title}
+            source={manga.thumbnailUrl ? imageUrl : undefined} custom={customCover?.blob} />
+        </Suspense>}
+      </BookDetailDialog>}
+      {panel === "notes" && <BookDetailDialog title="My notes" subtitle={manga.title} onClose={() => setPanel(null)}>
+        <BookNotes backend={policyBackend} mangaId={manga.id} title={manga.title} />
+      </BookDetailDialog>}
+      {panel === "tracking" && <BookDetailDialog title="Tracking" subtitle={`Sync completed chapters for ${manga.title}.`}
+        action={<Link to="/settings/advanced#tracker-accounts" className="yomi-button yomi-button-secondary" onClick={() => setPanel(null)}>Tracker settings</Link>}
+        onClose={() => setPanel(null)}>
+        <Suspense fallback={<p role="status">Loading trackers…</p>}>
+          <TrackerPanel mangaId={manga.id} mangaTitle={manga.title} />
+        </Suspense>
+      </BookDetailDialog>}
 
-      {/* Migration Modal */}
+      {(panel === "categories" || panel === "membership") && canOrganize && <Suspense fallback={null}>
+        <MangaCategoryModal key={[policyBackend.key, policyBackend.libraryId, manga.id].join(":")} backend={policyBackend}
+          onClose={() => setPanel(null)} mangaId={manga.id} title={manga.title}
+          currentCategoryIds={currentCategoryIds} allowRemoval={panel === "membership"} />
+      </Suspense>}
+      {panel === "add" && !isOfflineMode && <AddToLibraryDialog mangaId={manga.id} mangaTitle={manga.title} onClose={() => setPanel(null)} />}
       <SourceMigrationModal
-        isOpen={isMigrationOpen}
-        onClose={() => setIsMigrationOpen(false)}
+        isOpen={panel === "migration"}
+        onClose={() => setPanel(null)}
         mangaId={manga.id}
         mangaTitle={manga.title}
         sourceName={manga.source?.name || "Unknown"}
       />
     </div>
   );
+}
+
+// Fluent System Icons, Note Edit 24 Regular. See the bundled MIT notice.
+function BookNotesIcon() {
+  return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M3 17.75C3 19.5449 4.45507 21 6.25 21H11.1651L11.5209 19.5768C11.5273 19.5511 11.534 19.5255 11.541 19.5H6.25C5.2835 19.5 4.5 18.7165 4.5 17.75V11H7.75L7.93442 10.9949C9.64354 10.8992 11 9.48303 11 7.75V4.5H17.75C18.7165 4.5 19.5 5.2835 19.5 6.25V11.2324C19.9789 11.0419 20.4935 10.9685 21 11.0122V6.25C21 4.45507 19.5449 3 17.75 3H10.8713C10.2746 3 9.70229 3.23705 9.28033 3.65901L3.65901 9.28033C3.23705 9.70229 3 10.2746 3 10.8713V17.75ZM7.75 9.5H5.561L9.5 5.561V7.75L9.4942 7.89353C9.42119 8.79289 8.66817 9.5 7.75 9.5ZM19.0999 12.6695L13.1974 18.5719C12.8533 18.916 12.6092 19.3472 12.4911 19.8194L12.0334 21.6501C11.8344 22.4462 12.5556 23.1674 13.3517 22.9683L15.1824 22.5106C15.6545 22.3926 16.0857 22.1485 16.4299 21.8043L22.3323 15.9019C23.2249 15.0093 23.2249 13.5621 22.3323 12.6695C21.4397 11.7768 19.9925 11.7768 19.0999 12.6695Z" />
+  </svg>;
 }

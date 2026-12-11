@@ -6,7 +6,7 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { sha256, startSuwayomi, stopSuwayomi, waitForFixture } from './hosted-suwayomi.mjs';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
-import { savedChapter } from './download-repair-journey.mjs';
+import { saveChapterOnDevice, savedChapter } from './download-repair-journey.mjs';
 
 export async function fixtureLocalBooks({ backend, rootDir, source }, titles) {
   const artwork = ['paper-garden-page.webp', 'moonlit-courier-page.webp', 'paper-garden-page.webp'];
@@ -211,8 +211,7 @@ export async function verifyDeviceSaveAfterRestart({ page, backend, appOrigin, c
     await page.evaluate(async () => { await navigator.serviceWorker.ready; });
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   }
-  const save = page.getByRole('button', { name: desktop ? `Save ${chapter.name} for offline reading` : `Save ${chapter.name} on this device`, exact: true });
-  await save.click();
+  await saveChapterOnDevice(page, { name: chapter.name, desktop });
   await expect(page.getByRole('button', { name: `Remove offline download of ${chapter.name}`, exact: true })).toBeVisible({ timeout: 60000 });
   const record = await savedChapter(page, { id: chapter.id, backend });
   assert.equal(record.lastPageRead, 1);

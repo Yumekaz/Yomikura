@@ -35,7 +35,9 @@ async function fixture(page: Page) {
 test("book details expose source actions, refresh, synopsis and Resume while chapters scroll", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const state = await fixture(page); await page.goto("/manga/10002");
+  await page.getByRole("button", { name: "More book actions", exact: true }).click();
   await expect(page.getByRole("link", { name: "Open book on source website" })).toHaveAttribute("href", "https://example.com/book/fixture");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Read synopsis", exact: true }).click();
   await expect(page.getByRole("button", { name: "Show less", exact: true })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "Refresh book and chapters", exact: true }).click();
@@ -49,15 +51,17 @@ test("book details expose source actions, refresh, synopsis and Resume while cha
   await expect(resume).toHaveAttribute("href", "/reader/51");
 });
 
-test("Resume appears when the book overview scrolls past the sticky toolbar", async ({ page }) => {
+test("compact Book Details scrolls from the overview into the chapter list", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 640 });
   await fixture(page); await page.goto("/manga/10002");
-  const action = page.locator(".yomi-detail-summary").getByRole("link", { name: "Resume", exact: true });
-  const target = await action.evaluate((element) => element.parentElement!.getBoundingClientRect().bottom + window.scrollY - 55);
-  await page.evaluate((target) => window.scrollTo({ top: target, behavior: "instant" }), target);
-  const sticky = page.getByRole("link", { name: "Resume Comic actions fixture", exact: true });
-  await expect(sticky).toBeVisible(); await expect(sticky).toHaveAttribute("href", "/reader/51");
-  await page.mouse.wheel(0, 160); await expect(sticky).toBeVisible();
+  const action = page.locator(".yomi-book-overview").getByRole("link", { name: "Resume", exact: true });
+  await expect(action).toHaveAttribute("href", "/reader/51");
+  const chapters = page.getByRole("region", { name: "80 Chapters" });
+  const last = chapters.getByRole("button", { name: "Actions for Chapter 80", exact: true });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect(await chapters.evaluate((element) => element.scrollTop)).toBe(0);
 });
 test("chapter context actions support right click and keyboard without adjacent selection controls", async ({ page }) => {
   const state = await fixture(page); await page.goto("/manga/10002");
@@ -85,9 +89,13 @@ test("bookmark changes survive an outage and reload without resetting completed 
 });
 test("notes retain local edits across reload and require review before replacing another device’s version", async ({ page }) => {
   const state = await fixture(page); await page.goto("/manga/10002");
-  const open = () => page.locator(".yomi-book-notes > summary").click(); await open();
+  const open = () => page.getByRole("button", { name: "My notes", exact: true }).click(); await open();
   const editor = page.getByRole("textbox", { name: "A note for Comic actions fixture" });
-  await expect(editor).toHaveValue("Original note"); await editor.fill("My local thoughts");
+  await expect(editor).toHaveValue("Original note");
+  await editor.evaluate((element: HTMLTextAreaElement) => { element.focus(); element.setSelectionRange(0, 8); });
+  await page.getByRole("dialog", { name: "My notes", exact: true }).getByRole("button", { name: "Bold", exact: true }).click();
+  await expect(editor).toHaveValue("**Original** note");
+  await editor.fill("My local thoughts");
   await expect(page.getByRole("status").filter({ hasText: "Saved on this device. Sync" })).toBeVisible();
   await page.reload(); await open(); await expect(editor).toHaveValue("My local thoughts");
   state.setNotesOnline(false); await page.getByRole("button", { name: "Sync note", exact: true }).click();

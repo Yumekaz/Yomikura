@@ -31,7 +31,10 @@ const limits = {
   tooltipBytes: 4 * 1024,
   settingsPageBytes: 140 * 1024,
   historyAndDownloadsBytes: 29 * 1024,
-  libraryRoutesBytes: 96 * 1024,
+  libraryRoutesBytes: 92 * 1024,
+  bookDetailsCssBytes: 12 * 1024,
+  bookOrganizationBytes: 9 * 1024,
+  trackerPanelBytes: 16 * 1024,
   startupAttemptsBytes: 3 * 1024,
   portableStorageBytes: 4 * 1024,
   conditionalProgressBytes: 2 * 1024,
@@ -42,7 +45,7 @@ const limits = {
   libraryIdentityBytes: 5 * 1024,
   remoteRelinkBytes: 7 * 1024,
   supportReportBytes: 5 * 1024,
-  notesToolsBytes: 8 * 1024,
+  notesToolsBytes: 9 * 1024,
   migrationToolsBytes: 23 * 1024,
   extensionRoutesBytes: 33 * 1024,
   readerChapterActionsBytes: 4 * 1024,
@@ -104,7 +107,10 @@ try {
   const readerChromeBytes = sizes.filter(({ file }) => /^ReaderPage-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const settingsPageBytes = javascript.filter(({ file }) => /^SettingsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const historyAndDownloadsBytes = javascript.filter(({ file }) => /^(HistoryPage|DownloadsPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const libraryRoutesBytes = javascript.filter(({ file }) => /^(LibraryPage|MangaDetailPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const libraryRoutesBytes = javascript.filter(({ file }) => /^(LibraryPage|MangaDetailPage|LibraryControls)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const bookDetailsCssBytes = sizes.filter(({ file }) => /^MangaDetailPage-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const bookOrganizationBytes = javascript.filter(({ file }) => /^(MangaCategoryModal|BookTags|BookDetailDialog)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const trackerPanelBytes = javascript.filter(({ file }) => /^TrackerPanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const startupAttemptsBytes = javascript.filter(({ file }) => /^StartupAttempts-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const portableStorageBytes = javascript.filter(({ file }) => /^PortableStoragePanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const conditionalProgressBytes = javascript.filter(({ file }) => /^progressGuard-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
@@ -128,8 +134,8 @@ try {
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
-  const optionalBytes = lazyToolsBytes + setupGuideBytes + externalOpenAndBadgingBytes + trackerLoginBytes + tooltipBytes + updatesJsBytes;
-  const sharedBytes = totalBytes - licenseNoticeBytes - optionalBytes - readerChromeBytes - updatesCssBytes;
+  const optionalBytes = lazyToolsBytes + setupGuideBytes + externalOpenAndBadgingBytes + trackerLoginBytes + tooltipBytes + updatesJsBytes + trackerPanelBytes + bookOrganizationBytes;
+  const sharedBytes = totalBytes - licenseNoticeBytes - optionalBytes - readerChromeBytes - updatesCssBytes - bookDetailsCssBytes;
   if (sharedBytes > limits.totalBytes) failures.push(`application output excluding lazy tools is ${sharedBytes} bytes`);
   if (tooltipBytes > limits.tooltipBytes) failures.push("Tooltip renderer is " + tooltipBytes + " bytes");
   if (readerChromeBytes + readerPickerBytes > limits.readerChromeBytes) failures.push(`Reader controls and chapter picker are ${readerChromeBytes + readerPickerBytes} bytes`);
@@ -168,6 +174,9 @@ try {
   if (!trackerLoginBytes || trackerLoginBytes > limits.trackerLoginBytes) failures.push(`Tracker sign-in is ${trackerLoginBytes} bytes`);
   if (settingsPageBytes > limits.settingsPageBytes) failures.push(`Settings route is ${settingsPageBytes} bytes`);
   if (historyAndDownloadsBytes > limits.historyAndDownloadsBytes) failures.push(`History and Downloads routes are ${historyAndDownloadsBytes} bytes`);
+  if (!bookDetailsCssBytes || bookDetailsCssBytes > limits.bookDetailsCssBytes) failures.push("Book Details styles are " + bookDetailsCssBytes + " bytes");
+  if (!bookOrganizationBytes || bookOrganizationBytes > limits.bookOrganizationBytes) failures.push("Book organization dialogs are " + bookOrganizationBytes + " bytes");
+  if (!trackerPanelBytes || trackerPanelBytes > limits.trackerPanelBytes) failures.push("Tracking dialog is " + trackerPanelBytes + " bytes");
   if (libraryRoutesBytes > limits.libraryRoutesBytes) failures.push(`Library and book details routes are ${libraryRoutesBytes} bytes`);
   if (startupAttemptsBytes > limits.startupAttemptsBytes) failures.push(`Startup diagnostics are ${startupAttemptsBytes} bytes`);
   if (portableStorageBytes > limits.portableStorageBytes) failures.push(`Portable storage tools are ${portableStorageBytes} bytes`);
