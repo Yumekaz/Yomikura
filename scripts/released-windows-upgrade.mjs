@@ -60,8 +60,35 @@ async function attach() {
   page = await until(() => browser.contexts().flatMap((context) => context.pages()).find((candidate) => /^https?:\/\/tauri\.localhost/.test(candidate.url())));
   await page.waitForLoadState('domcontentloaded'); return page;
 }
-async function install(filename) {
-  return ps(String.raw`$ErrorActionPreference="Stop"; $p=Start-Process -FilePath $env:UPGRADE_INSTALLER -ArgumentList "/S" -WindowStyle Hidden -Wait -PassThru; if($p.ExitCode -ne 0){throw "Install failed"}; $e=Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" | Where-Object {$_.DisplayName -eq "Yomikura"} | Select-Object -First 1; if(-not $e){throw "No installation record"}; ($e.DisplayIcon -replace ',\d+$', '').Trim([char]34)`, { UPGRADE_INSTALLER: filename });
+async function install(filename, legacyUninstaller = '') {
+  return ps(String.raw`
+    $ErrorActionPreference = 'Stop'
+    $recordPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Yomikura'
+    $lock = $null
+    if ($env:UPGRADE_LEGACY_UNINSTALLER) {
+      $legacyEntry = Get-ItemProperty -LiteralPath $recordPath
+      if ($legacyEntry.UninstallString -ne ('"' + $env:UPGRADE_LEGACY_UNINSTALLER + '"')) {
+        throw 'Cannot prove the legacy removal entry for the upgrade fixture.'
+      }
+      $lock = [IO.File]::Open($env:UPGRADE_LEGACY_UNINSTALLER, 'Open', 'Read', 'None')
+    }
+    try {
+      $p = Start-Process -FilePath $env:UPGRADE_INSTALLER -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+      if ($p.ExitCode -ne 0) { throw "Install failed (exit $($p.ExitCode))" }
+      $e = Get-ItemProperty -LiteralPath $recordPath
+      if ($e.DisplayName -ne 'Yomikura' -or !$e.UninstallString) { throw 'No installation record' }
+      $installedExe = ($e.DisplayIcon -replace ',\d+$', '').Trim([char]34)
+      if ($lock) {
+        $expected = Join-Path (Split-Path -Parent $installedExe) 'yomikura-uninstall.exe'
+        if ($e.UninstallString -ne ('"' + $expected + '"') -or !(Test-Path -LiteralPath $expected -PathType Leaf)) {
+          throw 'The verified replacement uninstaller was not registered.'
+        }
+      }
+      $installedExe
+    } finally {
+      if ($lock) { $lock.Dispose() }
+    }
+`, { UPGRADE_INSTALLER: filename, UPGRADE_LEGACY_UNINSTALLER: legacyUninstaller });
 }
 async function closeApp() {
   await browser.close().catch(() => {});
@@ -266,7 +293,13 @@ try {
   if (candidate) {
     if (verifyStaleShell) await prepareStaleShell();
     await closeApp();
-    assert.equal(await install(candidate), installed, 'The candidate must replace the app in the same install directory');
+    const legacyUninstaller = path.join(path.dirname(installed), 'uninstall.exe');
+    const legacyBefore = hash(await readFile(legacyUninstaller));
+    assert.equal(await install(candidate, legacyUninstaller), installed, 'The candidate must replace the app in the same install directory');
+    const legacyAfter = hash(await readFile(legacyUninstaller));
+    assert.equal(legacyAfter, legacyBefore, 'The legacy uninstaller was changed');
+    report.legacyUninstaller = { exclusiveLockHeldDuringUpgrade: true, beforeSha256: legacyBefore, afterSha256: legacyAfter };
+    report.checks.push('Upgrade succeeded with the legacy uninstaller held unavailable and Windows registered the replacement');
     const afterHash = hash(await readFile(installed));
     assert.notEqual(afterHash, olderExecutable, 'The candidate executable must replace the released executable');
     await writeFile(path.join(root, 'target-file-verified.json'), JSON.stringify({ beforeHash: olderExecutable, afterHash }));

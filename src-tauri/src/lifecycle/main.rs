@@ -359,6 +359,18 @@ fn require_app_idle(root: &Directory) -> Result<()> {
     Ok(())
 }
 
+fn is_public_legacy(root: &Directory, current: &str) -> Result<bool> {
+    Ok(digest(current) == LEGACY_APP
+        && windows::uninstall_string("DisplayVersion")?.as_deref() == Some("1.0.25")
+        && matches_registration(root, APP, "uninstall.exe")?)
+}
+
+fn verified_app_replacement(current: &str, receipt: &str, legacy_registration: bool) -> bool {
+    current.is_empty()
+        || current == receipt
+        || (legacy_registration && digest(current) == LEGACY_APP)
+}
+
 fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) -> Result<()> {
     policy_check(Action::Install)?;
     let input = Directory::open(staging)?;
@@ -408,9 +420,14 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
                 .to_str()
                 .ok_or_else(|| blocked("Windows could not represent the install directory."))?;
             let prior = db.latest_complete_install(target)?;
+            let public_legacy = is_public_legacy(&path, &current)?;
             let (kind, expected_app, expected_uninstaller) = if let Some(prior) = prior {
                 if required(&db, &prior, "root")? != path.identity()?
-                    || (!current.is_empty() && current != required(&db, &prior, "app")?)
+                    || !verified_app_replacement(
+                        &current,
+                        &required(&db, &prior, "app")?,
+                        public_legacy,
+                    )
                     || (!current_uninstaller.is_empty()
                         && current_uninstaller != required(&db, &prior, "uninstaller")?)
                 {
@@ -419,11 +436,7 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
                     ));
                 }
                 (OperationKind::Update, current, current_uninstaller)
-            } else if digest(&current) == LEGACY_APP
-                && current_uninstaller.is_empty()
-                && windows::uninstall_string("DisplayVersion")?.as_deref() == Some("1.0.25")
-                && matches_registration(&path, APP, "uninstall.exe")?
-            {
+            } else if public_legacy && current_uninstaller.is_empty() {
                 (OperationKind::Update, current, current_uninstaller)
             } else if current.is_empty()
                 && current_uninstaller.is_empty()
@@ -800,6 +813,19 @@ mod tests {
         assert!(remove_verified(&dest, APP, &receipt).is_err());
         assert_eq!(fs::read(dest.path().join(APP))?, b"original payload");
         Ok(())
+    }
+
+    #[test]
+    fn official_legacy_reinstall_can_recover_an_existing_receipt() {
+        let old = format!("verified-identity:{LEGACY_APP}");
+        assert!(verified_app_replacement(&old, "previous receipt", true));
+        assert!(!verified_app_replacement(&old, "previous receipt", false));
+        assert!(!verified_app_replacement(
+            "other file:other hash",
+            "previous receipt",
+            true
+        ));
+        assert!(verified_app_replacement("recorded", "recorded", false));
     }
 
     #[test]
