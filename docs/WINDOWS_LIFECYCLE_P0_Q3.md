@@ -1,6 +1,6 @@
 # P0-Q3 Windows lifecycle qualification plan
 
-**P1 remains NO-GO.** The corrected P0-C installer passed all 27 hosted assertions, the public v1.0.25 upgrade and reader recovery, and Managed Suwayomi. This plan adds persistent guest and signing evidence. No tests described here have been run as part of the workstation discovery.
+**P1 remains NO-GO.** The corrected P0-C installer passed all 27 hosted assertions, the public v1.0.25 upgrade and reader recovery, and Managed Suwayomi. This runbook tracks the additional persistent-guest and signing evidence separately.
 
 Use the accepted NSIS x64 per-user installer from source `820fd0b5a4800dd01c42053ba10f9d6cfed359c5`. It is 11,146,977 bytes with SHA-256 `c654d673f32c33927df6575e537e2d94857924ccf65007f56be20849c23dec58`. Preserve the original candidate and its recorded failures. See the [hosted matrix](WINDOWS_LIFECYCLE_P0_Q2.md#corrected-candidate-hosted-requalification--2026-12-11).
 
@@ -46,4 +46,23 @@ For cleanup, disconnect the test stick, close the disposable VM, export only all
 
 ## Status and approvals
 
-All VM and signed-updater cases above are **NOT RUN**. Obtain approval for host feature enablement if required, hypervisor installation, any reboot, VM storage location and guest media, and the specific sacrificial USB device. Signer access and any private runner use for release-key rehearsal need a separate approval. Review the isolated configuration before any destructive attempt. Hosted qualification remains scoped to its accepted run, and P1 stays gated until the applicable remaining evidence is accepted.
+Review the isolated configuration before any destructive attempt. Obtain separate approval for the specific sacrificial USB device and all signing rehearsals. Hosted qualification remains scoped to its accepted run, and P1 stays gated until the applicable remaining evidence is accepted.
+
+## Disposable guest results
+
+The baseline uses activated Windows 11 Enterprise Evaluation build 26300.9457 in VirtualBox 7.2.22. `P0Q3-clean` contains a verified standard account and a separate synthetic NTFS volume. The guest had no active network adapter, shared folders, clipboard or file sharing, USB passthrough, or physical disk mapping. Both installer hashes matched inside the guest after transfer on read-only optical media. Raw evidence remains local.
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| Interactive setup refusal and correction | PASS | Setup displayed the invalid file-descendant path and returned an actionable folder error. No default install appeared. In the same wizard, Change selected an empty path on the synthetic volume. Setup exited `0`, registered the selected location and retained both fixture hashes. |
+| Windows Settings uninstall journey and postconditions | PASS | The standard user entered through Installed apps. The Ink & Ember confirmation and completion appeared. The app and worker were removed, core HKCU registration fields were absent, and all seven protected SHA-256 pairs matched. The redacted journal recorded a complete install and uninstall. A desktop shortcut remained, consistent with the completion notice about retained shortcuts. |
+| Numeric exit code for the Settings-launched controller | NOT RUN | The verified controller PID was observed, but the observer did not capture a numeric exit code. The registered-command exits below are separate evidence. |
+| Standard-user same-folder reinstall and locked-worker recovery | PASS | Reinstall exited `0`. A read handle blocked worker deletion and uninstall exited `2`. The retained worker digest matched and the app and core registration fields were absent. The previously verified controller retried with exit `0`; binaries and core registration fields were absent and seven protected file hashes matched. |
+| Standard-user locked-app refusal and recovery | PASS | A read handle blocked app deletion. Uninstall exited `2` with both package hashes and registration intact. After release, the verified controller exited `0` and the app and worker were absent; all seven protected file hashes matched. |
+| Reader-state discovery after interactive removal and reinstall | NOT RUN | Byte-preservation controls used synthetic sentinel files. Live reader recovery remains scoped to the previously accepted hosted run. |
+| Fixed virtual-volume control | PASS | With the synthetic secondary disk detached, the control installation on the guest system disk was removed through its verified registered command. Exit `0` matched absent binaries and registration. The same secondary disk was reattached and its volume ID and two on-disk fixture hashes matched. This test used sentinel files and did not exercise physical media, drive-letter changes or in-app storage discovery. |
+| Abrupt guest power loss during fresh install, upgrade and removal | NOT RUN | Each trial requires in-flight evidence and recovery on the same guest disk before any snapshot restore. |
+| Physical removable volume and drive-letter change | BLOCKED | A specific sacrificial USB device is awaiting separate approval. |
+| Signed updater | NOT RUN | Separate authorization is required. |
+
+Independent static review compared the candidate source with the test paths, reviewed guest boundary validation and identified the required in-flight and recovery evidence. Package runs above were self-verified.
