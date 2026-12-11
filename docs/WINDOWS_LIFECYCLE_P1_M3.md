@@ -10,6 +10,10 @@
 
 The full Windows native suite passed 57 tests. An earlier self-only Restart Manager scan refused because the helper's own file lock counted as a resource user. The revised check identifies that case from the process list and the installed SDK's self flag. It retains all other refusals. The path is resolved from the held volume, and no Restart Manager shutdown function is called. [Restart Manager resource listing](https://learn.microsoft.com/en-us/windows/win32/api/restartmanager/nf-restartmanager-rmgetlist)
 
+The exact public v1.0.26 prerelease installed with exit `0` in the disposable VM's standard-reader desktop session. The per-user registration matched the archived shape, both installed executable digests matched, and the unrelated synthetic volume sentinel retained its SHA-256. An earlier Session 0 attempt exited `0` without observable reader-profile registration and is retained separately. The passing control verifies the historical package's installed identity. It did not run a P1 upgrade.
+
+The prerelease uninstaller control observed the verified registered executable exit while its temporary `Un.exe` worker remained live with the same SHA-256 and the original launcher as its parent. Removal was never confirmed and the unrelated sentinel retained its digest. The first-bridge admission must independently account for these already-running workers. Holding only the original image can prevent a new invocation yet miss a previously launched worker.
+
 ## Remaining M3 gates
 
 1. Implement cross-process ownership transfer and a single-instance forwarding path. Reject direct generation startup without an admitted claim. Verify relevant Windows sessions and independently prove legacy managed Java is absent before replacing old controls.
