@@ -10,6 +10,12 @@ mod generation_directories;
 mod generation_journal;
 #[allow(dead_code)]
 mod generation_stage;
+#[allow(dead_code)]
+mod launch_admission;
+#[allow(dead_code)]
+mod launcher_target;
+#[allow(dead_code)]
+mod legacy_bridge;
 mod paths;
 mod policy;
 mod windows;
@@ -1080,6 +1086,32 @@ mod qualification {
 
     fn protected_hash(root: &Directory) -> Result<String> {
         Ok(windows::sha256(&mut root.open_file("preserve.txt")?)?)
+    }
+
+    #[test]
+    fn a_running_flat_image_blocks_the_bridge_without_stopping_it() -> Result<()> {
+        use super::launch_admission::{FlatImage, FlatLaunchExclusion};
+
+        let scratch = Scratch::new()?;
+        let path = scratch.0.join(APP);
+        fs::copy(std::env::current_exe()?, &path)?;
+        let root = Directory::open(&scratch.0)?;
+        let mut file = root.open_file(APP)?;
+        let identity = file_identity(&file)?;
+        let digest = windows::sha256(&mut file)?;
+        drop(file);
+
+        let mut worker = Worker::run(&path, "hold", root.path())?;
+        assert!(
+            FlatLaunchExclusion::acquire(&root, FlatImage::Application, &identity, &digest)
+                .is_err()
+        );
+        assert!(worker.0.try_wait()?.is_none());
+        drop(worker);
+        let held = FlatLaunchExclusion::acquire(&root, FlatImage::Application, &identity, &digest)?;
+        drop(held);
+        assert_eq!(file_identity(&root.open_file(APP)?)?, identity);
+        Ok(())
     }
 
     #[test]

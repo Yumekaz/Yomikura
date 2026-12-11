@@ -1,0 +1,18 @@
+# Windows lifecycle P1-M3 launcher and bridge checkpoint
+
+**M3 in progress. M4 admission is closed.** The native core is independently reviewed and still disconnected from Setup, the desktop entry point and Windows registration writes. P0 remains the installed behavior.
+
+| Native slice | Evidence |
+| --- | --- |
+| Launch target | The resolver checks the admitted catalog selection, then pins and revalidates the root, store, generation and executable. A held synthetic executable starts with a volume-qualified image and working directory. Byte-identical substitution, foreign entries, stale selections and unresolved shell effects are refused. Only supported shell arguments reach the next layer. |
+| Launch exclusion | A receipted ordinary file is held with exclusive sharing. Native fixtures show a competing acquisition fails and a replaced or changed lock is refused. The flat-image fixture refuses a running process without stopping it, excludes a new image open while the verified handle is held, and preserves the exact original object on no-replace retention. The analogous old uninstaller fixture preserves its object without invoking it. |
+| Legacy admission | Both exact public executable and uninstaller pairs were verified in NSIS archive fixtures. Opposite version/file pairings and changed registration snapshots are refused. The registry reader checks alternate uninstall commands and possible machine-wide NSIS or WiX registrations. The legacy proof itself supplies no Java ownership or shutdown evidence. |
+
+The full Windows native suite passed 57 tests. An earlier self-only Restart Manager scan refused because the helper's own file lock counted as a resource user. The revised check identifies that case from the process list and the installed SDK's self flag. It retains all other refusals. The path is resolved from the held volume, and no Restart Manager shutdown function is called. [Restart Manager resource listing](https://learn.microsoft.com/en-us/windows/win32/api/restartmanager/nf-restartmanager-rmgetlist)
+
+## Remaining M3 gates
+
+1. Implement cross-process ownership transfer and a single-instance forwarding path. Reject direct generation startup without an admitted claim. Verify relevant Windows sessions and independently prove legacy managed Java is absent before replacing old controls.
+2. Publish an independently discoverable recovery entry before touching either flat executable. Retire verified installed legacy controls and reconcile every callable Registry and shortcut path. Include an already-started NSIS uninstall worker executing from its temporary copy after the original closes. Exclusion of the registered executable alone cannot prove this worker is gone. Prove that interrupted migration can resume with Setup scratch absent. Old packages executed externally do not share the new fence and require their own isolated regression control. [NSIS uninstaller process behavior](https://nsis.sourceforge.io/Docs/AppendixD.html)
+3. Wire the isolated readiness path before the ordinary desktop initialization and qualify it with sentinel hashes and the process-scoped trace. Check the longest accepted custom destination and the portable-storage root. Keep both normal shell launch and explicit file-opening behavior.
+4. Qualify a distinct installed P1 package against stable, preview and receipted P0 origins. Exercise same-manifest retry, compatible rollback and Windows Settings app-only removal in the disposable guest. Compare exact data and shell postconditions. Tighten any fence inferred only from a native fixture before marking the installed lane complete.

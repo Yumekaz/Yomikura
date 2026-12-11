@@ -656,6 +656,30 @@ impl Directory {
         self.ancestor_identity(0)
     }
 
+    pub(super) fn volume_path(&self) -> io::Result<PathBuf> {
+        use std::os::windows::ffi::OsStringExt;
+
+        let mut path = vec![0u16; 32_768];
+        // SAFETY: the directory handle is retained and the buffer writable.
+        let len = unsafe {
+            GetFinalPathNameByHandleW(
+                self.handle().as_raw_handle(),
+                path.as_mut_ptr(),
+                path.len() as u32,
+                VOLUME_NAME_GUID,
+            )
+        } as usize;
+        if len == 0
+            || len >= path.len()
+            || !path[..len].starts_with(&self.volume.encode_utf16().collect::<Vec<_>>())
+        {
+            return Err(rejected(
+                "The pinned directory's volume-qualified path could not be verified.",
+            ));
+        }
+        Ok(PathBuf::from(std::ffi::OsString::from_wide(&path[..len])))
+    }
+
     pub(super) fn ancestor_identity(&self, levels: usize) -> io::Result<String> {
         let ancestor = self
             .chain
@@ -668,6 +692,23 @@ impl Directory {
 
     pub fn open_file(&self, name: &str) -> io::Result<File> {
         relative_open(self.handle(), name, false, READ_DATA, SHARE_READ, NT_OPEN)
+    }
+
+    pub(super) fn lock_file(&self, name: &str, create: bool) -> io::Result<File> {
+        relative_open(
+            self.handle(),
+            name,
+            false,
+            READ_DATA | WRITE_DATA,
+            0,
+            if create { NT_CREATE } else { NT_OPEN },
+        )
+    }
+
+    /// Hold the exact flat file against new image opens. The bridge plans
+    /// replacement separately and must also check live image users.
+    pub(super) fn exclude_image_open(&self, name: &str) -> io::Result<File> {
+        relative_open(self.handle(), name, false, READ_DATA | DELETE, 0, NT_OPEN)
     }
 
     pub fn create_file(&self, name: &str) -> io::Result<File> {
@@ -754,6 +795,15 @@ impl Directory {
         let Some(file) = self.verified_file_for_change(source, matches)? else {
             return Ok(false);
         };
+        Self::rename_verified_open_file(&file, destination)?;
+        Ok(true)
+    }
+
+    /// The caller must hold the verified source handle with DELETE access.
+    /// Relative no-replace rename never switches to a path-reopened source.
+    pub(super) fn rename_verified_open_file(file: &File, destination: &str) -> io::Result<()> {
+        validate_filename(destination)?;
+        verify(file, false)?;
         let name: Vec<u16> = destination.encode_utf16().collect();
         let size = size_of::<RenameInfo>() + name.len() * size_of::<u16>();
         let mut buffer = vec![0_usize; size.div_ceil(size_of::<usize>())];
@@ -785,7 +835,7 @@ impl Directory {
                 unsafe { RtlNtStatusToDosError(result) } as i32,
             ));
         }
-        Ok(true)
+        Ok(())
     }
 
     pub fn remove_file_if(

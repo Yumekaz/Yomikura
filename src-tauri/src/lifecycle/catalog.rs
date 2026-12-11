@@ -2,7 +2,8 @@
 //! filesystem effects independently of every record in this catalog.
 
 mod generations;
-use generations::{GenerationSelection, GENERATION_SCHEMA};
+pub(super) use generations::GenerationSelection;
+use generations::GENERATION_SCHEMA;
 
 use std::{
     ffi::{c_char, c_int, c_void, CString},

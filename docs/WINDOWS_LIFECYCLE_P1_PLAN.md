@@ -1,6 +1,6 @@
 # Windows lifecycle P1 engineering plan
 
-**Status: proposed for review.** The owner accepted P0 and authorized local P1 engineering. The implementation starts after review of the decisions below. Scope is Windows x64 per-user desktop. Tauri 2, NSIS, Rust, React, Suwayomi and the Ink & Ember Setup and Uninstall experience carry forward.
+**Status: approved for local P1 engineering.** The owner accepted P0 and approved all three review decisions below. The [P1 safety contract](WINDOWS_LIFECYCLE_P1_CONTRACT.md) incorporates the additional prerequisite to identify the public v1.0.26 prerelease separately. See the [M1 feasibility results](WINDOWS_LIFECYCLE_P1_M1.md) and [M2 foundation](WINDOWS_LIFECYCLE_P1_M2.md) for the accepted milestone boundaries. Scope is Windows x64 per-user desktop. Tauri 2, NSIS, Rust, React, Suwayomi and the Ink & Ember Setup and Uninstall experience carry forward.
 
 ## Blueprint and accepted baseline
 
