@@ -123,16 +123,20 @@ export async function verifyInstalledLaunchShortcuts({ page, origin, executable,
     $other.TargetPath = "$env:SystemRoot\notepad.exe"
     $other.Save()
     $before = (Get-FileHash -LiteralPath $safe).Hash
-    $uninstaller = Join-Path (Split-Path -Parent $env:YOMIKURA_LAUNCH_EXE) 'uninstall.exe'
+    $linkHashes = @{}
+    foreach ($link in $owned) { $linkHashes[$link] = (Get-FileHash -LiteralPath (Join-Path $programs $link)).Hash }
+    $uninstaller = Join-Path (Split-Path -Parent $env:YOMIKURA_LAUNCH_EXE) 'yomikura-uninstall.exe'
+    $entry = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Yomikura'
+    if ($entry.UninstallString -ne ('"' + $uninstaller + '"')) { throw 'The registered candidate uninstaller did not match.' }
     $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
     if ($process.ExitCode) { throw 'The fixture uninstall failed.' }
-    foreach ($link in $owned) { if (Test-Path -LiteralPath (Join-Path $programs $link)) { throw "The installed shortcut was left behind: $link" } }
+    foreach ($link in $owned) { if ((Get-FileHash -LiteralPath (Join-Path $programs $link)).Hash -ne $linkHashes[$link]) { throw "An unreceipted shortcut was changed: $link" } }
     if ((Get-FileHash -LiteralPath $safe).Hash -ne $before) { throw 'Uninstall changed an unrelated shortcut.' }
     $owned -join ', '
   `, { YOMIKURA_LAUNCH_EXE: executable });
   return { installedShortcuts: titles, trayDestinations: destinations, selectedLibraryRetained: true,
     warmStartMenuLaunch: true, realBookFile: true, warmBookShortcut: true, coldBookShortcut: true,
-    windowLockPreserved: true, uninstallOwnedLinks: true };
+    windowLockPreserved: true, uninstallRetainedUnreceiptedLinks: true };
 }
 
 export async function verifyWebLaunchShortcuts(page, origin) {

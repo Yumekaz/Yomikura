@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import { saveChapterOnDevice, savedChapter } from "./download-repair-journey.mjs";
 import { addFixtureBooks, fixtureChapter, fixtureLocalBooks } from "./library-recovery-journey.mjs";
@@ -73,8 +73,6 @@ async function confirmReset(page, action, confirmations) {
     await page.getByRole("alertdialog", { name: heading, exact: true }).getByRole("button", { name: button, exact: true }).click();
   }
 }
-
-const wipeConfirmations = [["Wipe Yomikura-managed data?", "Continue"], ["Wipe and restart?", "Wipe and restart"]];
 
 export async function connectedFixtureAddress(page) {
   let address;
@@ -153,46 +151,23 @@ export async function verifyPreservingResets({ page, appOrigin, backend, rootDir
     serverProgressAndBookmarkRetained: true, offlineChapterReopened: true, savedPageHashes: original.hashes } };
 }
 
-export async function verifyNativeWipe({ page, appOrigin, saved, sentinels, holdFile, restartAfter }) {
+export async function verifyBlockedNativeWipe({ page, appOrigin, saved, sentinels }) {
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.RUNNER_OS, "Windows");
   const { backend, chapterId } = saved;
   await page.goto(appOrigin + "/settings/advanced");
-  await page.getByRole("button", { name: "Wipe and restart", exact: true }).click();
-  await page.getByRole("alertdialog", { name: "Wipe Yomikura-managed data?", exact: true })
-    .getByRole("button", { name: "Cancel", exact: true }).click();
-  assert.deepEqual((await savedChapter(page, { id: chapterId, backend })).hashes, saved.evidence.savedPageHashes);
-
-  await holdFile(async () => {
-    await confirmReset(page, "Wipe and restart", wipeConfirmations);
-    await expect(page.getByText(/Close anything using/)).toBeVisible({ timeout: 15000 });
-    for (const file of [...sentinels.deleted, ...sentinels.retained]) assert.equal(await readFile(file, "utf8"), "reset sentinel");
-    assert.deepEqual((await savedChapter(page, { id: chapterId, backend })).hashes, saved.evidence.savedPageHashes);
-  });
-
-  const current = await restartAfter(() => confirmReset(page, "Wipe and restart", wipeConfirmations));
-  await expect(current.getByRole("button", { name: "Skip to library setup", exact: true })).toBeVisible({ timeout: 45000 });
-  assert.equal(await current.evaluate(async () => {
-    if (await caches.has("yomikura-page-cache")) {
-      const cache = await caches.open("yomikura-page-cache");
-      if ((await cache.keys()).length) return false;
-    }
-    const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("yomikura-offline");
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
+  await expect(page.getByRole("button", { name: "Wipe and restart", exact: true })).toHaveCount(0);
+  const status = await page.evaluate(async () => {
     try {
-      if (!db.objectStoreNames.contains("chapters")) return true;
-      return await new Promise((resolve, reject) => {
-        const count = db.transaction("chapters").objectStore("chapters").count();
-        count.onsuccess = () => resolve(count.result === 0);
-        count.onerror = () => reject(count.error);
-      });
-    } finally { db.close(); }
-  }), true);
-  for (const file of sentinels.deleted) await assert.rejects(access(file), { code: "ENOENT" });
-  for (const file of sentinels.retained) assert.equal(await readFile(file, "utf8"), "reset sentinel");
-  return { cancelledWithoutChange: true, blockedWipeKeptData: true, defaultLibraryRemoved: true,
-    deviceCopiesCleared: true, customStorageAndAdjacentFilesRetained: true };
+      // A previously cached desktop page may still issue the former command.
+      await window.__TAURI_INTERNALS__.invoke("wipe_all_data");
+      return "unexpected success";
+    } catch (error) {
+      return String(error);
+    }
+  });
+  assert.match(status, /Permanent data removal is unavailable/);
+  for (const file of sentinels) assert.equal(await readFile(file, "utf8"), "reset sentinel");
+  assert.deepEqual((await savedChapter(page, { id: chapterId, backend })).hashes, saved.evidence.savedPageHashes);
+  return { staleCommandBlocked: true, allSentinelsAndSavedPagesRetained: true };
 }

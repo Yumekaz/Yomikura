@@ -38,11 +38,20 @@ export async function installDesktopUpdate(
     // Windows can exit as soon as install starts. Keep this check on the
     // same side of that boundary as the restore journal and update lock.
     if (await hasPendingRestore()) return "restore";
-    await update.install();
-    onPhase("restarting");
-    const { relaunch } = await import("@tauri-apps/plugin-process");
-    await relaunch();
-    return null;
+    const { useDownloadStore } = await import("../stores/useDownloadStore");
+    await useDownloadStore.getState().pauseForShutdown();
+    try {
+      if (await hasPendingRestore()) return "restore";
+      await update.install();
+      onPhase("restarting");
+      const { relaunch } = await import("@tauri-apps/plugin-process");
+      await relaunch();
+      return null;
+    } finally {
+      // On Windows a successful handoff exits this process. If it stays open,
+      // restore the paused queue from its verified checkpoints.
+      void useDownloadStore.getState().loadCachedChapters().catch(() => undefined);
+    }
   } finally {
     release();
   }

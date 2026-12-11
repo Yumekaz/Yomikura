@@ -10,7 +10,8 @@ use tauri::WindowEvent;
 use tauri::{Manager, State};
 #[cfg(windows)]
 mod clipboard_title;
-mod data_reset;
+#[path = "lifecycle/policy.rs"]
+mod lifecycle_policy;
 mod desktop_launch;
 mod desktop_lock;
 mod desktop_preferences;
@@ -1152,39 +1153,13 @@ fn owned_backend_port(state: State<'_, BackendState>) -> Result<Option<u16>, Str
     }
 }
 
+// Older cached desktop frontends may still call this command. Keep the ABI,
+// but apply the same P0 preservation policy before touching any filesystem.
 #[tauri::command]
-async fn wipe_all_data(app_handle: tauri::AppHandle) -> Result<(), String> {
-    let worker = app_handle.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = worker.state::<BackendState>();
-        let _gate = state.startup_gate.lock().unwrap();
-        let config = worker.path().app_config_dir().map_err(|e| e.to_string())?;
-        let data = worker
-            .path()
-            .app_local_data_dir()
-            .map_err(|e| e.to_string())?;
-        let targets = data_reset::wipe_targets(&config, &data)?;
-        let window = worker
-            .get_webview_window("main")
-            .ok_or("The reading window was not available.")?;
-
-        state.backend.lock().unwrap().close();
-        clear_backend_pid(&worker);
-        let result = (|| {
-            let staged = data_reset::StagedWipe::stage(&targets)?;
-            if let Err(error) = data_reset::clear_webview(&window) {
-                return Err(staged.restore_after(error));
-            }
-            staged.remove()
-        })();
-        if result.is_err() {
-            state.backend.lock().unwrap().closed = false;
-        }
-        result
-    })
-    .await
-    .map_err(|error| format!("Reset could not finish: {error}"))??;
-    app_handle.restart()
+fn wipe_all_data() -> Result<(), String> {
+    use lifecycle_policy::{permits, Action, Resource};
+    debug_assert!(!permits(Action::WipeData, Resource::PersistentData));
+    Err(lifecycle_policy::WIPE_UNAVAILABLE.into())
 }
 
 #[tauri::command]

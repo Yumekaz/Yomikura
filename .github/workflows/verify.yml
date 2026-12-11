@@ -346,6 +346,15 @@ jobs:
       - name: Native unit tests
         working-directory: src-tauri
         run: cargo test --lib --locked -- --test-threads=1
+      - name: Windows lifecycle journal and path tests
+        shell: pwsh
+        run: |
+          $env:YOMIKURA_TEST_PATH_ROOT = $env:RUNNER_TEMP
+          $lifecycleTests = Join-Path $env:RUNNER_TEMP 'yomikura-lifecycle-tests.exe'
+          rustc --edition=2021 --test src-tauri/src/lifecycle/main.rs -o $lifecycleTests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $lifecycleTests --test-threads=1
+          exit $LASTEXITCODE
       - name: Run Rust Clippy
         working-directory: src-tauri
         run: cargo clippy --all-targets --all-features -- -D warnings

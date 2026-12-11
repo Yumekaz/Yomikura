@@ -15,7 +15,6 @@
 !macro YomiLifecycleVariables
   Var YomiDesktopShortcut
   Var YomiOpenWhenFinished
-  Var YomiKeepLibrary
   Var YomiLifecycleDone
   Var YomiPanel
   Var YomiDpi
@@ -35,7 +34,6 @@
   Var YomiPathInput
   Var YomiShortcutInput
   Var YomiLaunchInput
-  Var YomiKeepInput
   Var YomiSizeLabel
   Var YomiProgressMeter
   Var YomiProgressLabel
@@ -470,13 +468,6 @@ Function ${PREFIX}YomiBrowse
     ${NSD_SetText} $YomiPathInput "$INSTDIR"
   ${EndIf}
 FunctionEnd
-!else
-Function ${PREFIX}YomiKeepChanged
-  Pop $R0
-  ${NSD_GetState} $YomiKeepInput $YomiKeepLibrary
-  Call un.YomiMeasureOwnedData
-  ${NSD_SetText} $YomiSizeLabel "$YomiFreeSpace"
-FunctionEnd
 !endif
 
 Function ${PREFIX}YomiReady
@@ -516,16 +507,8 @@ Function ${PREFIX}YomiReady
     !insertmacro YomiCheckbox 198 446 226 "Open when finished" $YomiOpenWhenFinished $YomiLaunchInput
     !insertmacro YomiButton 477 438 179 36 "Install Yomikura  →" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
   !else
-    ${If} $YomiKeepLibrary == ""
-      StrCpy $YomiKeepLibrary 1
-    ${EndIf}
-    Call un.YomiPrepareCleanup
-    !insertmacro YomiCheckbox 23 398 425 "Keep my library, bookmarks && reading progress" $YomiKeepLibrary $YomiKeepInput
-    ${If} $YomiCleanupAvailable != 1
-      EnableWindow $YomiKeepInput 0
-    ${EndIf}
-    ${NSD_OnClick} $YomiKeepInput ${PREFIX}YomiKeepChanged
-    !insertmacro YomiLabel 43 432 405 42 "$YomiFreeSpace" $YomiSmallFont ${YOMI_MUTED} ${YOMI_INK} $YomiSizeLabel
+    !insertmacro YomiLabel 24 402 430 24 "Remove the Yomikura app" $YomiTextFont ${YOMI_PAPER} ${YOMI_INK} $R7
+    !insertmacro YomiLabel 24 435 415 40 "Your library, saved chapters and settings stay on this device." $YomiSmallFont ${YOMI_MUTED} ${YOMI_INK} $YomiSizeLabel
     !insertmacro YomiButton 470 419 78 36 "Cancel" ${YOMI_PAPER} ${YOMI_INK} $R7 ${PREFIX}YomiCancel
     !insertmacro YomiButton 558 419 98 36 "Uninstall" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
   !endif
@@ -540,8 +523,7 @@ Function ${PREFIX}YomiCommit
     ${NSD_GetState} $YomiLaunchInput $YomiOpenWhenFinished
     Call YomiConfirmInstallLocation
   !else
-    ${NSD_GetState} $YomiKeepInput $YomiKeepLibrary
-    Call un.YomiConfirmCleanup
+    StrCpy $YomiUserAccepted 1
   !endif
 FunctionEnd
 
@@ -695,13 +677,7 @@ Function ${PREFIX}YomiComplete
   !else
     !insertmacro YomiLabel 24 391 22 22 "✓" $YomiTextFont ${YOMI_MUTED} transparent $R7
     !insertmacro YomiLabel 48 391 455 22 "Yomikura Desktop was removed." $YomiTextFont ${YOMI_PAPER} transparent $R7
-    ${If} $YomiKeepLibrary == 1
-      !insertmacro YomiLabel 48 414 450 22 "Your library, bookmarks and reading progress were kept." $YomiSmallFont ${YOMI_MUTED} transparent $R7
-    ${ElseIf} $YomiCleanupComplete != 1
-      !insertmacro YomiLabel 48 414 450 22 "Some local data could not be removed." $YomiSmallFont ${YOMI_MUTED} transparent $R7
-    ${Else}
-      !insertmacro YomiLabel 48 414 450 22 "The selected Yomikura data was removed." $YomiSmallFont ${YOMI_MUTED} transparent $R7
-    ${EndIf}
+    !insertmacro YomiLabel 48 414 462 34 "Your library and settings were kept. Existing shortcuts may remain." $YomiSmallFont ${YOMI_MUTED} transparent $R7
     !insertmacro YomiButton 556 392 100 40 "Finish" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
   !endif
   ${NSD_SetFocus} $YomiReadyButton

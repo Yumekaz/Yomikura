@@ -3,17 +3,25 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ check: vi.fn(), invoke: vi.fn(), relaunch: vi.fn(), channel: "stable" }));
+const mocks = vi.hoisted(() => ({ check: vi.fn(), invoke: vi.fn(), relaunch: vi.fn(), pause: vi.fn(), resume: vi.fn(), channel: "stable" }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: mocks.check }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mocks.relaunch }));
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: mocks.invoke }));
 vi.mock("../../stores/useSettingsStore", () => ({ useSettingsStore: vi.fn() }));
+vi.mock("../../stores/useDownloadStore", () => ({
+  useDownloadStore: { getState: () => ({ pauseForShutdown: mocks.pause, loadCachedChapters: mocks.resume }) },
+}));
 vi.mock("../../utils/appVersion", () => ({ APP_VERSION: "1.0.26", get APP_RELEASE_CHANNEL() { return mocks.channel; } }));
 import { beginLibraryRestore } from "../../api/suwayomi/restoreIdentity";
 import { checkStableDesktopUpdate, installDesktopUpdate } from "../../utils/desktopUpdate";
 import { TauriUpdaterRow } from "./UpdatePanels";
 let cleanup = () => {};
-beforeEach(() => { mocks.invoke.mockResolvedValue(null); mocks.channel = "stable"; });
+beforeEach(() => {
+  mocks.invoke.mockResolvedValue(null);
+  mocks.pause.mockResolvedValue(undefined);
+  mocks.resume.mockResolvedValue(undefined);
+  mocks.channel = "stable";
+});
 afterEach(() => { cleanup(); vi.resetAllMocks(); localStorage.clear(); });
 function mount() {
   const container = document.createElement("div"); document.body.append(container);
@@ -106,4 +114,13 @@ it("keeps another update and new restores out until the update finishes", async 
   finishDownload();
   await expect(installation).resolves.toBeNull();
   expect(beginLibraryRestore("http://127.0.0.1:4567")).toBeTruthy();
+});
+
+
+it("checkpoints device jobs before install and reopens the queue if handoff fails", async () => {
+  const update = { download: vi.fn(), install: vi.fn().mockRejectedValue(new Error("handoff failed")) };
+  await expect(installDesktopUpdate(update, vi.fn())).rejects.toThrow("handoff failed");
+  expect(mocks.pause).toHaveBeenCalledOnce();
+  expect(mocks.pause.mock.invocationCallOrder[0]).toBeLessThan(update.install.mock.invocationCallOrder[0]);
+  expect(mocks.resume).toHaveBeenCalledOnce();
 });
