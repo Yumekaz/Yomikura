@@ -1,0 +1,115 @@
+name: Sign approved Windows qualification installer
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_revision:
+        description: Reviewed public workflow commit SHA
+        required: true
+        type: string
+      asset_id:
+        description: Approved asset ID in the private qualification draft
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: p0c-exact-updater-signing
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.repository == 'Yumekaz/Yomikura' && github.ref == 'refs/heads/main' && github.sha == inputs.reviewed_revision
+    environment: production-updater-qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXPECTED: c654d673f32c33927df6575e537e2d94857924ccf65007f56be20849c23dec58
+      PRIVATE_REPO: Yumekaz/yomikura-windows-qualification
+      DRAFT_TAG: p0c-updater-signing-transfer
+    steps:
+      - name: Prepare pinned signer
+        run: |
+          umask 077
+          test "$(uname -m)" = x86_64
+          mkdir "$RUNNER_TEMP/p0c-signing"
+          cd "$RUNNER_TEMP/p0c-signing"
+          mkdir -p cli/node_modules/@tauri-apps/cli-linux-x64-gnu
+          curl -fsS --proto '=https' --retry 2 --max-time 60 https://registry.npmjs.org/@tauri-apps/cli/-/cli-2.12.4.tgz -o cli.tgz
+          curl -fsS --proto '=https' --retry 2 --max-time 60 https://registry.npmjs.org/@tauri-apps/cli-linux-x64-gnu/-/cli-linux-x64-gnu-2.12.4.tgz -o linux.tgz
+          test "$(openssl dgst -sha512 -binary cli.tgz | openssl base64 -A)" = 'JI9bHfudSRJikGOrjbXEm6RjzzvmKuLc+JixB1NE8hNzQkNlCCIC3pTES3uypkR9lxHrsbxzcnSwhI2IxBQphw=='
+          test "$(openssl dgst -sha512 -binary linux.tgz | openssl base64 -A)" = 'tNzZSa79Z1nRpHxEpQ38lsAFpKlFlYvoXzjTV+lRRn/zSf3wrdUC3wnLcq2XEadchPu4ttK0zivhYzr+XGD19Q=='
+          tar -xzf cli.tgz --strip-components=1 -C cli
+          tar -xzf linux.tgz --strip-components=1 -C cli/node_modules/@tauri-apps/cli-linux-x64-gnu
+          node cli/tauri.js signer sign --help >/dev/null
+
+      - name: Receive the single approved private installer
+        env:
+          GH_TOKEN: ${{ secrets.QUALIFICATION_TRANSFER_TOKEN }}
+          ASSET_ID: ${{ inputs.asset_id }}
+        run: |
+          umask 077
+          cd "$RUNNER_TEMP/p0c-signing"
+          test -n "$GH_TOKEN"
+          [[ "$ASSET_ID" =~ ^[0-9]+$ ]]
+          [[ "$(gh api "repos/$PRIVATE_REPO" --jq .private 2>/dev/null)" == true ]]
+          gh api "repos/$PRIVATE_REPO/releases?per_page=100" --paginate --slurp > releases.json 2>/dev/null
+          jq -er --arg tag "$DRAFT_TAG" --arg id "$ASSET_ID" --arg digest "sha256:$EXPECTED" '
+            [ .[][] | select(.draft == true and .tag_name == $tag) |
+              select(.assets | length == 1) |
+              select(.assets[] | (.id|tostring) == $id and .name == "candidate-setup.exe" and .digest == $digest and .size == 11146977) |
+              .id ] | if length == 1 then .[0] else error("Private draft binding rejected") end
+          ' releases.json > release-id
+          gh api "repos/$PRIVATE_REPO/releases/assets/$ASSET_ID" -H 'Accept: application/octet-stream' > candidate-setup.exe 2>/dev/null
+          test "$(stat -c %s candidate-setup.exe)" = 11146977
+          test "$(sha256sum candidate-setup.exe | cut -d ' ' -f 1)" = "$EXPECTED"
+          chmod 0400 candidate-setup.exe
+
+      - name: Sign matching bytes with existing Tauri key
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          umask 077
+          cd "$RUNNER_TEMP/p0c-signing"
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          test "$(sha256sum candidate-setup.exe | cut -d ' ' -f 1)" = "$EXPECTED"
+          timeout 30s node cli/tauri.js signer sign --app-version 1.0.26 candidate-setup.exe </dev/null >/dev/null 2>&1
+          test "$(stat -c %s candidate-setup.exe)" = 11146977
+          test "$(sha256sum candidate-setup.exe | cut -d ' ' -f 1)" = "$EXPECTED"
+          test -f candidate-setup.exe.sig
+          test ! -L candidate-setup.exe.sig
+          test "$(stat -c %s candidate-setup.exe.sig)" -le 1024
+          test -s candidate-setup.exe.sig
+
+      - name: Return signature only to the same private draft
+        env:
+          GH_TOKEN: ${{ secrets.QUALIFICATION_TRANSFER_TOKEN }}
+          ASSET_ID: ${{ inputs.asset_id }}
+        run: |
+          umask 077
+          cd "$RUNNER_TEMP/p0c-signing"
+          test -n "$GH_TOKEN"
+          release="$(cat release-id)"
+          [[ "$release" =~ ^[0-9]+$ ]]
+          [[ "$(gh api "repos/$PRIVATE_REPO" --jq .private 2>/dev/null)" == true ]]
+          gh api "repos/$PRIVATE_REPO/releases/$release" 2>/dev/null |
+            jq -e --arg tag "$DRAFT_TAG" --arg id "$ASSET_ID" --arg digest "sha256:$EXPECTED" '
+              .draft == true and .tag_name == $tag and (.assets | length == 1) and
+              (.assets[0] | (.id|tostring) == $id and .name == "candidate-setup.exe" and .digest == $digest and .size == 11146977)
+            ' >/dev/null
+          gh api --method POST "https://uploads.github.com/repos/$PRIVATE_REPO/releases/$release/assets?name=candidate-setup.exe.sig" \
+            -H 'Content-Type: application/octet-stream' --input candidate-setup.exe.sig > returned.json 2>/dev/null
+          jq -e '.name == "candidate-setup.exe.sig" and .state == "uploaded" and .size > 0 and .size <= 1024' returned.json >/dev/null
+          printf 'Approved input verified before and after detached signing. Signature returned to private custody.\n'
+
+      - name: Remove temporary runner files
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          test -n "$RUNNER_TEMP"
+          rm -rf -- ./p0c-signing
+
