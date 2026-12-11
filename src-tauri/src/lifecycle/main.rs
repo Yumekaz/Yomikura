@@ -348,6 +348,17 @@ fn publish(
     Ok(())
 }
 
+// A known running or locked app is a precondition failure. Check before
+// reserving the durable operation so a refused attempt does not block other
+// maintenance. The per-file mutation still revalidates its own open handle.
+fn require_app_idle(root: &Directory) -> Result<()> {
+    if fingerprint(root, APP)?.is_some() {
+        windows::require_app_closed(&root.path().join(APP))?;
+        drop(root.open_file_for_mutation(APP)?);
+    }
+    Ok(())
+}
+
 fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) -> Result<()> {
     policy_check(Action::Install)?;
     let input = Directory::open(staging)?;
@@ -381,6 +392,7 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
             complete_removal(&db, &path, &op)?;
         }
     }
+    require_app_idle(&path)?;
     let op = match bind_pending(&db, &path)? {
         Some(op) if matches!(op.kind, OperationKind::Install | OperationKind::Update) => op,
         Some(_) => {
@@ -462,9 +474,6 @@ fn install(path: &Path, staging: &Path, version: &str, expected_app_hash: &str) 
         ));
     }
     db.intent(&op, "registration")?;
-    if fingerprint(&path, APP)?.is_some() {
-        windows::require_app_closed(&path.path().join(APP))?;
-    }
     publish(
         &db,
         &op,
@@ -533,6 +542,9 @@ fn uninstall(path: &Path, finish: bool) -> Result<()> {
         .path()
         .to_str()
         .ok_or_else(|| blocked("Windows could not represent the install directory."))?;
+    if !finish {
+        require_app_idle(&path)?;
+    }
     let op = match bind_pending(&db, &path)? {
         Some(op) if op.kind == OperationKind::Uninstall => op,
         Some(_) => {
@@ -571,9 +583,6 @@ fn uninstall(path: &Path, finish: bool) -> Result<()> {
     if finish {
         complete_removal(&db, &path, &op)?;
     } else {
-        if fingerprint(&path, APP)?.is_some() {
-            windows::require_app_closed(&path.path().join(APP))?;
-        }
         db.intent(&op, "remove-app")?;
         remove_verified(&path, APP, &required(&db, &op, "app")?)?;
         db.mark_verified(&op, "remove-app")?;
@@ -581,11 +590,29 @@ fn uninstall(path: &Path, finish: bool) -> Result<()> {
     Ok(())
 }
 
+fn verify_registration_removed(
+    mut read: impl FnMut(&str) -> io::Result<Option<String>>,
+) -> Result<()> {
+    for field in [
+        "UninstallString",
+        "DisplayName",
+        "DisplayIcon",
+        "InstallLocation",
+    ] {
+        if read(field)?.is_some() {
+            return Err(blocked(
+                "Windows registration is incomplete. The uninstaller was retained for retry.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn complete_removal(db: &Catalog, path: &Directory, op: &Operation) -> Result<()> {
-    if windows::uninstall_string("UninstallString")?.is_some() || fingerprint(path, APP)?.is_some()
-    {
+    verify_registration_removed(windows::uninstall_string)?;
+    if fingerprint(path, APP)?.is_some() {
         return Err(blocked(
-            "Windows registration or app removal is incomplete. Retry application removal.",
+            "The application file still exists. Retry application removal.",
         ));
     }
     // Rerunning this step after losing power is safe when the verified
@@ -776,6 +803,26 @@ mod tests {
     }
 
     #[test]
+    fn removal_requires_the_whole_visible_registration_to_be_gone() {
+        for remaining in [
+            "UninstallString",
+            "DisplayName",
+            "DisplayIcon",
+            "InstallLocation",
+        ] {
+            assert!(verify_registration_removed(|field| Ok(
+                (field == remaining).then(|| "retained".into())
+            ))
+            .is_err());
+        }
+        assert!(verify_registration_removed(|_| Err(io::Error::from(
+            io::ErrorKind::PermissionDenied
+        )))
+        .is_err());
+        assert!(verify_registration_removed(|_| Ok(None)).is_ok());
+    }
+
+    #[test]
     fn protected_paths_match_complete_components() {
         assert!(path_prefix(
             Path::new(r"C:\Users\Reader"),
@@ -785,5 +832,190 @@ mod tests {
             Path::new(r"C:\Users\Reader"),
             Path::new(r"c:/users/readers/library")
         ));
+    }
+}
+
+#[cfg(test)]
+mod qualification {
+    use super::*;
+    use std::ffi::OsString;
+    use std::fs;
+    use std::io::{BufRead, BufReader, Write};
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Stdio};
+
+    struct Scratch(PathBuf);
+    impl Scratch {
+        fn new() -> Result<Self> {
+            let dir = std::env::var_os("YOMIKURA_TEST_PATH_ROOT")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir);
+            let id = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos();
+            let dir = dir.join(format!(
+                "yomikura-qualification-{}-{id}",
+                std::process::id()
+            ));
+            fs::create_dir(&dir)?;
+            Ok(Self(dir))
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            for entry in fs::read_dir(&self.0).into_iter().flatten().flatten() {
+                let _ = fs::remove_file(entry.path());
+            }
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+
+    struct Worker(Child);
+    impl Worker {
+        fn run(binary: &Path, mode: &str, root: &Path) -> Result<Self> {
+            let child = Command::new(binary)
+                .args([
+                    "--exact",
+                    "qualification::child_fixture",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("YOMIKURA_QUALIFICATION_CHILD", mode)
+                .env("YOMIKURA_QUALIFICATION_ROOT", OsString::from(root))
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()?;
+            let mut worker = Self(child);
+            let output = BufReader::new(worker.0.stdout.take().unwrap());
+            for line in output.lines() {
+                if line?.contains("LIFECYCLE-FIXTURE-READY") {
+                    return Ok(worker);
+                }
+            }
+            Err(blocked(
+                "The disposable qualification process exited before becoming ready.",
+            ))
+        }
+    }
+
+    impl Drop for Worker {
+        fn drop(&mut self) {
+            if matches!(self.0.try_wait(), Ok(None)) {
+                let _ = self.0.kill();
+            }
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    #[ignore = "started only by the qualification tests as a disposable subprocess"]
+    fn child_fixture() -> Result<()> {
+        let mode = std::env::var("YOMIKURA_QUALIFICATION_CHILD").unwrap_or_default();
+        if mode == "journal" {
+            let root = PathBuf::from(std::env::var_os("YOMIKURA_QUALIFICATION_ROOT").unwrap());
+            let pinned = Directory::open(&root)?;
+            if !root.file_name().is_some_and(|name| {
+                name.to_string_lossy()
+                    .starts_with("yomikura-qualification-")
+            }) {
+                return Err(blocked(
+                    "Refusing to run outside the qualification fixture.",
+                ));
+            }
+            let db = Catalog::open(pinned.path())?;
+            let op = begin(
+                &db,
+                OperationKind::Install,
+                "fixture-only",
+                &[("root", &pinned.identity()?)],
+            )?;
+            db.intent(&op, "publish-app")?;
+            let mut file = pinned.create_file("candidate.pending")?;
+            file.write_all(b"interrupted copy")?;
+            file.sync_all()?;
+            println!("LIFECYCLE-FIXTURE-READY");
+            let _ = std::io::stdin().read_line(&mut String::new());
+        } else if mode == "hold" {
+            println!("LIFECYCLE-FIXTURE-READY");
+            let _ = std::io::stdin().read_line(&mut String::new());
+        }
+        Ok(())
+    }
+
+    fn protected_hash(root: &Directory) -> Result<String> {
+        Ok(windows::sha256(&mut root.open_file("preserve.txt")?)?)
+    }
+
+    #[test]
+    fn real_process_exit_leaves_recoverable_journal_and_releases_lease() -> Result<()> {
+        let scratch = Scratch::new()?;
+        let root = Directory::open(&scratch.0)?;
+        fs::write(
+            root.path().join("preserve.txt"),
+            b"yomikura protected fixture\n",
+        )?;
+        let before = protected_hash(&root)?;
+        let mut worker = Worker::run(&std::env::current_exe()?, "journal", root.path())?;
+        assert!(
+            Catalog::open(root.path()).is_err(),
+            "a concurrent process acquired the Catalog"
+        );
+        worker.0.kill()?;
+        let status = worker.0.wait()?;
+        assert!(!status.success());
+        let db = Catalog::open(root.path())?;
+        let op = db
+            .pending()?
+            .pop()
+            .expect("the durable operation survived real process termination");
+        assert_eq!(required(&db, &op, "root")?, root.identity()?);
+        assert!(
+            db.intent(&op, "publish-app")?,
+            "an incomplete write was not verified"
+        );
+        assert_eq!(
+            fs::read(root.path().join("candidate.pending"))?,
+            b"interrupted copy"
+        );
+        let after = protected_hash(&root)?;
+        assert_eq!(before, after);
+        println!("journal interruption hash before={before} after={after}");
+        Ok(())
+    }
+
+    #[test]
+    fn scoped_busy_check_leaves_unrelated_process_and_protected_bytes_untouched() -> Result<()> {
+        let scratch = Scratch::new()?;
+        let root = Directory::open(&scratch.0)?;
+        fs::write(
+            root.path().join("preserve.txt"),
+            b"yomikura protected fixture\n",
+        )?;
+        let before = protected_hash(&root)?;
+        fs::copy(std::env::current_exe()?, root.path().join(APP))?;
+        fs::copy(std::env::current_exe()?, root.path().join("unrelated.exe"))?;
+        let mut unrelated = Worker::run(&root.path().join("unrelated.exe"), "hold", root.path())?;
+        require_app_idle(&root)?;
+        let mut running = Worker::run(&root.path().join(APP), "hold", root.path())?;
+        assert!(
+            require_app_idle(&root).is_err(),
+            "installer accepted an in-use app executable"
+        );
+        assert!(
+            running.0.try_wait()?.is_none(),
+            "preflight terminated the app"
+        );
+        assert!(
+            unrelated.0.try_wait()?.is_none(),
+            "preflight terminated an unrelated process"
+        );
+        drop(running);
+        require_app_idle(&root)?;
+        assert!(unrelated.0.try_wait()?.is_none());
+        let after = protected_hash(&root)?;
+        assert_eq!(before, after);
+        println!("process preflight hash before={before} after={after}");
+        Ok(())
     }
 }
