@@ -92,7 +92,23 @@ A separate reviewer cross-checked the saved evidence and did not rerun the guest
 
 The production-key handoff, managed restore recovery, and bounded active-download recovery passed on the approved installer. The physical USB test already proved removal while the device was absent and byte preservation when the volume reappeared under a different letter. The additional application-level trial stopped before the exact build could register and reopen a USB library. VirtualBox reported that it had captured WEEB, but the guest did not present the expected usable volume. The same USB and fixture digest were verified again on the host.
 
-P1 remains NO-GO while the registered USB-library reopen check is blocked and the indefinitely stalled-write result remains unresolved. Authenticode remains a separate distribution gate. Preserve the prior failures and exact evidence when repeating either functional check.
+At that checkpoint P1 remained NO-GO pending the registered USB-library check and the indefinitely stalled write. The follow-up below records the later results. Authenticode remains a separate distribution gate.
+
+## Final functional follow-up
+
+The original indefinitely stalled-write failure remains part of the P0-C evidence. The failure is in the running copy of Yomikura that initiates a signed update. A `Cache.put` write in WebView2 can remain pending after the abort signal. The updater waited for that download job indefinitely before native handoff. The correction in `70f701884e7b524e771e8b06bcaa4aa23557a0f0` gives device downloads 15 seconds to reach a durable checkpoint. A timeout or rejected checkpoint stops the update before Setup, retains the previous verified checkpoint, and tells the reader to reopen Yomikura and retry. A rejected checkpoint blocks subsequent attempts in the same process. New device downloads and queue restoration wait while the updater owns the maintenance lock.
+
+Independent source review identified and rechecked the rejected-checkpoint retry and queue-entry races. The 105 tracked frontend test files passed (718 tests), as did TypeScript checking. The regression tests cover timeout, a late write, retry after rejection, queue entry during maintenance and previous checkpoint retention. Mihon's downloader waits for a canceled writer to finish before starting its replacement, and its restart-queue issue illustrates why the durable queue also needs a reopen test. Yomikura retains its WebView2 checkpoint and refuses the updater handoff if the writer cannot be drained. [Mihon v0.21.3 downloader](https://github.com/mihonapp/mihon/blob/v0.21.3/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt#L198-L207) · [Mihon restart issue](https://github.com/mihonapp/mihon/issues/3429)
+
+| Package | SHA-256 | Qualification scope |
+| --- | --- | --- |
+| Hosted-qualified P0-C installer (11,146,977 bytes) | `c654d673f32c33927df6575e537e2d94857924ccf65007f56be20849c23dec58` | Original hosted and production-signature results apply to these bytes. |
+| Local correction, NSIS 1.0.26 (11,147,207 bytes) | `c07168f09481d88d48b11ddd792fc75bed04bb59f781cc25567caf7b19d349a9` | Offline Windows x64 per-user release build with pinned NSIS 3.13. Separate unsigned package. Hosted rerun and production signature NOT RUN for these bytes. |
+| Offline source-correction bootstrap (11,145,965 bytes) | `d9b5cf5bf28947e97106f500a30f496dc48892407ff6d722c748ed9b2f779f51` | Same correction with native version 1.0.25 and a loopback feed. The existing production signature covers only the incoming P0-C payload. |
+
+The local correction embeds `yomikura-lifecycle.exe` SHA-256 `7206b993224342e1d77dd41207482c557c2e88ae0a23980d566cb08773f5a198` and `yomikura-uninstall-launcher.exe` SHA-256 `efaee9747ce10081d25422c406084c3e64401c4e1dcc2a8ea83d669f21e5886f`. The matrix tracks the new package separately from both historical candidates.
+
+**Registered USB and original-path recovery — PASS within the existing P0 procedure.** A standard user selected the physical USB through the exact P0-C app’s native folder picker, started the managed backend and opened a synthetic chapter. After the USB changed from `E:` to `U:`, a separate synthetic volume occupied `E:` with an unrelated file at the expected path. The app displayed a connection retry state, validation rejected the folder and no managed backend started. After restoring `E:` to the USB, the same library marker and chapter reopened and decoded. Both protected USB pages, the fixed-volume sentinel and the substitute folder listing and file hash matched across the trial. Automatic rediscovery under the changed letter was outside this narrow pass. Static review identified that an empty writable substitute at the old path can be treated as a new setup destination. The nonempty substitute test does not qualify that case.
 
 ## Production-key signing evidence
 
