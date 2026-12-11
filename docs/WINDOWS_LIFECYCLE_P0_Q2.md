@@ -136,7 +136,7 @@ P1 remains **NO-GO**. The candidate's false-success paths require correction and
 
 ## P0-C correction and separate candidate
 
-**P1 remains NO-GO.** The original hosted result above is historical evidence for the original installer. The corrective package has its own identity and all of its installed qualification results remain NOT RUN.
+**P1 remains NO-GO.** The original hosted result above is historical evidence for the original installer. The corrective package has its own identity. Its installed results were NOT RUN at the local build checkpoint and are recorded separately below.
 
 ### Root causes and correction
 
@@ -166,3 +166,24 @@ P1 remains **NO-GO**. The candidate's false-success paths require correction and
 | Embedded native uninstall controller SHA-256 | `c11eae647fb53462a68c232060591599d0389726f7a29cc2e0013ea9a9084d93` |
 | Configuration | Windows x64 per-user NSIS 3.13, Tauri release build, Rust 1.100.1, unsigned local bundle, updater artifact generation disabled. |
 | Original candidate | Original SHA-256 reverified as `e755ad6660abb5165b9d7e34eeef002eb20880c9cfc2c3ceeb4f047c2cc031b8`. Original installer and evidence retained. |
+
+### Corrected candidate hosted requalification · 2026-12-11
+
+The private GitHub-native hosted run verified the corrective source and installer digest listed above. Evidence for the original candidate remains separate. This run used the corrected bytes without a rebuild.
+
+| Hosted lane | Corrected candidate result |
+| --- | --- |
+| Default | PASS · 5/5. Fresh default install, registered removal, reinstall, registration/shortcuts, and protected files. |
+| Passive | PASS · 4/4. Passive installation and registered removal with matching protected hashes. |
+| Same-byte update | PASS · 5/5. Silent install, same-byte update, registered removal, and protected files. |
+| Recovery | PASS · 6/6. The locked-uninstaller case returned exit 2 with the retained recovery state. The verified retry returned 0, and reinstall passed. |
+| Volumes | PASS · 7/7. Invalid destinations returned exit 2 in silent, passive, and update modes. Setup left the default directory and the protected ancestor untouched. A locked app returned exit 2 with both package files intact, then registered uninstall succeeded after release. A valid custom install, low-space refusal, detached-library preservation and reinstall passed. |
+| Public v1.0.25 upgrade and reader recovery | PASS. The public installer digest matched, and the candidate upgraded in place with the old uninstaller held exclusively open and its bytes unchanged. Registered removal and reinstall retained profile, note, bookmark, progress and saved pages. The sustained run completed 44 chapter visits and 132 decoded page visits, followed by offline restart and server reconnect checks. |
+| Managed Suwayomi | PASS. Java and managed Suwayomi startup, the registered uninstall and seven protected hashes passed. Startup was 16.54 seconds. The hosted live schema also validated all 85 exact-source GraphQL operations locally. |
+
+The five registered package lanes and Managed smoke matched all 44 recorded protected-file pairs. Legacy also matched all four upgrade-period and all five removal/reinstall fixture hashes.
+The original candidate returned exit 0 for the three refusal cases above. The corrected candidate returned 2 for each refusal, and the corresponding filesystem and registry postconditions passed. Exit codes were read from the actual Setup or registered controller process. The comparisons, runner job timestamps and redacted journals are retained with the independently named local evidence.
+
+Measured compute: 15m 38s on Windows plus 9s on Linux, measured from runner job start and completion timestamps. The temporary private prerelease, tag and installer-only Actions artifact were removed after evidence retrieval.
+
+**P1 remains NO-GO.** Hosted registered uninstall and fixed-VHD tests provide scoped evidence. The dedicated VM gates still cover interactive Setup and Windows Settings uninstall under a standard user, actual removable storage and drive-letter changes, and abrupt VM power loss followed by journal recovery. The signed updater rehearsal still needs separately approved compatible signing evidence and isolated execution.
