@@ -1,6 +1,23 @@
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import { pendingLibraryRestore, tryBeginDesktopMaintenance } from "../api/suwayomi/restoreIdentity";
-import type { UpdatePhase } from "./updateFailure";
+import { UpdateDownloadCheckpointError, type UpdatePhase } from "./updateFailure";
+
+const DOWNLOAD_CHECKPOINT_TIMEOUT_MS = 15_000;
+
+async function waitForDownloadCheckpoint(checkpoint: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Download checkpoint did not settle within 15 seconds.")), DOWNLOAD_CHECKPOINT_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([checkpoint, deadline]);
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    throw new UpdateDownloadCheckpointError(message);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export const UPDATE_BLOCK_MESSAGES = {
   restore: "Finish or review the library restore before updating.",
@@ -39,7 +56,9 @@ export async function installDesktopUpdate(
     // same side of that boundary as the restore journal and update lock.
     if (await hasPendingRestore()) return "restore";
     const { useDownloadStore } = await import("../stores/useDownloadStore");
-    await useDownloadStore.getState().pauseForShutdown();
+    // Cache Storage writes cannot be aborted. If one hangs, leave the current
+    // process and its verified checkpoint intact and refuse native handoff.
+    await waitForDownloadCheckpoint(useDownloadStore.getState().pauseForShutdown({ requireCheckpoint: true }));
     try {
       if (await hasPendingRestore()) return "restore";
       await update.install();

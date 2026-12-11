@@ -124,3 +124,40 @@ it("checkpoints device jobs before install and reopens the queue if handoff fail
   expect(mocks.pause.mock.invocationCallOrder[0]).toBeLessThan(update.install.mock.invocationCallOrder[0]);
   expect(mocks.resume).toHaveBeenCalledOnce();
 });
+
+it("offers recovery when the checkpoint stalls and never hands off the timed-out attempt", async () => {
+  vi.useFakeTimers();
+  try {
+    let releaseWrite!: () => void;
+    const heldWrite = new Promise<void>((resolve) => { releaseWrite = resolve; });
+    mocks.pause.mockReturnValue(heldWrite);
+    const update = { version: "9.0.0", download: vi.fn(), install: vi.fn() };
+    mocks.check.mockResolvedValue(update);
+    const { container, click } = mount();
+    await click("Check for Updates");
+    await click("Download & Relaunch Update");
+    expect(mocks.pause).toHaveBeenCalledWith({ requireCheckpoint: true });
+    expect(update.install).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("stopped before installation");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Reopen Yomikura");
+    expect(mocks.resume).not.toHaveBeenCalled();
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+
+    releaseWrite();
+    await act(() => vi.runAllTimersAsync());
+    expect(update.install).not.toHaveBeenCalled();
+    await click("Download & Relaunch Update");
+    expect(update.install).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("refuses native handoff when saving the paused checkpoint rejects", async () => {
+  mocks.pause.mockRejectedValue(new Error("queue storage refused the write"));
+  const update = { download: vi.fn(), install: vi.fn() };
+  await expect(installDesktopUpdate(update, vi.fn())).rejects.toThrow("queue storage refused the write");
+  expect(update.install).not.toHaveBeenCalled();
+  expect(mocks.relaunch).not.toHaveBeenCalled();
+});

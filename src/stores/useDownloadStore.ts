@@ -17,6 +17,7 @@ import { splitTallImage } from "../api/suwayomi/tallImageTiles";
 import { assertLibrarySession, rememberedLibrary, LIBRARY_SESSION_EVENT } from "../api/suwayomi/librarySession";
 import { downloadChecksum, readVerifiedDownloadPage } from "../api/suwayomi/downloadCheckpoint";
 import { protectedResponse } from "../api/suwayomi/desktopAuth";
+import { desktopUpdateInProgress } from "../api/suwayomi/restoreIdentity";
 
 export interface DownloadProgress { progress: number; total: number; status: "queued" | "downloading" | "error" | "success"; mangaTitle?: string; chapterName?: string; attempts?: number; error?: string; waitingForNetwork?: boolean; repair?: boolean }
 interface DownloadState {
@@ -29,7 +30,7 @@ interface DownloadState {
   retryDownload: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
   cancelDownload: (chapterId: number, backend?: ProgressBackend) => void;
   cancelAllDownloads: (backend?: ProgressBackend) => void;
-  pauseForShutdown: () => Promise<void>;
+  pauseForShutdown: (options?: { requireCheckpoint: boolean }) => Promise<void>;
   deleteChapter: (chapterId: number, backend?: ProgressBackend) => Promise<void>;
   clearAll: (backend?: ProgressBackend) => Promise<void>;
 }
@@ -79,13 +80,17 @@ export function createDownloadStore() {
   const entries = new Map<string, Entry>(); const queue: Entry[] = [];
   const restored = new Set<string>(); const restoring = new Map<string, Promise<void>>();
   let paused = false, runningJobs = 0, cacheLoadRevision = 0, lifecycleRevision = 0;
+  let failedPause: { reason: unknown } | undefined;
   let publish = () => {}; let pump = () => {}; let stop: (entry: Entry, reason: StopReason) => Promise<void>;
   const pause = () => {
     paused = true;
     lifecycleRevision += 1;
     restored.clear();
     restoring.clear();
-    return Promise.allSettled([...entries.values()].filter((entry) => entry.progress.status !== "error").map((entry) => stop(entry, "pause")));
+    return Promise.allSettled([...entries.values()].filter((entry) => entry.progress.status !== "error").map((entry) => stop(entry, "pause")))
+      .then((results) => {
+        failedPause ??= results.find((result) => result.status === "rejected");
+      });
   };
   const store = create<DownloadState>((set, get) => {
     publish = () => {
@@ -284,6 +289,7 @@ export function createDownloadStore() {
       return stopping;
     };
     const enqueueDeviceCopy = async (id: number, title?: string, provided?: ProgressBackend, restoredJob?: DownloadJob, expectedLifecycle?: number, repair = false) => {
+      if (desktopUpdateInProgress()) throw new Error("Let the Yomikura update finish before starting a device download.");
       if (!Number.isSafeInteger(id) || id < 0) throw new Error("Choose a valid chapter to download.");
       const backend = targetFor(provided); const native = isTauri();
       const key = jobKey(backend, id); const existing = entries.get(key);
@@ -306,6 +312,7 @@ export function createDownloadStore() {
         if (entries.has(key)) return;
       }
       if (expectedLifecycle !== undefined && expectedLifecycle !== lifecycleRevision) return;
+      if (desktopUpdateInProgress()) throw new Error("Let the Yomikura update finish before starting a device download.");
       let settle!: () => void; const done = new Promise<void>((resolve) => { settle = resolve; });
       const storageKey = getChapterCacheKey(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "");
       const entry: Entry = { key, storageKey, token: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, backend, chapterId: id, mangaTitle: title, native,
@@ -335,6 +342,7 @@ export function createDownloadStore() {
         set({ cachedChapters: chapters, cachedChapterIds: new Set(chapters.map((chapter) => chapter.id)), storageUsage: estimate.usage, storageQuota: estimate.quota });
       },
       restoreDownloadJobs: async () => {
+        if (desktopUpdateInProgress()) return;
         let backend: ProgressBackend; try { backend = targetFor(); } catch { return; }
         const scope = backendScope(backend);
         paused = false; publish(); const lifecycle = lifecycleRevision;
@@ -372,7 +380,10 @@ export function createDownloadStore() {
       retryDownload: (id, title, backend) => enqueueDeviceCopy(id, title, backend),
       cancelDownload: (id, provided) => { const backend = targetFor(provided); const entry = entries.get(jobKey(backend, id)); if (entry) void stop(entry, "cancel").catch(() => undefined); else void deleteDownloadJob(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "").catch(() => undefined); },
       cancelAllDownloads: (provided) => { void stopBackend(targetFor(provided)).catch(() => undefined); },
-      pauseForShutdown: async () => { await pause(); },
+      pauseForShutdown: async (options) => {
+        await pause();
+        if (options?.requireCheckpoint && failedPause) throw failedPause.reason;
+      },
       deleteChapter: async (id, provided) => { const backend = targetFor(provided); const entry = entries.get(jobKey(backend, id)); if (entry) await stop(entry, "cancel"); else await deleteDownloadJob(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? ""); await deleteCachedChapter(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? ""); await get().loadCachedChapters(); },
       clearAll: async (provided) => { const backend = targetFor(provided); await stopBackend(backend); await clearBackendCache(backend.serverBaseUrl, backend.isDemo, backend.libraryId ?? ""); await get().loadCachedChapters(); },
     };

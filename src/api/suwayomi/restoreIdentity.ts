@@ -19,6 +19,10 @@ function records(): Record<string, Restore> {
 const address = (server: string) => new URL(server).toString().replace(/\/+$/, "");
 let desktopMaintenance: "update" | "storage" | "reset" | undefined;
 
+export function desktopUpdateInProgress(): boolean {
+  return desktopMaintenance === "update";
+}
+
 export function tryBeginDesktopMaintenance(action: "update" | "storage" | "reset"): (() => void) | null {
   if (desktopMaintenance) return null;
   desktopMaintenance = action;

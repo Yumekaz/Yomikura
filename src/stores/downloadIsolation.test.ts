@@ -7,6 +7,7 @@ import * as cache from "../api/suwayomi/offlineCache";
 import * as progress from "../api/suwayomi/progressStorage";
 import { DEFAULT_DOWNLOAD_EXPERIENCE, type DownloadExperience } from "./downloadExperience";
 import { assertLibrarySession, rememberLibrary } from "../api/suwayomi/librarySession";
+import { tryBeginDesktopMaintenance } from "../api/suwayomi/restoreIdentity";
 vi.mock("../api/suwayomi/librarySession", async (original) => ({ ...await original<typeof import("../api/suwayomi/librarySession")>(), assertLibrarySession: vi.fn(async () => undefined) }));
 
 const mocks = vi.hoisted(() => ({
@@ -296,6 +297,33 @@ describe("download backend ownership", () => {
 });
 
 describe("download persistence and cancellation", () => {
+  it("keeps a failed pause blocking later updater retries", async () => {
+    const held = holdNative(first);
+    await store.getState().downloadChapter(12, "First title", first);
+    await held.entered;
+    const written = await cache.getDownloadJobs(first.serverBaseUrl);
+    vi.spyOn(cache, "saveDownloadJob").mockRejectedValueOnce(new Error("checkpoint write failed"));
+    const pause = store.getState().pauseForShutdown({ requireCheckpoint: true });
+    held.release();
+    await expect(pause).rejects.toThrow("checkpoint write failed");
+    expect(store.getState().activeDownloads[12].status).toBe("error");
+    await expect(store.getState().pauseForShutdown({ requireCheckpoint: true })).rejects.toThrow("checkpoint write failed");
+    expect(await cache.getDownloadJobs(first.serverBaseUrl)).toEqual(written);
+  });
+
+  it("blocks new device writes and queue restoration while the updater owns maintenance", async () => {
+    const release = tryBeginDesktopMaintenance("update")!;
+    try {
+      await expect(store.getState().saveChapterToDevice(12, undefined, first)).rejects.toThrow("update finish");
+      const lookup = vi.spyOn(cache, "getDownloadJobs");
+      await store.getState().restoreDownloadJobs();
+      expect(lookup).not.toHaveBeenCalled();
+      expect(await lookup(first.serverBaseUrl)).toEqual([]);
+    } finally {
+      release();
+    }
+  });
+
   it("saves intent before fetching and does not start network work if storage rejects it", async () => {
     vi.spyOn(cache, "saveDownloadJob").mockRejectedValue(new Error("quota"));
     await expect(store.getState().downloadChapter(12, "First title", first)).rejects.toThrow("quota");
