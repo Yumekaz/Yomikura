@@ -10,12 +10,12 @@ use tauri::WindowEvent;
 use tauri::{Manager, State};
 #[cfg(windows)]
 mod clipboard_title;
-#[path = "lifecycle/policy.rs"]
-mod lifecycle_policy;
 mod desktop_launch;
 mod desktop_lock;
 mod desktop_preferences;
 mod external_links;
+#[path = "lifecycle/policy.rs"]
+mod lifecycle_policy;
 mod local_import;
 mod managed_storage;
 #[cfg(target_os = "windows")]
@@ -301,31 +301,38 @@ fn has_valid_storage_marker(data_dir: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
+fn managed_storage_config(app_handle: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    app_handle
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("Failed to resolve app config directory: {error}"))
+}
+
 fn prepare_managed_storage(
     app_handle: &tauri::AppHandle,
+    data_dir: &std::path::Path,
+) -> Result<(), String> {
+    prepare_managed_storage_at(&managed_storage_config(app_handle)?, data_dir)
+}
+
+fn prepare_managed_storage_at(
+    config_dir: &std::path::Path,
     data_dir: &std::path::Path,
 ) -> Result<(), String> {
     use std::io::Write;
     static STORAGE_SETUP: Mutex<()> = Mutex::new(());
     let _setup = STORAGE_SETUP.lock().map_err(|error| error.to_string())?;
-    let marked = managed_storage::validate(data_dir)?;
-    let config_dir = app_handle
-        .path()
-        .app_config_dir()
-        .map_err(|e| format!("Failed to resolve app config directory: {}", e))?;
-    std::fs::create_dir_all(&config_dir)
-        .map_err(|e| format!("Failed to create app config directory: {}", e))?;
-    let record_path = config_dir.join(MANAGED_STORAGE_RECORD);
-    let existing_records = if managed_storage::ordinary_path(&record_path, false)? {
-        std::fs::read_to_string(&record_path)
-            .map_err(|error| format!("Could not read the registered library folders: {error}"))?
-    } else {
-        String::new()
-    };
-    let current_record = data_dir.to_string_lossy();
-    let register = !existing_records.lines().any(|line| line == current_record);
-    std::fs::create_dir_all(data_dir)
-        .map_err(|error| format!("Failed to create the library folder: {error}"))?;
+    let managed_storage::Registration {
+        existing_records,
+        registered,
+        marked,
+    } = managed_storage::validate(config_dir, data_dir)?;
+    if !registered {
+        std::fs::create_dir_all(config_dir)
+            .map_err(|error| format!("Failed to create app config directory: {error}"))?;
+        std::fs::create_dir_all(data_dir)
+            .map_err(|error| format!("Failed to create the library folder: {error}"))?;
+    }
     let marker = storage_marker_path(data_dir);
     if !marked {
         let mut file = std::fs::OpenOptions::new()
@@ -340,7 +347,9 @@ fn prepare_managed_storage(
             return Err(format!("Failed to mark the library folder: {error}"));
         }
     }
-    if register {
+    if !registered {
+        let current_record = data_dir.to_string_lossy();
+        let record_path = config_dir.join(MANAGED_STORAGE_RECORD);
         let temporary =
             config_dir.join(format!("managed-storage-{}.pending", uuid::Uuid::new_v4()));
         let previous = existing_records.trim_end();
@@ -508,9 +517,16 @@ async fn select_directory(app_handle: tauri::AppHandle) -> Result<Option<String>
 }
 
 #[tauri::command]
-async fn validate_library_folder(data_path: String) -> Result<(), String> {
+async fn validate_library_folder(
+    app_handle: tauri::AppHandle,
+    data_path: String,
+) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        managed_storage::validate(std::path::Path::new(&data_path)).map(|_| ())
+        managed_storage::validate(
+            &managed_storage_config(&app_handle)?,
+            std::path::Path::new(&data_path),
+        )
+        .map(|_| ())
     })
     .await
     .map_err(|error| format!("The library folder could not be checked: {error}"))?
@@ -635,11 +651,14 @@ fn find_java_binary(dir: &std::path::Path) -> Option<std::path::PathBuf> {
 }
 
 #[tauri::command]
-async fn check_java_installed(data_path: Option<String>) -> Result<bool, String> {
+async fn check_java_installed(
+    app_handle: tauri::AppHandle,
+    data_path: Option<String>,
+) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let data_dir = data_path.as_deref().map(std::path::Path::new);
         if let Some(path) = data_dir {
-            managed_storage::validate(path)?;
+            managed_storage::validate(&managed_storage_config(&app_handle)?, path)?;
         }
         Ok(supported_backend_java(data_dir).is_some())
     })
@@ -856,8 +875,15 @@ fn spawn_backend(
     // Suwayomi keeps incomplete pages under java.io.tmpdir. Give each
     // managed library its own cache, even when they use the same sources.
     let runtime_temp = data_dir.join("runtime-temp");
-    std::fs::create_dir_all(&runtime_temp)
-        .map_err(|error| format!("Could not prepare the library's temporary folder: {error}"))?;
+    // Never recreate a vanished library as a side effect of preparing a cache.
+    if !has_valid_storage_marker(&data_dir) {
+        return Err("The managed library is unavailable. Reconnect its original folder.".into());
+    }
+    if !managed_storage::ordinary_path(&runtime_temp, true)? {
+        std::fs::create_dir(&runtime_temp).map_err(|error| {
+            format!("Could not prepare the library's temporary folder: {error}")
+        })?;
+    }
     let canonical_temp = std::fs::canonicalize(&runtime_temp)
         .map_err(|error| format!("Could not verify the library's temporary folder: {error}"))?;
     if canonical_temp != canonical_data_path.join("runtime-temp") || !canonical_temp.is_dir() {
@@ -886,6 +912,13 @@ fn spawn_backend(
     lock.check_owner(attempt)?;
     let mut startup = startup_diagnostics::Attempt::new(SUWAYOMI_JAR_NAME, java, port);
     let started = Instant::now();
+    if !has_valid_storage_marker(&data_dir)
+        || !std::fs::canonicalize(&data_dir).is_ok_and(|path| path == canonical_data_path)
+    {
+        return Err(
+            "The managed library changed before startup. Reconnect its original folder.".into(),
+        );
+    }
     let log_path = data_dir.join("suwayomi.log");
     let log_file = std::fs::File::create(&log_path)
         .map_err(|e| format!("Failed to create log file: {}", e))?;
