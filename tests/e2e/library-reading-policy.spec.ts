@@ -81,13 +81,13 @@ test("library download views cover all four combinations with correct title coun
   await chooseOption(page.getByRole("combobox", { name: "Server profile", exact: true }), "second");
   await chooseOption(page.getByRole("combobox", { name: "Collection", exact: true }), "smart:on_device"); await expect(page.getByText("0 books shown", { exact: true })).toBeVisible();
 });
-test("scanlator/unread policy is shared by Resume and next/previous and persists on reload", async ({ page }) => {
+test("scanlator/unread policy is shared by Continue and next/previous and persists on reload", async ({ page }) => {
   const state = await fixture(page); await page.goto("/manga/42");
   await chooseOption(page.getByLabel("Filter chapter status"), "unread"); await chooseOption(page.getByLabel("Filter scanlator"), "A");
   await expect(page.getByRole("link", { name: /^Duplicate chapter B/ })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Resume", exact: true })).toHaveAttribute("href", "/reader/14");
+  await expect(page.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/reader/14");
   await page.reload(); await expect(page.getByLabel("Filter scanlator")).toHaveAttribute("data-value", "A");
-  await page.getByRole("link", { name: "Resume", exact: true }).click();
+  await page.getByRole("link", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveAttribute("href", "/reader/15");
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => state.chapters.find((chapter) => chapter.id === 14)!.isRead).toBe(true);
@@ -95,11 +95,11 @@ test("scanlator/unread policy is shared by Resume and next/previous and persists
   await page.getByRole("link", { name: "Next", exact: true }).click(); await expect(page.getByText("Special chapter A", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveCount(0);
 });
-test("newest-first chapter display keeps Resume and reader navigation moving forwards", async ({ page }) => {
+test("newest-first chapter display keeps Continue and reader navigation moving forwards", async ({ page }) => {
   await fixture(page); await page.goto("/manga/42");
   await page.getByRole("button", { name: "Ascending chapters", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Resume", exact: true })).toHaveAttribute("href", "/reader/13");
-  await page.getByRole("link", { name: "Resume", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/reader/13");
+  await page.getByRole("link", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveAttribute("href", "/reader/14");
   await page.getByRole("link", { name: "Next", exact: true }).click();
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveAttribute("href", "/reader/15");

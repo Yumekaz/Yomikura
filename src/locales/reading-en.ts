@@ -239,6 +239,8 @@ export default {
   open_book_source: "Open book on source website",
   copy_book_link: "Copy book link",
   book_link_copied: "Book link copied.",
+  start_reading: "Start reading",
+  continue_chapter: "Continue",
   resume_reading: "Resume",
   read_again: "Read again",
   loading_chapters: "Loading chapters",

@@ -1,6 +1,6 @@
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Bookmark, Check, Download, Grid2X2, List, Loader2, MoreHorizontal, Search, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { canSaveBrowserChapters, useDownloadStore } from "../../stores/useDownloadStore";
@@ -10,7 +10,6 @@ import { formatChapterDate } from "./chapterDate";
 import { invalidateChapterState } from "../../api/suwayomi/chapterState";
 import { progressBackend } from "../../api/suwayomi/backendIdentity";
 import { writeChapterProgress } from "../../api/suwayomi/progressSync";
-import { getProgressHeads } from "../../api/suwayomi/progressStorage";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { rangeKey, useRangeSelection } from "../../hooks/useRangeSelection";
@@ -18,7 +17,7 @@ import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
 import { countPossibleMissingChapters, normalizeChapterPolicy, selectChapters, type ChapterFilter } from "./chapterPolicy";
 import { LibraryToolbarPanel } from "../library/LibraryToolbarPanel";
 import { ChapterRowFrame } from "./ChapterRowFrame";
-import { chapterProgressLabel } from "./chapterProgressLabel";
+import { chapterProgressLabel, unfinishedBarWidth } from "./chapterProgressLabel";
 
 export interface Chapter {
   id: string | number;
@@ -31,6 +30,7 @@ export interface Chapter {
   scanlator?: string | null;
   sourceOrder?: number;
   lastPageRead?: number;
+  hasPosition?: boolean;
   pageCount?: number;
 }
 
@@ -67,35 +67,17 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
     if (chapterRows.current) chapterRows.current.scrollTop = 0;
   }, [query, filter, scanlator, policy.sort, policy.descending, layout]);
   const changePolicy = (patch: Partial<typeof policy>) => { if (patch.filter !== undefined && experience.downloadedOnly) updateExperience({ downloadedOnly: false }); if (backend && mangaId !== undefined) setChapterPolicy(mangaId, { ...policy, ...patch }, backend); };
-  const localProgress = useQuery({ queryKey: ["progress-local", backend?.key], queryFn: () => getProgressHeads(backend!), enabled: !!backend, retry: false });
-  const projectedChapters = useMemo(() => {
-    if (!localProgress.data?.length) return chapters;
-    const heads = new Map(localProgress.data.filter((head) =>
-      head.chapter.mangaId === mangaId && head.chapter.mangaTitle === mangaTitle
-    ).map((head) => [head.chapter.chapterId, head]));
-    return chapters.map((chapter) => {
-      const saved = heads.get(Number(chapter.id));
-      if (!saved || saved.chapter.chapterName !== chapter.name || saved.chapter.chapterNumber !== chapter.chapterNumber) return chapter;
-      if (!offline && !backend?.isDemo && saved.sequence <= saved.acknowledgedSequence) return chapter;
-      return {
-        ...chapter,
-        ...(saved.dirtyFields?.includes("isRead") ? { isRead: saved.patch.isRead } : {}),
-        ...(saved.dirtyFields?.includes("lastPageRead") || offline || backend?.isDemo ? { lastPageRead: saved.patch.lastPageRead } : {}),
-        ...(saved.patch.isBookmarked !== undefined ? { isBookmarked: saved.patch.isBookmarked } : {}),
-      };
-    });
-  }, [chapters, localProgress.data, mangaId, mangaTitle, offline, backend?.isDemo]);
   const scanlators = useMemo(() => [...new Set(chapters.map((chapter) => chapter.scanlator).filter((value): value is string => !!value))].sort(), [chapters]);
   // Device-only and retained listings may cover only part of the source list.
   const missingCount = useMemo(() => offline ? 0 : countPossibleMissingChapters(chapters), [chapters, offline]);
   const visibleChapters = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return selectChapters(projectedChapters, policy, cachedChapterIds).filter((chapter) => {
+    return selectChapters(chapters, policy, cachedChapterIds).filter((chapter) => {
       if (normalized && !`${chapter.name} ${chapter.chapterNumber} ${chapter.scanlator || ""}`.toLowerCase().includes(normalized)) return false;
       return true;
     });
-  }, [cachedChapterIds, policy.sort, policy.descending, filter, query, scanlator, projectedChapters]);
-  const unreadCount = projectedChapters.filter((chapter) => !chapter.isRead).length;
+  }, [cachedChapterIds, policy.sort, policy.descending, filter, query, scanlator, chapters]);
+  const unreadCount = chapters.filter((chapter) => !chapter.isRead).length;
   const visibleById = useMemo(() => new Map(visibleChapters.map((chapter) => [Number(chapter.id), chapter])), [visibleChapters]);
   const visibleIds = useMemo(() => [...visibleById.keys()], [visibleById]);
   const { selected, visible: visibleSelection, allVisible, toggle, toggleVisible, remove, clear } = useRangeSelection(visibleIds,
@@ -216,7 +198,7 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
           const pageCount = chapter.pageCount ?? 0;
           const page = (chapter.lastPageRead ?? -1) + 1;
           const content = <><span className={`block truncate font-medium ${chapter.isRead ? "text-slate-400" : "text-slate-200"}`}>{chapter.name}</span><span className="yomi-chapter-meta">{chapter.isRead && <span className="yomi-chapter-read"><Check aria-hidden="true" />{t("read_status")}</span>}{progress && <span>{progress}</span>}<span>{formatChapterDate(chapter.uploadDate)}</span>{chapter.scanlator && <><span aria-hidden="true">·</span><span className="truncate">{chapter.scanlator}</span></>}</span>
-            {progress && pageCount >= page && page > 0 && <span className="yomi-chapter-progress" aria-hidden="true"><span style={{ width: (page / pageCount) * 100 + "%" }} /></span>}
+            {progress && pageCount >= page && page > 0 && <span className="yomi-chapter-progress" aria-hidden="true"><span style={{ width: unfinishedBarWidth(page, pageCount) + "%" }} /></span>}
           </>;
           return (
             <ChapterRowFrame key={chapter.id} name={chapter.name} selected={selected.has(chapterId)} selecting={selecting} read={chapter.isRead} bookmarked={chapter.isBookmarked} busy={bulkBusy}

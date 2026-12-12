@@ -280,6 +280,8 @@ export default {
   open_book_source: "소스 웹사이트에서 작품 열기",
   copy_book_link: "작품 링크 복사",
   book_link_copied: "작품 링크를 복사했습니다.",
+  start_reading: "읽기 시작",
+  continue_chapter: "계속 읽기",
   resume_reading: "이어 읽기",
   read_again: "다시 읽기",
   loading_chapters: "회차를 불러오는 중",

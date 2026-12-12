@@ -10,6 +10,7 @@ type BookActivity = {
 
 export interface LibraryCardReading {
   chapterId: number;
+  isRead: boolean;
   position?: { page: number; total: number };
 }
 
@@ -32,7 +33,7 @@ export function libraryCardReading(
     const total = chapter.pageCount ?? 0;
     // Zero is the server's initial page index. Match the chapter list's progress indicator.
     const partial = !chapter.isRead && Number.isSafeInteger(page) && Number.isSafeInteger(total) && page > 1 && page < total;
-    reading.set(chapter.mangaId, { chapterId, position: partial ? { page, total } : undefined });
+    reading.set(chapter.mangaId, { chapterId, isRead: chapter.isRead, position: partial ? { page, total } : undefined });
   }
   return reading;
 }

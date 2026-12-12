@@ -31,7 +31,7 @@ export const isPrimaryClick = (event: Click) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
 
 const listLabels: Record<string, string> = {
-  "/library": "library", "/history": "history", "/browse/search": "search",
+  "/library": "library", "/updates": "updates", "/history": "history", "/browse/search": "search",
 };
 
 function listName(pathname: string) {

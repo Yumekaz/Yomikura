@@ -238,13 +238,16 @@ export async function enqueueProgress(backend: ProgressBackend, intent: Progress
     if (intent.kind === "reading" && previous && !sameChapter && previousPending) return { head: previous, accepted: false, reason: "identity" };
     if (intent.kind === "reading" && (intent.epoch ?? 0) !== (previous?.epoch ?? 0) + (identityTransition ? 1 : 0)) return { head: previous!, accepted: false, reason: "epoch" };
     const pending = sameChapter && previous.sequence > previous.acknowledgedSequence;
+    // The demo has no server copy. Its acknowledged head still owns fields
+    // omitted by the next intent. Keep outgoing fields limited to actual edits.
+    const useSaved = sameChapter && (backend.isDemo || previousPending);
     const baseline = intent.baseline;
-    const isRead = intent.kind === "explicit" ? intent.patch.isRead ?? (pending ? previous.patch.isRead : baseline.isRead)
+    const isRead = intent.kind === "explicit" ? intent.patch.isRead ?? (useSaved ? previous.patch.isRead : baseline.isRead)
       : !!intent.patch.isRead || (sameChapter ? previous.patch.isRead : baseline.isRead);
     const patch: ProgressPatch = {
       isRead,
-      lastPageRead: Math.max(0, intent.patch.lastPageRead ?? (pending ? previous.patch.lastPageRead : baseline.lastPageRead)),
-      ...(intent.patch.isBookmarked !== undefined ? { isBookmarked: intent.patch.isBookmarked } : pending && previous.patch.isBookmarked !== undefined ? { isBookmarked: previous.patch.isBookmarked } : {}),
+      lastPageRead: Math.max(0, intent.patch.lastPageRead ?? (useSaved ? previous.patch.lastPageRead : baseline.lastPageRead)),
+      ...(intent.patch.isBookmarked !== undefined ? { isBookmarked: intent.patch.isBookmarked } : useSaved && previous.patch.isBookmarked !== undefined ? { isBookmarked: previous.patch.isBookmarked } : {}),
     };
     const resetsReader = intent.kind === "explicit" && (intent.patch.isRead !== undefined || intent.patch.lastPageRead !== undefined);
     const epoch = (previous?.epoch ?? 0) + (resetsReader || identityTransition ? 1 : 0);

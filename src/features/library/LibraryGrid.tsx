@@ -1,3 +1,4 @@
+import { unfinishedBarWidth } from "../manga/chapterProgressLabel";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { useState, useEffect, useRef } from "react";
 import { BookLink } from "../../app/BookNavigation";
@@ -97,13 +98,13 @@ export function LibraryGrid({ mangas, reading, offlineChapterIds, serverBaseUrl,
           const position = activity?.position;
           const resume = activity && (!offlineChapterIds || offlineChapterIds.has(activity.chapterId));
           const title = manga.title.replace(/^\[Demo\]\s*/, "");
-          const resumeLabel = `Resume ${title}`;
+          const resumeLabel = activity?.isRead ? `Reopen last chapter of ${title}` : `Resume ${title}`;
           const body = <>
             <div className={`yomi-book-cover ${selected ? "is-selected" : ""}`}>
               <LibraryCover bookId={Number(manga.id)} src={imageUrl} alt="" loading="lazy" decoding="async" />
               {position && <div className="yomi-card-chapter-progress" role="progressbar" aria-label={`Current chapter progress for ${title}`}
                 aria-valuemin={0} aria-valuemax={position.total} aria-valuenow={position.page} aria-valuetext={`Page ${position.page} of ${position.total}`}>
-                <span style={{ width: `${position.page / position.total * 100}%` }} />
+                <span style={{ width: `${unfinishedBarWidth(position.page, position.total)}%` }} />
               </div>}
               {isSelectMode ? <span className={`yomi-book-selection ${selected ? "is-selected" : ""}`}><Check aria-hidden="true" /></span> : manga.unreadCount > 0 && <span className="yomi-unread-badge" id={"unread-" + manga.id} aria-label={`${manga.unreadCount} unread chapters`}>{manga.unreadCount}</span>}
             </div>

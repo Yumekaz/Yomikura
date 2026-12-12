@@ -64,7 +64,9 @@ export function mergeReadingHistory(server: ServerHistoryChapter[], local: Readi
     if (previous && (previous.mangaId !== event.mangaId || previous.manga.title !== event.mangaTitle || previous.name !== event.chapterName)) continue;
     const cutoff = cutoffs.get(historyTitleKey(event.mangaId, event.mangaTitle));
     const freshAfterRemoval = cutoff && event.readAt > cutoff.localBefore && previous && !previous.isLocal && previous.readAt <= cutoff.serverBefore;
-    if (!previous || event.readAt >= previous.readAt || freshAfterRemoval) chapters.set(String(event.chapterId), {
+    // A synthetic sample timestamp moves with the clock. It must never
+    // supersede an actual demo reading session for this chapter.
+    if (!previous || (mockMode && !previous.isLocal) || event.readAt >= previous.readAt || freshAfterRemoval) chapters.set(String(event.chapterId), {
       id: String(event.chapterId), name: event.chapterName, chapterNumber: event.chapterNumber,
       lastPageRead: event.lastPageRead, pageCount: event.pageCount, isRead: event.isRead,
       readAt: event.readAt, mangaId: event.mangaId, isLocal: true,

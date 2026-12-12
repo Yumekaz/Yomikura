@@ -1,3 +1,4 @@
+import { useBookListView } from "../../app/BookNavigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -58,9 +59,9 @@ export default function UpdatesPage() {
 
 function UpdateFeed({ backend }: { backend: ProgressBackend }) {
   const { t } = useTranslation();
-  const [mode, setMode] = useState<UpdateDateMode>("discovered");
-  const [reading, setReading] = useState<ReadingFilter>("all");
-  const [download, setDownload] = useState<DownloadFilter>("all");
+  const [{ mode, reading, download }, setView] = useBookListView<{
+    mode: UpdateDateMode; reading: ReadingFilter; download: DownloadFilter;
+  }>({ mode: "discovered", reading: "all", download: "all" });
   const [selecting, setSelecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const connected = useSettingsStore((state) => state.connectionStatus === "connected");
@@ -134,8 +135,8 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
         saved.chapter.mangaId === item.mangaId && saved.chapter.mangaTitle === item.manga.title &&
         saved.chapter.chapterName === item.name && saved.chapter.chapterNumber === item.chapterNumber ? saved : undefined;
       const chapter = { ...item,
-        isRead: pending?.dirtyFields.includes("isRead") ? pending.patch.isRead : item.isRead,
-        lastPageRead: pending?.dirtyFields.includes("lastPageRead") ? pending.patch.lastPageRead : item.lastPageRead,
+        isRead: pending && (backend.isDemo || pending.dirtyFields.includes("isRead")) ? pending.patch.isRead : item.isRead,
+        lastPageRead: pending && (backend.isDemo || pending.dirtyFields.includes("lastPageRead")) ? pending.patch.lastPageRead : item.lastPageRead,
       };
       const onDevice = !!cached && cached.mangaId === item.mangaId && cached.name === item.name && cached.mangaTitle === item.manga.title;
       return { chapter, onDevice, time: updateTimestamp(item, mode) };
@@ -289,13 +290,13 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
       </div>
     </header>
     <div className="yomi-updates-filters" role="group" aria-label={t("update_filters")}>
-      <ThemedSelect aria-label={t("update_date")} disabled={busy} value={mode} onValueChange={(value) => { selection.clear(); setMode(value as UpdateDateMode); }}>
+      <ThemedSelect aria-label={t("update_date")} disabled={busy} value={mode} onValueChange={(value) => { selection.clear(); setView({ mode: value as UpdateDateMode }); }}>
         <option value="discovered">{t("discovery_date")}</option><option value="published">{t("publication_date")}</option>
       </ThemedSelect>
-      <ThemedSelect aria-label={t("reading_status")} disabled={busy} value={reading} onValueChange={(value) => setReading(value as ReadingFilter)}>
+      <ThemedSelect aria-label={t("reading_status")} disabled={busy} value={reading} onValueChange={(value) => setView({ reading: value as ReadingFilter })}>
         <option value="all">{t("any_reading_status")}</option><option value="unread">{t("unread")}</option><option value="read">{t("read_status")}</option>
       </ThemedSelect>
-      <ThemedSelect aria-label={t("download_status")} disabled={busy} value={download} onValueChange={(value) => setDownload(value as DownloadFilter)}>
+      <ThemedSelect aria-label={t("download_status")} disabled={busy} value={download} onValueChange={(value) => setView({ download: value as DownloadFilter })}>
         <option value="all">{t("any_download_status")}</option><option value="device">{t("on_device")}</option>
         <option value="server">{t("on_server")}</option><option value="none">{t("not_downloaded")}</option>
       </ThemedSelect>

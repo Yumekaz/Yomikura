@@ -280,6 +280,8 @@ export default {
   open_book_source: "在来源网站打开书籍",
   copy_book_link: "复制书籍链接",
   book_link_copied: "已复制书籍链接。",
+  start_reading: "开始阅读",
+  continue_chapter: "继续阅读",
   resume_reading: "继续阅读",
   read_again: "再读一次",
   loading_chapters: "正在加载章节",

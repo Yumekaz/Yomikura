@@ -280,6 +280,8 @@ export default {
   open_book_source: "Ouvrir le livre sur le site source",
   copy_book_link: "Copier le lien du livre",
   book_link_copied: "Lien du livre copié.",
+  start_reading: "Commencer",
+  continue_chapter: "Continuer",
   resume_reading: "Reprendre",
   read_again: "Relire",
   loading_chapters: "Chargement des chapitres",

@@ -49,8 +49,13 @@ export function UpdatesBookCard({ rows, now, serverBaseUrl, resume, selecting, r
   const title = book.title.replace(/^\[Demo\]\s*/, "");
   const cover = book.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, book.thumbnailUrl) : undefined;
   const unread = rows.filter(({ chapter }) => !chapter.isRead).length;
-  const target = resume ?? (rows.find(({ chapter }) => !chapter.isRead) ?? latest).chapter;
-  const resumeLabel = resume ? t("update_resume_label", { book: title, chapter: resume.name })
+  const matchingRow = resume && rows.find(({ chapter }) => String(chapter.id) === resume.id)?.chapter;
+  const candidate = matchingRow ?? resume;
+  const unfinished = candidate && !candidate.isRead ? candidate : undefined;
+  const target = unfinished ?? (rows.find(({ chapter }) => !chapter.isRead) ?? latest).chapter;
+  const resuming = !target.isRead && (target.lastPageRead > 0 || (!!unfinished && !resume?.isRead));
+  const resumeLabel = resuming ? t("update_resume_label", { book: title, chapter: target.name })
+    : target.isRead ? t("read_again")
     : t("read_chapter", { chapter: target.name });
 
   return <article className="yomi-update-book" aria-labelledby={id + "-title"}>
@@ -72,7 +77,7 @@ export function UpdatesBookCard({ rows, now, serverBaseUrl, resume, selecting, r
       {!selecting && <div className="yomi-update-book-actions">
         <Link className="yomi-button yomi-button-primary" to={`/reader/${target.id}`} aria-label={resumeLabel} data-tooltip="">
           <Play aria-hidden="true" fill="currentColor" />
-          {t(resume ? "update_resume_chapter" : "update_read_chapter", { number: target.chapterNumber })}
+          {target.isRead ? t("read_again") : t(resuming ? "update_resume_chapter" : "update_read_chapter", { number: target.chapterNumber })}
         </Link>
         <button type="button" className="yomi-icon-button" aria-expanded={open} aria-controls={id + "-chapters"}
           aria-label={t(open ? "update_hide_chapters" : "update_show_chapters", { book: title })} data-tooltip=""

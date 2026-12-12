@@ -11,7 +11,7 @@ import { ChapterList, Chapter } from "./ChapterList";
 import { BookDetailDialog } from "./BookDetailDialog";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { SourceMigrationModal } from "../../components/source/SourceMigrationModal";
-import { normalizeChapterPolicy, readingPolicy, resumeChapter, selectChapters } from "./chapterPolicy";
+import { normalizeChapterPolicy, readingPolicy, selectChapters } from "./chapterPolicy";
 import { progressBackend } from "../../api/suwayomi/backendIdentity";
 import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
 import { getProgressHeads } from "../../api/suwayomi/progressStorage";
@@ -180,16 +180,37 @@ export default function MangaDetailPage() {
 
   const isChaptersLoading = isOfflineMode ? false : chaptersLoading;
 
-  // Find the first unread chapter to resume reading
+  const projectedChapters = useMemo(() => {
+    if (!localProgress.data?.length) return chapters;
+    const heads = new Map(localProgress.data.filter((head) =>
+      head.chapter.mangaId === parsedMangaId && head.chapter.mangaTitle === manga?.title
+    ).map((head) => [head.chapter.chapterId, head]));
+    return chapters.map((chapter) => {
+      const saved = heads.get(Number(chapter.id));
+      if (!saved || saved.chapter.chapterName !== chapter.name || saved.chapter.chapterNumber !== chapter.chapterNumber) return chapter;
+      if (!isOfflineMode && !mockMode && saved.sequence <= saved.acknowledgedSequence) return chapter;
+      return {
+        ...chapter,
+        hasPosition: !!saved.hasActivity && !saved.hideHistory && (saved.lastKind === "reading" || !saved.dirtyFields?.includes("lastPageRead")),
+        ...(mockMode || saved.dirtyFields?.includes("isRead") ? { isRead: saved.patch.isRead } : {}),
+        ...(saved.dirtyFields?.includes("lastPageRead") || isOfflineMode || mockMode ? { lastPageRead: saved.patch.lastPageRead } : {}),
+        ...(saved.patch.isBookmarked !== undefined ? { isBookmarked: saved.patch.isBookmarked } : {}),
+      };
+    });
+  }, [chapters, localProgress.data, parsedMangaId, manga?.title, isOfflineMode, mockMode]);
+
+  // Use the same chapter state for the main action, count, filters and rows.
   const continuation = useMemo(() => {
     const policy = normalizeChapterPolicy(chapterPolicies[mangaReaderSettingsKey(progressBackend(serverBaseUrl, mockMode), mangaId!)]);
     if (experience.downloadedOnly) policy.filter = "downloaded";
-    const projected = chapters.map((chapter) => {
-      const head = localProgress.data?.find((head) => head.chapter.chapterId === Number(chapter.id) && head.chapter.mangaId === Number(mangaId) && head.chapter.chapterName === chapter.name && head.chapter.mangaTitle === manga?.title);
-      return head && head.dirtyFields?.includes("isRead") && (isOfflineMode || mockMode || head.sequence > head.acknowledgedSequence) ? { ...chapter, isRead: head.patch.isRead } : chapter;
-    });
-    return { unread: resumeChapter(projected, policy, cachedChapterIds), first: selectChapters(projected, readingPolicy(policy), cachedChapterIds)[0] };
-  }, [chapters, chapterPolicies, serverBaseUrl, mockMode, mangaId, cachedChapterIds, localProgress.data, manga?.title, isOfflineMode, experience.downloadedOnly]);
+    const eligible = selectChapters(projectedChapters, readingPolicy(policy), cachedChapterIds);
+    const unread = eligible.find((chapter) => !chapter.isRead);
+    const started = projectedChapters.some((chapter) => chapter.isRead &&
+      (policy.scanlator === "all" || chapter.scanlator === policy.scanlator));
+    const hasPosition = unread && ((unread.lastPageRead ?? 0) > 0 || unread.hasPosition);
+    const action = hasPosition ? "resume_reading" : started ? "continue_chapter" : "start_reading";
+    return { unread, first: eligible[0], action } as const;
+  }, [projectedChapters, chapterPolicies, serverBaseUrl, mockMode, mangaId, cachedChapterIds, experience.downloadedOnly]);
   const firstUnreadChapter = continuation.unread;
 
   const imageUrl = useMemo(() => {
@@ -306,10 +327,10 @@ export default function MangaDetailPage() {
                   <Loader2 aria-hidden="true" className="animate-spin" />{t("loading_chapters")}
                 </button>
               ) : firstUnreadChapter ? (
-                <Link to={`/reader/${firstUnreadChapter.id}`} aria-label={t("resume_reading")}
+                <Link to={`/reader/${firstUnreadChapter.id}`} aria-label={t(continuation.action)}
                   className="yomi-button yomi-button-primary yomi-book-read" data-tooltip={firstUnreadChapter.name}>
                   <Play aria-hidden="true" fill="currentColor" />
-                  <span>{t("resume_reading")}{firstUnreadChapter.chapterNumber > 0 && ` · Ch. ${firstUnreadChapter.chapterNumber}`}</span>
+                  <span>{t(continuation.action)}{firstUnreadChapter.chapterNumber > 0 && ` · Ch. ${firstUnreadChapter.chapterNumber}`}</span>
                 </Link>
               ) : continuation.first ? (
                 <Link to={`/reader/${continuation.first.id}`} className="yomi-button yomi-button-secondary yomi-book-read">
@@ -385,7 +406,7 @@ export default function MangaDetailPage() {
                 />
               </div>
             ) : (
-              <ChapterList key={parsedMangaId} chapters={chapters} mangaTitle={manga.title} mangaId={parsedMangaId} offline={isOfflineMode} />
+              <ChapterList key={parsedMangaId} chapters={projectedChapters} mangaTitle={manga.title} mangaId={parsedMangaId} offline={isOfflineMode} />
             )}
           </div>
 

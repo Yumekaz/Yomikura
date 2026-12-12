@@ -232,6 +232,12 @@ a {
   padding-bottom: max(8px, env(safe-area-inset-bottom));
 }
 
+@media (max-width: 359px) {
+  .yomi-compact-navigation { padding-inline: 2px; }
+  .yomi-compact-navigation > div { gap: 0; }
+  .yomi-compact-navigation > div > :is(a, button) { padding-inline: 0; letter-spacing: -.015em; }
+}
+
 /* Fallback for engines without standard scrollbar colors. */
 ::-webkit-scrollbar {
   width: 8px;

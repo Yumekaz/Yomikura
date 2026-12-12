@@ -78,7 +78,7 @@ test("Resume advances from 50 completed chapters to chapter 51 in either display
   await page.getByRole("checkbox", { name: "Select Chapter 50", exact: true }).check();
   await page.getByRole("button", { name: "Mark unread", exact: true }).click();
   await expect.poll(() => state.chapters[49].isRead).toBe(false);
-  await expect(resume).toHaveAttribute("href", "/reader/50");
+  await expect(page.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/reader/50");
 });
 
 test("the library Continue card advances past a completed latest chapter", async ({ page }) => {
@@ -373,7 +373,7 @@ test("Updates groups chapters by book, resumes saved progress, and confirms down
   await expect.poll(() => manualChecks).toBe(1);
   await newest.getByRole("button", { name: "Download Chapter 54", exact: true }).click();
   await expect(newest.getByRole("img", { name: "Queued for download", exact: true })).toBeVisible();
-  expect(downloads).toEqual([54]);
+  await expect.poll(() => downloads).toEqual([54]);
   await expect(newest.getByRole("img", { name: "Downloaded on server", exact: true })).toHaveCount(0);
   await expect(previous.getByRole("button", { name: "Download Chapter 53", exact: true })).toBeEnabled();
 
@@ -382,7 +382,7 @@ test("Updates groups chapters by book, resumes saved progress, and confirms down
   queue = "ERROR";
   await newest.getByRole("button", { name: "Retry download of Chapter 54", exact: true }).click({ timeout: 8000 });
   await expect(newest.getByRole("img", { name: "Queued for download", exact: true })).toBeVisible();
-  expect(downloads).toEqual([54, 54]);
+  await expect.poll(() => downloads).toEqual([54, 54]);
   chapters[0].isDownloaded = true;
   queue = undefined;
   await expect(newest.getByRole("img", { name: "Downloaded on server", exact: true })).toBeVisible({ timeout: 8000 });

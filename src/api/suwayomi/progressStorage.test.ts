@@ -39,6 +39,31 @@ describe("progress operation identity", () => {
 });
 
 describe("durable ordered progress", () => {
+  it.each([true, false])("preserves acknowledged bookmarks only for the demo's local record (demo=%s)", async (isDemo) => {
+    const backend = progressBackend("http://localhost:4567", isDemo);
+    await acquireProgressLease(backend, "test");
+    const save = async (intent: ProgressIntent) => {
+      await enqueueProgress(backend, intent);
+      const [operation] = await getProgressOperations(backend);
+      expect(await acknowledgeProgress(operation, "test", operation.patch)).toBe(true);
+    };
+    await save(reading(3));
+    await save({ ...reading(0), kind: "explicit", patch: { isBookmarked: true } });
+    if (isDemo) expect((await getProgressHead(backend, chapter.chapterId))?.patch).toEqual({
+      isBookmarked: true, lastPageRead: 3, isRead: true,
+    });
+    for (const marked of [true, false]) {
+      await save({ ...reading(0), kind: "explicit", patch: { isBookmarked: marked } });
+      await save(reading(1));
+      const head = await getProgressHead(backend, chapter.chapterId);
+      expect(head?.patch.isBookmarked).toBe(isDemo ? marked : undefined);
+      expect(head?.dirtyFields).not.toContain("isBookmarked");
+    }
+    await save({ ...reading(0), kind: "explicit", patch: { isBookmarked: true } });
+    await save({ ...reading(1, 1), chapter: { ...chapter, mangaId: 99 } });
+    expect((await getProgressHead(backend, chapter.chapterId))?.patch.isBookmarked).toBeUndefined();
+  });
+
   it("binds a Local file to matching queued records without changing their order or sync state", async () => {
     const backend = { ...server, libraryId: "11111111-1111-4111-8111-111111111111" };
     await enqueueProgress(backend, { ...reading(0), kind: "explicit", libraryId: backend.libraryId });

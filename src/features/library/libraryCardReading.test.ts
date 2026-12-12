@@ -13,7 +13,7 @@ const recent: ReadingHistoryEvent = {
 
 it("uses the observed chapter's page count with one-based displayed pages", () => {
   expect(libraryCardReading([{ ...title, lastReadChapter: chapter }], [], false).get(1))
-    .toEqual({ chapterId: 9, position: { page: 4, total: 10 } });
+    .toEqual({ chapterId: 9, isRead: false, position: { page: 4, total: 10 } });
 });
 
 it("offers no progress bar at the initial or final page, for completed chapters, or without a known page count", () => {
@@ -27,7 +27,7 @@ it("offers no progress bar at the initial or final page, for completed chapters,
 it("uses newer local reading, including for libraries with older saved metadata", () => {
   for (const book of [title, { ...title, lastReadChapter: chapter }]) {
     expect(libraryCardReading([book], [recent], false).get(1))
-      .toEqual({ chapterId: 10, position: { page: 2, total: 4 } });
+      .toEqual({ chapterId: 10, isRead: false, position: { page: 2, total: 4 } });
   }
 });
 
@@ -36,5 +36,5 @@ it("ignores activity from another title or older chapter, and does not fall back
   expect(libraryCardReading(books, [{ ...recent, mangaTitle: "Other title" }], false).get(1)?.chapterId).toBe(9);
   expect(libraryCardReading(books, [{ ...recent, readAt: timestamp - 1000 }], false).get(1)?.chapterId).toBe(9);
   expect(libraryCardReading(books, [{ ...recent, isRead: true }], false).get(1))
-    .toEqual({ chapterId: 10, position: undefined });
+    .toEqual({ chapterId: 10, isRead: true, position: undefined });
 });

@@ -20,6 +20,7 @@ import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { availabilityCounts, deviceChapterCounts, isAvailabilityFilter, matchesAvailability } from "./downloadAvailability";
 import { EMPTY_LIBRARY_FILTERS, normalizeLibraryFilters, type LibraryFilterSet } from "../../stores/experiencePreferences";
 import { activeLibraryFilterCount, compareLibraryBooks, inCompletedCollection, inReadingCollection, librarySortScope, libraryTraits, matchesLibraryPreferences, validLibrarySort } from "./libraryPreferences";
+import { getProgressHeads } from "../../api/suwayomi/progressStorage";
 import { fetchBookmarkMembership } from "../../api/library/fetchBookmarkMembership";
 import { parseHistoryTimestamp } from "../history/historyModel";
 import { isMetadataSnapshot, markMetadataSnapshot } from "../../api/suwayomi/libraryMetadata";
@@ -160,7 +161,16 @@ export default function LibraryPage() {
     });
   };
   const downloadedFallback = isOfflineMode && !libData;
-  const bookmarks = useQuery({ queryKey: ["library-bookmarks", backendKey], queryFn: ({ signal }) => fetchBookmarkMembership(sdk, signal), enabled: filterChoices.bookmarked !== "any" && !isOfflineMode, retry: false });
+  const demoProgress = useQuery({
+    queryKey: mockMode ? ["progress-local", backendKey] : ["demo-progress-inactive"],
+    queryFn: () => getProgressHeads(progressBackend(serverBaseUrl, true)),
+    enabled: mockMode, retry: false,
+  });
+  const serverBookmarks = useQuery({ queryKey: ["library-bookmarks", backendKey], queryFn: ({ signal }) => fetchBookmarkMembership(sdk, signal), enabled: !mockMode && filterChoices.bookmarked !== "any" && !isOfflineMode, retry: false });
+  const bookmarks = mockMode ? demoProgress : serverBookmarks;
+  const bookmarkedIds = useMemo(() => mockMode
+    ? new Set(demoProgress.data?.filter((head) => head.patch.isBookmarked).map((head) => head.chapter.mangaId))
+    : serverBookmarks.data, [mockMode, demoProgress.data, serverBookmarks.data]);
   const localDownloadCounts = useMemo(() => deviceChapterCounts(cachedChapters), [cachedChapters]);
   const downloadCounts = useMemo(() => ({ ...availabilityCounts(downloadedFallback
     ? [...new Set(cachedChapters.map((chapter) => chapter.mangaId))].map((id) => ({ id, downloadCount: 0 }))
@@ -201,7 +211,10 @@ export default function LibraryPage() {
     const uniqueById = new Map<string | number, NonNullable<typeof libData.mangas.nodes[number]>>();
     for (const node of libData.mangas.nodes) {
       if (!node || uniqueById.has(node.id)) continue;
-      uniqueById.set(node.id, node);
+      // Each demo title has a single chapter. The mock server never receives local edits.
+      const saved = mockMode && demoProgress.data?.find(({ chapter }) =>
+        chapter.mangaId === node.id && chapter.mangaTitle === node.title);
+      uniqueById.set(node.id, saved ? { ...node, unreadCount: saved.patch.isRead ? 0 : 1 } : node);
     }
 
     let filtered = filterLibraryMetadata(Array.from(uniqueById.values()), metadata);
@@ -229,7 +242,7 @@ export default function LibraryPage() {
     }
 
     // Apply front-end search filter
-    filtered = filtered.filter((manga) => matchesLibraryPreferences(libraryTraits(manga, localDownloadCounts.get(String(manga.id)) ?? 0, bookmarks.data?.has(Number(manga.id)) ?? false), filterChoices));
+    filtered = filtered.filter((manga) => matchesLibraryPreferences(libraryTraits(manga, localDownloadCounts.get(String(manga.id)) ?? 0, bookmarkedIds?.has(Number(manga.id)) ?? false), filterChoices));
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       filtered = filtered.filter(({ title, author, artist }) => [title, author, artist].some(field => field?.toLowerCase().includes(q)));
@@ -246,7 +259,7 @@ export default function LibraryPage() {
       latestUpdateAt: parseHistoryTimestamp(m.latestUploadedChapter?.uploadDate),
       addedAt: parseHistoryTimestamp(m.inLibraryAt),
     }));
-  }, [libData, searchQuery, downloadedFallback, cachedChapters, activeCategoryId, localDownloadCounts, bookmarks.data, metadata, metadataActive, JSON.stringify(filterChoices)]);
+  }, [libData, searchQuery, downloadedFallback, cachedChapters, activeCategoryId, localDownloadCounts, mockMode, demoProgress.data, bookmarkedIds, metadata, metadataActive, JSON.stringify(filterChoices)]);
 
   const gridReading = libraryViewMode === "grid" && !isSelectMode;
   const { data: readingHistory } = useQuery({

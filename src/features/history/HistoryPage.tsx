@@ -1,3 +1,4 @@
+import { unfinishedBarWidth } from "../manga/chapterProgressLabel";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -205,7 +206,10 @@ export default function HistoryPage() {
             <div className="yomi-timeline-list">
               {group.items.map((item) => {
                 const cover = item.manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, item.manga.thumbnailUrl) : "identity/missing-cover.webp";
-                const percentage = item.isRead ? 100 : item.pageCount && item.pageCount > 0 ? Math.min(100, Math.round(((item.lastPageRead + 1) / item.pageCount) * 100)) : undefined;
+                const total = item.pageCount && item.pageCount > 0 ? item.pageCount : undefined;
+                const page = Math.max(1, item.lastPageRead + 1);
+                // Reaching the last page does not mean the reader finished it.
+                const percentage = item.isRead ? 100 : total && page <= total ? unfinishedBarWidth(page, total) : undefined;
                 return (
                   <article key={item.mangaId} className="yomi-history-row">
                     {item.isRead ? <button type="button" className="yomi-history-cover" disabled={openingNextId === item.id} onClick={() => void openNextChapter(item, true)} aria-label={`Continue ${item.manga.title}`}><LibraryCover src={cover} alt="" /><span><BookOpen /></span></button> : <Link to={`/reader/${item.id}`} className="yomi-history-cover" aria-label={`Continue ${item.manga.title}`}><LibraryCover src={cover} alt="" /><span><BookOpen /></span></Link>}
@@ -214,7 +218,7 @@ export default function HistoryPage() {
                       <BookLink bookId={item.manga.id} className="yomi-history-title">{item.manga.title}</BookLink>
                       <p>{item.name || `Chapter ${item.chapterNumber}`}</p>
                       {percentage !== undefined && <div className="yomi-progress-line"><span style={{ width: `${percentage}%` }} /></div>}
-                      <small>{item.isRead ? "Chapter read" : percentage !== undefined ? `${percentage}% read` : `Last page ${item.lastPageRead + 1}`}</small>
+                      <small>{item.isRead ? "Chapter read" : total && page <= total ? t("page_position", { page, total }) : t("page_number", { page })}</small>
                     </div>
                     <div className="yomi-history-actions">
                       {(mockMode || connectionStatus === "connected") && membership.isSuccess && !libraryIds.has(item.mangaId) && <button type="button" className="yomi-icon-button" data-tooltip="Add to library" aria-label={`Add ${item.manga.title} to library`} onClick={() => setAdding({ mangaId: item.mangaId, title: item.manga.title })}><Heart /></button>}
