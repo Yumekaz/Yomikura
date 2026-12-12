@@ -17,6 +17,8 @@ mod external_links;
 #[path = "lifecycle/policy.rs"]
 mod lifecycle_policy;
 mod local_import;
+#[cfg(windows)]
+mod managed_listener;
 mod managed_storage;
 #[cfg(target_os = "windows")]
 mod native_folders;
@@ -43,19 +45,59 @@ struct BackendState {
     verified_jar: Mutex<Option<VerifiedJar>>,
 }
 
+struct StartupReservation {
+    id: String,
+    library: std::path::PathBuf,
+}
+
 #[derive(Default)]
 struct ManagedBackend {
-    owner: Option<String>,
+    owner: Option<StartupReservation>,
     running: Option<RunningBackend>,
     closed: bool,
 }
 
 impl ManagedBackend {
-    fn check_owner(&self, attempt: &str) -> Result<(), String> {
-        if self.closed || self.owner.as_deref() != Some(attempt) {
-            Err("Suwayomi startup was cancelled.".to_string())
-        } else {
-            Ok(())
+    fn check_owner(&self, attempt: &str) -> Result<&StartupReservation, String> {
+        self.owner
+            .as_ref()
+            .filter(|owner| !self.closed && owner.id == attempt)
+            .ok_or_else(|| "Suwayomi startup was cancelled.".to_string())
+    }
+
+    fn check_launch(&self, attempt: &str, library: &std::path::Path) -> Result<(), String> {
+        if self.check_owner(attempt)?.library != library {
+            return Err("This startup request belongs to a different library.".into());
+        }
+        Ok(())
+    }
+
+    fn check_selection(&mut self, library: &std::path::Path) -> Result<(), String> {
+        if let Some(running) = self.running.as_mut() {
+            if running.data_path != library
+                && running
+                    .child
+                    .try_wait()
+                    .map_err(|error| {
+                        format!("Could not check the current Suwayomi process: {error}")
+                    })?
+                    .is_none()
+            {
+                return Err("The previous library is still running. Reconnect it or restart Yomikura before choosing another folder.".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn accepts_stop(&self, attempt: Option<&str>) -> bool {
+        // An explicit user stop has a separate lifetime from React's
+        // startup cleanup. A late cleanup must leave a ready server running.
+        match attempt {
+            None => true,
+            Some(id) => {
+                self.check_owner(id).is_ok()
+                    && !self.running.as_ref().is_some_and(|running| running.ready)
+            }
         }
     }
 
@@ -90,6 +132,44 @@ struct RunningBackend {
 }
 
 impl RunningBackend {
+    fn verify_listener(&mut self) -> Result<(), String> {
+        let live = |child: &mut Child| match child.try_wait() {
+            Ok(None) => Ok(()),
+            Ok(Some(_)) => {
+                Err("Suwayomi stopped before its listener could be verified.".to_string())
+            }
+            Err(error) => Err(format!(
+                "Could not check the local library process: {error}"
+            )),
+        };
+        live(&mut self.child)?;
+        #[cfg(windows)]
+        {
+            managed_listener::verify(self.port, self.child.id())?;
+            live(&mut self.child)?;
+        }
+        Ok(())
+    }
+
+    // Existing explicit-stop and startup-abort policy. Retain the owned
+    // child on any observation error. Exit alone cannot prove database close.
+    fn stop_and_wait(&mut self) -> Result<(), String> {
+        if self
+            .child
+            .try_wait()
+            .map_err(|error| format!("Could not inspect Suwayomi: {error}"))?
+            .is_none()
+        {
+            self.child
+                .kill()
+                .map_err(|error| format!("Failed to stop Suwayomi: {error}"))?;
+            self.child
+                .wait()
+                .map_err(|error| format!("Could not confirm Suwayomi exit: {error}"))?;
+        }
+        Ok(())
+    }
+
     fn finish_startup(&mut self, outcome: startup_diagnostics::Outcome, code: Option<i32>) {
         self.startup.finish(self.started, outcome, code);
         let _ = self.startup.save(&self.canonical_data_path);
@@ -494,6 +574,11 @@ fn resolve_jar_path(
 
 fn get_available_port(preferred: Option<u16>, reserved: &[u16]) -> Result<u16, String> {
     let reserved: std::collections::HashSet<_> = reserved.iter().copied().collect();
+    #[cfg(windows)]
+    let reserved = reserved
+        .union(&managed_listener::occupied_ports()?)
+        .copied()
+        .collect::<std::collections::HashSet<_>>();
     preferred
         .into_iter()
         .filter(|port| *port >= 4567)
@@ -520,8 +605,16 @@ async fn select_directory(app_handle: tauri::AppHandle) -> Result<Option<String>
 async fn validate_library_folder(
     app_handle: tauri::AppHandle,
     data_path: String,
+    for_startup: Option<bool>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        // Onboarding commits the selection immediately. The settings flow
+        // validates a proposed switch separately before stopping its server.
+        if for_startup == Some(true) {
+            let state = app_handle.state::<BackendState>();
+            let mut backend = state.backend.lock().map_err(|error| error.to_string())?;
+            backend.check_selection(std::path::Path::new(&data_path))?;
+        }
         managed_storage::validate(
             &managed_storage_config(&app_handle)?,
             std::path::Path::new(&data_path),
@@ -820,7 +913,10 @@ fn begin_backend_start(
         }
     }
     let attempt = uuid::Uuid::new_v4().to_string();
-    lock.owner = Some(attempt.clone());
+    lock.owner = Some(StartupReservation {
+        id: attempt.clone(),
+        library: data_path.into(),
+    });
     Ok(attempt)
 }
 
@@ -861,7 +957,7 @@ fn spawn_backend(
     let _gate = state.startup_gate.lock().unwrap();
     {
         let lock = state.backend.lock().unwrap();
-        lock.check_owner(attempt)?;
+        lock.check_launch(attempt, &data_dir)?;
         if let Some(running) = &lock.running {
             if running.data_path == data_dir {
                 return Ok(running.port);
@@ -909,7 +1005,7 @@ fn spawn_backend(
         "A patched Java runtime is required to start the local library. Run library setup again to download it, or install an updated Java 21 or 25 runtime.".to_string()
     })?;
     let mut lock = state.backend.lock().unwrap();
-    lock.check_owner(attempt)?;
+    lock.check_launch(attempt, &data_dir)?;
     let mut startup = startup_diagnostics::Attempt::new(SUWAYOMI_JAR_NAME, java, port);
     let started = Instant::now();
     if !has_valid_storage_marker(&data_dir)
@@ -958,18 +1054,12 @@ fn spawn_backend(
     ))
     .stderr(std::process::Stdio::from(log_file));
 
-    let mut child = cmd.spawn().map_err(|error| {
+    let child = cmd.spawn().map_err(|error| {
         startup.finish(started, startup_diagnostics::Outcome::LaunchFailed, None);
         let _ = startup.save(&canonical_data_path);
         format!("Failed to start Suwayomi process: {error}")
     })?;
-    if let Err(err) = record_backend_pid(app_handle, child.id()) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(format!("Failed to record Suwayomi process: {}", err));
-    }
-    let _ = startup.save(&canonical_data_path);
-    lock.running = Some(RunningBackend {
+    let mut running = RunningBackend {
         child,
         port,
         data_path: data_dir,
@@ -977,7 +1067,19 @@ fn spawn_backend(
         startup,
         started,
         ready: false,
-    });
+    };
+    if let Err(err) = record_backend_pid(app_handle, running.child.id()) {
+        if let Err(stop_error) = running.stop_and_wait() {
+            lock.running = Some(running);
+            return Err(format!(
+                "Failed to record Suwayomi process: {err}. {stop_error}"
+            ));
+        }
+        lock.owner = None;
+        return Err(format!("Failed to record Suwayomi process: {err}"));
+    }
+    let _ = running.startup.save(&running.canonical_data_path);
+    lock.running = Some(running);
     Ok(port)
 }
 
@@ -1011,7 +1113,10 @@ fn start_backend_sync(
                 .as_mut()
                 .ok_or("Suwayomi startup was cancelled.")?;
             let (outcome, code, error) = match running.child.try_wait() {
-                Ok(None) if listening => return Ok(port),
+                Ok(None) if listening => {
+                    running.verify_listener()?;
+                    return Ok(port);
+                }
                 Ok(None) if Instant::now() < deadline => {
                     drop(lock);
                     std::thread::sleep(Duration::from_millis(250));
@@ -1027,15 +1132,19 @@ fn start_backend_sync(
                     status.code(),
                     format!("Suwayomi exited before it became ready ({status})."),
                 ),
-                Err(error) => (
-                    startup_diagnostics::Outcome::MonitorFailed,
-                    None,
-                    format!("Could not monitor Suwayomi startup: {error}"),
-                ),
+                Err(error) => {
+                    if !running.ready {
+                        running.finish_startup(startup_diagnostics::Outcome::MonitorFailed, None);
+                    }
+                    return Err(format!("Could not monitor Suwayomi startup: {error}"));
+                }
             };
-            let _ = running.child.kill();
-            let _ = running.child.wait();
+            if running.ready {
+                return Err(error);
+            }
+            running.stop_and_wait()?;
             running.finish_startup(outcome, code);
+            lock.owner = None;
             lock.running = None;
             clear_backend_pid(app_handle);
             return Err(error);
@@ -1056,9 +1165,8 @@ fn managed_backend_location(
         .as_mut()
         .filter(|child| child.port == port)
         .ok_or("Yomikura does not own a local engine on this port.")?;
-    if !matches!(running.child.try_wait(), Ok(None))
-        || !has_valid_storage_marker(&running.data_path)
-    {
+    running.verify_listener()?;
+    if !has_valid_storage_marker(&running.data_path) {
         return Err("The managed library could not be verified.".to_string());
     }
     let root = std::fs::canonicalize(&running.data_path).map_err(|error| error.to_string())?;
@@ -1102,20 +1210,11 @@ async fn stop_backend(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle.state::<BackendState>();
         let mut lock = state.backend.lock().unwrap();
-        if attempt
-            .as_deref()
-            .is_some_and(|owner| lock.owner.as_deref() != Some(owner))
-        {
+        if !lock.accepts_stop(attempt.as_deref()) {
             return Ok(());
         }
         if let Some(running) = lock.running.as_mut() {
-            if !matches!(running.child.try_wait(), Ok(Some(_))) {
-                running
-                    .child
-                    .kill()
-                    .map_err(|error| format!("Failed to stop Suwayomi: {error}"))?;
-                let _ = running.child.wait();
-            }
+            running.stop_and_wait()?;
             if !running.ready {
                 let outcome = if health_check_failed == Some(true) {
                     startup_diagnostics::Outcome::HealthCheckFailed
@@ -1139,9 +1238,7 @@ fn complete_backend_start(state: State<'_, BackendState>, attempt: String) -> Re
     let mut lock = state.backend.lock().unwrap();
     lock.check_owner(&attempt)?;
     let running = lock.running.as_mut().ok_or("Suwayomi did not start.")?;
-    if !matches!(running.child.try_wait(), Ok(None)) {
-        return Err("Suwayomi stopped before the library was ready.".to_string());
-    }
+    running.verify_listener()?;
     if !running.ready {
         running.ready = true;
         running.finish_startup(startup_diagnostics::Outcome::Ready, None);
@@ -1180,7 +1277,10 @@ fn owned_backend_port(state: State<'_, BackendState>) -> Result<Option<u16>, Str
         return Ok(None);
     };
     match backend.child.try_wait() {
-        Ok(None) => Ok(Some(backend.port)),
+        Ok(None) => {
+            backend.verify_listener()?;
+            Ok(Some(backend.port))
+        }
         Ok(Some(_)) => Ok(None),
         Err(error) => Err(error.to_string()),
     }
@@ -1512,6 +1612,81 @@ mod tests {
     use super::{
         disable_suwayomi_browser_autolaunch, sha256_file, verified_jar, verified_jar_is_unchanged,
     };
+
+    #[test]
+    #[ignore = "spawned by the managed startup ownership test"]
+    fn managed_listener_fixture() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        println!("fixture-port={}", listener.local_addr().unwrap().port());
+        std::io::stdout().flush().unwrap();
+        let _ = std::io::stdin().read(&mut [0u8; 1]);
+        drop(listener);
+    }
+
+    #[test]
+    fn startup_cleanup_cannot_stop_a_ready_or_foreign_session() {
+        use super::{ManagedBackend, RunningBackend, StartupReservation};
+        use std::io::BufRead;
+        use std::process::{Command, Stdio};
+
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::managed_listener_fixture",
+                "--ignored",
+                "--nocapture",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+        let port: u16 = (&mut output)
+            .lines()
+            .map_while(Result::ok)
+            .find_map(|line| line.strip_prefix("fixture-port=")?.parse().ok())
+            .unwrap();
+        let library = std::env::temp_dir().join("synthetic-reader");
+        let mut backend = ManagedBackend {
+            owner: Some(StartupReservation {
+                id: "current".into(),
+                library: library.clone(),
+            }),
+            running: Some(RunningBackend {
+                child,
+                port,
+                data_path: library.clone(),
+                canonical_data_path: library.clone(),
+                startup: super::startup_diagnostics::Attempt::new("fixture", [21, 0, 0, 0], port),
+                started: std::time::Instant::now(),
+                ready: false,
+            }),
+            closed: false,
+        };
+        assert!(backend.check_launch("current", &library).is_ok());
+        assert!(backend
+            .check_launch("current", &library.join("other"))
+            .is_err());
+        assert!(backend.check_launch("stale", &library).is_err());
+        assert!(!backend.accepts_stop(Some("stale")));
+        assert!(backend.accepts_stop(Some("current")));
+        let running = backend.running.as_mut().unwrap();
+        running.verify_listener().unwrap();
+        running.ready = true;
+        assert!(!backend.accepts_stop(Some("current")));
+        backend.owner.as_mut().unwrap().id = "reused".into();
+        assert!(!backend.accepts_stop(Some("current")));
+        assert!(!backend.accepts_stop(Some("reused")));
+        assert!(backend.check_selection(&library).is_ok());
+        assert!(backend.check_selection(&library.join("foreign")).is_err());
+        assert!(backend.accepts_stop(None));
+        let running = backend.running.as_mut().unwrap();
+        assert!(running.child.try_wait().unwrap().is_none());
+        drop(running.child.stdin.take());
+        assert!(running.child.wait().unwrap().success());
+        assert!(running.verify_listener().is_err());
+    }
 
     #[test]
     fn native_page_response_matches_the_frontend_contract() {

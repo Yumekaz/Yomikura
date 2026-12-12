@@ -373,7 +373,7 @@ export function WelcomeOnboarding({
   const appearanceName = `${paletteFor(colorPalette).name} · ${lighting.find(([mode]) => mode === appearance)?.[1]}`;
   const [currentStep, setCurrentStep] = useState<"storage" | "backend" | "ready">(inTauri ? "storage" : "ready");
   const [javaStatus, setJavaStatus] = useState<"checking" | "downloading" | "installed" | "missing">("checking");
-  const [serverStatus, setServerStatus] = useState<"idle" | "preparing" | "starting" | "running" | "cancelled" | "error">("idle");
+  const [serverStatus, setServerStatus] = useState<"idle" | "preparing" | "starting" | "confirming" | "running" | "cancelled" | "error">("idle");
   const [stopping, setStopping] = useState(false);
   const [localError, setLocalError] = useState("");
   const [checkingFolder, setCheckingFolder] = useState(false);
@@ -559,6 +559,7 @@ export function WelcomeOnboarding({
             try { ok = await testConnection(expectedLibraryId); } catch { /* Retry while startup is in progress. */ }
           }
           if (ok && isSelectedAttempt()) {
+            setServerStatus("confirming");
             await invoke("complete_backend_start", { attempt });
             if (!isSelectedAttempt()) return true;
             if (pausedRestore) {
@@ -640,7 +641,7 @@ export function WelcomeOnboarding({
       const path = await resolveFolder();
       if (!path) return;
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("validate_library_folder", { dataPath: path });
+      await invoke("validate_library_folder", { dataPath: path, forStartup: true });
       onBeginSetup();
       chooseLocalProfile();
       setServerDataPath(path, { portableMode, portableReturnPath: null });

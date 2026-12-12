@@ -7,7 +7,7 @@ import { WelcomeOnboarding } from "../layout/AppShell";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { render, waitForRender } from "../../test/render";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), complete: vi.fn(), hasJava: true, failStart: false, blockedFolder: false,
-  jar: undefined as Promise<unknown> | undefined, startup: undefined as Promise<number> | undefined, nextAttempt: 0 }));
+  confirmation: undefined as Promise<void> | undefined, jar: undefined as Promise<unknown> | undefined, startup: undefined as Promise<number> | undefined, nextAttempt: 0 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/api/path", () => ({ appLocalDataDir: async () => "C:/OwnedPreview/app.yomikura.firstlaunch/" }));
 vi.mock("../../stores/settingsStorage", () => ({ createSettingsStorage: () => localStorage }));
@@ -25,7 +25,7 @@ function Harness() {
 }
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); mocks.hasJava = true; mocks.failStart = false; mocks.jar = undefined;
-  mocks.startup = undefined; mocks.nextAttempt = 0; mocks.blockedFolder = false;
+  mocks.confirmation = undefined; mocks.startup = undefined; mocks.nextAttempt = 0; mocks.blockedFolder = false;
   Object.defineProperty(window, "isTauri", { value: true, configurable: true });
   useSettingsStore.setState({ ...useSettingsStore.getInitialState(), hasHydrated: true });
   mocks.invoke.mockImplementation(async (command: string) => {
@@ -39,7 +39,8 @@ beforeEach(() => {
       if (mocks.blockedFolder) throw new Error("This folder contains files from another app or an unrecognized library.");
       return;
     }
-    if (command === "stop_backend" || command === "complete_backend_start") return;
+    if (command === "complete_backend_start") return mocks.confirmation;
+    if (command === "stop_backend") return;
     throw new Error(`Unexpected native command: ${command}`);
   });
 });
@@ -70,6 +71,18 @@ it("installs missing reading essentials and hands the verified native engine to 
   expect(useSettingsStore.getState().serverBaseUrl).toBe("http://127.0.0.1:4568");
   expect(useSettingsStore.getState().serverDataPath).toBe("C:/OwnedPreview/app.yomikura.firstlaunch/server-data");
   expect(useSettingsStore.getState().managedLibraryProfileId).toBe(useSettingsStore.getState().activeProfileId);
+});
+it("finishes a claimed startup without offering a late cancellation or storage switch", async () => {
+  let finish!: () => void;
+  mocks.confirmation = new Promise<void>((resolve) => { finish = resolve; });
+  await setup();
+  await waitForRender(() => expect(calls("complete_backend_start")).toHaveLength(1));
+  expect(calls("validate_library_folder")[0][1]).toMatchObject({ forStartup: true });
+  expect(view!.container.textContent).not.toContain("Cancel startup");
+  expect(view!.container.textContent).not.toContain("Choose another folder");
+  await act(async () => finish());
+  await openReadingRoom();
+  expect(calls("stop_backend")).toHaveLength(0);
 });
 it("keeps a rejected storage location out of settings and startup", async () => {
   mocks.blockedFolder = true;
