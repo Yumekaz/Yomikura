@@ -40,6 +40,10 @@ pub struct ReadyRecovery<'a> {
 }
 
 impl ReadyRecovery<'_> {
+    pub(super) fn worker_pins(&self) -> (&Directory, &Directory, &File, i64) {
+        (self.state, self.root, &self.worker, self.operation.id)
+    }
+
     pub(super) fn belongs_to(&self, operation: &Operation, root: &Directory) -> Result<bool> {
         Ok(&self.operation == operation && self.root.identity()? == root.identity()?)
     }

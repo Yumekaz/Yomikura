@@ -877,3 +877,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "probe_lpac_fixture.rs"]
+mod lpac_fixture;

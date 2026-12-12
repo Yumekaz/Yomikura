@@ -8,6 +8,8 @@ mod bridge_images;
 mod bridge_recovery;
 #[allow(dead_code)]
 mod recovery_context;
+#[allow(dead_code)]
+mod recovery_worker;
 mod catalog;
 // P1-M2 foundations have no production entry point until the M3 bridge.
 #[allow(dead_code)]

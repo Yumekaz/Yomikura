@@ -1,0 +1,228 @@
+use super::*;
+use crate::{paths::Directory, recovery_worker::CreateProcessW, windows};
+use std::ffi::OsStr;
+use std::fs::OpenOptions;
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::Path;
+use std::process::Command;
+
+#[repr(C)]
+struct StartupInfoEx {
+    size: u32,
+    reserved: usize,
+    desktop: usize,
+    title: usize,
+    geometry: [u32; 8],
+    show_window: u16,
+    reserved_length: u16,
+    reserved_data: usize,
+    standard: [usize; 3],
+    attributes: *mut c_void,
+}
+
+#[derive(Default)]
+#[repr(C)]
+struct ProcessInfo {
+    process: RawHandle,
+    thread: RawHandle,
+    process_id: u32,
+    thread_id: u32,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn LocalFree(address: *const c_void) -> *mut c_void;
+}
+
+#[link(name = "userenv")]
+extern "system" {
+    fn CreateAppContainerProfile(
+        name: *const u16,
+        display: *const u16,
+        description: *const u16,
+        capabilities: *const c_void,
+        count: u32,
+        sid: *mut *mut c_void,
+    ) -> i32;
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn ConvertSidToStringSidW(sid: *const c_void, value: *mut *mut u16) -> i32;
+}
+
+fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
+    value.as_ref().encode_wide().chain([0]).collect()
+}
+
+fn profile(parent: &ProbeParent, nonce: &str) -> io::Result<String> {
+    let label = wide(format!("Yomikura.StartupProbe.{nonce}"));
+    let mut sid = null_mut();
+    let status = unsafe {
+        CreateAppContainerProfile(
+            label.as_ptr(),
+            label.as_ptr(),
+            label.as_ptr(),
+            null(),
+            0,
+            &mut sid,
+        )
+    };
+    if status < 0 || sid.is_null() {
+        return Err(io::Error::other(format!("Create profile: 0x{status:08x}")));
+    }
+    let sid = AppContainerSid(sid);
+    if unsafe { EqualSid(sid.0, parent.app_container_sid()) } == 0 {
+        return Err(refused("The fresh fixture profile has the wrong SID."));
+    }
+    let mut value = null_mut();
+    win32(unsafe { ConvertSidToStringSidW(sid.0, &mut value) })?;
+    let mut length = 0;
+    // Windows owns a null-terminated SID string, freed here even on invalid UTF-16.
+    unsafe {
+        while *value.add(length) != 0 {
+            length += 1;
+        }
+        let text = String::from_utf16(std::slice::from_raw_parts(value, length));
+        LocalFree(value.cast());
+        text.map_err(io::Error::other)
+    }
+}
+
+fn acl(path: &Path, arguments: &[&str]) -> io::Result<()> {
+    let status = Command::new(r"C:\Windows\System32\icacls.exe")
+        .arg(path)
+        .args(arguments)
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!("Fixture ACL command: {status}")));
+    }
+    Ok(())
+}
+
+fn spawn(
+    image: &Path,
+    scratch: &Path,
+    attributes: *mut c_void,
+    tail: &str,
+) -> io::Result<(OwnedHandle, OwnedHandle)> {
+    let mut argv = wide(format!("\"{}\" {tail}", image.display()));
+    let application = wide(image);
+    let directory = wide(scratch);
+    let mut environment = Vec::new();
+    for (key, value) in [
+        ("LOCALAPPDATA", scratch),
+        ("SystemRoot", Path::new(r"C:\Windows")),
+        ("TEMP", scratch),
+        ("TMP", scratch),
+        ("WINDIR", Path::new(r"C:\Windows")),
+    ] {
+        environment.extend(key.encode_utf16());
+        environment.push(b'=' as u16);
+        environment.extend(wide(value));
+    }
+    environment.push(0);
+    // STARTUPINFOEXW is zero except for cb and the parent transport's
+    // attribute list. In particular there are no inherited stdio handles.
+    let mut startup: StartupInfoEx = unsafe { std::mem::zeroed() };
+    startup.size = size_of::<StartupInfoEx>() as u32;
+    startup.attributes = attributes;
+    let mut info = ProcessInfo::default();
+    win32(unsafe {
+        CreateProcessW(
+            application.as_ptr(),
+            argv.as_mut_ptr(),
+            null(),
+            null(),
+            1,
+            0x0008_0000 | 0x0400 | 4, // extended startup, Unicode environment, suspended
+            environment.as_ptr().cast(),
+            directory.as_ptr(),
+            (&startup as *const StartupInfoEx).cast(),
+            (&mut info as *mut ProcessInfo).cast(),
+        )
+    })?;
+    Ok((new_handle(info.process)?, new_handle(info.thread)?))
+}
+
+#[test]
+#[ignore = "explicit isolated Q3Reader guest fixture, with externally verified probe bytes"]
+fn exact_zero_capability_lpac_probe() -> io::Result<()> {
+    if std::env::var("COMPUTERNAME").as_deref() != Ok("YOMIKURA-Q3")
+        || std::env::var("USERNAME").as_deref() != Ok("Q3Reader")
+    {
+        return Err(refused("Run only in the disposable standard-reader guest."));
+    }
+    let fixture = Directory::open(Path::new(r"C:\Users\Q3Reader\P1M3Probe"))?;
+    let mut input = fixture.open_file("probe.exe")?;
+    let expected = std::env::var("YOMIKURA_M3_PROBE_SHA").map_err(io::Error::other)?;
+    if windows::sha256(&mut input)? != expected {
+        return Err(refused("The exact probe fixture hash differs."));
+    }
+    windows::require_probe_webview_policy_clear()?;
+    let parent = ProbeParent::new()?;
+    let nonce: String = parent.nonce().iter().map(|b| format!("{b:02x}")).collect();
+    let run = fixture.create_child(&format!("trial-{nonce}"))?;
+    let scratch = run.create_child("profile")?;
+    let mut image = run.create_file("probe.exe")?;
+    std::io::Seek::rewind(&mut input)?;
+    io::copy(&mut input, &mut image)?;
+    image.sync_all()?;
+    drop(image);
+    let sid = profile(&parent, &nonce)?;
+    acl(run.path(), &["/grant:r", &format!("*{sid}:(RX)")])?;
+    acl(
+        &run.path().join("probe.exe"),
+        &["/grant:r", &format!("*{sid}:(RX)")],
+    )?;
+    acl(
+        scratch.path(),
+        &["/grant:r", &format!("*{sid}:(OI)(CI)(M)")],
+    )?;
+    acl(scratch.path(), &["/setintegritylevel", "(OI)(CI)L"])?;
+    let mut image = run.open_file("probe.exe")?;
+    if windows::sha256(&mut image)? != expected || !scratch.is_empty()? {
+        return Err(refused("The staged fixture changed before creation."));
+    }
+    let pinned_path = if std::env::var("YOMIKURA_M3_PROBE_DOS_PATH").as_deref() == Ok("1") {
+        // Compare Win32 path handling under identical sandbox attributes.
+        if Directory::open(run.path())?.identity()? != run.identity()? {
+            return Err(refused("The fixture drive mapping changed."));
+        }
+        run.path().join("probe.exe")
+    } else {
+        run.volume_path()?.join("probe.exe")
+    };
+    let scratch_pin = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(3)
+        .custom_flags(0x0220_0000) // backup semantics, open reparse point
+        .open(scratch.volume_path()?)?;
+    eprintln!("fixture: exact pinned image, fresh profile, creating LPAC");
+    let mut attempt = unsafe {
+        parent.create_suspended(&scratch_pin, |attributes, tail| {
+            eprintln!("fixture: entering CreateProcessW");
+            spawn(&pinned_path, scratch.path(), attributes, tail)
+                .map_err(|error| io::Error::other(format!("CreateProcessW: {error}")))
+        })
+    }?;
+    // This snapshot-scoped diagnostic has no production catalog or mutation.
+    // Retain the exact process handles through observation.
+    eprintln!("fixture: child {:?}", attempt.child()?);
+    match attempt.observe() {
+        Ok(result) => {
+            eprintln!("fixture: browser {:?}; clean job drain", result.browser());
+            Ok(())
+        }
+        Err(error) => {
+            let mut exit = 0;
+            win32(unsafe { GetExitCodeProcess(attempt.child.as_raw_handle(), &mut exit) })?;
+            eprintln!(
+                "fixture: observation error {error}; child exit {exit}; drained {}",
+                attempt.is_drained()?
+            );
+            Err(error)
+        }
+    }
+}
