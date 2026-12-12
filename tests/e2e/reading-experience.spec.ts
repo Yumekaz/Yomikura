@@ -203,7 +203,7 @@ test("a fully read book offers Read again rather than pretending it has no chapt
   await expect(page.getByRole("link", { name: "Resume", exact: true })).toHaveCount(0);
 });
 
-test("web setup recommends the installer and preserves the connection form through retries", async ({ page }) => {
+test("web setup prioritizes the server and preserves the connection form through retries", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "platform", { configurable: true, value: "Win32" }));
   await page.route("https://api.github.com/repos/Yumekaz/Yomikura/releases/latest", (route) => route.fulfill({ json: { assets: [{ name: "Yomikura_x64-setup.exe", browser_download_url: "https://github.com/Yumekaz/Yomikura/releases/download/v1/Yomikura_x64-setup.exe" }] } }));
   await page.route("**/api/graphql", async (route) => {
@@ -216,7 +216,7 @@ test("web setup recommends the installer and preserves the connection form throu
   await page.goto("/library");
   await expect(page.getByRole("heading", { name: "Make yourself at home." })).toBeVisible();
   const onboardingFooter = page.locator(".yomi-welcome-footer");
-  await expect(onboardingFooter.getByText("Page I of III", { exact: true })).toBeVisible();
+  await expect(page.getByText("Page I of III", { exact: true })).toBeVisible();
   const expectNoPageScroll = async () => {
     const dimensions = await page.evaluate(() => ({
       height: document.documentElement.scrollHeight - window.innerHeight,
@@ -260,19 +260,19 @@ test("web setup recommends the installer and preserves the connection form throu
   await sakura.click();
   await expect(sakura).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Download Yomikura Desktop", exact: true })).toBeVisible();
-  await expect(page.getByText("Set up my private library")).toBeVisible();
-  await page.getByRole("button", { name: "Connect an existing library" }).click();
+  await expect(page.getByRole("link", { name: "Download Yomikura Desktop" })).toHaveCount(0);
+  await expect(page.getByText("Set up on this computer")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "View setup guide" })).toHaveAttribute("href", "/setup");
   for (const viewport of [{ width: 1280, height: 650 }, { width: 320, height: 568 }]) {
     await page.setViewportSize(viewport);
     await expect(page.getByRole("button", { name: "Check", exact: true })).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole("button", { name: "Use this library", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Connect to library", exact: true })).toBeDisabled();
     await expectNoPageScroll();
   }
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(sakura).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  const address = page.getByLabel("Library address", { exact: true });
+  const address = page.getByLabel("Server address", { exact: true });
   await address.fill("http://127.0.0.1:45678");
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(address).toHaveValue("http://127.0.0.1:45678");
@@ -288,11 +288,11 @@ test("web setup recommends the installer and preserves the connection form throu
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByText("Library found. You can use this address.")).toHaveCSS("color", "rgb(134, 228, 164)");
   await address.fill(`${backend}/changed`);
-  await expect(page.getByRole("button", { name: "Use this library", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Connect to library", exact: true })).toBeDisabled();
   await address.fill(backend);
   await page.getByRole("button", { name: "Check", exact: true }).click();
   await expect(page.getByRole("button", { name: "Found", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Use this library", exact: true }).click();
+  await page.getByRole("button", { name: "Connect to library", exact: true }).click();
   await expect(page.getByRole("heading", { name: "You’re all set." })).toBeVisible();
   await expect(page.getByText("Existing Suwayomi library", { exact: true })).toBeVisible();
   for (const viewport of [{ width: 1280, height: 650 }, { width: 320, height: 568 }]) {

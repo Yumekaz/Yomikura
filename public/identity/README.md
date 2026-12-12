@@ -7,7 +7,7 @@ Assets were created with the built-in image-generation tool: the official mark, 
 - `logo-{ember,sakura,forest,moonstone}.webp`: 256×256, transparent outside the parchment tile.
 - `spirit-reading-{ember,sakura,forest,moonstone}.webp`: 384×384 RGBA derivatives.
 - `spirit-resting.webp`: 384×384 neutral cutout for quiet states.
-- `sanctuary-{ember,paper}.webp`: 768×1152 original atmosphere illustrations.
+- `sanctuary-{ember,ember-day}.webp`: 768×1152 original atmosphere illustrations.
 
 Untouched generated PNG originals, prompts, source-board copies and failed attempts are retained in the local identity evidence folder. Production derivatives use ordinary alpha-margin trimming, resizing and WebP compression; their visual content was not redrawn in code.
 

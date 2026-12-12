@@ -525,8 +525,9 @@ async function verifyInstalledJourney() {
     report.runtimeInterruption = await verifyInterruptedRuntimeSetup({ page, setup, rootDir: serverData, pidFile, runtime: patched });
   } else {
     if (libraryJourney === 'storage-search-calendar') {
-      await page.getByText('Choose where to keep my library', { exact: true }).click();
+      await page.getByRole('button', { name: 'Default library folder Change' }).click();
       await page.getByRole('button', { name: 'Portable mode', exact: true }).click();
+      await setup.click();
     } else await setup.click();
     await page.getByRole("button", { name: "Open my reading room" }).click({ timeout: 480000 });
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 480000 });

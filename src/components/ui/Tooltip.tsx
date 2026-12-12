@@ -12,10 +12,14 @@ function anchorFor(target: EventTarget | null) {
 function positionTooltip(anchor: HTMLElement, tooltip: HTMLElement, bounds: DOMRect) {
   const { clientWidth, clientHeight } = document.documentElement;
   const { offsetWidth: width, offsetHeight: height } = tooltip;
-  const right = anchor.dataset.tooltipSide === "right" && bounds.right + width <= clientWidth - viewportGutter;
+  // A vertical reader rail has another control directly above and below.
+  const rail = anchor.closest(".yomi-reader-rail");
+  const vertical = rail && getComputedStyle(rail).display === "grid";
+  const right = (vertical || anchor.dataset.tooltipSide === "right") && bounds.right + width <= clientWidth - viewportGutter;
+  const leftSide = vertical && !right && bounds.left >= width + viewportGutter;
   const above = bounds.top - height >= viewportGutter || bounds.top > clientHeight - bounds.bottom;
-  const left = right ? bounds.right : bounds.left + (bounds.width - width) / 2;
-  const top = right ? bounds.top + (bounds.height - height) / 2 : above ? bounds.top - height : bounds.bottom;
+  const left = right ? bounds.right : leftSide ? bounds.left - width : bounds.left + (bounds.width - width) / 2;
+  const top = right || leftSide ? bounds.top + (bounds.height - height) / 2 : above ? bounds.top - height : bounds.bottom;
   tooltip.style.left = Math.max(viewportGutter, Math.min(left, clientWidth - width - viewportGutter)) + "px";
   tooltip.style.top = Math.max(viewportGutter, Math.min(top, clientHeight - height - viewportGutter)) + "px";
 }

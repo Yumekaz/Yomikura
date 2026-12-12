@@ -57,7 +57,8 @@ const limits = {
   chapterNoticeBytes: 7 * 1024,
   readerWakeBytes: 2 * 1024,
   desktopLaunchBytes: 2 * 1024,
-  browserSetupPageBytes: 39 * 1024,
+  // First run and the browser guide share the existing 39 KiB setup allowance.
+  setupBytes: 39 * 1024,
   bookShortcutBytes: 8 * 1024,
   trackerLoginBytes: 12 * 1024,
   readingTranslationPerLanguageBytes: 36 * 1024,
@@ -118,6 +119,7 @@ try {
   const chapterNoticeBytes = javascript.filter(({ file }) => /^(NewChapterNotice|ChapterNoticeSettings)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerWakeBytes = javascript.filter(({ file }) => /^readerWake-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const desktopLaunchBytes = javascript.filter(({ file }) => /^DesktopLaunch-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const roomBytes = javascript.filter(({ file }) => /^ReadingRoom-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const browserSetupPageBytes = javascript.filter(({ file }) => /^BrowserSetupPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const bookShortcutBytes = javascript.filter(({ file }) => /^(BookShortcutAction|BookShortcutPage|bookShortcuts)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readingTranslations = javascript.filter(({ file }) => /^reading-[a-z]{2}-[\w-]+\.js$/.test(path.basename(file)));
@@ -128,7 +130,7 @@ try {
   const externalOpenAndBadgingBytes = javascript.filter(({ file }) => /^(AmbientUnreadUpdates|BrowserExternalOpen|externalOpen)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const updatesJsBytes = javascript.filter(({ file }) => /^UpdatesPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const updatesCssBytes = sizes.filter(({ file }) => /^UpdatesPage-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + readerImageFiltersBytes + insightsPageBytes + readerPageBytes + readerPickerBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + bookShortcutBytes;
+  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + readerImageFiltersBytes + insightsPageBytes + readerPageBytes + readerPickerBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + roomBytes + bookShortcutBytes;
   // The tooltip renderer loads on the first eligible hover or keyboard focus.
   const tooltipBytes = javascript.filter(({ file }) => /^Tooltip-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
@@ -161,7 +163,7 @@ try {
   if (chapterNoticeBytes > limits.chapterNoticeBytes) failures.push(`Chapter notice tools are ${chapterNoticeBytes} bytes`);
   if (readerWakeBytes > limits.readerWakeBytes) failures.push(`Reader wake support is ${readerWakeBytes} bytes`);
   if (desktopLaunchBytes > limits.desktopLaunchBytes) failures.push(`Desktop launch support is ${desktopLaunchBytes} bytes`);
-  if (!browserSetupPageBytes || browserSetupPageBytes > limits.browserSetupPageBytes) failures.push(`Browser setup guide is ${browserSetupPageBytes} bytes`);
+  if (!browserSetupPageBytes || !roomBytes || browserSetupPageBytes + roomBytes > limits.setupBytes) failures.push(`Setup guide and onboarding must both be lazy and fit the setup budget (${browserSetupPageBytes} + ${roomBytes} bytes)`);
   if (!bookShortcutBytes || bookShortcutBytes > limits.bookShortcutBytes) failures.push(`Book shortcut support is ${bookShortcutBytes} bytes`);
   if (readingTranslations.length !== 10 || readingTranslations.some(({ bytes }) => bytes > limits.readingTranslationPerLanguageBytes)) {
     failures.push(`Expected ten separate reading translations within ${limits.readingTranslationPerLanguageBytes} bytes each.`);
@@ -212,6 +214,7 @@ try {
   console.log(`Tracker sign-in: ${trackerLoginBytes} bytes (loaded on sign-in)`);
   console.log(`History and Downloads routes: ${historyAndDownloadsBytes} bytes`);
   console.log(`Library and book details routes: ${libraryRoutesBytes} bytes`);
+  console.log(`Lazy setup screens: ${roomBytes} bytes onboarding, ${browserSetupPageBytes} bytes guide`);
   console.log(`Startup diagnostics: ${startupAttemptsBytes} bytes`);
   console.log(`Portable storage tools: ${portableStorageBytes} bytes`);
   console.log(`Conditional progress checks: ${conditionalProgressBytes} bytes`);

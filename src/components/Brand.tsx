@@ -1,5 +1,5 @@
 import { useSettingsStore } from "../stores/useSettingsStore";
-import { paletteFor } from "../theme/palettes";
+import { paletteFor, type PaletteId } from "../theme/palettes";
 
 export function BrandLogo({ className = "" }: { className?: string }) {
   const palette = useSettingsStore((state) => state.colorPalette);
@@ -33,11 +33,12 @@ export function SidebarCompanion() {
   </figure>;
 }
 
-export function SanctuaryArt({ appearance, pureBlack }: { appearance: "light" | "dark" | "system" | "black"; pureBlack: boolean }) {
+export function SanctuaryArt({ appearance, pureBlack, preview }: { preview?: PaletteId; appearance: "light" | "dark" | "system" | "black"; pureBlack: boolean }) {
   const palette = useSettingsStore((state) => state.colorPalette);
-  const night = palette === "ember" ? "sanctuary-ember" : `sanctuary-${palette}-dark`;
-  const day = `sanctuary-${palette}-day`;
-  return <picture className="yomi-sanctuary-art" data-lighting={appearance} data-pure-black={pureBlack || undefined} aria-hidden="true">
+  const id = preview ?? palette;
+  const night = id === "ember" ? "sanctuary-ember" : `sanctuary-${id}-dark`;
+  const day = `sanctuary-${id}-day`;
+  return <picture className={preview ? "room-thumbnail" : "yomi-sanctuary-art"} data-lighting={appearance} data-pure-black={pureBlack || undefined} aria-hidden="true">
     {appearance === "system" && <source media="(prefers-color-scheme: light)" srcSet={`identity/${day}.webp`} />}
     <img src={`identity/${appearance === "light" ? day : night}.webp`} alt="" />
   </picture>;

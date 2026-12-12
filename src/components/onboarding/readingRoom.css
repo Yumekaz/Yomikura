@@ -1,0 +1,251 @@
+/* Limit the italic face to this flow. Existing app typography stays unchanged. */
+@font-face {
+  font-family: "Reading Room Italic";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400 900;
+  src: url(@fontsource-variable/playfair-display/files/playfair-display-latin-wght-italic.woff2) format("woff2");
+}
+.yomi-onboarding {
+  display: grid;
+  grid-template-columns: 45% 55%;
+  min-height: 100dvh;
+  background: var(--ink-950);
+  color: var(--text-strong);
+  --room-accent: rgb(var(--yomi-signature));
+  --room-choice: color-mix(in srgb, var(--room-accent) 8%, var(--ink-950));
+  --connection-success: #86e4a4;
+}
+.light-theme .yomi-onboarding, .yomi-onboarding[data-palette] { --connection-success: #176b35; }
+.yomi-welcome-art { position: sticky; top: 0; height: 100dvh; overflow: hidden; background: #151517; color: #fff2dc; }
+.yomi-welcome-art .yomi-sanctuary-art > img { object-position: 50% 53%; }
+.yomi-sanctuary-art[data-lighting="black"] > img { filter: brightness(.72); }
+@media (prefers-color-scheme: dark) {
+  .yomi-sanctuary-art[data-lighting="system"][data-pure-black] > img { filter: brightness(.72); }
+}
+.yomi-welcome-art::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(0deg, #100906f5, #110a069c 12%, transparent 34%), linear-gradient(270deg, #10090535, transparent 9%);
+}
+.room-caption {
+  position: absolute; inset: auto 0 7%; z-index: 1; text-align: center;
+  font: italic 500 clamp(22px, 2.25vw, 44px)/1.35 "Reading Room Italic", var(--font-display);
+  letter-spacing: -.025em; text-shadow: 0 1px 12px #100703;
+}
+.room-caption div { display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 15px; color: #f2bd80; }
+.room-caption div::before, .room-caption div::after { content: ""; height: 1px; width: 74px; background: linear-gradient(90deg, transparent, #edc085bf); }
+.room-caption div::after { transform: rotate(180deg); }
+.room-caption svg { width: 25px; transform: rotate(15deg); }
+
+.yomi-setup-panel {
+  width: min(74%, 556px); min-width: 0; margin-inline: auto; padding-block: clamp(28px, 5.5dvh, 68px);
+  display: flex; flex-direction: column; overflow-wrap: anywhere;
+}
+.yomi-setup-panel :is(header, footer, .yomi-setup-cta, .room-summary > div) { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.room-brand { display: flex; align-items: center; gap: 12px; font: 670 29px/1 var(--font-display); letter-spacing: -.04em; }
+.room-brand img { width: 43px; height: 43px; border-radius: 11px; }
+.yomi-setup-panel :is(button:not(.yomi-button), a) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 44px;
+  color: var(--text); font-size: 14px; font-weight: 550;
+  transition: background-color .16s, border-color .16s, color .16s;
+}
+.yomi-setup-panel :is(button:not(.yomi-button), a):hover { color: var(--room-accent); }
+.yomi-setup-panel svg { width: 18px; height: 18px; flex: none; stroke-width: 1.7; }
+.yomi-setup-panel section { margin-block: auto; padding-block: 30px; }
+.room-mark {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 19px; color: var(--room-accent);
+  font-size: 11.5px; font-weight: 650; letter-spacing: 2.25px; line-height: 1; text-transform: uppercase;
+}
+.room-mark svg { width: 15px; }
+.room-mark::after { content: ""; width: 58px; height: 1px; margin-left: 4px; background: currentColor; opacity: .5; }
+.yomi-setup-panel h1 {
+  color: var(--text-strong); font: 540 clamp(36px, 3.75vw, 60px)/1.13 var(--font-display);
+  letter-spacing: -.042em; word-spacing: .035em; text-wrap: balance;
+}
+.yomi-setup-panel[data-setup-step="appearance"] h1 { font-size: clamp(32px, 3.48vw, 54px); }
+.yomi-setup-panel h1 em { font: italic 510 1em/1.13 "Reading Room Italic", var(--font-display); }
+.room-intro, .yomi-setup-intro p { margin-top: 16px; font-size: 16px; color: var(--text-muted); line-height: 1.62; text-wrap: balance; }
+.yomi-setup-panel .yomi-setup-cta { margin-top: 34px; flex-wrap: wrap; }
+.yomi-setup-cta .yomi-button-primary { margin-left: auto; padding-inline: 25px; min-height: 53px; border-radius: 10px; gap: 18px; font-size: 15px; }
+.yomi-welcome-footer { color: var(--text-muted); font: italic 500 15px/1.4 "Reading Room Italic", var(--font-display); }
+.room-pages { display: flex; gap: 7px; }
+.room-pages i { width: 24px; height: 3px; background: var(--line-strong); border-radius: 4px; }
+.room-pages i[data-active=true] { width: 42px; background: var(--room-accent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .yomi-setup-panel section { animation: room-enter .18s ease-out; }
+}
+@keyframes room-enter { from { opacity: .4; transform: translateY(4px); } }
+@media (forced-colors: active) {
+  .room-row[aria-pressed=true] i::after, .room-pages i[data-active=true] { background: Highlight; forced-color-adjust: none; }
+  .yomi-setup-panel button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -3px; }
+}
+
+/* Appearance */
+.yomi-setup-panel fieldset { margin: 26px 0 0; min-width: 0; border: 0; padding: 0; }
+.yomi-setup-panel :is(legend, label) { display: block; margin-bottom: 12px; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.2; }
+.room-lights, .room-palettes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+.room-palettes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.yomi-setup-panel .room-lights button, .yomi-setup-panel .room-palettes button, .room-choice {
+  background: var(--ink-900); border: 1px solid var(--line); border-radius: 11px;
+}
+.yomi-setup-panel .room-lights button { min-height: 72px; padding: 10px 4px; font-size: 13px; flex-direction: column; gap: 7px; }
+.room-lights svg { width: 20px; height: 20px; }
+.yomi-setup-panel .room-palettes button { position: relative; display: block; overflow: hidden; text-align: left; color: var(--text-strong); }
+.yomi-setup-panel :is(.room-lights, .room-palettes) button[aria-pressed=true], .room-choice[data-selected=true] {
+  background: var(--room-choice); border-color: var(--room-accent); color: var(--room-accent);
+}
+.yomi-setup-panel :is(.room-lights, .room-palettes) button:hover, .room-choice:hover { border-color: var(--room-accent); }
+.room-thumbnail, .room-thumbnail img { display: block; width: 100%; height: clamp(51px, 8.6dvh, 95px); object-fit: cover; object-position: 50% 8%; }
+.room-palette-caption { display: flex; align-items: center; padding: 11px 14px; line-height: 1.45; }
+.room-palette-caption i { width: 13px; height: 13px; border-radius: 50%; border: 1px solid var(--ink-900); margin-left: -2px; }
+.room-palette-caption i:first-of-type { margin-left: auto; }
+.room-tick { position: absolute; right: 10px; top: 10px; display: grid; place-items: center; width: 23px; height: 23px; background: var(--action-bg); border-radius: 50%; color: var(--action-text); }
+.room-tick svg { width: 15px; stroke-width: 2.6; }
+
+/* Library setup */
+.room-options { display: grid; gap: 14px; margin-top: 34px; }
+.room-choice { border-radius: 15px; }
+.yomi-setup-panel .room-row { display: flex; justify-content: flex-start; width: 100%; text-align: left; padding: 24px 23px; gap: 19px; line-height: 1.4; border-radius: inherit; }
+.room-row .room-illustration { width: 58px; height: 56px; color: var(--text-muted); }
+.room-row[aria-pressed=true] .room-illustration { color: var(--room-accent); }
+.room-row strong { display: block; color: var(--text-strong); font-size: 17px; font-weight: 620; letter-spacing: -.02em; }
+.room-row small { display: block; margin-top: 6px; color: var(--text-muted); font-size: 14px; line-height: 1.5; font-weight: 400; }
+.room-row i { flex: none; width: 19px; height: 19px; margin-left: auto; border: 1.5px solid var(--text-muted); border-radius: 50%; display: grid; place-items: center; }
+.room-row[aria-pressed=true] i { border-color: var(--room-accent); }
+.room-row[aria-pressed=true] i::after { content: ""; width: 11px; height: 11px; border-radius: inherit; background: var(--room-accent); }
+.room-folder { margin-inline: 23px; padding-block: 4px 6px; border-top: 1px solid var(--line); }
+.yomi-setup-panel .room-folder button { display: flex; width: 100%; justify-content: start; text-align: left; font-weight: 450; font-size: 13.5px; }
+.room-folder strong { display: flex; align-items: center; margin-left: auto; gap: 5px; font-weight: 550; color: var(--room-accent); }
+.room-folder strong svg { width: 15px; }
+.room-folder [aria-expanded=true] strong svg { transform: rotate(180deg); }
+.room-folder-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.room-folder-options p { width: 100%; }
+.yomi-setup-panel .room-folder-options button {
+  width: auto; flex: 1 0 auto; justify-content: center; gap: 6px; padding-inline: 8px;
+  font-size: 12px; border-radius: 8px; background: var(--ink-950); border: 1px solid var(--line);
+}
+.yomi-setup-panel .room-folder-options button:hover { border-color: var(--room-accent); }
+.room-folder-options p, #welcome-address-status { font-size: 13px; color: var(--text-muted); margin: 10px 0 0; }
+#welcome-connect-form { margin-top: 32px; }
+.room-address { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--ink-900); padding: 4px 12px 4px 17px; }
+.room-address > svg { color: var(--text-muted); width: 20px; height: 20px; }
+.room-address input { flex: 1; min-width: 0; min-height: 47px; font-size: 16px; color: var(--text-strong); background: transparent; }
+.yomi-setup-panel .room-address button { padding-inline: 4px; }
+.yomi-setup-panel button:disabled { opacity: .6; }
+.room-address input::placeholder { color: var(--text-muted); }
+.room-address:focus-within { border-color: var(--room-accent); }
+.yomi-setup-panel .room-address button, .yomi-setup-panel .room-guide a { color: var(--room-accent); }
+#welcome-address-status.room-found { display: flex; align-items: center; gap: 7px; color: var(--connection-success); }
+.yomi-setup-panel .yomi-setup-error, #welcome-address-status.yomi-setup-error { color: var(--text-strong); font-weight: 600; margin-top: 12px; }
+.room-guide { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; margin-top: 32px; border-top: 1px solid var(--line); padding-top: 16px; color: var(--text-muted); font-size: 14px; }
+.room-guide a svg { width: 15px; }
+.yomi-setup-panel .room-guide a { gap: 4px; }
+
+/* Managed startup and confirmation */
+.room-steps { margin: 32px 0 10px; }
+.room-steps li { position: relative; display: flex; align-items: center; gap: 18px; min-height: 64px; color: var(--text-muted); font-weight: 470; }
+.room-steps li:not(:last-child)::after { content: ""; position: absolute; left: 16px; top: calc(50% + 18px); height: calc(100% - 36px); width: 1px; background: var(--line); }
+.room-steps li > span:first-child { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line-strong); }
+.room-steps [data-done=true] > span:first-child { color: var(--room-accent); background: var(--ink-850); border-color: transparent; }
+.room-steps [aria-current] { color: var(--text-strong); font-weight: 620; }
+.room-steps [aria-current] > span:first-child { border: 2px solid var(--line); border-top-color: var(--room-accent); border-right-color: var(--room-accent); }
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .room-steps [aria-current] > span:first-child { animation: room-wait 1.4s linear infinite; }
+}
+@keyframes room-wait { to { transform: rotate(360deg); } }
+.yomi-local-setup .yomi-setup-emblem svg { color: var(--room-accent); margin-bottom: 16px; width: 32px; height: 32px; }
+.yomi-local-setup details { margin-block: 14px; }
+.room-summary { margin-top: 34px; padding: 6px 22px; background: var(--ink-900); border: 1px solid var(--line); border-radius: 15px; }
+.room-summary > div { padding-block: 19px; font-size: 14px; }
+.room-summary dt { display: flex; gap: 12px; align-items: center; color: var(--text-muted); }
+.room-summary dd { font-weight: 550; text-align: right; }
+.room-summary div + div { border-top: 1px solid var(--line); }
+
+@media (max-width: 1250px) {
+  .yomi-onboarding { grid-template-columns: 42% 58%; }
+  .yomi-setup-panel { width: 82%; }
+  .yomi-setup-panel .room-row { gap: 14px; padding: 20px 17px; }
+  .room-row .room-illustration { width: 48px; }
+  .room-folder { margin-inline: 17px; }
+}
+@media (max-width: 980px) {
+  .yomi-onboarding { grid-template-columns: 36% 64%; }
+  .yomi-setup-panel { width: 87%; }
+  .room-caption { font-size: 20px; }
+  .yomi-setup-panel .room-lights button { font-size: 12px; }
+  .room-palette-caption { padding-inline: 10px; }
+}
+@media (max-width: 760px) {
+  .yomi-onboarding { display: flex; flex-direction: column; }
+  .yomi-welcome-art { height: clamp(135px, 20dvh, 230px); position: relative; }
+  .yomi-welcome-art::after { background: linear-gradient(0deg, #10080344, transparent 20%); }
+  .room-caption { display: none; }
+  .yomi-setup-panel { width: min(88%, 520px); padding-block: 14px 16px; flex: 1; }
+  .room-brand { font-size: 24px; gap: 9px; }
+  .room-brand img { width: 35px; height: 35px; }
+  .yomi-setup-panel section { padding-block: 18px; }
+  .yomi-setup-panel h1 { font-size: clamp(27px, 8.6vw, 41px); }
+  .yomi-setup-panel[data-setup-step="appearance"] h1 { font-size: clamp(25px, 7.5vw, 38px); }
+  .room-pages i { width: 16px; }
+  .room-pages i[data-active=true] { width: 26px; }
+  .yomi-welcome-footer { font-size: 12px; }
+  .room-guide, .yomi-setup-panel .room-guide a { font-size: 13px; }
+  .room-summary { padding: 4px 12px; }
+  .room-summary > div { font-size: 13px; }
+}
+@media (max-height: 790px), (max-width: 760px) {
+  .yomi-setup-panel { padding-block: 14px; }
+  .yomi-setup-panel section { padding-block: 16px; }
+  .room-intro { margin-top: 10px; font-size: 14px; line-height: 1.45; }
+  .room-mark { font-size: 10px; margin-bottom: 12px; }
+  .yomi-setup-panel fieldset { margin-top: 18px; }
+  .yomi-setup-panel legend { margin-bottom: 9px; }
+  .yomi-setup-panel .room-lights button { min-height: 55px; padding-block: 7px; }
+  .room-thumbnail, .room-thumbnail img { height: 53px; }
+  .room-palette-caption { padding-block: 8px; }
+  .room-options, .room-guide, .room-summary, #welcome-connect-form, .yomi-setup-panel .yomi-setup-cta { margin-top: 20px; }
+  .room-guide { padding-top: 8px; }
+  .yomi-setup-cta .yomi-button-primary { min-height: 46px; padding-inline: 16px; gap: 10px; font-size: 14px; }
+  .yomi-setup-panel .room-row { padding-block: 14px; }
+  .room-steps li { min-height: 54px; }
+}
+@media (max-width: 520px) {
+  .room-lights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .yomi-setup-panel .room-lights button { flex-direction: row; min-height: 44px; padding: 4px; }
+  .room-palettes { gap: 9px; }
+  .room-thumbnail, .room-thumbnail img { height: 46px; }
+  .room-tick { top: 6px; right: 6px; width: 20px; height: 20px; }
+  .room-palette-caption { font-size: 13px; }
+  .room-palette-caption i { display: none; }
+  .yomi-setup-panel .room-row { gap: 10px; padding-inline: 12px; }
+  .room-row strong { font-size: 15px; }
+  .room-row small { font-size: 13px; }
+  .room-row .room-illustration { width: 36px; }
+  .room-folder { margin-inline: 12px; }
+  .yomi-setup-panel .room-folder button { font-size: 12px; gap: 6px; }
+  .room-address { padding-inline: 10px; gap: 7px; }
+  .yomi-setup-panel[data-setup-step="complete"] .yomi-setup-cta { justify-content: center; gap: 2px; }
+  .yomi-setup-panel[data-setup-step="complete"] .yomi-button-primary { width: 100%; order: -1; }
+}
+@media (max-width: 760px) and (max-height: 779px) {
+  .yomi-welcome-art { display: none; }
+  .yomi-setup-panel { width: min(92%, 520px); }
+}
+@media (max-height: 680px) {
+  .yomi-setup-panel { padding-block: 9px; }
+  .yomi-setup-panel section { padding-block: 9px; }
+  .room-mark { margin-bottom: 6px; }
+  .room-thumbnail, .room-thumbnail img { height: 34px; }
+  .room-palette-caption { padding-block: 5px; }
+  .yomi-setup-panel fieldset, .yomi-setup-panel .yomi-setup-cta, .room-options, #welcome-connect-form { margin-top: 12px; }
+  .yomi-setup-panel legend { margin-bottom: 5px; }
+  .room-intro { font-size: 13px; margin-top: 7px; }
+  .room-summary > div { padding-block: 12px; }
+  .room-guide { margin-top: 12px; }
+}
+@media (max-width: 380px) {
+  .yomi-setup-panel .yomi-setup-cta { gap: 6px; }
+  .yomi-setup-panel .yomi-setup-cta button { font-size: 13px; }
+  .room-guide, .yomi-setup-panel .room-guide a { font-size: 12px; }
+}

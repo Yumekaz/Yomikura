@@ -19,7 +19,6 @@ vi.mock("../../stores/useDownloadStore", () => ({
 }));
 vi.mock("../UpdateNotificationBanner", () => ({ UpdateNotificationBanner: () => null }));
 vi.mock("../library/LibraryUpdateNotice", () => ({ LibraryUpdateNotice: () => null }));
-vi.mock("../onboarding/DesktopDownloadLink", () => ({ DesktopDownloadLink: () => <a href="https://github.com/Yumekaz/Yomikura/releases/latest">Download Yomikura Desktop</a> }));
 
 const server = "http://offline.example:4567";
 const chapter: CachedChapter = {
@@ -71,8 +70,6 @@ async function openConnectionForm() {
     .find((button) => button.textContent === "Skip to library setup");
   await waitForRender(() => expect(librarySetup()).toBeDefined());
   await act(async () => librarySetup()!.click());
-  const existing = [...view!.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Connect an existing library"))!;
-  await act(async () => existing.click());
   return view!.container.querySelector<HTMLFormElement>("#welcome-connect-form")!;
 }
 

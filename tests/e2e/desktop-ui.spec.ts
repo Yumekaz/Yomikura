@@ -29,7 +29,8 @@ test("default onboarding uses the Ink and Ember identity", async ({ page }) => {
   const demoButton = page.getByRole("button", { name: "Explore Demo Library" });
   await expect(demoButton).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Skip to library setup" }).click();
-  await expect(page.getByRole("link", { name: "Download Yomikura Desktop", exact: true })).toHaveCSS("background-color", "rgb(173, 57, 43)");
+  await expect(page.getByRole("link", { name: "Download Yomikura Desktop" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Connect to library", exact: true })).toHaveCSS("background-color", "rgb(173, 57, 43)");
   await expect(demoButton).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const brandAccent = await page.locator(".yomi-onboarding").evaluate((element) => getComputedStyle(element).getPropertyValue("--yomi-signature").trim());
   expect(brandAccent).toBe("145, 60, 44");
@@ -140,8 +141,15 @@ test("reader opens a demo chapter and exposes a usable page", async ({ page }) =
   await expect(firstPage).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => firstPage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await expect(firstPage).toHaveCSS("opacity", "1");
-  await page.getByRole("button", { name: "Zoom in", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Reset reader zoom", exact: true })).toHaveText("120%");
+  const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+  const reset = page.getByRole("button", { name: "Reset reader zoom", exact: true });
+  await zoomIn.hover();
+  const hint = page.getByRole("tooltip");
+  await expect(hint).toHaveText("Zoom in");
+  const [hintBox, resetBox] = await Promise.all([hint.boundingBox(), reset.boundingBox()]);
+  expect(hintBox!.x + hintBox!.width <= resetBox!.x || hintBox!.x >= resetBox!.x + resetBox!.width).toBe(true);
+  await zoomIn.click();
+  await expect(reset).toHaveText("120%");
   await page.screenshot({ path: ".cache/reader-release-review/reader-demo-zoom.png" });
   await page.getByRole("button", { name: "Reset reader zoom", exact: true }).click();
   await goToReaderPage(page, 2);

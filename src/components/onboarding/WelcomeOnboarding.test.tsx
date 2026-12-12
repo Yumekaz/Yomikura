@@ -7,7 +7,7 @@ import { WelcomeOnboarding } from "../layout/AppShell";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { render, waitForRender } from "../../test/render";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), complete: vi.fn(), hasJava: true, failStart: false, blockedFolder: false,
-  confirmation: undefined as Promise<void> | undefined, jar: undefined as Promise<unknown> | undefined, startup: undefined as Promise<number> | undefined, nextAttempt: 0 }));
+  validation: undefined as Promise<void> | undefined, confirmation: undefined as Promise<void> | undefined, jar: undefined as Promise<unknown> | undefined, startup: undefined as Promise<number> | undefined, nextAttempt: 0 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/api/path", () => ({ appLocalDataDir: async () => "C:/OwnedPreview/app.yomikura.firstlaunch/" }));
 vi.mock("../../stores/settingsStorage", () => ({ createSettingsStorage: () => localStorage }));
@@ -25,10 +25,12 @@ function Harness() {
 }
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); mocks.hasJava = true; mocks.failStart = false; mocks.jar = undefined;
-  mocks.confirmation = undefined; mocks.startup = undefined; mocks.nextAttempt = 0; mocks.blockedFolder = false;
+  mocks.validation = undefined; mocks.confirmation = undefined; mocks.startup = undefined; mocks.nextAttempt = 0; mocks.blockedFolder = false;
   Object.defineProperty(window, "isTauri", { value: true, configurable: true });
   useSettingsStore.setState({ ...useSettingsStore.getInitialState(), hasHydrated: true });
   mocks.invoke.mockImplementation(async (command: string) => {
+    if (command === "get_portable_data_path") return "C:/OwnedPreview/YomikuraPortable";
+    if (command === "select_directory") return "E:/Fixture/Library";
     if (command === "check_java_installed") return mocks.hasJava;
     if (command === "download_and_install_jre") { mocks.hasJava = true; return; }
     if (command === "download_suwayomi_jar") return mocks.jar ?? "verified.jar";
@@ -37,7 +39,7 @@ beforeEach(() => {
     if (command === "managed_backend_location") return ["C:/OwnedPreview/app.yomikura.firstlaunch/server-data", true];
     if (command === "validate_library_folder") {
       if (mocks.blockedFolder) throw new Error("This folder contains files from another app or an unrecognized library.");
-      return;
+      return mocks.validation;
     }
     if (command === "complete_backend_start") return mocks.confirmation;
     if (command === "stop_backend") return;
@@ -46,10 +48,18 @@ beforeEach(() => {
 });
 afterEach(async () => { await view?.unmount(); view = undefined; Object.defineProperty(window, "isTauri", { value: false, configurable: true }); });
 const calls = (command: string) => mocks.invoke.mock.calls.filter(([name]) => name === command);
-async function setup() {
+async function setup(location?: string) {
   view = await render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><Harness /></MemoryRouter></QueryClientProvider>);
+  await waitForRender(() => expect(view!.container.querySelector(".room-lights")).not.toBeNull());
   const skip = [...view.container.querySelectorAll("button")].find((button) => button.textContent === "Skip to library setup")!;
   await act(async () => skip.click());
+  if (location) {
+    const button = (text: string) => [...view!.container.querySelectorAll("button")].find((item) => item.textContent?.includes(text))!;
+    await act(async () => button("Default library folder").click());
+    await act(async () => button(location).click());
+    expect(calls("validate_library_folder")).toHaveLength(0);
+    expect(useSettingsStore.getState().serverDataPath).toBe("");
+  }
   const start = [...view.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Set up my library"));
   if (!start) throw new Error("Recommended setup action is missing");
   await act(async () => start.click());
@@ -61,6 +71,30 @@ async function openReadingRoom() {
   await act(async () => finish()!.click());
   expect(mocks.complete).toHaveBeenCalledOnce();
 }
+it.each([
+  ["Choose a folder", "E:/Fixture/Library", false],
+  ["Portable mode", "C:/OwnedPreview/YomikuraPortable", true],
+] as const)("validates %s only on explicit setup", async (choice, path, portable) => {
+  mocks.jar = new Promise(() => {});
+  await setup(choice);
+  await waitForRender(() => expect(calls("download_suwayomi_jar")).toHaveLength(1));
+  expect(calls("validate_library_folder")).toEqual([["validate_library_folder", { dataPath: path, forStartup: true }]]);
+  expect(useSettingsStore.getState().serverDataPath).toBe(path);
+  expect(useSettingsStore.getState().portableMode).toBe(portable);
+  expect(view!.container.querySelector('[aria-current="step"]')?.textContent).toContain("Suwayomi");
+  expect(calls("start_backend")).toHaveLength(0);
+});
+it("discards a folder validation when the same profile changes server", async () => {
+  let release!: () => void;
+  mocks.validation = new Promise<void>((resolve) => { release = resolve; });
+  await setup("Choose a folder");
+  await waitForRender(() => expect(calls("validate_library_folder")).toHaveLength(1));
+  await act(async () => useSettingsStore.getState().setServerBaseUrl("https://other.example"));
+  await act(async () => release());
+  expect(useSettingsStore.getState().serverDataPath).toBe("");
+  expect(useSettingsStore.getState().serverBaseUrl).toBe("https://other.example");
+  expect(calls("check_java_installed")).toHaveLength(0);
+});
 it("installs missing reading essentials and hands the verified native engine to the app without stopping it", async () => {
   mocks.hasJava = false;
   await setup();

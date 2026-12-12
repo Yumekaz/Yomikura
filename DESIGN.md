@@ -20,7 +20,7 @@ An ink-and-paper home for a personal comic collection. Artwork leads; reading is
 - Ready / Connecting / Reading offline describe everyday connection states. Server addresses, runtimes, ports and diagnostic errors belong in connection settings or explicit Details disclosures.
 - The reading spirit is decorative, palette-aware and optional. It accompanies the desktop shelf and quiet states, becomes smaller on shorter displays, and stays outside the reader.
 - In-app logos adapt to palettes. The packaged external desktop/PWA icon keeps the fixed Ember appearance. Native title bars follow dark/light/system appearance.
-- Appearance leads Settings. Desktop setup recommends a managed device library, with folder and portable choices available. Web setup offers a clearly identified demo and an optional existing-library connection.
+- Appearance leads Settings. Desktop setup recommends a managed device library, with folder and portable choices available. Web setup opens the connection form directly and can suggest a same-origin Suwayomi server. Connection still requires confirmation. Both paths offer a demo.
 - Downloads distinguish copies on this device from copies on the connected server. Never imply that server availability guarantees device availability.
 - Reader controls stay quiet and preserve the existing chapter ownership, restoration and progress fences.
 
