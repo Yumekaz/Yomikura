@@ -18,3 +18,7 @@ The external desktop/PWA icon uses the fixed Ember mark. Runtime palette changes
 `sidebar-{ember,sakura,forest,moonstone}-{dark,light}.webp` are eight original 384×384 atmosphere paintings. They place the same spirit, books and lantern in a single shared lighting environment. Each palette has both a night and daylight treatment with matching peripheral colors.
 
 The application feathers these paintings into the sidebar using intersecting edge masks and a restrained palette-aware ambient wash. They are not framed cards or floating cutouts. They remain decorative, static, optional and absent from the reader. The standalone spirit poses are retained for other quiet states and palette previews.
+
+## First shelf
+
+The day and night room paintings are original generated background plates encoded as 1024 × 512 WebP. The existing palette-specific reading spirit is layered separately, preserving the original drawing and the reader’s mascot preference.

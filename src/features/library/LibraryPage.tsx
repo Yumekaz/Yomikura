@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect } from "react";
+import { lazy, Suspense, useState, useMemo, useEffect } from "react";
+import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RotateCcw, Search, ServerCrash, Settings } from "lucide-react";
@@ -31,6 +32,8 @@ import { LibraryMetadataFilters } from "./LibraryMetadataFilters";
 import { libraryCardReading } from "./libraryCardReading";
 import { filterLibraryMetadata, hasMetadataFilters, metadataFilters, type LibraryMetadataFilters as MetadataFilters } from "./libraryMetadataSearch";
 
+const FirstShelf = lazy(() => import("./FirstShelf"));
+
 interface BulkCategorySelection {
   backend: ProgressBackend;
   books: { id: number; title: string; categoryIds: number[] }[];
@@ -42,12 +45,14 @@ export default function LibraryPage() {
   const { notify } = useFeedback();
   const navigate = useNavigate();
   const location = useLocation();
-  const { serverBaseUrl, testConnection, mockMode, libraryViewMode, setLibraryViewMode, librarySortMode, setLibrarySortMode, librarySortDescending, setLibrarySortDescending, experience, updateExperience } = useSettingsStore();
+  const { connectionStatus, activeProfileId, serverBaseUrl, testConnection, mockMode, libraryViewMode, setLibraryViewMode, librarySortMode, setLibrarySortMode, librarySortDescending, setLibrarySortDescending, experience, updateExperience } = useSettingsStore();
   const backendKey = useMemo(() => progressBackend(serverBaseUrl, mockMode).key, [serverBaseUrl, mockMode]);
   const { cachedChapters, cachedChapterIds, loadCachedChapters, downloadChapter } = useDownloadStore();
   const queryClient = useQueryClient();
 
-  const [{ searchQuery, activeCategoryId }, setView] = useBookListView({ searchQuery: "", activeCategoryId: null as string | number | null });
+  const backend = useProgressBackend();
+  const shelfKey = JSON.stringify([activeProfileId, backendKey, backend?.libraryId]);
+  const [{ searchQuery, activeCategoryId, toolsFor }, setView] = useBookListView({ toolsFor: "", searchQuery: "", activeCategoryId: null as string | number | null });
   const [searchParams, setSearchParams] = useSearchParams();
   const metadata = useMemo(() => metadataFilters(searchParams), [searchParams]);
   const detailFilters = Object.values(metadata).filter(Boolean).length;
@@ -391,6 +396,17 @@ export default function LibraryPage() {
 
   const count = displayMangas.length;
   const filtersApplied = searchQuery.trim() || metadataActive || activeCategoryId !== null || activeFilterCount > 0;
+  // Only a complete live inventory can establish a first shelf.
+  const inventory = libData?.mangas.nodes;
+  if (inventory && inventory.length <= 1 && inventory.length === count && toolsFor !== shelfKey &&
+      !isLoading && !libError && !isOfflineMode && !mockMode && connectionStatus === "connected" &&
+      backend?.libraryId && !filtersApplied && !isSelectMode && !isCategoryDialogOpen && !bulkCategories &&
+      (!count || libraryViewMode === "grid")) {
+    const book = inventory[0];
+    return <Suspense fallback={<div className="yomi-launch" role="status">Opening library…</div>}>
+      <FirstShelf key={shelfKey} book={book} reading={book && cardReading?.get(book.id)} tools={() => setView({ toolsFor: shelfKey })} />
+    </Suspense>;
+  }
   const countLabel = filtersApplied ? count === 1 ? "library_shown_one" : "library_shown_many"
     : downloadedFallback ? count === 1 ? "library_saved_one" : "library_saved_many"
     : count === 1 ? "library_collection_one" : "library_collection_many";

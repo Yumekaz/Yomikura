@@ -52,7 +52,9 @@ for (const count of [0, 1, 20]) {
     if (!count) {
       const discover = page.getByRole("link", { name: "Discover books", exact: true });
       await expect(discover).toBeVisible();
-      const alignment = await discover.locator("svg").evaluate((icon) => {
+      await expect(page.locator(".shelf-painting img")).toHaveAttribute("src", "identity/spirit-reading-ember.webp");
+      await expect(page.getByRole("searchbox", { name: "Search library" })).toHaveCount(0);
+      const alignment = await discover.locator(".lucide-arrow-right").evaluate((icon) => {
         const box = icon.getBoundingClientRect(), button = icon.parentElement!.getBoundingClientRect();
         return { size: box.width, centerOffset: Math.abs((box.top + box.height / 2) - (button.top + button.height / 2)) };
       });
