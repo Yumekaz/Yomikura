@@ -33,12 +33,16 @@ export async function addLibraryEntry(backend: ProgressBackend, manga: { id: num
   const current = (await sdk.GetMigrationManga({ id: manga.id })).manga;
   assertLibraryEntryBackend(backend);
   if (current.id !== manga.id || current.title !== manga.title) throw new Error("This comic changed. Reopen its details before adding it.");
+  if (current.inLibrary && current.categories.nodes.some(c => c.id > 0 && !categoryIds.includes(c.id)))
+    throw new Error("This book already has other collections. Edit them from Book Details.");
   if (!current.inLibrary) {
     const added = await sdk.ToggleMangaLibrary({ input: { id: manga.id, patch: { inLibrary: true } } });
     assertLibraryEntryBackend(backend);
     if (added.updateManga?.manga.inLibrary !== true) throw new Error("Library membership could not be confirmed. Reconnect and retry.");
   }
-  await sdk.UpdateMangaCategories({ input: { id: manga.id, patch: { clearCategories: true, addToCategories: categoryIds } } });
+  // Never clear all memberships. A second client might add one while this dialog is open.
+  const removeFromCategories = current.categories.nodes.map(c => c.id).filter(id => id > 0 && !categoryIds.includes(id));
+  await sdk.UpdateMangaCategories({ input: { id: manga.id, patch: { removeFromCategories, addToCategories: categoryIds } } });
   assertLibraryEntryBackend(backend);
   const verified = (await sdk.GetMigrationManga({ id: manga.id })).manga;
   const expected = categoryIds.filter((id) => id > 0);

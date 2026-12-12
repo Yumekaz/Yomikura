@@ -4,6 +4,7 @@ query GetCategories {
       id
       name
       order
+      default
     }
   }
 }

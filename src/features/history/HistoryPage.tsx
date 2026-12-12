@@ -1,3 +1,5 @@
+import { LibraryEntryDialog } from "../../components/library/LibraryEntryDialog";
+import { PullRefresh } from "../../components/library/RefreshActions";
 import { unfinishedBarWidth } from "../manga/chapterProgressLabel";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { useEffect, useMemo, useState } from "react";
@@ -20,7 +22,7 @@ import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
 import { ReadingSpirit } from "../../components/Brand";
 import { mergeReadingHistory, type HistoryItem } from "./historyModel";
 import { findHistoryBookIds, historyChapterFilter } from "./historySearch";
-import { AddToLibraryDialog } from "../../components/library/AddToLibraryDialog";
+
 import { libraryInventoryKey, loadLibraryInventory } from "../../components/library/libraryEntry";
 import { LibraryCover } from "../../components/library/LibraryCover";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
@@ -45,6 +47,7 @@ function dateLabel(timestamp: number, language: string): string {
   }
   return target.toLocaleDateString(language, { weekday: "long", month: "long", day: "numeric" });
 }
+
 
 export default function HistoryPage() {
   const { t, language } = useTranslation();
@@ -200,12 +203,19 @@ export default function HistoryPage() {
   if (!query && entries.length === 0 && historyError) {
     return <EmptyHistory title="History is unavailable" detail="Check your connection and try again." technical={getErrorMessage(historyError)} action={<button className="yomi-button yomi-button-primary" onClick={retryHistory}>Try again</button>} />;
   }
-  if (!query && canSearchServer && serverHistory.isSuccess && entries.length === 0 && !canLoadOlder) return <EmptyHistory title={t("history_empty")} detail={t("history_empty_hint")} />;
+  const refresh = <PullRefresh label="Refresh history" button scope={query}
+    blocked={query ? "Clear the search to refresh history." : undefined}
+    action={async () => {
+      await Promise.all([localHistory.refetch({ throwOnError: true }), serverHistory.refetch({ throwOnError: true })]);
+      notify("History refreshed.", "success");
+    }} />;
+  if (!query && canSearchServer && serverHistory.isSuccess && entries.length === 0 && !canLoadOlder) return <EmptyHistory title={t("history_empty")} detail={t("history_empty_hint")} action={<>{refresh}<Link className="yomi-button yomi-button-primary" to="/library">{t("open_library")}</Link></>} />;
 
   return (
     <section className="yomi-page yomi-history">
       <header className="yomi-page-header">
         <h1>{t("history")}</h1>
+        {refresh}
         <Link className="yomi-button yomi-button-secondary" to="/updates">{t("updates")}</Link>
       </header>
       <div className="journal-art">
@@ -263,7 +273,7 @@ export default function HistoryPage() {
         ))}
       </div>
       {canLoadOlder && <button className="yomi-button yomi-button-secondary mx-auto" disabled={serverHistory.isFetching} onClick={() => { setView({ pageBudget: pageBudget + 5, titleTarget: titleTarget + 20 }); void serverHistory.fetchNextPage(); }}>{serverHistory.isFetchingNextPage ? <Loader2 className="animate-spin" /> : null} {query ? "Load older matches" : "Load older activity"}</button>}
-      {adding && <AddToLibraryDialog mangaId={adding.mangaId} mangaTitle={adding.title} onClose={() => setAdding(undefined)} />}
+      {adding && <LibraryEntryDialog mangaId={adding.mangaId} mangaTitle={adding.title} onClose={() => setAdding(undefined)} />}
     </section>
   );
 }
@@ -274,5 +284,5 @@ function EmptyHistory({ title, detail, technical, action }: { title: string; det
 }
 
 function HistorySkeleton() {
-  return <div className="yomi-page" aria-label="Loading reading history"><div className="yomi-page-header"><div><span className="yomi-skeleton w-24" /><span className="yomi-skeleton mt-3 h-10 w-48" /></div></div><div className="space-y-3">{[0, 1, 2, 3].map((item) => <div key={item} className="yomi-skeleton h-24 w-full rounded-2xl" />)}</div></div>;
+  return <div className="yomi-page" aria-label="Loading reading history"><div className="space-y-3">{[0, 1, 2, 3].map((item) => <div key={item} className="yomi-skeleton h-24 w-full rounded-2xl" />)}</div></div>;
 }

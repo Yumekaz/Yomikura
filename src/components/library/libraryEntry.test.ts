@@ -22,6 +22,7 @@ describe("adding an entry without losing membership or categories", () => {
     expect(await addLibraryEntry(backend, comic, [3, 7])).toMatchObject({ inLibrary: true, categories: { nodes: [{ id: 3 }, { id: 7 }] } });
     expect(mocks.sdk.ToggleMangaLibrary).toHaveBeenCalledWith({ input: { id: 5, patch: { inLibrary: true } } });
     expect(mocks.sdk.GetMigrationManga).toHaveBeenCalledTimes(2);
+    expect(mocks.sdk.UpdateMangaCategories.mock.calls[0][0].input.patch).toEqual({ addToCategories: [3, 7], removeFromCategories: [] });
   });
   it("a category retry after membership was added never toggles the book out", async () => {
     mocks.sdk.UpdateMangaCategories.mockRejectedValueOnce(new Error("temporary category failure"));
@@ -35,6 +36,12 @@ describe("adding an entry without losing membership or categories", () => {
     mocks.sdk.UpdateMangaCategories.mockResolvedValue({ updateManga: { manga: { id: 5 } } });
     await expect(addLibraryEntry(backend, comic, [3])).rejects.toThrow("categories could not be confirmed");
     expect(record.inLibrary).toBe(true);
+  });
+  it("preserves a concurrent collection assignment when retrying an add", async () => {
+    record.inLibrary = true;
+    record.categories.nodes = [{ id: 7 }];
+    await expect(addLibraryEntry(backend, comic, [3])).rejects.toThrow("other collections");
+    expect(mocks.sdk.UpdateMangaCategories).not.toHaveBeenCalled();
   });
   it("rejects an offline or switched library before any mutation", async () => {
     mocks.settings.connectionStatus = "error";

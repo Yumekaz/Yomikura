@@ -871,14 +871,7 @@ button:disabled { cursor: not-allowed; }
 .yomi-sort-direction svg, .yomi-toolbar-caret { transition: transform 180ms var(--ease-out); }
 .yomi-sort-direction [data-descending], .yomi-toolbar-button[aria-expanded="true"] .yomi-toolbar-caret { transform: rotate(180deg); }
 .yomi-toolbar-filter-count { min-width: 17px; padding: 1px 4px; border-radius: 5px; background: rgba(var(--yomi-signature), .18); color: var(--text-strong); text-align: center; }
-.yomi-shelf-collection { padding: 4px 0 8px; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.yomi-shelf-collection > button[aria-pressed] { padding: 0 13px; min-height: 36px; border-radius: 9px; font-size: 13px; color: var(--text-muted); }
-.yomi-shelf-collection > button[aria-pressed=true], .yomi-shelf-collection > button[aria-pressed]:hover { color: var(--text-strong); background: var(--ink-800); }
-.yomi-shelf-collection > :last-child { margin-left: auto; }
-@media (max-width: 600px) {
-  .yomi-shelf-collection > button[aria-pressed] { display: none; }
-  .yomi-shelf-collection > :last-child { margin-left: 0; }
-}
+.yomi-shelf-collection { padding: 3px 0 6px; display: flex; align-items: center; gap: 5px; border-bottom: 1px solid var(--line); }
 .yomi-collection-select { min-width: 128px; max-width: min(100%, 242px); width: auto; min-height: 33px; height: 33px; border-color: transparent; background: transparent; font-size: 12px; font-weight: 600; }
 .yomi-collection-count { color: var(--text-muted); font-size: 11px; }
 .yomi-toolbar-anchor { position: relative; }
@@ -1603,4 +1596,28 @@ a.yomi-text-link { text-decoration: underline; text-underline-offset: 3px; }
   .yomi-history .journal-resume { padding-inline: 8px; font-size: 12px; }
   .yomi-history .yomi-history-actions { gap: 2px; }
   .yomi-updates-header-actions { gap: 6px; }
+}
+
+.collection-picker { display: grid; gap: 6px; font-size: 14px; }
+.collection-picker legend { font-weight: 600; color: var(--text-strong); }
+.collection-picker p { color: var(--text-muted); font-size: 13px; margin: 5px 0 8px; }
+.collection-picker label { display: flex; align-items: center; padding: 12px 14px; gap: 12px; border: 1px solid var(--line); border-radius: 11px; cursor: pointer; overflow-wrap: anywhere; }
+.collection-picker label:has(:checked) { border-color: var(--accent); background: rgba(var(--yomi-signature), .08); }
+.collection-picker input { width: 17px; height: 17px; flex:none; accent-color: rgb(var(--yomi-signature)); }
+[role=dialog]:has(.collection-picker) footer > button { min-height: 42px; }
+@media(max-width: 450px) {
+  [role=dialog]:has(.collection-picker) { padding: 16px; }
+  [role=dialog]:has(.collection-picker) footer { gap: 6px; }
+  [role=dialog]:has(.collection-picker) footer .yomi-button { padding-inline: 10px; font-size: 12px; }
+  [role=dialog]:has(.collection-picker) footer svg { display:none; }
+}
+.collection-manager { max-height: 90dvh; overflow-y: auto; }
+.collection-manager form input { min-width: 0; }
+@media(max-width:480px) { .collection-manager { padding: 14px; } }
+
+.collection-manager h2, [role=dialog]:has(.collection-picker) h2 { font: 580 25px/1.2 var(--font-display); letter-spacing: -.03em; }
+.collection-manager > div:has(> div > .shrink-0) > div { border-color: var(--line); border-radius: 12px; }
+@media(max-width:420px) {
+  .collection-manager > div > div:has(> .shrink-0) { flex-wrap: wrap; gap: 6px; }
+  .collection-manager > div > div > .shrink-0 { margin-left: auto; }
 }

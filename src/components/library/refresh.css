@@ -1,0 +1,44 @@
+.pull-refresh {
+  position: fixed; z-index: 80; top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: 50%; display: flex; align-items: center; gap: 9px; min-height: 46px;
+  padding: 0 16px; border-radius: 28px; max-width: 90vw;
+  box-shadow: 0 6px 24px #0004; border: 1px solid var(--line-strong);
+  background: var(--ink-850); color: var(--text-strong); font-size: 13px; font-weight: 600;
+  opacity: 0; visibility: hidden; transform: translate(-50%,-120%); pointer-events: none;
+  transition: transform .18s ease, opacity .16s, visibility .18s;
+}
+.pull-refresh:is([data-pulling],[data-offer],[data-busy]) {
+  visibility: visible; opacity: 1; transform: translate(-50%,var(--drop,0px));
+}
+.pull-refresh[data-pulling] { transition: none; }
+.pull-refresh[data-pulling]:not([data-armed]) { border-radius: 50%; width: 46px; justify-content:center; }
+.pull-refresh[data-pulling]:not([data-armed]) span { display: none; }
+.pull-refresh[data-pulling]:not([data-armed]) { padding: 0 12px; }
+.pull-refresh svg { width: 21px; height: 21px; color: rgb(var(--yomi-signature)); flex: none; transform: rotate(var(--turn)); }
+.pull-refresh span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pull-refresh:is([data-armed],[data-offer]) { background: var(--action-bg); color: var(--action-text); }
+.pull-refresh:is([data-armed],[data-offer]) svg { color: inherit; }
+
+.pull-refresh[data-armed] span:before { content: "Release · "; }
+.pull-refresh[data-offer] { pointer-events: auto; transform: translate(-50%,40px); cursor: pointer; }
+@media(prefers-reduced-motion:no-preference) {
+  .pull-refresh[data-busy]:not([data-still]) svg { animation: pull-spin 1s linear infinite; }
+}
+@keyframes pull-spin { to { transform: rotate(360deg); } }
+.pull-refresh[data-still], .pull-refresh[data-still] svg { transition: none; --turn: 0deg !important; --drop: 30px !important; }
+@media(prefers-reduced-motion:reduce) {
+  .pull-refresh, .pull-refresh svg { transition: none; --turn: 0deg !important; --drop: 30px !important; }
+}
+@media(min-width:1024px) { .pull-refresh { left: calc(50% + var(--rail-width, 0px)/2); } }
+.pull-setting { display: flex; align-items: center; gap: 10px; font-size: 13px; padding: 10px; cursor: pointer; }
+.pull-setting input { accent-color: rgb(var(--yomi-signature)); }
+.scope-refresh { flex: none; }
+.collection-strip { display: flex; align-items: center; flex: 1; min-width: 0; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding-block: 3px; }
+.collection-strip button { flex: none; padding: 0 14px; min-height: 40px; border-radius: 10px; color: var(--text-muted); font-size: 13px; font-weight: 540; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.collection-strip button:focus-visible { outline-offset: -2px; }
+.collection-strip button:is(:hover,[aria-pressed=true]) { color: var(--text-strong); background: var(--ink-800); }
+.collection-strip button[aria-pressed=true] { color: var(--text-strong); background: rgba(var(--yomi-signature),.13); box-shadow: inset 0 -2px rgb(var(--yomi-signature)); }
+@media(max-width: 600px) {
+  .yomi-shelf-collection .yomi-collection-select { min-width: 0; max-width: 36%; padding: 0 5px; gap: 4px; }
+  .collection-strip button { padding-inline: 11px; }
+}

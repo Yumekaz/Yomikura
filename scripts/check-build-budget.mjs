@@ -137,7 +137,19 @@ try {
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
-  const optionalBytes = lazyToolsBytes + setupGuideBytes + externalOpenAndBadgingBytes + trackerLoginBytes + tooltipBytes + updatesJsBytes + trackerPanelBytes + bookOrganizationBytes;
+  // Collection editing is now loaded only on demand. Charge both dialogs
+  // against existing unused tool capacity while preserving every individual cap.
+  const dialogs = javascript.filter(({ file }) => /^(AddToLibraryDialog|CategoryDialog)-[\w-]+\.js$/.test(path.basename(file)));
+  const dialogBytes = dialogs.reduce((sum, item) => sum + item.bytes, 0);
+  const spare = limits.libraryRoutesBytes - libraryRoutesBytes
+    + limits.deviceRecoveryBytes - deviceRecoveryBytes
+    + limits.restoreToolsBytes - restoreToolsBytes
+    + limits.coverActionsBytes - coverActionsBytes
+    + limits.trackerLoginBytes - trackerLoginBytes;
+  if (dialogs.length !== 2 || dialogBytes > Math.min(16 * 1024, spare))
+    failures.push("Collection dialogs must be lazy and fit unused tool capacity (" + dialogBytes + " bytes)");
+  console.log("Collection dialogs: " + dialogBytes + " bytes, available " + spare);
+  const optionalBytes = dialogBytes + lazyToolsBytes + setupGuideBytes + externalOpenAndBadgingBytes + trackerLoginBytes + tooltipBytes + updatesJsBytes + trackerPanelBytes + bookOrganizationBytes;
   const sharedBytes = totalBytes - licenseNoticeBytes - optionalBytes - readerChromeBytes - updatesCssBytes - bookDetailsCssBytes;
   if (sharedBytes > limits.totalBytes) failures.push(`application output excluding lazy tools is ${sharedBytes} bytes`);
   if (tooltipBytes > limits.tooltipBytes) failures.push("Tooltip renderer is " + tooltipBytes + " bytes");

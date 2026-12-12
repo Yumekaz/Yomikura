@@ -1,3 +1,4 @@
+import { LibraryRefresh, PullPreference } from "../../components/library/RefreshActions";
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowUp, ChevronDown, FolderEdit, Grid2X2, List, ListChecks, MoreHorizontal, Shuffle, SlidersHorizontal, X } from "lucide-react";
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
@@ -21,6 +22,7 @@ interface LibraryFiltersProps {
   onPerCategorySortChange: (enabled: boolean) => void;
   downloadCounts?: Partial<Record<string, number>>;
   serverAvailable?: boolean;
+  filtered: boolean;
   categories: Category[];
   activeCategoryId: string | number | null;
   onCategorySelect: (id: string | number | null) => void;
@@ -57,6 +59,14 @@ export function LibraryFilters(props: LibraryFiltersProps) {
     window.addEventListener("scroll", updateScrollState, { passive: true });
     return () => window.removeEventListener("scroll", updateScrollState);
   }, [props.isSelectMode]);
+  useLayoutEffect(() => {
+    const strip = toolbarRef.current?.querySelector(".collection-strip");
+    const tab = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (strip && tab) {
+      const box = tab.getBoundingClientRect(), parent = strip.getBoundingClientRect();
+      if (box.left < parent.left || box.right > parent.right) strip.scrollLeft += box.left - parent.left - (parent.width - box.width) / 2;
+    }
+  }, [props.activeCategoryId, props.categories, props.isSelectMode]);
   const setOpen = (name: Panel) => (open: boolean) => setPanel(current => open ? name : current === name ? null : current);
   const runAction = (action?: () => void) => (event: MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.closest(".yomi-toolbar-anchor")?.querySelector("button")?.focus({ preventScroll: true });
@@ -127,15 +137,19 @@ export function LibraryFilters(props: LibraryFiltersProps) {
           <button type="button" onClick={runAction(props.onManageCategories)}><FolderEdit aria-hidden="true" />Manage collections</button>
           <button type="button" onClick={runAction(props.onStartSelect)} disabled={!props.hasVisibleBooks}><ListChecks aria-hidden="true" />Select books</button>
           <button type="button" onClick={runAction(props.onPickBook)} disabled={!props.hasVisibleBooks}><Shuffle aria-hidden="true" />Surprise me</button>
-          <LibraryUpdateButton />
+          <LibraryUpdateButton global />
+          <PullPreference />
         </div>
       </LibraryToolbarPanel>
     </div>
     <div className="yomi-shelf-collection">
-      {props.serverAvailable && shortcuts.map(([id, label]) => (
-        <button type="button" key={id} aria-pressed={(props.activeCategoryId ?? "") === id}
-          onClick={() => props.onCategorySelect(id || null)}>{label}</button>
-      ))}
+      {props.serverAvailable && <div className="collection-strip" role="group" aria-label="Library views">
+        {[shortcuts[0], ...props.categories.map(c => [String(c.id), shortcuts.some(([, label]) => label === c.name) ? c.name + " · Collection" : c.name]), ...shortcuts.slice(1)].map(([id, label]) => (
+          <button type="button" key={id} aria-pressed={String(props.activeCategoryId ?? "") === id} data-tooltip={label}
+            onClick={() => props.onCategorySelect(id || null)}>{label}</button>
+        ))}
+      </div>}
+      <LibraryRefresh active={props.activeCategoryId} categories={props.categories} filtered={props.filtered} button />
       <ThemedSelect aria-label="Collection" id="library-collection" className="yomi-collection-select" value={props.activeCategoryId ?? ""}
         onValueChange={(value) => props.onCategorySelect(value || null)}>
         <option value="">All books</option>

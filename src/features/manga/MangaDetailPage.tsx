@@ -1,3 +1,5 @@
+import { LibraryEntryDialog } from "../../components/library/LibraryEntryDialog";
+import { PullRefresh } from "../../components/library/RefreshActions";
 import { lazy, Suspense, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +20,7 @@ import { getProgressHeads } from "../../api/suwayomi/progressStorage";
 import { BookNotes } from "./BookNotes";
 import { refreshBookFromSource, safeSourceUrl } from "./bookActions";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
-import { AddToLibraryDialog } from "../../components/library/AddToLibraryDialog";
+
 import { LibraryCover } from "../../components/library/LibraryCover";
 import { DEFAULT_BOOK_COVER, missingCoverFor } from "../../theme/palettes";
 import { useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
@@ -36,6 +38,7 @@ const CoverActions = lazy(() => import("./CoverActions"));
 const MangaCategoryModal = lazy(() => import("./MangaCategoryModal"));
 const BookTags = lazy(() => import("./BookTags"));
 const BookShortcutAction = lazy(() => import("./BookShortcutAction"));
+
 
 export default function MangaDetailPage() {
   const { t } = useTranslation();
@@ -239,8 +242,17 @@ export default function MangaDetailPage() {
   }, [mangaId, policyBackend.key, policyBackend.libraryId]);
   const sourceUrl = safeSourceUrl(data?.manga?.realUrl);
   const refreshBook = async () => {
+    if (refreshing || isOfflineMode) return;
     setRefreshing(true);
-    try { await refreshBookFromSource(sdk, parsedMangaId); await Promise.all([queryClient.invalidateQueries({ queryKey: ["manga", mangaId, serverBaseUrl, mockMode] }), queryClient.invalidateQueries({ queryKey: ["library"] })]); notify("Book details and chapters refreshed.", "success"); }
+    try {
+      await refreshBookFromSource(sdk, parsedMangaId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["updates", policyBackend.key, policyBackend.libraryId] }),
+        queryClient.invalidateQueries({ queryKey: ["manga", mangaId, serverBaseUrl, mockMode] }),
+        queryClient.invalidateQueries({ queryKey: ["library"] }),
+      ]);
+      notify("Book details and chapters refreshed.", "success");
+    }
     catch { notify("The source couldn’t refresh this book. Your saved progress is kept.", "error"); }
     finally { setRefreshing(false); }
   };
@@ -269,6 +281,7 @@ export default function MangaDetailPage() {
     <div className="yomi-manga-detail min-h-screen overflow-x-clip pb-20 lg:pb-0"
       data-pure-black={experience.pureBlack || undefined} data-cover-sampled={!!coverAccent || undefined}
       style={coverAccent ? { "--book-cover-color": coverAccent } as CSSProperties : undefined}>
+      {!panel && !moreOpen && <PullRefresh label={t("refresh_book")} scope={mangaId} blocked={refreshing || isOfflineMode ? "Book refresh unavailable." : undefined} action={refreshBook} />}
       {coverAccentEnabled && <div key={accentKey} className="yomi-book-wash" aria-hidden="true" />}
       <div className="yomi-book-layout">
         <BookBackLink className="yomi-button yomi-button-secondary yomi-book-back">
@@ -436,7 +449,7 @@ export default function MangaDetailPage() {
           onClose={() => setPanel(null)} mangaId={manga.id} title={manga.title}
           currentCategoryIds={currentCategoryIds} allowRemoval={panel === "membership"} />
       </Suspense>}
-      {panel === "add" && !isOfflineMode && <AddToLibraryDialog mangaId={manga.id} mangaTitle={manga.title} onClose={() => setPanel(null)} />}
+      {panel === "add" && !isOfflineMode && <LibraryEntryDialog mangaId={manga.id} mangaTitle={manga.title} onClose={() => setPanel(null)} />}
       <SourceMigrationModal
         isOpen={panel === "migration"}
         onClose={() => setPanel(null)}

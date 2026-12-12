@@ -1,16 +1,16 @@
+import { LibraryEntryDialog } from "../../components/library/LibraryEntryDialog";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { FetchSourceMangaMutation } from "../../api/graphql/generated/graphql";
 import "./discover.css";
 import { BookLink } from "../../app/BookNavigation";
 import { LibraryCover } from "../../components/library/LibraryCover";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Plus, Settings } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 
-const AddToLibraryDialog = lazy(async () => ({ default: (await import("../../components/library/AddToLibraryDialog")).AddToLibraryDialog }));
 
 type Book = { id: string | number; title: string; inLibrary?: boolean | null };
 export function updateSearchMembership<T extends Book>(books: T[], added: number, removed?: number) {
@@ -27,9 +27,7 @@ function SearchLibraryAction({ book, onSaved }: { book: Book; onSaved: (added: n
   return <>
     <button type="button" className="catalog-add" disabled={!connected}
       aria-label={`Add ${book.title} to library`} onClick={() => setOpen(true)}><Plus aria-hidden="true" /><span className="sr-only">Add</span></button>
-    {open && createPortal(<Suspense fallback={<p className="fixed bottom-4 right-4 z-50 yomi-surface p-3" role="status">Opening library choices…</p>}>
-      <AddToLibraryDialog mangaId={Number(book.id)} mangaTitle={book.title} onSaved={onSaved} onClose={() => setOpen(false)} />
-    </Suspense>, document.body)}
+    {open && createPortal(<LibraryEntryDialog mangaId={Number(book.id)} mangaTitle={book.title} onSaved={onSaved} onClose={() => setOpen(false)} />, document.body)}
   </>;
 }
 

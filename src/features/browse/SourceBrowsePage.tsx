@@ -1,3 +1,4 @@
+import { PullRefresh } from "../../components/library/RefreshActions";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -135,6 +136,9 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
           navigate(buildSourceBrowsePath(sourceId, input, nextFilters));
         }}><label className="relative min-w-0 flex-1"><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input aria-label="Search manga in source" placeholder="Search manga in source..." className="yomi-field w-full !pl-10" value={input} onChange={(event) => setInput(event.target.value)} /></label><button type="submit" className="yomi-button yomi-button-secondary">Search</button></form>
         <div className="flex flex-wrap items-center gap-2">
+          <PullRefresh label="Reload this catalog" button scope={scope + page}
+            blocked={!ready || catalog.isFetching || editor ? "Catalog refresh unavailable." : undefined}
+            action={async () => { await catalog.refetch({ throwOnError: true }); notify("Catalog refreshed.", "success"); }} />
           {source?.isConfigurable && <SearchSourcePreferences source={source} />}
           <button type="button" disabled={metadata.isLoading || !!model && !model.nodes.length} aria-expanded={!!editor} onClick={() => editor ? setEditor(undefined) : openFilters()} className="yomi-button yomi-button-secondary"><SlidersHorizontal />{metadata.isError ? "Retry filters" : hasEnvelope ? `Filters applied${activeCount ? ` (${activeCount})` : ""}` : "Filters"}</button>
           {hasEnvelope && <button type="button" onClick={clear} className="text-xs text-yomi-jade underline">Clear filters</button>}

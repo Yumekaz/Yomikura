@@ -1,3 +1,4 @@
+import { LibraryRefresh } from "../../components/library/RefreshActions";
 import { lazy, Suspense, useState, useMemo, useEffect } from "react";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { useTranslation } from "../../hooks/useTranslation";
@@ -10,7 +11,7 @@ import { createGraphqlClient } from "../../api/graphql/client";
 import { fetchAllLibrary } from "../../api/library/fetchAllLibrary";
 import { LibraryFilters } from "./LibraryFilters";
 import { LibraryGrid, LibraryManga } from "./LibraryGrid";
-import { CategoryDialog } from "./CategoryDialog";
+
 import { BulkCategoryModal } from "../../components/library/BulkCategoryModal";
 import { LibraryList } from "./LibraryList";
 import { ContinueReading } from "./ContinueReading";
@@ -32,6 +33,7 @@ import { LibraryMetadataFilters } from "./LibraryMetadataFilters";
 import { libraryCardReading } from "./libraryCardReading";
 import { filterLibraryMetadata, hasMetadataFilters, metadataFilters, type LibraryMetadataFilters as MetadataFilters } from "./libraryMetadataSearch";
 
+const CategoryDialog = lazy(async () => ({ default: (await import("./CategoryDialog")).CategoryDialog }));
 const FirstShelf = lazy(() => import("./FirstShelf"));
 
 interface BulkCategorySelection {
@@ -97,7 +99,7 @@ export default function LibraryPage() {
 
   // Fetch Categories
   const { data: catData, isLoading: catLoading } = useQuery({
-    queryKey: ["categories", serverBaseUrl, mockMode],
+    queryKey: ["categories", serverBaseUrl, mockMode, backend?.libraryId],
     queryFn: () => sdk.GetCategories(),
     retry: (attempt) => cachedChapters.length === 0 && attempt < 2,
     enabled: !!serverBaseUrl,
@@ -404,6 +406,7 @@ export default function LibraryPage() {
       (!count || libraryViewMode === "grid")) {
     const book = inventory[0];
     return <Suspense fallback={<div className="yomi-launch" role="status">Opening library…</div>}>
+      <LibraryRefresh />
       <FirstShelf key={shelfKey} book={book} reading={book && cardReading?.get(book.id)} tools={() => setView({ toolsFor: shelfKey })} />
     </Suspense>;
   }
@@ -434,6 +437,7 @@ export default function LibraryPage() {
         onFilterChoicesChange={changeFilters}
         perCategorySort={experience.perCategorySort}
         onPerCategorySortChange={(enabled) => updateExperience({ perCategorySort: enabled })}
+        filtered={!!searchQuery.trim() || metadataActive || activeFilterCount > 0}
         serverAvailable={!isOfflineMode}
         downloadCounts={downloadCounts}
         categories={categories}
@@ -518,11 +522,11 @@ export default function LibraryPage() {
       )}
 
       {/* Categories management dialog */}
-      <CategoryDialog
-        isOpen={isCategoryDialogOpen}
+      {isCategoryDialogOpen && <Suspense fallback={null}><CategoryDialog
+        isOpen
         onClose={() => setIsCategoryDialogOpen(false)}
         categories={categories}
-      />
+      /></Suspense>}
 
       {/* Bulk category modal */}
       {bulkCategories && isSelectedLibrary(bulkCategories.backend) && <BulkCategoryModal

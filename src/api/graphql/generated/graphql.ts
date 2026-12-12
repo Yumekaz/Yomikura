@@ -1016,7 +1016,7 @@ export type GetExtensionStateQuery = { extension: { pkgName: string, isInstalled
 export type GetCategoriesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetCategoriesQuery = { categories: { nodes: Array<{ id: number, name: string, order: number }> } };
+export type GetCategoriesQuery = { categories: { nodes: Array<{ id: number, name: string, order: number, default: boolean }> } };
 
 export type GetLibraryQueryVariables = Exact<{
   filter?: MangaFilterInput | null | undefined;
@@ -1965,6 +1965,7 @@ export const GetCategoriesDocument = gql`
       id
       name
       order
+      default
     }
   }
 }

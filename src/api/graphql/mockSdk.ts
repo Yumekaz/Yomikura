@@ -7,6 +7,7 @@ import type { TrackerRecordFieldsFragment } from "./generated/graphql";
 // stale server time.
 const recentDemoTimestamp = () => new Date(Date.now() - 13 * 60_000).toISOString();
 const demoCover = (name: string) => new URL(`demo/${name}.webp`, typeof document === "undefined" ? "http://localhost/" : document.baseURI).href;
+const lastPage = { hasNextPage: false, endCursor: null };
 const demoChapter = { name: "Chapter 1: The Journey Begins", chapterNumber: 1 };
 const demoMembership = new Map<number, boolean>();
 const demoCategoryMembership = new Map<number, number[]>();
@@ -46,7 +47,7 @@ const mockImpl: any = {
   async GetLibrary() {
     return {
       mangas: {
-        pageInfo: { hasNextPage: false, endCursor: null },
+        pageInfo: { ...lastPage },
         nodes: [
           {
             id: 10001,
@@ -162,7 +163,7 @@ const mockImpl: any = {
   async GetMigrationChapters({ mangaId }: any) {
     const { manga } = await mockImpl.GetMangaDetails({ id: mangaId });
     const nodes = manga.chapters.nodes.map((node: any) => ({ ...node, mangaId, pageCount: 2, lastPageRead: 0, sourceOrder: 1 }));
-    return { chapters: { totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes } };
+    return { chapters: { totalCount: nodes.length, pageInfo: { ...lastPage }, nodes } };
   },
   async GetReadingChapters({ mangaId }: any) {
     const { chapters } = await mockImpl.GetMigrationChapters({ mangaId });
@@ -196,7 +197,7 @@ const mockImpl: any = {
     return {
       extensions: {
         totalCount: 2,
-        pageInfo: { hasNextPage: false, endCursor: null },
+        pageInfo: { ...lastPage },
         nodes: [
           {
             pkgName: "mock.playground.manga",
@@ -301,13 +302,13 @@ const mockImpl: any = {
         },
       };
     });
-    return { chapters: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } };
+    return { chapters: { pageInfo: { ...lastPage }, nodes } };
   },
 
   async GetHistory() {
     return {
       chapters: {
-        pageInfo: { hasNextPage: false, endCursor: null },
+        pageInfo: { ...lastPage },
         edges: [
           {
             node: {
@@ -434,7 +435,7 @@ const mockImpl: any = {
   },
   async GetBookmarkedLibraryChapters() {
     const nodes = [...demoBookmarks].filter(([, marked]) => marked).map(([id]) => ({ id, mangaId: id === 20001 ? 10001 : 10002 }));
-    return { chapters: { nodes, totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null } } };
+    return { chapters: { nodes, totalCount: nodes.length, pageInfo: { ...lastPage } } };
   },
   async GetMangaNotes({ id }: any) {
     return { manga: { id, meta: [...(demoNotes.get(id) ?? [])].map(([key, value]) => ({ key, value })) } };

@@ -1,3 +1,4 @@
+import { LibraryRefresh } from "../../components/library/RefreshActions";
 import { useBookListView } from "../../app/BookNavigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -290,6 +291,7 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
   return <div className="yomi-workspace yomi-updates">
     <header className="yomi-workspace-head">
       <h1>{t("updates")}</h1>
+      {!selecting && <LibraryRefresh />}
       <div className="yomi-updates-header-actions">
         <Link className="yomi-button yomi-button-secondary" to="/history" aria-label={t("history")} data-tooltip=""><Clock3 aria-hidden="true" /><span>{t("history")}</span></Link>
         <Link className="yomi-button yomi-button-secondary" to="/upcoming" aria-label={t("release_calendar")} data-tooltip=""><CalendarDays aria-hidden="true" /><span>{t("release_calendar")}</span></Link>

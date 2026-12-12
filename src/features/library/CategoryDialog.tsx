@@ -22,11 +22,11 @@ interface CategoryDialogProps {
 
 export function CategoryDialog({ isOpen, onClose, categories }: CategoryDialogProps) {
   const backend = useProgressBackend();
-  return backend ? <CategoryManager key={backend.key} backend={backend} isOpen={isOpen} onClose={onClose} categories={categories.filter((item) => Number(item.id) > 0)} /> : null;
+  return backend ? <CategoryManager key={JSON.stringify([backend.key,backend.libraryId])} backend={backend} isOpen={isOpen} onClose={onClose} categories={categories.filter((item) => Number(item.id) > 0)} /> : null;
 }
 
 function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialogProps & { backend: ProgressBackend }) {
-  const modal = useModalFocus(isOpen, onClose);
+  const modal = useModalFocus(isOpen, () => { if (!pending) onClose(); });
   const { confirm } = useFeedback();
   const queryClient = useQueryClient();
   const [newCatName, setNewCatName] = useState("");
@@ -66,7 +66,7 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
   });
 
   // Mutation: Delete Category
-  const { mutate: deleteCat } = useMutation({
+  const { mutate: deleteCat, isPending: deleting } = useMutation({
     mutationFn: async (id: number) => {
       assertSelected();
       const clientMutationId = crypto.randomUUID();
@@ -123,16 +123,17 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
     updateCat({ id: parseInt(String(id)), name: editingName.trim() });
   };
 
+  const pending = moving || creating || updating || deleting;
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div {...modal} className="w-full max-w-md rounded-2xl border border-white/10 bg-ink-900 p-6 shadow-panel" role="dialog" aria-modal="true" aria-labelledby="category-dialog-title">
+      <div {...modal} className="collection-manager w-full max-w-md rounded-2xl border border-white/10 bg-ink-900 p-6 shadow-panel" role="dialog" aria-modal="true" aria-labelledby="category-dialog-title">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/5 pb-4">
           <h2 id="category-dialog-title" className="text-lg font-semibold text-white">Manage Categories</h2>
           <button
-            onClick={onClose}
+            disabled={pending} onClick={onClose}
             aria-label="Close category manager"
             className="rounded-full p-1.5 hover:bg-white/10 text-slate-400 hover:text-white transition"
           >
@@ -155,7 +156,7 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
                   type="text"
                   value={editingName}
                   onChange={(e) => setEditingName(e.target.value)}
-                  className="flex-1 rounded bg-ink-900 px-2 py-1 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-yomi-jade/50 border border-white/5"
+                  className="min-w-0 flex-1 rounded bg-ink-900 px-2 py-1 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-yomi-jade/50 border border-white/5"
                   autoFocus
                   aria-label={`Rename category ${cat.name}`}
                 />
@@ -164,12 +165,12 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
               )}
 
               <div className="flex items-center gap-1 shrink-0">
-                <button type="button" aria-label={`Move ${cat.name} up`} disabled={moving || index === 0} onClick={() => moveCategory({ id: Number(cat.id), position: index })} className="yomi-icon-button disabled:opacity-30"><ArrowUp /></button>
-                <button type="button" aria-label={`Move ${cat.name} down`} disabled={moving || index === categories.length - 1} onClick={() => moveCategory({ id: Number(cat.id), position: index + 2 })} className="yomi-icon-button disabled:opacity-30"><ArrowDown /></button>
+                <button type="button" aria-label={`Move ${cat.name} up`} disabled={pending || index === 0} onClick={() => moveCategory({ id: Number(cat.id), position: index })} className="yomi-icon-button disabled:opacity-30"><ArrowUp /></button>
+                <button type="button" aria-label={`Move ${cat.name} down`} disabled={pending || index === categories.length - 1} onClick={() => moveCategory({ id: Number(cat.id), position: index + 2 })} className="yomi-icon-button disabled:opacity-30"><ArrowDown /></button>
                 {editingId === cat.id ? (
                   <button
                     onClick={() => handleSaveRename(cat.id)}
-                    disabled={updating}
+                    disabled={pending}
                     className="p-1.5 text-yomi-jade hover:bg-yomi-jade/10 rounded transition"
                     aria-label={"Save name for " + cat.name} data-tooltip="Save Rename"
                   >
@@ -181,7 +182,7 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
                   </button>
                 ) : (
                   <button
-                    onClick={() => handleStartEdit(cat)}
+                    disabled={pending} onClick={() => handleStartEdit(cat)}
                     className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-white/5 rounded transition"
                     aria-label={"Rename category " + cat.name} data-tooltip="Rename"
                   >
@@ -192,7 +193,7 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
                   onClick={async () => {
                     if (await confirm({ title: `Delete “${cat.name}”?`, detail: "The category will be removed. Manga inside it stay in your library.", confirmLabel: "Delete category", danger: true })) deleteCat(parseInt(String(cat.id)));
                   }}
-                  aria-label={`Delete category ${cat.name}`}
+                  disabled={pending} aria-label={`Delete category ${cat.name}`}
                   className="p-1.5 text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded transition"
                   data-tooltip="Delete"
                 >
@@ -215,14 +216,14 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
             aria-label="New category name"
             value={newCatName}
             onChange={(e) => setNewCatName(e.target.value)}
-            className="flex-1 rounded-lg bg-ink-950 px-3 py-2 text-sm text-slate-200 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-yomi-jade/50 border border-white/5"
+            className="yomi-field min-w-0"
             required
-            disabled={creating}
+            disabled={pending}
           />
           <button
             type="submit"
-            disabled={creating || !newCatName.trim()}
-            className="flex items-center justify-center gap-1.5 rounded-lg bg-yomi-jade px-4 py-2 text-sm font-semibold text-ink-950 hover:bg-yomi-jade/90 disabled:opacity-50 transition"
+            disabled={pending || !newCatName.trim()}
+            className="yomi-button yomi-button-primary"
           >
             {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             Add
