@@ -193,3 +193,35 @@ test("history and single-source refresh do not start library jobs", async ({page
   await expect(page.getByText("Catalog refreshed.")).toBeVisible();
   expect(data.writes).toEqual([]);
 });
+
+test("browser wheel offers one compact action and dismisses it after confirmation", async ({page}) => {
+  const data = await fixture(page);
+  await page.goto("/updates");
+  await expect(page.getByRole("button", {name:"Check for updates", exact:true})).toBeEnabled();
+  await page.locator("#main-content").dispatchEvent("wheel", { deltaY:-220, deltaMode:0 });
+  const bubble = page.locator(".pull-refresh");
+  await expect(bubble).toBeVisible();
+  expect(data.writes).toEqual([]);
+  await bubble.click();
+  await expect.poll(() => data.writes.map(w => w.patch)).toEqual([{}]);
+  await expect(bubble).toBeHidden();
+});
+
+test("desktop smooth pulls refresh on release without a click, unlike wheel ticks or a reversal", async ({page}) => {
+  const data = await fixture(page);
+  await page.goto("/library");
+  await page.getByRole("group", {name:"Library views"}).getByRole("button", {name:"Default", exact:true}).click();
+  await page.evaluate(() => Object.defineProperty(window, "isTauri", {value:true, configurable:true}));
+  const wheel = (deltaY: number) => page.locator("#main-content").dispatchEvent("wheel",{deltaY,deltaMode:0});
+  for (const delta of [-100,-100,-100,-100]) await wheel(delta);
+  await page.waitForTimeout(260);
+  for (const delta of [-10,-32,-44,-62,20]) await wheel(delta);
+  await page.waitForTimeout(260);
+  expect(data.writes).toEqual([]);
+  for (const delta of [-10,-32,-44,-62]) await wheel(delta);
+  const bubble = page.locator(".pull-refresh");
+  await expect(bubble).toHaveCSS("width","36px");
+  await expect(bubble).toHaveCSS("height","36px");
+  await expect(bubble).toHaveText("");
+  await expect.poll(()=>data.writes.map(w=>w.patch)).toEqual([{categories:[0]}]);
+});

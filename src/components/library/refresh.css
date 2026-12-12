@@ -1,26 +1,22 @@
 .pull-refresh {
-  position: fixed; z-index: 80; top: calc(env(safe-area-inset-top, 0px) + 12px);
-  left: 50%; display: flex; align-items: center; gap: 9px; min-height: 46px;
-  padding: 0 16px; border-radius: 28px; max-width: 90vw;
-  box-shadow: 0 6px 24px #0004; border: 1px solid var(--line-strong);
-  background: var(--ink-850); color: var(--text-strong); font-size: 13px; font-weight: 600;
-  opacity: 0; visibility: hidden; transform: translate(-50%,-120%); pointer-events: none;
-  transition: transform .18s ease, opacity .16s, visibility .18s;
+  position: fixed; z-index: 80; left: 50%;
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 1px solid var(--line-strong); border-radius: 50%;
+  color: rgb(var(--yomi-signature)); background: var(--ink-850);
+  box-shadow: 0 3px 12px #0004;
+  visibility: hidden; opacity: 0; transform: translate(-50%,-50%) scale(.8);
+  pointer-events: none; transition: transform .18s ease, opacity .16s, visibility .18s;
 }
 .pull-refresh:is([data-pulling],[data-offer],[data-busy]) {
   visibility: visible; opacity: 1; transform: translate(-50%,var(--drop,0px));
 }
 .pull-refresh[data-pulling] { transition: none; }
-.pull-refresh[data-pulling]:not([data-armed]) { border-radius: 50%; width: 46px; justify-content:center; }
-.pull-refresh[data-pulling]:not([data-armed]) span { display: none; }
-.pull-refresh[data-pulling]:not([data-armed]) { padding: 0 12px; }
-.pull-refresh svg { width: 21px; height: 21px; color: rgb(var(--yomi-signature)); flex: none; transform: rotate(var(--turn)); }
-.pull-refresh span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pull-refresh:is([data-armed],[data-offer]) { background: var(--action-bg); color: var(--action-text); }
-.pull-refresh:is([data-armed],[data-offer]) svg { color: inherit; }
-
-.pull-refresh[data-armed] span:before { content: "Release · "; }
-.pull-refresh[data-offer] { pointer-events: auto; transform: translate(-50%,40px); cursor: pointer; }
+.pull-refresh svg { width: 18px; height: 18px; transform: rotate(var(--turn)); }
+.pull-refresh:is([data-armed],[data-offer],[data-busy]) {
+  color: var(--action-text); background: var(--action-bg);
+}
+.pull-refresh[data-offer] { pointer-events: auto; cursor: pointer; }
+.pull-refresh[data-busy] { --drop: 32px !important; }
 @media(prefers-reduced-motion:no-preference) {
   .pull-refresh[data-busy]:not([data-still]) svg { animation: pull-spin 1s linear infinite; }
 }

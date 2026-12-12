@@ -6,7 +6,7 @@ import { useFeedback } from "../ui/FeedbackProvider";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { useLibraryUpdate } from "../../hooks/useLibraryUpdate";
 import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
-import { useSettingsStore } from "../../stores/useSettingsStore";
+import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import "./refresh.css";
 
 const preference = "yomikura-pull-refresh";
@@ -45,6 +45,7 @@ export function PullRefresh(props: Props) {
 
   async function run() {
     setOffer(false);
+    bubble.current!.removeAttribute("data-pulling");
     if (busy.current || !backend || !isSelectedLibrary(backend)) return;
     const { blocked, action } = props;
     if (!connected) return notify("Reconnect to refresh.", "info");
@@ -53,7 +54,7 @@ export function PullRefresh(props: Props) {
     setPending(true);
     try { await action(); }
     catch {
-      if (isSelectedLibrary(backend)) notify("Couldn’t confirm the refresh. Check your connection or reload the library.", "error");
+      if (isSelectedLibrary(backend)) notify("Couldn’t confirm the refresh. Try again.", "error");
     } finally { busy.current = false; setPending(false); }
   }
 
@@ -62,6 +63,7 @@ export function PullRefresh(props: Props) {
   useEffect(() => {
     const el = bubble.current!;
     let origin: Touch | undefined, armed = false, wheel = 0, timer = 0;
+    let samples = 0, rejected = false;
     const anchor = () => {
       const bar = main?.querySelector(".yomi-shelf-collection, .yomi-updates-filters, .journal-tools");
       const top = bar?.getBoundingClientRect().bottom ?? 48;
@@ -78,11 +80,11 @@ export function PullRefresh(props: Props) {
       armed = distance >= 106;
       el.toggleAttribute("data-armed", armed);
       el.toggleAttribute("data-pulling", distance > 0);
-      el.style.setProperty("--drop", Math.min(86, distance * .5) + "px");
+      el.style.setProperty("--drop", Math.min(60, distance * .44) + "px");
       el.style.setProperty("--turn", Math.min(distance * 2.8, 360) + "deg");
     };
     function cancel() {
-      origin = undefined; wheel = 0; clearTimeout(timer);
+      origin = undefined; samples = wheel = 0; rejected = false; clearTimeout(timer);
       setOffer(false); paint(0);
     }
     function multi(e: TouchEvent) { if (e.touches.length > 1) cancel(); }
@@ -108,16 +110,27 @@ export function PullRefresh(props: Props) {
       cancel();
       if (fire) void invoke.current();
     }
-    // Wheel events cannot reliably distinguish trackpads from smooth mouse wheels.
-    // Offer an explicit action. Never dispatch a network operation on a wheel event.
+    // WebView2 exposes smooth scrolling as pixels, without a reliable finger-up signal.
+    // A burst starting below the top must stay rejected through its inertial tail.
     function roll(e: WheelEvent) {
-      if (origin || e.ctrlKey || e.shiftKey || e.deltaMode || e.deltaY >= 0 ||
-          Math.abs(e.deltaX) >= -e.deltaY || !allowed(e.target)) return cancel();
-      if (!wheel) anchor();
-      wheel -= e.deltaY;
+      const desktop = isTauri();
       clearTimeout(timer);
-      if (wheel >= 130) setOffer(true);
-      timer = window.setTimeout(cancel, wheel >= 130 ? 3500 : 220);
+      const dy = -e.deltaY;
+      rejected ||= !!origin || e.ctrlKey || e.shiftKey || !!e.deltaMode ||
+        Math.abs(e.deltaX) >= dy || !allowed(e.target) || (desktop && dy >= 80);
+      if (rejected) { paint(0); setOffer(false); }
+      else {
+        if (!wheel) anchor();
+        wheel += dy;
+        samples++;
+        paint(wheel * .8);
+        if (!desktop && wheel >= 130) setOffer(true);
+      }
+      timer = window.setTimeout(() => {
+        const fire = desktop && armed && samples >= 4 && allowed(e.target);
+        cancel();
+        if (fire) void invoke.current();
+      }, !desktop && !rejected && wheel >= 130 ? 3500 : 180);
     }
     const main = document.getElementById("main-content");
     if (!main) return;
@@ -141,8 +154,8 @@ export function PullRefresh(props: Props) {
     {props.button && <button type="button" className="yomi-icon-button scope-refresh" disabled={pending}
       data-tooltip="" aria-label={props.label} onClick={run}><RefreshCw aria-hidden="true" /></button>}
     {createPortal(<button ref={bubble} type="button" className="pull-refresh" data-offer={offer || undefined}
-      data-busy={pending || undefined} data-still={reduced || undefined} aria-hidden={!offer} tabIndex={offer ? 0 : -1}
-      onClick={run}><RefreshCw aria-hidden="true" /><span>{pending ? "Requesting…" : props.label}</span></button>, document.body)}
+      aria-label={props.label} data-tooltip={offer ? props.label : undefined} data-busy={pending || undefined} data-still={reduced || undefined} aria-hidden={!offer} tabIndex={offer ? 0 : -1}
+      onClick={offer ? run : undefined}><RefreshCw aria-hidden="true" /></button>, document.body)}
   </>;
 }
 
@@ -161,11 +174,11 @@ export function LibraryRefresh({ active = null, categories = [], filtered = fals
   const scope = JSON.stringify([active, category?.name, ambiguous, update.backend]);
   useEffect(() => { guard.current = scope; return () => { guard.current = ""; }; }, [scope]);
   return <PullRefresh label={label} scope={scope} button={button}
-    blocked={active !== null && !category && !String(active).startsWith("smart:") ? "Collection unavailable. Reload your library." : update.isRunning ? "A library check is already running." : !update.canUpdate ? "Library status unavailable." : undefined}
+    blocked={active !== null && !category && !String(active).startsWith("smart:") ? "Collection unavailable." : update.isRunning ? "A library check is already running." : !update.canUpdate ? "Library status unavailable." : undefined}
     action={async () => {
       if (ambiguous && !await confirm({
         title: category ? "Check the full collection?" : "Check the whole library?",
-        detail: "This view is filtered. The server can check " + (category ? category.name : "all eligible books") + ", including books outside these results.",
+        detail: "Check " + (category ? category.name : "all eligible books") + ", including books outside these results.",
         confirmLabel: category ? "Check collection" : "Check library",
       })) return;
       if (guard.current !== scope) return;
