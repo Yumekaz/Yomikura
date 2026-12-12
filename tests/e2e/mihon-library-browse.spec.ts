@@ -178,7 +178,8 @@ test("Discover submits only pinned sources and preserves the query on reload", a
   const requests = await fixture(page, { search: async (source, query) => [{ id: 9, title: query + source }] });
   await page.goto("/browse/sources");
   await page.getByRole("button", { name: "Pin French source" }).click();
-  await page.getByLabel("Search in", { exact: true }).selectOption("pins");
+  await page.getByRole("combobox", { name: "Search in" }).click();
+  await page.getByRole("option", { name: "Pinned sources" }).click();
   await page.getByLabel("Search titles").fill("Rain & snow");
   expect(requests.filter(r => r.name === "FetchSourceManga")).toHaveLength(0);
   await page.getByLabel("Search titles").press("Enter");
@@ -196,7 +197,8 @@ test("Discover narrows the directory without searching providers and opens a sin
   await expect(page.getByRole("link", { name: "Browse French source" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Browse English source" })).toHaveCount(0);
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(320);
-  await page.getByLabel("Search in", { exact: true }).selectOption("fr");
+  await page.getByRole("combobox", { name: "Search in" }).click();
+  await page.getByRole("option", { name: "French source · FR" }).click();
   await page.getByLabel("Search titles").fill("Moon & stars");
   await page.getByLabel("Search titles").press("Enter");
   await expect(page).toHaveURL(/browse\/fr\?query=Moon\+%26\+stars/);
@@ -207,7 +209,8 @@ test("removing the last pinned source never broadens a pending search", async ({
   const requests = await fixture(page);
   await page.goto("/browse/sources");
   await page.getByRole("button", { name: "Pin French source" }).click();
-  await page.getByLabel("Search in", { exact: true }).selectOption("pins");
+  await page.getByRole("combobox", { name: "Search in" }).click();
+  await page.getByRole("option", { name: "Pinned sources" }).click();
   await page.getByLabel("Search titles").fill("Moon");
   await page.getByRole("button", { name: "Unpin French source" }).click();
   await expect(page.getByRole("button", { name: "Search", exact: true })).toBeDisabled();
@@ -231,4 +234,23 @@ test("a failed source leaves results readable and can recover on retry", async (
   await page.getByRole("button", { name: "Retry search" }).click();
   await expect(page.getByText("Rain fr", { exact: true })).toBeVisible();
   await expect(page.getByText("Some sources failed during search.")).toHaveCount(0);
+});
+
+test("Discover scope supports keyboard selection, Escape and return to all sources", async ({ page }) => {
+  await fixture(page);
+  await page.goto("/browse/sources");
+  const trigger = page.getByRole("combobox", { name: "Search in" });
+  await trigger.press("Enter");
+  await expect(page.getByRole("option", { name: "Pinned sources" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(page.getByRole("option", { name: "All sources" })).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("option", { name: "French source · FR" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(trigger).toContainText("French source");
+  await trigger.click();
+  await page.getByRole("option", { name: "All sources" }).click();
+  await expect(trigger).toHaveText("All sources");
 });

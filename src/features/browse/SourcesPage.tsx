@@ -1,3 +1,4 @@
+import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { FetchSourceMangaType } from "../../api/graphql/generated/graphql";
 import { MangaCard, catalogMembership } from "./SearchResultActions";
 import { LibraryCover } from "../../components/library/LibraryCover";
@@ -111,12 +112,15 @@ function Sources({ backend }: { backend: ProgressBackend }) {
       <div><Search aria-hidden="true" /><input type="search" name="title" required aria-label="Search titles" placeholder="Search by title…" />
         <button className="yomi-button yomi-button-primary" aria-label="Search" disabled={unavailable}><ArrowRight /></button>
       </div>
-      <label><Globe aria-hidden="true" /><select aria-label="Search in" value={scope} onChange={event => setScope(event.target.value)}>
-        <option value="">All sources</option>
-        <option value="pins" disabled={!pinnedIds.length}>Pinned sources</option>
-        {unavailable && scope !== "pins" && <option value={scope} disabled>Unavailable</option>}
-        {sources.map(source => <option key={String(source.id)} value={String(source.id)}>{source.name} · {source.lang}</option>)}
-      </select></label>
+      <div className="discover-scope">
+        <Globe aria-hidden="true" />
+        <ThemedSelect aria-label="Search in" value={scope} onValueChange={setScope}>
+          <option value="">All sources</option>
+          <option value="pins" disabled={!pinnedIds.length}>Pinned sources</option>
+          {unavailable && scope !== "pins" && <option value={scope} disabled>Unavailable</option>}
+          {sources.map(source => <option key={String(source.id)} value={String(source.id)}>{source.name} · {source.lang === "localsourcelang" ? "Local" : source.lang.toUpperCase()}</option>)}
+        </ThemedSelect>
+      </div>
       {unavailable && <p role="status">Choose another source to search.</p>}
     </form>}
     {sources.length > 0 && sources.every((source) => source.lang === "localsourcelang") && <div className="yomi-discover-guide"><BookOpen aria-hidden="true" /><div><h2>{t("discover_local_title")}</h2><p>{t("discover_local_hint")}</p></div><Link className="yomi-button yomi-button-secondary" to="/settings/advanced">{t("import_options")}</Link></div>}

@@ -5,14 +5,47 @@
 .bookstreet{border-radius:20px;color:#fff1de;background:linear-gradient(90deg,#100e0cec,#100e0c88 38%,transparent 72%),url(/identity/discover.webp) center 48%/cover;padding:clamp(28px,3.4vw,56px);box-shadow:inset 0 0 0 1px #f9bf7f24}
 .bookstreet h2{font:580 clamp(32px,3.65vw,64px)/1.1 var(--font-display);letter-spacing:-.045em;text-shadow:0 2px 15px #160d08}
 .bookstreet em{font-style:italic;color:#ffad81}
-.bookstreet>div{display:flex;gap:10px;align-items:center;border:1px solid #f9d7ae59;background:#1b1715f7;border-radius:14px;max-width:470px;padding:6px 6px 6px 18px;margin-top:25px}
+.bookstreet>div:first-of-type{display:flex;gap:10px;align-items:center;border:1px solid #f9d7ae59;background:#1b1715f7;border-radius:14px;max-width:470px;padding:6px 6px 6px 18px;margin-top:25px}
 .bookstreet input{flex:1;min-width:0;font-size:15px;color:inherit;background:transparent}
 .bookstreet input::placeholder{color:#c3b4a6}
-.bookstreet button{width:46px;min-height:44px}
+.bookstreet .yomi-button{width:46px;min-height:44px}
 .bookstreet svg{width:19px;flex:none}
-.bookstreet label{display:flex;align-items:center;gap:8px;margin-top:10px}
-.bookstreet select{color:#fff1de;background:transparent;max-width:85%;font-size:13px;min-height:34px}
-.bookstreet option{background:#191612}
+.discover-scope {
+  position: relative;
+  width: fit-content;
+  max-width: min(100%, 470px);
+  margin-top: 12px;
+}
+.discover-scope > svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: #f6c59a;
+  width: 16px;
+}
+.discover-scope .yomi-select-trigger {
+  width: auto;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 12px 0 36px;
+  gap: 12px;
+  border: 1px solid #f9d7ae38;
+  border-radius: 12px;
+  color: #fff1de;
+  background: #191612e6;
+  font-size: 13px;
+  font-weight: 550;
+}
+.discover-scope .yomi-select-trigger:is(:hover, [data-state=open], :focus-visible) {
+  border-color: #f2af7f;
+  background: #2c211b;
+}
+.discover-scope .yomi-select-trigger:focus-visible { outline: 2px solid #ffcfaa; outline-offset: 3px; }
+.discover-scope .yomi-select-chevron { color: #f6c59a; }
+.discover-scope .yomi-select-chevron svg { width: 15px; }
+.discover-scope [data-state=open] .yomi-select-chevron { transform: rotate(180deg); }
 .discover .yomi-source-catalog{grid-template-columns:repeat(auto-fill,minmax(min(100%,306px),1fr));gap:12px}
 .discover .yomi-catalog-item{padding:12px;gap:6px;border-radius:15px}
 .discover .yomi-catalog-copy strong{font-size:15px}
@@ -38,7 +71,7 @@
 .bookstreet{padding:84px 16px 12px;background-position:67% center;isolation:isolate;position:relative;overflow:hidden}
 .bookstreet:before{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#0f0c0bf5,#120d0ace 43%,transparent 78%);z-index:-1}
 .bookstreet h2{max-width:225px}
-.bookstreet>div{padding-left:10px;gap:6px;margin-top:17px}
+.bookstreet>div:first-of-type{padding-left:10px;gap:6px;margin-top:17px}
 .discover section h2{font-size:22px}
 .popular-books{grid-template-columns:repeat(2,minmax(0,1fr))}
 .search-summary .relative:has(.source-picker){position:static}.source-picker{left:0;right:auto;width:min(100%,280px)}
