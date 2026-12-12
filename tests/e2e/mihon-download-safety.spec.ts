@@ -94,5 +94,5 @@ test("cleanup protection choices persist without inventing unavailable storage c
   await expect(page.getByRole("combobox", { name: "Keep recent completed chapters", exact: true })).toContainText("Keep 3");
   await expect(page.getByRole("combobox", { name: "Wait before removing files", exact: true })).toContainText("24 hours");
   await expect(page.getByText("1 KB · Capacity unavailable", { exact: true })).toBeVisible();
-  await expect(page.getByRole("meter", { name: "Device storage used", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("meter", { name: "Estimated site storage used", exact: true })).toHaveCount(0);
 });

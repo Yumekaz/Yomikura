@@ -13,6 +13,7 @@ mod clipboard_title;
 mod desktop_launch;
 mod desktop_lock;
 mod desktop_preferences;
+mod desktop_storage;
 mod external_links;
 #[path = "lifecycle/policy.rs"]
 mod lifecycle_policy;
@@ -1444,6 +1445,8 @@ pub fn run() {
             reader_exports::select_reader_export_directory,
             reader_exports::save_reader_export,
             wipe_all_data,
+            desktop_storage::desktop_storage_locations,
+            desktop_storage::choose_library_location,
             select_directory,
             validate_library_folder,
             check_java_installed,

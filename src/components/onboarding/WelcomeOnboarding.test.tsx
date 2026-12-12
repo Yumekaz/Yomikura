@@ -30,7 +30,11 @@ beforeEach(() => {
   useSettingsStore.setState({ ...useSettingsStore.getInitialState(), hasHydrated: true });
   mocks.invoke.mockImplementation(async (command: string) => {
     if (command === "get_portable_data_path") return "C:/OwnedPreview/YomikuraPortable";
-    if (command === "select_directory") return "E:/Fixture/Library";
+    if (command === "desktop_storage_locations") return {
+      profile: { path: "C:/Fixture/WebView", availableBytes: 2147483648 },
+      defaultLibrary: { path: "C:/OwnedPreview/app.yomikura.firstlaunch/server-data", availableBytes: 2147483648 },
+    };
+    if (command === "choose_library_location") return { path: "E:/Fixture/Library", availableBytes: 1073741824 };
     if (command === "check_java_installed") return mocks.hasJava;
     if (command === "download_and_install_jre") { mocks.hasJava = true; return; }
     if (command === "download_suwayomi_jar") return mocks.jar ?? "verified.jar";
@@ -57,6 +61,7 @@ async function setup(location?: string) {
     const button = (text: string) => [...view!.container.querySelectorAll("button")].find((item) => item.textContent?.includes(text))!;
     await act(async () => button("Default library folder").click());
     await act(async () => button(location).click());
+    if (location === "Choose a folder") expect(view!.container.textContent).toContain("1 GiB free");
     expect(calls("validate_library_folder")).toHaveLength(0);
     expect(useSettingsStore.getState().serverDataPath).toBe("");
   }

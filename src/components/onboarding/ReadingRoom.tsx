@@ -1,9 +1,11 @@
+import { spaceLabel, useStorageLocations, type DiskLocation } from "../../hooks/useStorageLocations";
 import { useState } from "react";
 import { LibraryBig, Palette, Bookmark, Check, ChevronDown, CircleCheck, Eclipse, Folder, FolderOpen, HardDrive, Monitor, Moon, Sun } from "lucide-react";
 import { paletteFor, PALETTES, type PaletteId } from "../../theme/palettes";
 import { SanctuaryArt } from "../Brand";
 
 import "./readingRoom.css";
+export { detectHostedLibrary } from "./detectHostedLibrary";
 
 const lighting = [
   ["system", "System", Monitor], ["light", "Warm Paper", Sun],
@@ -47,7 +49,7 @@ export function RoomChoices({ appearance, palette, onLight, onPalette }: {
   </>;
 }
 
-export type FolderChoice = { kind: "default" | "portable" } | { kind: "custom"; path: string };
+export type FolderChoice = { kind: "default" | "portable" } | ({ kind: "custom" } & DiskLocation);
 
 function SetupIllustration({ remote }: { remote: boolean }) {
   return <svg className="room-illustration" aria-hidden="true" viewBox="0 0 64 60" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round" strokeLinecap="round">
@@ -72,6 +74,10 @@ export function DesktopChoices({ remote, busy, onRemote, folder, onFolder }: {
   remote: boolean; busy: boolean; onRemote: (remote: boolean) => void;
   folder: FolderChoice; onFolder: (kind: FolderChoice["kind"]) => Promise<boolean>;
 }) {
+  const { data } = useStorageLocations();
+  const selected = folder.kind === "custom" ? folder : folder.kind === "portable" ? data?.portable : data?.defaultLibrary;
+  const deviceDrive = data?.profile?.path.match(/^[a-z]:/i)?.[0];
+  const label = folder.kind === "custom" ? "Custom folder" : folder.kind === "portable" ? "Portable mode" : "Default library folder";
   const [expanded, setExpanded] = useState(false);
   const choose = async (kind: FolderChoice["kind"]) => {
     if (await onFolder(kind)) setExpanded(false);
@@ -88,13 +94,14 @@ export function DesktopChoices({ remote, busy, onRemote, folder, onFolder }: {
           <i aria-hidden="true" />
         </button>
         {!server && !remote && <div className="room-folder">
-          <button type="button" disabled={busy} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <button type="button" disabled={busy} aria-label={label + " Change"} aria-describedby="library-path device-storage" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             <FolderOpen aria-hidden="true" />
-            <span>{folder.kind === "custom" ? folder.path : folder.kind === "portable" ? "Portable mode" : "Default library folder"}</span>
+            <span className="room-path" id="library-path">{label}{selected && <> · {spaceLabel(selected)}<bdi>{selected.path}</bdi></>}</span>
             <strong>Change <ChevronDown aria-hidden="true" /></strong>
           </button>
+          <p className="room-storage-note" id="device-storage">Offline chapters use separate app storage{deviceDrive ? " on drive " + deviceDrive[0] : ""}.</p>
           {expanded && <div className="room-folder-options">
-            <p>The default folder is separate from the app. Choose an empty folder or an existing Yomikura library on any drive, or use portable mode to keep it beside the app.</p>
+            <p>Choose an empty folder or an existing Yomikura library. Portable mode keeps the library beside the app.</p>
             <button type="button" disabled={busy} onClick={() => void choose("default")}><Folder aria-hidden="true" />Default library folder</button>
             <button type="button" disabled={busy} onClick={() => void choose("custom")}><FolderOpen aria-hidden="true" />Choose a folder</button>
             <button type="button" disabled={busy} onClick={() => void choose("portable")}><HardDrive aria-hidden="true" />Portable mode</button>

@@ -26,7 +26,6 @@ import { ReadingModeNotice } from "../ReadingModeNotice";
 import { BrandLogo, SidebarCompanion, SanctuaryArt } from "../Brand";
 import { applyPalette } from "../../theme/palettes";
 import type { FolderChoice } from "../onboarding/ReadingRoom";
-import { detectHostedLibrary } from "../onboarding/detectHostedLibrary";
 import { DEFAULT_SERVER_BASE_URL, validateServerBaseUrl } from "../../config/server";
 import { LIBRARY_SESSION_EVENT } from "../../api/suwayomi/librarySession";
 import { pendingLibraryRestore, LIBRARY_RESTORE_EVENT } from "../../api/suwayomi/restoreIdentity";
@@ -406,7 +405,7 @@ export function WelcomeOnboarding({
     if (inTauri || background || step !== "library" || inputUrl || addressEdited.current || busy) return;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 4000);
-    void detectHostedLibrary(controller.signal).then((origin) => {
+    void loadRoom().then(room => room.detectHostedLibrary(controller.signal)).then((origin) => {
       if (!origin || controller.signal.aborted || addressEdited.current) return;
       setInputUrl(origin);
       setDetected(true);
@@ -699,9 +698,9 @@ export function WelcomeOnboarding({
     setCheckingFolder(true);
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      const path = await invoke<string | null>("select_directory");
-      if (!path || !stillChoosingLibrary()) return false;
-      setFolder({ kind, path });
+      const selected = await invoke<import("../../hooks/useStorageLocations").DiskLocation | null>("choose_library_location");
+      if (!selected || !stillChoosingLibrary()) return false;
+      setFolder({ kind, path: selected.path, availableBytes: selected.availableBytes });
       return true;
     } catch (error) {
       setLocalError(String(error));

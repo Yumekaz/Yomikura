@@ -1,6 +1,7 @@
 /** Suggest only the page's own server. Detection never binds an identity,
  * follows redirects, probes LAN addresses or sends saved credentials. */
 export async function detectHostedLibrary(signal: AbortSignal): Promise<string | undefined> {
+  if (signal.aborted) return;
   const { origin, protocol } = window.location;
   if (protocol !== "https:" && protocol !== "http:") return;
   try {

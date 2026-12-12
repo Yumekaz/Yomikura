@@ -84,7 +84,9 @@ test("deleting one profile's overlapping chapter retains the other copy and page
 test("clearing a selected server removes its incomplete attempts and preserves other profiles", async ({ page }) => {
   await fixture(page); await chooseOption(page.getByRole("combobox", { name: "Server profile", exact: true }), "second"); await page.goto("/settings/offline");
   await expect(page.getByText("Second cached title", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Clear This Server's Offline Cache", exact: true }).click();
+  await expect(page.getByText("Offline copies in this browser", { exact: true })).toBeVisible();
+  await expect(page.getByText("Desktop application", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Remove offline copies for this library", exact: true }).click();
   const dialog = page.getByRole("alertdialog", { name: "Clear this server's saved chapters?", exact: true }); await expect(dialog).toContainText("Other profiles");
   await dialog.getByRole("button", { name: "Clear saved chapters", exact: true }).click(); await expect(page.getByText("Second cached title", { exact: true })).toHaveCount(0);
   const state = await cacheState(page); expect(state.chapters.map((chapter) => chapter.serverBaseUrl)).toEqual([first]);

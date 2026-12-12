@@ -459,6 +459,33 @@ Function ${PREFIX}YomiNext
 FunctionEnd
 
 !if "${MODE}" == "Install"
+Function YomiShowAppSize
+  ; Advisory volume information only. The lifecycle helper still validates
+  ; the exact destination, permissions and staging headroom before install.
+  Push $0
+  Push $1
+  Push $2
+  IntOp $0 ${ESTIMATEDSIZE} + 1023
+  IntOp $0 $0 / 1024
+  StrCpy $0 "App estimate: $0 MiB"
+  StrCpy $1 $INSTDIR 2 1
+  StrCmp $1 ":\" 0 size_done
+  StrCpy $1 $INSTDIR 3
+  System::Call 'kernel32::GetDriveTypeW(w r1)i.r2'
+  StrCmp $2 3 0 size_done
+  System::Call 'kernel32::GetDiskFreeSpaceExW(w r1,*l .r1,p 0,p 0)i.r2'
+  StrCmp $2 0 size_done
+  System::Int64Op $1 / 1048576
+  Pop $1
+  StrCpy $2 $INSTDIR 2
+  StrCpy $0 "$0  ·  $1 MiB free on $2"
+  size_done:
+  ${NSD_SetText} $YomiSizeLabel "$0"
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
 Function ${PREFIX}YomiBrowse
   Pop $R0
   nsDialogs::SelectFolderDialog "Choose an installation folder for Yomikura" "$INSTDIR"
@@ -466,6 +493,7 @@ Function ${PREFIX}YomiBrowse
   ${If} $R0 != "error"
     StrCpy $INSTDIR $R0
     ${NSD_SetText} $YomiPathInput "$INSTDIR"
+    Call YomiShowAppSize
   ${EndIf}
 FunctionEnd
 !endif
@@ -495,22 +523,23 @@ Function ${PREFIX}YomiReady
       StrCpy $YomiDesktopShortcut 1
       StrCpy $YomiOpenWhenFinished 1
     ${EndIf}
-    !insertmacro YomiLabel 24 389 462 32 "$INSTDIR" $YomiSmallFont ${YOMI_PAPER} ${YOMI_INK} $YomiPathInput
+    !insertmacro YomiLabel 24 378 220 20 "Application folder" $YomiTextFont ${YOMI_PAPER} ${YOMI_INK} $R7
+    !insertmacro YomiLabel 294 379 362 20 "" $YomiSmallFont ${YOMI_MUTED} ${YOMI_INK} $YomiSizeLabel
+    Call YomiShowAppSize
+    !insertmacro YomiLabel 24 397 526 24 "$INSTDIR" $YomiSmallFont ${YOMI_PAPER} ${YOMI_INK} $YomiPathInput
     System::Call 'user32::GetWindowLongW(p $YomiPathInput,i -16)i.r0'
     IntOp $0 $0 | 0x8200
     System::Call 'user32::SetWindowLongW(p $YomiPathInput,i -16,i r0)'
-    IntOp $R1 ${ESTIMATEDSIZE} + 1023
-    IntOp $R1 $R1 / 1024
-    !insertmacro YomiLabel 505 397 64 22 "$R1 MB" $YomiSmallFont ${YOMI_MUTED} ${YOMI_INK} $YomiSizeLabel
-    !insertmacro YomiButton 576 389 80 32 "Change…" ${YOMI_PAPER} ${YOMI_INK} $R7 ${PREFIX}YomiBrowse
-    !insertmacro YomiCheckbox 23 446 169 "Desktop shortcut" $YomiDesktopShortcut $YomiShortcutInput
-    !insertmacro YomiCheckbox 198 446 226 "Open when finished" $YomiOpenWhenFinished $YomiLaunchInput
-    !insertmacro YomiButton 477 438 179 36 "Install Yomikura  →" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
+    !insertmacro YomiLabel 24 425 632 18 "Choose your library folder separately when you first open Yomikura." $YomiSmallFont ${YOMI_MUTED} ${YOMI_INK} $R7
+    !insertmacro YomiButton 562 393 94 30 "Change…" ${YOMI_PAPER} ${YOMI_INK} $R7 ${PREFIX}YomiBrowse
+    !insertmacro YomiCheckbox 23 451 169 "Desktop shortcut" $YomiDesktopShortcut $YomiShortcutInput
+    !insertmacro YomiCheckbox 198 451 226 "Open when finished" $YomiOpenWhenFinished $YomiLaunchInput
+    !insertmacro YomiButton 477 447 179 36 "Install Yomikura  →" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
   !else
-    !insertmacro YomiLabel 24 402 430 24 "Remove the Yomikura app" $YomiTextFont ${YOMI_PAPER} ${YOMI_INK} $R7
-    !insertmacro YomiLabel 24 435 415 40 "Your library, saved chapters and settings stay on this device." $YomiSmallFont ${YOMI_MUTED} ${YOMI_INK} $YomiSizeLabel
-    !insertmacro YomiButton 470 419 78 36 "Cancel" ${YOMI_PAPER} ${YOMI_INK} $R7 ${PREFIX}YomiCancel
-    !insertmacro YomiButton 558 419 98 36 "Uninstall" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
+    !insertmacro YomiLabel 24 402 430 24 "Remove only Yomikura Desktop" $YomiTextFont ${YOMI_PAPER} ${YOMI_INK} $R7
+    !insertmacro YomiLabel 24 431 420 46 "Your library, reading engine, offline chapters and settings will be kept." $YomiSmallFont ${YOMI_MUTED} ${YOMI_INK} $YomiSizeLabel
+    !insertmacro YomiButton 462 419 80 36 "Cancel" ${YOMI_PAPER} ${YOMI_INK} $R7 ${PREFIX}YomiCancel
+    !insertmacro YomiButton 552 419 104 36 "Remove app" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
   !endif
   ${NSD_SetFocus} $YomiReadyButton
   nsDialogs::Show
@@ -607,7 +636,7 @@ FunctionEnd
 Function ${PREFIX}YomiSucceeded
   StrCpy $YomiLifecycleDone 1
   !if "${MODE}" == "Install"
-    !insertmacro YomiLifecycleProgress "${PREFIX}" "Your reading room is ready." "" 100
+    !insertmacro YomiLifecycleProgress "${PREFIX}" "Yomikura Desktop is installed." "" 100
   !else
     !insertmacro YomiLifecycleProgress "${PREFIX}" "Yomikura was removed." "" 100
   !endif
@@ -673,7 +702,7 @@ Function ${PREFIX}YomiComplete
   System::Call 'user32::EnableMenuItem(p r0,i 0xF060,i 0)'
   !if "${MODE}" == "Install"
     !insertmacro YomiLabel 24 401 22 24 "✓" $YomiTextFont ${YOMI_MUTED} transparent $R7
-    !insertmacro YomiLabel 48 401 413 24 "Your reading room is ready." $YomiTextFont ${YOMI_PAPER} transparent $R7
+    !insertmacro YomiLabel 48 401 413 24 "Yomikura Desktop is installed." $YomiTextFont ${YOMI_PAPER} transparent $R7
     ${If} $YomiOpenWhenFinished == 1
       !insertmacro YomiButton 473 392 183 40 "Launch Yomikura  →" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiCompleteAction
     ${Else}
@@ -682,7 +711,7 @@ Function ${PREFIX}YomiComplete
   !else
     !insertmacro YomiLabel 24 391 22 22 "✓" $YomiTextFont ${YOMI_MUTED} transparent $R7
     !insertmacro YomiLabel 48 391 455 22 "Yomikura Desktop was removed." $YomiTextFont ${YOMI_PAPER} transparent $R7
-    !insertmacro YomiLabel 48 414 462 34 "Your library and settings were kept. Existing shortcuts may remain." $YomiSmallFont ${YOMI_MUTED} transparent $R7
+    !insertmacro YomiLabel 48 414 462 34 "Your library and offline chapters were kept. Shortcuts may remain." $YomiSmallFont ${YOMI_MUTED} transparent $R7
     !insertmacro YomiButton 556 392 100 40 "Finish" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
   !endif
   ${NSD_SetFocus} $YomiReadyButton

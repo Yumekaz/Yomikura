@@ -23,6 +23,7 @@ import { getErrorMessage } from "../api/suwayomi/errors";
 import { useDownloadStore } from "../stores/useDownloadStore";
 import { AboutSettingsPanel } from "../components/settings/AboutSettingsPanel";
 import { SettingsStatusPanel } from "../components/settings/SettingsStatusPanel";
+import { StorageLocations } from "../components/settings/StorageLocations";
 import { OfflineSettingsPanel } from "../components/settings/OfflineSettingsPanel";
 import { EarlierLibraryData } from "../components/settings/EarlierLibraryData";
 import { beginLibraryRestore, checkRestoreCanStart, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
@@ -744,7 +745,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
           )}
 
           {activeTab === "offline" && (
-            <><DownloadSettingsPanel /><OfflineSettingsPanel
+            <><StorageLocations chapters={cachedChapters} /><DownloadSettingsPanel /><OfflineSettingsPanel
               cachedChapters={cachedChapters}
               pendingJobs={Object.keys(activeDownloads).length}
               storageUsage={storageUsage}
