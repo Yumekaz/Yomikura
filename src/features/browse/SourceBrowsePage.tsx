@@ -1,14 +1,12 @@
-import { LibraryCover } from "../../components/library/LibraryCover";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Pin, Search, SlidersHorizontal } from "lucide-react";
 import { createGraphqlClient } from "../../api/graphql/client";
-import { FetchSourceMangaType, type FetchSourceMangaMutation } from "../../api/graphql/generated/graphql";
+import { FetchSourceMangaType } from "../../api/graphql/generated/graphql";
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { classifySourceProblem } from "../../api/suwayomi/errors";
-import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { SourceRecoveryPanel } from "../../components/source/SourceRecoveryPanel";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { useSettingsStore } from "../../stores/useSettingsStore";
@@ -16,19 +14,9 @@ import { activeCatalogFilterCount, buildCatalogFilterModel, CatalogFilterError, 
 import { CatalogFilterForm } from "./CatalogFilterForm";
 import { buildSourceBrowsePath, readSourceBrowseQuery } from "./sourceBrowseRoute";
 import { fetchAllSources } from "../../api/library/fetchAllSources";
-import { BookLink } from "../../app/BookNavigation";
 import { savedSearchLibraryKey, verifySavedSearchLibrary } from "./savedSourceSearch";
-import { SearchLibraryAction, SearchSourcePreferences, updateSearchMembership } from "./SearchResultActions";
+import { MangaCard, SearchSourcePreferences, catalogMembership } from "./SearchResultActions";
 import { useTranslation } from "../../hooks/useTranslation";
-
-type Manga = NonNullable<FetchSourceMangaMutation["fetchSourceManga"]>["mangas"][number];
-function MangaCard({ manga, serverBaseUrl, onSaved }: { manga: Manga; serverBaseUrl: string; onSaved: (added: number, removed?: number) => void }) {
-  const thumbnail = manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl) : undefined;
-  return <div className="flex min-w-0 flex-col"><BookLink bookId={manga.id} aria-label={manga.title} className="group relative flex flex-col gap-2">
-    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-ink-900 shadow-md"><LibraryCover cache={false} src={thumbnail || "identity/missing-cover.webp"} alt={manga.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" /><div className="absolute inset-0 bg-black/10 transition duration-200 group-hover:bg-black/0" /></div>
-    <span className="line-clamp-2 text-xs font-semibold leading-snug text-slate-200 transition-colors group-hover:text-yomi-mint">{manga.title}</span>
-  </BookLink><SearchLibraryAction book={manga} onSaved={onSaved} /></div>;
-}
 
 export default function SourceBrowsePage() {
   const backend = useProgressBackend();
@@ -126,13 +114,7 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
   const mangas = (payload?.mangas ?? []).filter((manga) => !experience.hideLibraryEntries || !manga.inLibrary);
   const onlyLibraryMatches = experience.hideLibraryEntries && !!payload?.mangas.length && !mangas.length;
   const problem = catalog.isError ? classifySourceProblem(catalog.error) : null;
-  const savedFromResults = (added: number, removed?: number) => {
-    void client.invalidateQueries({ queryKey: ["global-search-batch"] });
-    void client.invalidateQueries({ queryKey: ["source-browse"], refetchType: "none" });
-    client.setQueryData<FetchSourceMangaMutation>(catalogKey, (current) => current?.fetchSourceManga ? {
-      fetchSourceManga: { ...current.fetchSourceManga, mangas: updateSearchMembership(current.fetchSourceManga.mangas, added, removed) },
-    } : current);
-  };
+  const savedFromResults = catalogMembership(client, catalogKey);
   const changePage = (pageNumber: number) => {
     const next = new URLSearchParams(params);
     if (pageNumber > 1) next.set("page", String(pageNumber)); else next.delete("page");

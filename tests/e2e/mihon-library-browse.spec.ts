@@ -173,3 +173,62 @@ test("filter sheet fits a narrow viewport and supports keyboard dismissal", asyn
   await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAttribute("aria-expanded", "false");
   expect((await new AxeBuilder({ page }).include(".yomi-library-tools").analyze()).violations).toEqual([]);
 });
+
+test("Discover submits only pinned sources and preserves the query on reload", async ({ page }) => {
+  const requests = await fixture(page, { search: async (source, query) => [{ id: 9, title: query + source }] });
+  await page.goto("/browse/sources");
+  await page.getByRole("button", { name: "Pin French source" }).click();
+  await page.getByLabel("Search in", { exact: true }).selectOption("pins");
+  await page.getByLabel("Search titles").fill("Rain & snow");
+  expect(requests.filter(r => r.name === "FetchSourceManga")).toHaveLength(0);
+  await page.getByLabel("Search titles").press("Enter");
+  await expect(page.getByText("Rain & snowfr", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Rain & snowfr", { exact: true })).toBeVisible();
+  expect(requests.filter(r => r.name === "FetchSourceManga").map(r => r.variables.input.source)).toEqual(["fr", "fr"]);
+});
+
+test("Discover narrows the directory without searching providers and opens a single catalog", async ({ page }) => {
+  const requests = await fixture(page);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/browse/sources");
+  await page.getByLabel("Filter sources").fill("French");
+  await expect(page.getByRole("link", { name: "Browse French source" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Browse English source" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByLabel("Search in", { exact: true }).selectOption("fr");
+  await page.getByLabel("Search titles").fill("Moon & stars");
+  await page.getByLabel("Search titles").press("Enter");
+  await expect(page).toHaveURL(/browse\/fr\?query=Moon\+%26\+stars/);
+  await expect.poll(() => requests.filter(r => r.name === "FetchSourceManga").map(r => r.variables.input.source)).toEqual(["fr"]);
+});
+
+test("removing the last pinned source never broadens a pending search", async ({ page }) => {
+  const requests = await fixture(page);
+  await page.goto("/browse/sources");
+  await page.getByRole("button", { name: "Pin French source" }).click();
+  await page.getByLabel("Search in", { exact: true }).selectOption("pins");
+  await page.getByLabel("Search titles").fill("Moon");
+  await page.getByRole("button", { name: "Unpin French source" }).click();
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toBeDisabled();
+  await expect(page.getByText("Choose another source to search.")).toBeVisible();
+  expect(requests.some(r => r.name === "FetchSourceManga")).toBe(false);
+});
+
+test("a failed source leaves results readable and can recover on retry", async ({ page }) => {
+  await fixture(page, { search: async source => [{ id: 9, title: "Rain " + source }] });
+  let fail = true;
+  await page.route("**/api/graphql", route => {
+    if (fail && route.request().postDataJSON()?.variables?.input?.source === "fr") {
+      return route.fulfill({ json: { errors: [{ message: "Source unavailable" }] } });
+    }
+    return route.fallback();
+  });
+  await page.goto("/browse/search?q=Rain");
+  await expect(page.getByText("Rain 6247824327199706550")).toBeVisible();
+  await expect(page.getByText("Some sources failed during search.")).toBeVisible();
+  fail = false;
+  await page.getByRole("button", { name: "Retry search" }).click();
+  await expect(page.getByText("Rain fr", { exact: true })).toBeVisible();
+  await expect(page.getByText("Some sources failed during search.")).toHaveCount(0);
+});
