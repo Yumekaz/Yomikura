@@ -1,6 +1,6 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, Play } from "lucide-react";
+import { ChevronDown, ArrowRight } from "lucide-react";
 import type { GetUpdatesQuery } from "../../api/graphql/generated/graphql";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { BookLink } from "../../app/BookNavigation";
@@ -32,17 +32,19 @@ export function UpdateTime({ time, now }: { time: number | null; now: number }) 
   return <time dateTime={new Date(time).toISOString()} data-tooltip={label === date ? undefined : date}>{label}</time>;
 }
 
-export function UpdatesBookCard({ rows, now, serverBaseUrl, resume, selecting, renderChapter }: {
+export function UpdatesBookCard({ rows, expanded, toggle, now, serverBaseUrl, resume, filtered, selecting, renderChapter }: {
   rows: UpdateRow[];
+  expanded: boolean;
+  toggle: () => void;
   now: number;
   serverBaseUrl: string;
   resume?: HistoryItem;
+  filtered: boolean;
   selecting: boolean;
   renderChapter: (row: UpdateRow) => ReactNode;
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const [expanded, setExpanded] = useState(true);
   const open = selecting || expanded;
   const latest = rows[0];
   const book = latest.chapter.manga;
@@ -50,7 +52,8 @@ export function UpdatesBookCard({ rows, now, serverBaseUrl, resume, selecting, r
   const cover = book.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, book.thumbnailUrl) : undefined;
   const unread = rows.filter(({ chapter }) => !chapter.isRead).length;
   const matchingRow = resume && rows.find(({ chapter }) => String(chapter.id) === resume.id)?.chapter;
-  const candidate = matchingRow ?? resume;
+  // An unrestricted shelf can resume an older chapter outside this page. Filters constrain every action.
+  const candidate = matchingRow ?? (filtered ? undefined : resume);
   const unfinished = candidate && !candidate.isRead ? candidate : undefined;
   const target = unfinished ?? (rows.find(({ chapter }) => !chapter.isRead) ?? latest).chapter;
   const resuming = !target.isRead && (target.lastPageRead > 0 || (!!unfinished && !resume?.isRead));
@@ -65,6 +68,7 @@ export function UpdatesBookCard({ rows, now, serverBaseUrl, resume, selecting, r
       </BookLink>
       <div className="yomi-update-summary">
         <div className="yomi-update-title-line">
+          <UpdateTime time={latest.time} now={now} />
           <h3 id={id + "-title"}><BookLink bookId={book.id}>{title}</BookLink></h3>
           <span className="yomi-update-count" data-unread={unread > 0 || undefined}>
             {unread
@@ -72,16 +76,16 @@ export function UpdatesBookCard({ rows, now, serverBaseUrl, resume, selecting, r
               : t(rows.length === 1 ? "update_chapter" : "update_chapters", { count: rows.length })}
           </span>
         </div>
-        <p>{t("update_latest", { chapter: latest.chapter.name })} · <UpdateTime time={latest.time} now={now} /></p>
+        <p>{t("update_latest", { chapter: latest.chapter.name })}</p>
       </div>
       {!selecting && <div className="yomi-update-book-actions">
         <Link className="yomi-button yomi-button-primary" to={`/reader/${target.id}`} aria-label={resumeLabel} data-tooltip="">
-          <Play aria-hidden="true" fill="currentColor" />
           {target.isRead ? t("read_again") : t(resuming ? "update_resume_chapter" : "update_read_chapter", { number: target.chapterNumber })}
+          <ArrowRight aria-hidden="true" />
         </Link>
         <button type="button" className="yomi-icon-button" aria-expanded={open} aria-controls={id + "-chapters"}
           aria-label={t(open ? "update_hide_chapters" : "update_show_chapters", { book: title })} data-tooltip=""
-          onClick={() => setExpanded(!expanded)}><ChevronDown aria-hidden="true" /></button>
+          onClick={toggle}><ChevronDown aria-hidden="true" /></button>
       </div>}
     </div>
     <div id={id + "-chapters"} hidden={!open}>

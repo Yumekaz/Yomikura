@@ -41,7 +41,9 @@ test("an incomplete library never becomes a false statistics total", async ({ pa
   await fixture(page, { incomplete: true }); await page.goto("/statistics"); await expect(page.getByRole("alert")).toContainText("complete library couldn’t be loaded"); await expect(page.locator("dl")).toHaveCount(0);
 });
 test("updates show partial progress and truthful server availability", async ({ page }) => {
-  await fixture(page); await page.goto("/updates"); await expect(page.getByText("Page 4 of 20", { exact: true })).toBeVisible(); await expect(page.getByText("On server", { exact: true })).toBeVisible(); await expect(page.getByText("On this device", { exact: true })).toHaveCount(0);
+  await fixture(page); await page.goto("/updates");
+  await page.getByRole("button", { name: /Show chapters for/ }).click();
+  await expect(page.getByText("Page 4 of 20", { exact: true })).toBeVisible(); await expect(page.getByText("On server", { exact: true })).toBeVisible(); await expect(page.getByText("On this device", { exact: true })).toHaveCount(0);
 });
 
 test.describe("Updates across a local clock change", () => {

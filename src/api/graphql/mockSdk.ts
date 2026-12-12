@@ -7,6 +7,7 @@ import type { TrackerRecordFieldsFragment } from "./generated/graphql";
 // stale server time.
 const recentDemoTimestamp = () => new Date(Date.now() - 13 * 60_000).toISOString();
 const demoCover = (name: string) => new URL(`demo/${name}.webp`, typeof document === "undefined" ? "http://localhost/" : document.baseURI).href;
+const demoChapter = { name: "Chapter 1: The Journey Begins", chapterNumber: 1 };
 const demoMembership = new Map<number, boolean>();
 const demoCategoryMembership = new Map<number, number[]>();
 const demoCategoryNodes = (id: number) => (demoCategoryMembership.get(id) ?? [1]).map((id) => ({ id }));
@@ -67,7 +68,7 @@ const mockImpl: any = {
             sourceId: "mock-source", status: "COMPLETED", chapters: { totalCount: 2 }, inLibraryAt: "1780272000001",
             author: "Yomikura", artist: "Yomikura", genre: ["Demo", "Fantasy", "Indie"], source: { name: "Yomikura Playground" }, trackRecords: { totalCount: 0 },
             lastReadChapter: {
-              id: 20002, name: "Chapter 1: The Journey Begins", chapterNumber: 1,
+              id: 20002, ...demoChapter,
               lastReadAt: recentDemoTimestamp(), lastPageRead: 0, pageCount: 2, isRead: false,
             },
             categories: { nodes: demoCategoryNodes(10002) },
@@ -109,8 +110,7 @@ const mockImpl: any = {
             {
               node: {
                 id: isGarden ? 20001 : 20002,
-                name: "Chapter 1: The Journey Begins",
-                chapterNumber: 1,
+                ...demoChapter,
                 isRead: false,
                 isBookmarked: false,
                 pageCount: 2,
@@ -132,7 +132,7 @@ const mockImpl: any = {
     return {
       chapter: {
         id,
-        name: "Chapter 1: The Journey Begins",
+        name: demoChapter.name,
         isBookmarked: false,
         scanlator: null,
         uploadDate: recentDemoTimestamp(),
@@ -277,26 +277,30 @@ const mockImpl: any = {
 
   async GetUpdates({ includeResume }: { includeResume?: boolean } = {}) {
     const { mangas } = await mockImpl.GetLibrary() as Awaited<ReturnType<Sdk["GetLibrary"]>>;
-    const nodes = mangas.nodes.filter(({ id }) => demoMembership.get(id) ?? true).map((book, index) => ({
-      id: book.id === 10001 ? 20001 : 20002,
-      name: "Chapter 1: The Journey Begins",
-      chapterNumber: 1,
-      isRead: false,
-      lastPageRead: 0,
-      pageCount: 2,
-      isDownloaded: false,
-      uploadDate: new Date(Date.now() - (index + 1) * 3_600_000).toISOString(),
-      fetchedAt: new Date(Date.now() - (index + 1) * 3_600_000).toISOString(),
-      scanlator: "Yomikura",
-      mangaId: book.id,
-      manga: {
-        id: book.id,
-        title: book.title,
-        inLibraryAt: String(Date.now() - 86_400_000),
-        thumbnailUrl: book.thumbnailUrl,
-        lastReadChapter: includeResume ? book.lastReadChapter : undefined,
-      },
-    }));
+    const nodes = mangas.nodes.filter(({ id }) => demoMembership.get(id) ?? true).map((book, index) => {
+      const id = book.id === 10001 ? 20001 : 20002;
+      const date = new Date(Date.now() - (index + 1) * 3_600_000).toISOString();
+      return {
+        id,
+        ...demoChapter,
+        isRead: false,
+        isBookmarked: !!demoBookmarks.get(id),
+        lastPageRead: 0,
+        pageCount: 2,
+        isDownloaded: false,
+        uploadDate: date,
+        fetchedAt: date,
+        scanlator: "Yomikura",
+        mangaId: book.id,
+        manga: {
+          id: book.id,
+          title: book.title,
+          inLibraryAt: String(Date.now() - 86_400_000),
+          thumbnailUrl: book.thumbnailUrl,
+          lastReadChapter: includeResume ? book.lastReadChapter : undefined,
+        },
+      };
+    });
     return { chapters: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } };
   },
 
@@ -308,8 +312,7 @@ const mockImpl: any = {
           {
             node: {
               id: 20002,
-              name: "Chapter 1: The Journey Begins",
-              chapterNumber: 1,
+              ...demoChapter,
               isRead: false,
               lastPageRead: 0,
               lastReadAt: recentDemoTimestamp(),

@@ -17,6 +17,7 @@ test("discovery feed paginates beyond 100, keeps failed pages retryable, and sep
     await route.fulfill({ json: { data } });
   });
   await page.goto("/updates");
+  await page.getByRole("button", { name: "Show chapters for Discovery fixture" }).click();
   const rows = page.getByRole("article", { name: "Discovery fixture", exact: true }).getByRole("group");
   await expect(rows).toHaveCount(99);
   expect(requests[0].order[0].by).toBe("FETCHED_AT"); await expect(page.getByText("Discovery 1", { exact: true })).toBeVisible(); await expect(page.getByText("Discovery 2", { exact: true })).toHaveCount(0);

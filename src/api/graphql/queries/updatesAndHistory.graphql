@@ -11,6 +11,7 @@ query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $fir
         isRead
         lastPageRead
         pageCount
+        isBookmarked
         isDownloaded
         uploadDate
         fetchedAt

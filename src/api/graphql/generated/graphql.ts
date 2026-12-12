@@ -1378,7 +1378,7 @@ export type GetUpdatesQueryVariables = Exact<{
 }>;
 
 
-export type GetUpdatesQuery = { chapters: { pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, name: string, chapterNumber: number, isRead: boolean, lastPageRead: number, pageCount: number, isDownloaded: boolean, uploadDate: unknown, fetchedAt: unknown, scanlator: string | null, mangaId: number, manga: { id: number, inLibraryAt: unknown, title: string, thumbnailUrl: string | null, lastReadChapter?: { id: number, name: string, chapterNumber: number, lastReadAt: unknown, lastPageRead: number, pageCount: number, isRead: boolean } | null } }> } };
+export type GetUpdatesQuery = { chapters: { pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, name: string, chapterNumber: number, isRead: boolean, lastPageRead: number, pageCount: number, isBookmarked: boolean, isDownloaded: boolean, uploadDate: unknown, fetchedAt: unknown, scanlator: string | null, mangaId: number, manga: { id: number, inLibraryAt: unknown, title: string, thumbnailUrl: string | null, lastReadChapter?: { id: number, name: string, chapterNumber: number, lastReadAt: unknown, lastPageRead: number, pageCount: number, isRead: boolean } | null } }> } };
 
 export type GetHistoryQueryVariables = Exact<{
   filter?: ChapterFilterInput | null | undefined;
@@ -2748,6 +2748,7 @@ export const GetUpdatesDocument = gql`
       isRead
       lastPageRead
       pageCount
+      isBookmarked
       isDownloaded
       uploadDate
       fetchedAt

@@ -397,8 +397,6 @@ html.reduce-motion .yomi-sidebar * { transition-delay: 0s !important; }
 .yomi-history-row:last-child { border-bottom: 0; }
 .yomi-history-cover { position: relative; width: 54px; height: 76px; overflow: hidden; border-radius: 8px; background: var(--ink-850); box-shadow: 0 10px 24px -14px #000; }
 .yomi-history-cover img { width: 100%; height: 100%; object-fit: cover; }
-.yomi-history-cover > span { position: absolute; inset: 0; display: grid; place-items: center; color: white; background: rgba(0,0,0,.45); opacity: 0; transition: opacity 140ms ease; }
-.yomi-history-cover svg { width: 20px; height: 20px; }
 .yomi-history-copy { min-width: 0; }
 .yomi-history-meta { display: flex; gap: 9px; align-items: center; margin-bottom: 5px; color: var(--text-muted); font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .08em; }
 .yomi-history-meta span { color: rgba(var(--yomi-accent), .8); }
@@ -579,7 +577,6 @@ html:has(.yomi-settings-backdrop) { overflow: hidden; scrollbar-gutter: stable; 
 
 @media (hover: hover) and (pointer: fine) {
   .yomi-history-row:hover { background: rgba(255,255,255,.018); }
-  .yomi-history-cover:hover > span { opacity: 1; }
   .yomi-icon-button:hover { color: var(--text-strong); background: rgba(255,255,255,.045); }
   .yomi-icon-button.danger:hover { color: #ffaaaa; background: rgba(239, 68, 68, .08); }
 }
@@ -1544,3 +1541,66 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .yomi-privacy-curtain h1 { font: 32px/1.2 'Playfair Display Variable', serif; }
 .yomi-privacy-curtain p { color: var(--text-muted); font-size: 13px; }
 a.yomi-text-link { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Two illustrated strips share a single offline asset. */
+.journal-art {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: relative;
+  isolation: isolate;
+  background: url("/identity/journal.webp") center top / max(100%, clamp(930px, 76vw, 1280px)) auto;
+  height: clamp(154px, 12.6vw, 212px);
+  border-radius: 18px;
+  overflow: hidden;
+  padding: 0 3.4%;
+  color: #fff2df;
+}
+.journal-art::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg,#100c0bd9,#100c0b92 29%,transparent 64%); }
+.yomi-history .journal-art { background-position: center bottom; }
+.journal-art > span { color: #f0be84; font-size: 10px; letter-spacing: .18em; text-transform: uppercase; font-weight: 700; }
+.journal-art strong { font: 580 clamp(32px,3vw,46px)/1.12 var(--font-display); letter-spacing: -.04em; margin: 9px 0 11px; }
+.journal-art em { font-style: italic; color: #ffb683; }
+.yomi-history .journal-art :is(em,span) { color: #bedcff; }
+.journal-art p { color: inherit; font-size: 14px; max-width: 48%; text-shadow: 0 1px 4px #000; }
+.journal-tools, .journal-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.journal-tools { justify-content: space-between; margin: 20px 0 14px; gap: 12px; }
+.journal-tabs button { padding: 0 13px; min-height: 38px; border-radius: 10px; font-size: 13px; font-weight: 550; color: var(--text-muted); }
+.journal-tabs button[aria-pressed=true], .journal-tabs button:hover { color: var(--text-strong); background: var(--ink-800); }
+.yomi-history .journal-tools { padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 22px; }
+.yomi-history .yomi-timeline-group { display: block; }
+.yomi-history .yomi-timeline-date { position: static; padding: 0; color: var(--text-strong); font: 580 24px var(--font-display); letter-spacing: -.03em; }
+.yomi-history .yomi-timeline-date::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.yomi-history .yomi-timeline-list { background: none; border: none; }
+.yomi-history .yomi-history-row { grid-template-columns: 64px minmax(0,1fr) auto; gap: 18px; padding: 17px 6px; }
+.yomi-history .yomi-history-cover { width: 64px; height: 96px; }
+.yomi-history .yomi-history-title { font: 580 23px/1.28 var(--font-display); letter-spacing: -.025em; }
+.yomi-history .yomi-history-actions { align-items: center; }
+.yomi-history .yomi-history-actions .yomi-icon-button { width: 36px; height: 38px; }
+.yomi-history .journal-resume { order: -1; min-height: 42px; }
+.yomi-timeline-group:first-child article:first-child .journal-resume { background: var(--action-bg); color: var(--action-text); border-color: transparent; }
+@media(max-width:960px) {
+  .yomi-history .yomi-history-row { grid-template-columns: 64px minmax(0,1fr); gap: 12px 14px; padding-inline: 2px; }
+  .yomi-history .yomi-history-actions { width: 100%; grid-column: 1/-1; display: flex; gap: 3px; flex-wrap: wrap; }
+  .journal-resume { margin-inline-end: auto; }
+  .journal-art { background-position: 80% top; }
+  .yomi-history .journal-art { background-position: 80% bottom; }
+}
+@media(max-width:740px) {
+  .journal-art { height: 154px; background-position: 95% top; padding: 0 16px; }
+  .yomi-history .journal-art { background-position: 85% bottom; }
+  .journal-art::before { background: linear-gradient(90deg,#100c0bf5,#100c0ba6 52%,#100c0b14); }
+  .journal-art strong { font-size: 26px; max-width: 80%; }
+  .journal-art p { font-size: 12px; max-width: 72%; }
+  .journal-tools > .yomi-search, .journal-tools > div { width: 100%; max-width: none; }
+  .journal-tabs button { flex: 1 0 auto; max-width: 100%; padding: 0 6px; font-size: 12px; }
+  .yomi-history .yomi-history-title { font-size: 20px; }
+  .yomi-history .yomi-page-header { flex-direction: row; justify-content: space-between; flex-wrap: wrap; }
+}
+
+@media(max-width:400px) {
+  .journal-tabs button { font-size: 11px; padding: 0 4px; }
+  .yomi-history .journal-resume { padding-inline: 8px; font-size: 12px; }
+  .yomi-history .yomi-history-actions { gap: 2px; }
+  .yomi-updates-header-actions { gap: 6px; }
+}

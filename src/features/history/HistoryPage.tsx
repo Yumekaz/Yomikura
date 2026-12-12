@@ -3,12 +3,13 @@ import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, ChevronRight, Clock3, Heart, History, Loader2, RotateCcw, Search, SkipForward, Trash2 } from "lucide-react";
+import { ChevronRight, Clock3, Heart, Loader2, RotateCcw, Search, SkipForward, Trash2 } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { getErrorMessage } from "../../api/suwayomi/errors";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
-import { hideMangaReadingHistory } from "../../api/suwayomi/offlineCache";
+import { useDownloadStore } from "../../stores/useDownloadStore";
+import { isDemoCacheRecord, normalizeCacheServerUrl, hideMangaReadingHistory } from "../../api/suwayomi/offlineCache";
 import { ChapterOrderBy, SortOrder } from "../../api/graphql/generated/graphql";
 import { invalidateChapterState } from "../../api/suwayomi/chapterState";
 import { progressBackend } from "../../api/suwayomi/backendIdentity";
@@ -49,7 +50,7 @@ export default function HistoryPage() {
   const { t, language } = useTranslation();
   const { confirm, notify } = useFeedback();
   const navigate = useNavigate();
-  const [{ searchQuery, pageBudget, titleTarget }, setView] = useBookListView({ searchQuery: "", pageBudget: 5, titleTarget: 20 });
+  const [{ filter, searchQuery, pageBudget, titleTarget }, setView] = useBookListView({ filter: "all", searchQuery: "", pageBudget: 5, titleTarget: 20 });
   const [openingNextId, setOpeningNextId] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ mangaId: number; title: string }>();
   const { serverBaseUrl, mockMode, chapterPolicies, connectionStatus } = useSettingsStore();
@@ -110,9 +111,22 @@ export default function HistoryPage() {
     (localHistory.data ?? []).filter((event) => event.isHidden || !query || (event.mangaTitle + " " + event.chapterName).toLowerCase().includes(query)),
     mockMode,
   ), [localHistory.data, mockMode, query, serverPages]);
+  const cached = useDownloadStore(state => state.cachedChapters);
+  const load = useDownloadStore(state => state.loadCachedChapters);
+  useEffect(() => { if (backend && filter === "device") void load(); }, [backend, filter, load]);
+  const device = useMemo(() => new Map(cached.filter(chapter => filter === "device" && backend && chapter.libraryId === backend.libraryId &&
+    isDemoCacheRecord(chapter) === backend.isDemo && normalizeCacheServerUrl(chapter.serverBaseUrl) === backend.serverBaseUrl
+  ).map(chapter => [String(chapter.id), chapter])), [backend, cached, filter]);
   const items = useMemo(() => {
-    return entries.filter((item) => !query || `${item.manga.title} ${item.name}`.toLowerCase().includes(query));
-  }, [entries, query]);
+    return entries.filter(item => {
+      if (query && !`${item.manga.title} ${item.name}`.toLowerCase().includes(query)) return false;
+      if (filter === "device") {
+        const copy = device.get(item.id);
+        return copy?.mangaId === item.mangaId && copy.mangaTitle === item.manga.title && copy.name === item.name;
+      }
+      return filter === "all" || item.isRead === (filter === "finished");
+    });
+  }, [entries, query, device, filter]);
   const searching = !!query && canSearchServer && (!currentSearch || titleMatches.isFetching || serverHistory.isFetching);
   const historyError = canSearchServer && currentSearch ? titleMatches.error ?? serverHistory.error : null;
   const canLoadOlder = !!serverPages && serverHistory.hasNextPage;
@@ -191,15 +205,27 @@ export default function HistoryPage() {
   return (
     <section className="yomi-page yomi-history">
       <header className="yomi-page-header">
-        <div><span className="yomi-eyebrow">{t("reading_activity")}</span><h1>{t("history")}</h1><p>{t(items.length === 1 ? "recently_read_one" : "recently_read_many", { count: items.length })}</p></div>
+        <h1>{t("history")}</h1>
+        <Link className="yomi-button yomi-button-secondary" to="/updates">{t("updates")}</Link>
+      </header>
+      <div className="journal-art">
+        <span>{t("reading_activity")}</span>
+        <strong>{language === "en" ? <>Where you <em>left off.</em></> : t("history")}</strong>
+        <p>{t(items.length === 1 ? "recently_read_one" : "recently_read_many", { count: items.length })}</p>
+      </div>
+      <div className="journal-tools">
+        <div className="journal-tabs">
+          {Object.entries({ all: language === "en" ? "All" : t("history"), reading: language === "en" ? "In progress" : t("reader_current_chapter"), finished: t("chapter_end_finished"), device: language === "en" ? "On device" : t("on_device") }).map(([value, label]) =>
+            <button key={value} aria-pressed={filter === value} onClick={() => setView({ filter: value })}>{label}</button>)}
+        </div>
         <div className="flex w-full max-w-xs flex-col gap-2"><label className="yomi-search !w-full"><Search aria-hidden="true" /><span className="sr-only">{t("search_history")}</span><input type="search" maxLength={120} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} placeholder={language === "en" ? "Search history…" : t("search_history") + "…"} /></label>
           {(!canSearchServer || historyError) && <p className="text-xs text-slate-400" role="status">{t("device_history_search")} {historyError && <button className="yomi-text-link" type="button" onClick={retryHistory}>{t("retry_server_history")}</button>}</p>}
           {canSearchServer && currentSearch && titleMatches.data?.capped && <p className="text-xs text-slate-400" role="status">Showing matches from the first 2,000 books. Use a longer title to narrow the search.</p>}
         </div>
-      </header>
+      </div>
 
       <div className="yomi-timeline" aria-busy={searching}>
-        {items.length === 0 && (searching ? <p role="status">{t("history_searching")}</p> : <div className="yomi-route-empty"><h2>{t(query ? "history_no_matches" : "history_device_empty")}</h2><p>{t(query ? "history_try_title" : "history_reconnect")}</p>{query && <button className="yomi-button yomi-button-secondary" onClick={() => setView({ searchQuery: "" })}>{t("clear_search")}</button>}</div>)}
+        {items.length === 0 && filter !== "all" && !searching ? <div className="yomi-route-empty"><h2>{t("history_no_matches")}</h2><button className="yomi-button yomi-button-secondary" onClick={() => setView({ filter: "all", searchQuery: "" })}>{t("clear_filters")}</button></div> : items.length === 0 && (searching ? <p role="status">{t("history_searching")}</p> : <div className="yomi-route-empty"><h2>{t(query ? "history_no_matches" : "history_device_empty")}</h2><p>{t(query ? "history_try_title" : "history_reconnect")}</p>{query && <button className="yomi-button yomi-button-secondary" onClick={() => setView({ searchQuery: "" })}>{t("clear_search")}</button>}</div>)}
         {groups.map((group) => (
           <section key={localDateKey(group.timestamp)} className="yomi-timeline-group">
             <div className="yomi-timeline-date"><Clock3 aria-hidden="true" /><span>{dateLabel(group.timestamp, language)}</span></div>
@@ -212,7 +238,9 @@ export default function HistoryPage() {
                 const percentage = item.isRead ? 100 : total && page <= total ? unfinishedBarWidth(page, total) : undefined;
                 return (
                   <article key={item.mangaId} className="yomi-history-row">
-                    {item.isRead ? <button type="button" className="yomi-history-cover" disabled={openingNextId === item.id} onClick={() => void openNextChapter(item, true)} aria-label={`Continue ${item.manga.title}`}><LibraryCover src={cover} alt="" /><span><BookOpen /></span></button> : <Link to={`/reader/${item.id}`} className="yomi-history-cover" aria-label={`Continue ${item.manga.title}`}><LibraryCover src={cover} alt="" /><span><BookOpen /></span></Link>}
+                    <BookLink bookId={item.mangaId} className="yomi-history-cover" aria-label={t("book_details_for", { title: item.manga.title })}>
+                      <LibraryCover bookId={item.mangaId} src={cover} alt="" />
+                    </BookLink>
                     <div className="yomi-history-copy">
                       <div className="yomi-history-meta"><time dateTime={new Date(item.readAt).toISOString()}>{new Date(item.readAt).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" })}</time>{item.isLocal && <span>{t("history_saved_locally")}</span>}</div>
                       <BookLink bookId={item.manga.id} className="yomi-history-title">{item.manga.title}</BookLink>
@@ -222,8 +250,8 @@ export default function HistoryPage() {
                     </div>
                     <div className="yomi-history-actions">
                       {(mockMode || connectionStatus === "connected") && membership.isSuccess && !libraryIds.has(item.mangaId) && <button type="button" className="yomi-icon-button" data-tooltip="Add to library" aria-label={`Add ${item.manga.title} to library`} onClick={() => setAdding({ mangaId: item.mangaId, title: item.manga.title })}><Heart /></button>}
-                      {item.isRead ? <button type="button" className="yomi-icon-button" data-tooltip="Continue reading" disabled={openingNextId === item.id} aria-label={`Continue ${item.manga.title}`} onClick={() => void openNextChapter(item, true)}>{openingNextId === item.id ? <Loader2 className="animate-spin" /> : <ChevronRight />}</button> : <Link to={`/reader/${item.id}`} className="yomi-icon-button" data-tooltip="Continue reading" aria-label={`Continue ${item.manga.title}`}><ChevronRight /></Link>}
-                      <button className="yomi-icon-button" data-tooltip="Open next chapter" aria-label={`Open next chapter after ${item.name}`} disabled={openingNextId === item.id} onClick={() => void openNextChapter(item)}><SkipForward /></button>
+                      {item.isRead && filter !== "device" ? <button type="button" className="yomi-button yomi-button-secondary journal-resume" data-tooltip="Continue reading" disabled={openingNextId === item.id} aria-label={`Continue ${item.manga.title}`} onClick={() => void openNextChapter(item, true)}>{openingNextId === item.id ? <Loader2 className="animate-spin" /> : t("continue_reading")}</button> : <Link to={`/reader/${item.id}`} className="yomi-button yomi-button-secondary journal-resume">{item.isRead ? t("read_again") : t("update_resume_chapter", { number: item.chapterNumber })}<ChevronRight /></Link>}
+                      {filter !== "device" && <button className="yomi-icon-button" data-tooltip="Open next chapter" aria-label={`Open next chapter after ${item.name}`} disabled={openingNextId === item.id} onClick={() => void openNextChapter(item)}><SkipForward /></button>}
                       <button className="yomi-icon-button danger" data-tooltip="Remove from history" aria-label={`Remove ${item.manga.title} from history`} onClick={async () => { if (await confirm({ title: "Remove from history?", detail: `Remove “${item.manga.title}” from recent activity on this device. Your reading progress will be kept.`, confirmLabel: "Remove", danger: true })) hideHistory.mutate(item); }}><Trash2 /></button>
                       <button className="yomi-icon-button danger" data-tooltip="Reset chapter progress" aria-label={`Reset progress for ${item.name}`} onClick={async () => { if (await confirm({ title: "Reset reading progress?", detail: `This removes “${item.name}” from your recent activity and resets its saved position.`, confirmLabel: "Reset progress", danger: true })) resetProgress.mutate(item); }}><RotateCcw /></button>
                     </div>

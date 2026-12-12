@@ -174,11 +174,27 @@ test("updates accepts ISO chapter dates without showing 1970", async ({ page }) 
   await page.goto("/updates");
   await expect(page.getByRole("heading", { name: "Updates" })).toBeVisible();
   await expect(page.getByText("1/1/1970")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show chapters for The Paper Garden" }).click();
   const chapter = page.getByRole("article", { name: "The Paper Garden", exact: true })
     .getByRole("group", { name: "Chapter 1: The Journey Begins", exact: true });
   await expect(chapter.getByRole("link", { name: "Read Chapter 1: The Journey Begins", exact: true })).toBeVisible();
   await chapter.getByRole("button", { name: "Download Chapter 1: The Journey Begins", exact: true }).click();
   await expect(chapter.getByRole("img", { name: "Saved on this device", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "On device", exact: true }).click();
+  await expect(page.locator(".yomi-update-book")).toHaveCount(1);
+  const saved = page.locator(".yomi-update-book-actions a");
+  await expect(saved).toHaveAttribute("href", "/reader/20001");
+  await saved.click();
+  await expect(page).toHaveURL(/\/reader\/20001$/);
+  await goToReaderPage(page, 2);
+  await page.getByRole("link", { name: "Back to manga details", exact: true }).click();
+  await expect(page.locator(".yomi-chapter-row")).toContainText("Page 2 of 2");
+  await page.goto("/history");
+  await expect(page.locator(".yomi-history-row").filter({ hasText: "The Paper Garden" })).toContainText("Page 2 of 2");
+  await page.getByRole("button", { name: "On device", exact: true }).click();
+  await expect(page.locator(".yomi-history-row")).toHaveCount(1);
+  await expect(page.locator(".journal-resume")).toHaveAttribute("href", "/reader/20001");
+  await expect(page.getByRole("button", { name: /Open next chapter/ })).toHaveCount(0);
 });
 
 test("settings search opens an addressable section", async ({ page }) => {

@@ -2,7 +2,7 @@ import { useBookListView } from "../../app/BookNavigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bookmark, Check, CircleArrowDown, Clock3, Loader2 } from "lucide-react";
+import { Bookmark, CalendarDays, Search, Check, CircleArrowDown, Clock3, Loader2 } from "lucide-react";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { ChapterOrderBy, DownloadState, SortOrder } from "../../api/graphql/generated/graphql";
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
@@ -58,10 +58,10 @@ export default function UpdatesPage() {
 }
 
 function UpdateFeed({ backend }: { backend: ProgressBackend }) {
-  const { t } = useTranslation();
-  const [{ mode, reading, download }, setView] = useBookListView<{
-    mode: UpdateDateMode; reading: ReadingFilter; download: DownloadFilter;
-  }>({ mode: "discovered", reading: "all", download: "all" });
+  const { t, language } = useTranslation();
+  const [{ mode, reading, download, marked, search, expanded }, setView] = useBookListView<{
+    expanded: number[]; marked: boolean; search: string; mode: UpdateDateMode; reading: ReadingFilter; download: DownloadFilter;
+  }>({ expanded: [], marked: false, search: "", mode: "discovered", reading: "all", download: "all" });
   const [selecting, setSelecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const connected = useSettingsStore((state) => state.connectionStatus === "connected");
@@ -135,6 +135,7 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
         saved.chapter.mangaId === item.mangaId && saved.chapter.mangaTitle === item.manga.title &&
         saved.chapter.chapterName === item.name && saved.chapter.chapterNumber === item.chapterNumber ? saved : undefined;
       const chapter = { ...item,
+        isBookmarked: pending?.patch.isBookmarked !== undefined && (backend.isDemo || pending.dirtyFields.includes("isBookmarked")) ? pending.patch.isBookmarked : item.isBookmarked,
         isRead: pending && (backend.isDemo || pending.dirtyFields.includes("isRead")) ? pending.patch.isRead : item.isRead,
         lastPageRead: pending && (backend.isDemo || pending.dirtyFields.includes("lastPageRead")) ? pending.patch.lastPageRead : item.lastPageRead,
       };
@@ -152,9 +153,13 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
   }, [rows, history.data, backend.isDemo]);
 
   const discovered = rows.filter(({ chapter }) => mode === "published" || isLibraryDiscovery(chapter));
+  const query = search.trim().toLowerCase();
+  const filtered = !!query || marked || reading !== "all" || download !== "all";
   const books = new Map<number, UpdateRow[]>();
   for (const row of discovered) {
     const { chapter, onDevice } = row;
+    if (marked && !chapter.isBookmarked) continue;
+    if (query && !chapter.manga.title.toLowerCase().includes(query)) continue;
     if (reading !== "all" && chapter.isRead !== (reading === "read")) continue;
     if (download !== "all" && !(download === "device" ? onDevice : download === "server" ? chapter.isDownloaded : !onDevice && !chapter.isDownloaded)) continue;
     const book = books.get(chapter.mangaId);
@@ -169,7 +174,7 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
     else groups.set(group, [book]);
   }
   const visible = updateGroups.flatMap((group) => groups.get(group) ?? []).flat();
-  const selection = useRangeSelection(visible.map(({ chapter }) => chapter.id), JSON.stringify([mode, reading, download]));
+  const selection = useRangeSelection(visible.map(({ chapter }) => chapter.id), JSON.stringify([mode, reading, download, marked, query]));
   const selected = visible.filter(({ chapter }) => selection.selected.has(chapter.id));
   const deviceTargets = selected.filter(({ onDevice }) => !onDevice);
   const serverTargets = selected.filter(({ chapter }) => !chapter.isDownloaded);
@@ -258,7 +263,8 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
       <div className="yomi-update-chapter-copy">
         {selecting ? <span>{chapter.name}</span>
           : <Link to={`/reader/${chapter.id}`} aria-label={t("read_chapter", { chapter: chapter.name })}>{chapter.name}</Link>}
-        {(progress || onDevice || chapter.isDownloaded) && <div className="yomi-update-chapter-meta">
+        {(progress || onDevice || chapter.isDownloaded || chapter.isBookmarked) && <div className="yomi-update-chapter-meta">
+          {chapter.isBookmarked && <span>{t("chapter_bookmarked")}</span>}
           {progress && <span>{progress}</span>}{onDevice && <span>{t("on_device")}</span>}{chapter.isDownloaded && <span>{t("on_server")}</span>}
         </div>}
       </div>
@@ -283,12 +289,29 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
 
   return <div className="yomi-workspace yomi-updates">
     <header className="yomi-workspace-head">
-      <div><h1>{t("updates")}</h1><p>{t(mode === "discovered" ? "updates_discovered_hint" : "updates_published_hint")}</p></div>
+      <h1>{t("updates")}</h1>
       <div className="yomi-updates-header-actions">
-        <Link className="yomi-button yomi-button-secondary" to="/upcoming">{t("release_calendar")}</Link>
+        <Link className="yomi-button yomi-button-secondary" to="/history" aria-label={t("history")} data-tooltip=""><Clock3 aria-hidden="true" /><span>{t("history")}</span></Link>
+        <Link className="yomi-button yomi-button-secondary" to="/upcoming" aria-label={t("release_calendar")} data-tooltip=""><CalendarDays aria-hidden="true" /><span>{t("release_calendar")}</span></Link>
         <LibraryUpdateButton showLastCheck primary />
       </div>
     </header>
+    <div className="journal-art">
+      <span>{language === "en" && mode === "discovered" ? "Library arrivals" : t(mode === "discovered" ? "discovery_date" : "publication_date")}</span>
+      <strong>{language === "en" ? <>Fresh <em>chapters.</em></> : t("updates")}</strong>
+      <p>{language === "en" && feed.data && !feed.isError
+          ? `${visible.filter(row => !row.chapter.isRead).length} unread · ${books.size} ${books.size === 1 ? "title" : "titles"}${feed.hasNextPage ? " shown" : ""}`
+          : t(mode === "discovered" ? "updates_discovered_hint" : "updates_published_hint")}</p>
+    </div>
+    <div className="journal-tools">
+      <div className="journal-tabs">
+        <button disabled={busy} aria-pressed={!marked && reading === "all" && download === "all"} onClick={() => setView({ reading: "all", marked: false, download: "all" })}>{language === "en" ? "All" : t("all_chapters")}</button>
+        <button disabled={busy} aria-pressed={reading === "unread"} onClick={() => setView({ reading: reading === "unread" ? "all" : "unread" })}>{t("unread")}</button>
+        <button disabled={busy} aria-pressed={marked} onClick={() => setView({ marked: !marked })}>{t("chapter_bookmarked")}</button>
+        <button disabled={busy} aria-pressed={download === "device"} onClick={() => setView({ download: download === "device" ? "all" : "device" })}>{language === "en" ? "On device" : t("on_device")}</button>
+      </div>
+      <label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={language === "en" ? "Search titles" : t("search_library")} placeholder={language === "en" ? "Search titles…" : t("search_library")} disabled={busy} value={search} onChange={event => setView({ search: event.target.value })} /></label>
+    </div>
     <div className="yomi-updates-filters" role="group" aria-label={t("update_filters")}>
       <ThemedSelect aria-label={t("update_date")} disabled={busy} value={mode} onValueChange={(value) => { selection.clear(); setView({ mode: value as UpdateDateMode }); }}>
         <option value="discovered">{t("discovery_date")}</option><option value="published">{t("publication_date")}</option>
@@ -321,7 +344,7 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
     </div>}
     {!feed.isLoading && !feed.isError && !visible.length && <div className="yomi-surface p-6">
       <h2 className="text-lg text-slate-200">{t("no_loaded_chapters")}</h2>
-      <p className="mt-2 text-sm text-slate-400">{reading === "all" && download === "all"
+      <p className="mt-2 text-sm text-slate-400">{!filtered
         ? t("no_updates_hint")
         : t("update_filter_hint")}</p>
     </div>}
@@ -330,8 +353,13 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
       if (!entries?.length) return null;
       return <section className="yomi-update-day" key={name} aria-label={t(updateGroupLabels[name])}>
         <h2 className="yomi-section-label">{t(updateGroupLabels[name])}</h2>
-        {entries.map((book) => <UpdatesBookCard key={book[0].chapter.mangaId} rows={book} now={now} selecting={selecting}
-          serverBaseUrl={backend.serverBaseUrl} resume={resumeByBook.get(book[0].chapter.mangaId)} renderChapter={renderChapter} />)}
+        {entries.map(book => {
+          const id = book[0].chapter.mangaId;
+          const open = expanded.includes(id);
+          return <UpdatesBookCard key={id} rows={book} now={now} selecting={selecting} filtered={filtered}
+            expanded={open} toggle={() => setView({ expanded: open ? expanded.filter(value => value !== id) : [...expanded, id] })}
+            serverBaseUrl={backend.serverBaseUrl} resume={resumeByBook.get(id)} renderChapter={renderChapter} />;
+        })}
       </section>;
     })}</div>
     {feed.hasNextPage && <button type="button" className="yomi-button yomi-button-secondary mt-6" disabled={feed.isFetchingNextPage || busy}

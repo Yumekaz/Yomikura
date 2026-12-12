@@ -9,10 +9,8 @@
   grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
   align-items: center;
   gap: 9px;
-  padding: 11px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--ink-900);
+  padding-bottom: 15px;
+  border-bottom: 1px solid var(--line);
 }
 .yomi-updates-filters .yomi-select-trigger {
   min-height: 40px;
@@ -21,7 +19,10 @@
 }
 .yomi-updates-feed { display: grid; gap: 24px; margin-block-start: 14px; }
 .yomi-update-day { display: grid; gap: 12px; }
-.yomi-update-day .yomi-section-label { margin: 0; }
+.yomi-update-day .yomi-section-label { margin: 0; font: 580 24px var(--font-display); color: var(--text-strong); text-transform: none; letter-spacing: -.03em; }
+.yomi-update-title-line :is(time,span:first-child) { width: 100%; color: var(--text-muted); font-size: 12px; }
+.yomi-update-book-actions a { min-height: 42px; }
+.yomi-update-book:not(:first-of-type) .yomi-update-book-actions a, .yomi-update-day:not(:first-child) .yomi-update-book-actions a { background: var(--ink-900); color: var(--text-strong); border: 1px solid var(--line-strong); }
 .yomi-update-book {
   border: 1px solid var(--line);
   border-radius: 17px;
@@ -40,7 +41,7 @@
 .yomi-update-book-heading:has(+ div:not([hidden])) { border-end-start-radius: 0; border-end-end-radius: 0; }
 .yomi-update-cover {
   display: block;
-  width: 54px;
+  width: 72px;
   aspect-ratio: 2 / 3;
   overflow: hidden;
   border-radius: 12px;
@@ -53,7 +54,7 @@
   align-items: center;
   gap: 6px 9px;
 }
-.yomi-update-title-line h3 { min-width: 0; color: var(--text-strong); font-size: 17px; font-weight: 660; overflow-wrap: anywhere; }
+.yomi-update-title-line h3 { min-width: 0; color: var(--text-strong); font: 580 23px/1.22 var(--font-display); letter-spacing: -.025em; overflow-wrap: anywhere; }
 .yomi-update-summary p { margin-block-start: 4px; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
 .yomi-update-count {
   padding: 3px 8px;
@@ -111,10 +112,20 @@
   .yomi-updates-filters .yomi-select-trigger { gap: 6px; padding: 6px 10px; }
   .yomi-updates-filters .yomi-select-trigger > span:first-child { white-space: normal; overflow-wrap: anywhere; }
   .yomi-update-book-heading { grid-template-columns: auto minmax(0, 1fr); gap: 9px 12px; }
-  .yomi-update-book-actions { grid-column: 1 / -1; }
+  .yomi-update-book-actions { grid-column: 1 / -1; justify-content: space-between; }
+  .yomi-update-cover { width: 62px; }
+  .yomi-update-title-line h3 { font-size: 20px; }
   .yomi-update-download { width: 44px; height: 44px; }
 }
 @media (max-width: 400px) {
   .yomi-update-chapter-actions { flex-wrap: nowrap; }
   .yomi-update-chapter-actions time { max-width: 60px; text-align: end; }
+}
+
+@media (max-width: 760px) {
+  .yomi-updates .yomi-workspace-head { flex-flow: row wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+  .yomi-updates-header-actions { flex: 1 1 auto; justify-content: flex-end; gap: 6px; }
+  .yomi-updates-header-actions > a, .yomi-updates-header-actions .yomi-button-primary { min-width: 40px; min-height: 40px; padding: 0 10px; }
+  .yomi-updates-header-actions > a span, .yomi-updates-header-actions .yomi-button-primary:not(:disabled) span { display: none; }
+  .yomi-updates-filters .yomi-select-trigger { font-size: 12px; }
 }

@@ -162,6 +162,10 @@ test("history keeps one latest activity per comic and continues a completed chap
   await expect(page.locator("article.yomi-history-row")).toHaveCount(2);
   const row = page.locator("article.yomi-history-row").filter({ hasText: "Fixture comic" });
   await expect(row).toHaveCount(1); await expect(row).toContainText("Chapter 50");
+  await page.getByRole("button", { name: "In progress", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "Finished", exact: true }).click();
+  await expect(row).toHaveCount(1);
   await row.getByRole("button", { name: "Continue Fixture comic", exact: true }).first().click();
   await expect(page).toHaveURL(/\/reader\/51$/);
   await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
@@ -325,7 +329,7 @@ test("web setup prioritizes the server and preserves the connection form through
 test("Updates groups chapters by book, resumes saved progress, and confirms downloads", async ({ page }) => {
   const data = await fixture(page);
   const fetchedAt = Date.now() - 120_000;
-  const chapters = [data.chapters[53], data.chapters[52]];
+  const chapters = [data.chapters[53], { ...data.chapters[52], isBookmarked: true }];
   const lastReadChapter = { ...data.chapters[50], lastReadAt: String(fetchedAt - 86_400_000) };
   const downloads: number[] = [];
   let queue: "QUEUED" | "DOWNLOADING" | "ERROR" | undefined;
@@ -365,6 +369,20 @@ test("Updates groups chapters by book, resumes saved progress, and confirms down
   await expect(book.getByText(/Latest: Chapter 54/)).toBeVisible();
   const newest = book.getByRole("group", { name: "Chapter 54", exact: true });
   const previous = book.getByRole("group", { name: "Chapter 53", exact: true });
+  const expand = book.getByRole("button", { name: "Show chapters for Fixture comic" });
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  const search = page.getByRole("searchbox", { name: "Search titles" });
+  await search.fill("not in these updates");
+  await expect(book).toHaveCount(0);
+  await search.fill("Fixture");
+  await expect(book).toHaveCount(1);
+  await search.clear();
+  await page.getByRole("button", { name: "Bookmarked", exact: true }).click();
+  await expect(book.locator(".yomi-update-book-actions a")).toHaveAttribute("href", "/reader/53");
+  await expand.click();
+  await expect(newest).toHaveCount(0);
+  await expect(previous).toBeVisible();
+  await page.getByRole("button", { name: "Bookmarked", exact: true }).click();
   await expect(newest).toBeVisible();
   await expect(previous).toBeVisible();
   const rowColor = await newest.evaluate((row) => getComputedStyle(row).backgroundColor);
