@@ -12,9 +12,20 @@ export function useDesktopAppUpdate() {
   const [installing, setInstalling] = useState(false);
   const request = useRef(0);
 
-  useEffect(() => () => { request.current++; }, []);
+  // A Tauri offer owns a native resource, including any downloaded bytes.
+  // An install in flight retains its handle until the checkpoint or handoff ends.
+  const current = useRef<Update | null>(null);
+  const active = useRef<Update | null>(null);
+  const retire = useCallback(() => {
+    const previous = current.current;
+    current.current = null;
+    if (previous && previous !== active.current) void previous.close().catch(() => undefined);
+  }, []);
+  useEffect(() => () => { request.current++; retire(); }, [retire]);
 
   const refresh = useCallback(async () => {
+    if (active.current) return;
+    retire();
     const ticket = ++request.current;
     setUpdate(null);
     setError(null);
@@ -23,17 +34,18 @@ export function useDesktopAppUpdate() {
     setChecking(true);
     try {
       const available = await checkStableDesktopUpdate();
-      if (ticket === request.current) setUpdate(available);
+      if (ticket === request.current) { current.current = available; setUpdate(available); }
       else await available?.close().catch(() => undefined);
     } catch (failure) {
       if (ticket === request.current) setError(updateFailure(failure, "checking"));
     } finally {
       if (ticket === request.current) setChecking(false);
     }
-  }, []);
+  }, [retire]);
 
   const install = async (onProgress?: (event: DownloadEvent) => void) => {
-    if (!update) return;
+    if (!update || current.current !== update || active.current) return;
+    active.current = update;
     setInstalling(true);
     setError(null);
     setBlock(null);
@@ -43,6 +55,8 @@ export function useDesktopAppUpdate() {
     } catch (failure) {
       setError(updateFailure(failure, phase));
     } finally {
+      active.current = null;
+      if (current.current !== update) void update.close().catch(() => undefined);
       setInstalling(false);
     }
   };

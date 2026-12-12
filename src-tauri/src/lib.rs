@@ -31,6 +31,7 @@ mod staged_copy;
 mod startup_diagnostics;
 mod tracker_callback;
 mod unread_updates;
+mod update_offer;
 mod window_layout;
 
 #[derive(serde::Serialize)]
@@ -1432,6 +1433,7 @@ pub fn run() {
             desktop_launch::read_opened_backup,
             desktop_launch::discard_opened_backup,
             unread_updates::set_unread_updates,
+            update_offer::check_stable_desktop_update,
             desktop_launch::save_book_shortcut,
             desktop_preferences::get_desktop_preferences,
             desktop_preferences::set_desktop_preferences,

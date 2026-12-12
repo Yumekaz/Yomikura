@@ -4,9 +4,9 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ check: vi.fn(), invoke: vi.fn(), relaunch: vi.fn(), pause: vi.fn(), resume: vi.fn(), channel: "stable" }));
-vi.mock("@tauri-apps/plugin-updater", () => ({ check: mocks.check }));
+vi.mock("@tauri-apps/plugin-updater", () => ({ Update: class { constructor(offer: object) { return offer; } } }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mocks.relaunch }));
-vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: mocks.invoke }));
+vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: (command: string, ...args: unknown[]) => command === "check_stable_desktop_update" ? mocks.check(...args) : mocks.invoke(command, ...args) }));
 vi.mock("../../stores/useSettingsStore", () => ({ useSettingsStore: vi.fn() }));
 vi.mock("../../stores/useDownloadStore", () => ({
   useDownloadStore: { getState: () => ({ pauseForShutdown: mocks.pause, loadCachedChapters: mocks.resume }) },
@@ -53,13 +53,14 @@ it("failed checks expose a recovery action and can retry without false success",
 });
 
 it("removes an install offer after a failed refresh and offers it again on retry", async () => {
-  const update = { version: "9.0.0", rawJson: { channel: "stable" } };
+  const update = { version: "9.0.0", close: vi.fn().mockResolvedValue(undefined), rawJson: { channel: "stable" } };
   mocks.check.mockResolvedValueOnce(update).mockRejectedValueOnce(new Error("connection reset")).mockResolvedValueOnce(update);
   const { container, click } = mount();
   await click("Check for Updates");
   expect(container.textContent).toContain("Download & Relaunch Update");
   await click("Check for Updates");
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("could not be checked");
+  expect(update.close).toHaveBeenCalledOnce();
   expect(container.textContent).not.toContain("Download & Relaunch Update");
   await click("Check for Updates");
   expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -81,9 +82,10 @@ it("accepts a legacy stable manifest with hyphens in build metadata", async () =
   const release = { version: "9.0.0+build-info", rawJson: {} };
   mocks.check.mockResolvedValue(release);
   await expect(checkStableDesktopUpdate()).resolves.toBe(release);
+  expect(mocks.check).toHaveBeenCalledWith();
 });
 it("successful installation followed by relaunch failure explains how to reopen", async () => {
-  const update = { version: "9.0.0", download: vi.fn(), install: vi.fn() };
+  const update = { version: "9.0.0", close: vi.fn().mockResolvedValue(undefined), download: vi.fn(), install: vi.fn() };
   mocks.check.mockResolvedValue(update); mocks.relaunch.mockRejectedValue(new Error("relaunch denied"));
   const { container, click } = mount(); await click("Check for Updates"); await click("Download & Relaunch Update");
   await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("was installed"));
@@ -92,7 +94,7 @@ it("successful installation followed by relaunch failure explains how to reopen"
 });
 
 it("explains how to finish the owned library restore before installing", async () => {
-  const update = { version: "9.0.0", download: vi.fn(), install: vi.fn() };
+  const update = { version: "9.0.0", close: vi.fn().mockResolvedValue(undefined), download: vi.fn(), install: vi.fn() };
   mocks.invoke.mockResolvedValue(4567);
   mocks.check.mockResolvedValue(update);
   beginLibraryRestore("http://localhost:4567");
@@ -131,7 +133,7 @@ it("offers recovery when the checkpoint stalls and never hands off the timed-out
     let releaseWrite!: () => void;
     const heldWrite = new Promise<void>((resolve) => { releaseWrite = resolve; });
     mocks.pause.mockReturnValue(heldWrite);
-    const update = { version: "9.0.0", download: vi.fn(), install: vi.fn() };
+    const update = { version: "9.0.0", close: vi.fn().mockResolvedValue(undefined), download: vi.fn(), install: vi.fn() };
     mocks.check.mockResolvedValue(update);
     const { container, click } = mount();
     await click("Check for Updates");

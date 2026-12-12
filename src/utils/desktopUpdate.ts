@@ -26,11 +26,14 @@ export const UPDATE_BLOCK_MESSAGES = {
 export type UpdateBlock = keyof typeof UPDATE_BLOCK_MESSAGES;
 
 export async function checkStableDesktopUpdate(): Promise<Update | null> {
-  const { check } = await import("@tauri-apps/plugin-updater");
-  const update = await check({ timeout: 15000 });
-  const channel = update?.rawJson?.channel;
-  if (update && (update.version.split("+", 1)[0].includes("-") || update.rawJson?.prerelease === true
-    || channel !== undefined && channel !== "stable")) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { Update } = await import("@tauri-apps/plugin-updater");
+  const offer = await invoke<ConstructorParameters<typeof Update>[0] | null>("check_stable_desktop_update");
+  if (!offer) return null;
+  const update = new Update(offer);
+  const channel = update.rawJson?.channel;
+  if (update.version.split("+", 1)[0].includes("-") || update.rawJson?.prerelease === true
+    || channel !== undefined && channel !== "stable") {
     await update.close().catch(() => undefined);
     return null;
   }
