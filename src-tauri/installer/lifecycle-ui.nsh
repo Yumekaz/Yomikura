@@ -536,10 +536,10 @@ Function ${PREFIX}YomiReady
     !insertmacro YomiCheckbox 198 451 226 "Open when finished" $YomiOpenWhenFinished $YomiLaunchInput
     !insertmacro YomiButton 477 447 179 36 "Install Yomikura  →" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
   !else
-    !insertmacro YomiLabel 24 402 430 24 "Remove only Yomikura Desktop" $YomiTextFont ${YOMI_PAPER} ${YOMI_INK} $R7
-    !insertmacro YomiLabel 24 431 420 46 "Your library, reading engine, offline chapters and settings will be kept." $YomiSmallFont ${YOMI_MUTED} ${YOMI_INK} $YomiSizeLabel
-    !insertmacro YomiButton 462 419 80 36 "Cancel" ${YOMI_PAPER} ${YOMI_INK} $R7 ${PREFIX}YomiCancel
-    !insertmacro YomiButton 552 419 104 36 "Remove app" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
+    !insertmacro YomiLabel 24 403 394 24 "Remove only Yomikura Desktop" $YomiTextFont ${YOMI_PAPER} ${YOMI_INK} $R7
+    !insertmacro YomiLabel 24 430 394 46 "Your library, settings and reading engine will stay.$\r$\nOffline chapters will also be kept." $YomiSmallFont ${YOMI_MUTED} ${YOMI_INK} $YomiSizeLabel
+    !insertmacro YomiButton 418 416 94 40 "Cancel" ${YOMI_PAPER} ${YOMI_INK} $R7 ${PREFIX}YomiCancel
+    !insertmacro YomiButton 524 416 132 40 "Remove app" ${YOMI_PAPER} ${YOMI_ACCENT} $YomiReadyButton ${PREFIX}YomiNext
   !endif
   ${NSD_SetFocus} $YomiReadyButton
   nsDialogs::Show
