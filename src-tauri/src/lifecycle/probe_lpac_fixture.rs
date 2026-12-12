@@ -149,7 +149,7 @@ fn spawn(
 
 #[test]
 #[ignore = "explicit isolated Q3Reader guest fixture, with externally verified probe bytes"]
-fn exact_zero_capability_lpac_probe() -> io::Result<()> {
+fn exact_isolated_lpac_probe() -> io::Result<()> {
     if std::env::var("COMPUTERNAME").as_deref() != Ok("YOMIKURA-Q3")
         || std::env::var("USERNAME").as_deref() != Ok("Q3Reader")
     {
@@ -165,13 +165,21 @@ fn exact_zero_capability_lpac_probe() -> io::Result<()> {
     let parent = ProbeParent::new()?;
     let nonce: String = parent.nonce().iter().map(|b| format!("{b:02x}")).collect();
     let run = fixture.create_child(&format!("trial-{nonce}"))?;
-    let scratch = run.create_child("profile")?;
     let mut image = run.create_file("probe.exe")?;
     std::io::Seek::rewind(&mut input)?;
     io::copy(&mut input, &mut image)?;
     image.sync_all()?;
     drop(image);
     let sid = profile(&parent, &nonce)?;
+    let scratch = if std::env::var("YOMIKURA_M3_CONTAINER_SCRATCH").as_deref() == Ok("1") {
+        // Create only a fresh leaf inside this run's newly created package.
+        // Its Windows-created parents must retain their inherited ACLs.
+        let packages = Directory::open(Path::new(r"C:\Users\Q3Reader\AppData\Local\Packages"))?;
+        let package = packages.open_child(&format!("yomikura.startupprobe.{nonce}"))?;
+        package.open_child("AC")?.create_child("probe-profile")?
+    } else {
+        run.create_child("profile")?
+    };
     acl(run.path(), &["/grant:r", &format!("*{sid}:(RX)")])?;
     acl(
         &run.path().join("probe.exe"),
@@ -217,6 +225,17 @@ fn exact_zero_capability_lpac_probe() -> io::Result<()> {
             Ok(())
         }
         Err(error) => {
+            // Failure stays failure even if the child exits while the
+            // harness collects independent disposition evidence.
+            let deadline = Instant::now() + LIMIT;
+            while !attempt.is_drained()? && Instant::now() < deadline {
+                std::thread::sleep(TICK);
+            }
+            let info = attempt.parent.job_accounting()?;
+            eprintln!(
+                "fixture: total job processes {}, active {}",
+                info.total_processes, info.active_processes
+            );
             let mut exit = 0;
             win32(unsafe { GetExitCodeProcess(attempt.child.as_raw_handle(), &mut exit) })?;
             eprintln!(
@@ -228,37 +247,8 @@ fn exact_zero_capability_lpac_probe() -> io::Result<()> {
     }
 }
 
-const TOKEN_DUPLICATE: u32 = 2;
+use super::probe_acl::TOKEN_DUPLICATE;
 const TOKEN_IS_APP_CONTAINER: u32 = 29;
-const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
-
-#[link(name = "advapi32")]
-extern "system" {
-    fn DuplicateTokenEx(
-        existing: RawHandle,
-        desired: u32,
-        attributes: *const c_void,
-        level: u32,
-        token_type: u32,
-        output: *mut RawHandle,
-    ) -> i32;
-    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
-        sddl: *const u16,
-        revision: u32,
-        descriptor: *mut *mut c_void,
-        bytes: *mut u32,
-    ) -> i32;
-    fn AccessCheck(
-        descriptor: *const c_void,
-        token: RawHandle,
-        desired: u32,
-        mapping: *const u32,
-        privileges: *mut c_void,
-        bytes: *mut u32,
-        granted: *mut u32,
-        allowed: *mut i32,
-    ) -> i32;
-}
 
 fn query_effective_package_rights(
     process: RawHandle,
@@ -286,51 +276,7 @@ fn query_effective_package_rights(
             ));
         }
     }
-    let mut identity = null_mut();
-    // SecurityIdentification permits identity checks on this handle only.
-    win32(unsafe {
-        DuplicateTokenEx(
-            primary.as_raw_handle(),
-            TOKEN_QUERY,
-            null(),
-            1,
-            2,
-            &mut identity,
-        )
-    })?;
-    let identity = new_handle(identity)?;
-    // Effective package ACL comparison. World supplies the ordinary part
-    // of the access check. The package groups contribute different bits.
-    let descriptor_text = wide("O:SYG:SYD:(A;;0x3;;;WD)(A;;0x1;;;AC)(A;;0x2;;;S-1-15-2-2)");
-    let mut descriptor = null_mut();
-    win32(unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            descriptor_text.as_ptr(),
-            1,
-            &mut descriptor,
-            null_mut(),
-        )
-    })?;
-    let mapping = [0u32; 4];
-    let mut privileges = [0u64; 16];
-    let mut bytes = size_of_val(&privileges) as u32;
-    let mut granted = 0;
-    let mut allowed = 0;
-    let checked = win32(unsafe {
-        AccessCheck(
-            descriptor,
-            identity.as_raw_handle(),
-            MAXIMUM_ALLOWED,
-            mapping.as_ptr(),
-            privileges.as_mut_ptr().cast(),
-            &mut bytes,
-            &mut granted,
-            &mut allowed,
-        )
-    });
-    unsafe { LocalFree(descriptor) };
-    checked?;
-    Ok((allowed != 0, granted))
+    probe_acl::effective_rights(primary.as_raw_handle())
 }
 
 fn inert_control(

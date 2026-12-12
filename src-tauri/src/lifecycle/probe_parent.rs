@@ -2,6 +2,9 @@
 //! owns admission, pinned image and directory ancestry, ACL and WebView2
 //! policy preflight, process creation, and durable interruption recovery.
 
+#[path = "probe_acl.rs"]
+mod probe_acl;
+
 use std::ffi::c_void;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -210,13 +213,24 @@ impl AppContainerSid {
 
     fn require_token(&self, process: &OwnedHandle) -> io::Result<()> {
         let mut token = null_mut();
-        win32(unsafe { OpenProcessToken(process.as_raw_handle(), TOKEN_QUERY, &mut token) })?;
+        win32(unsafe {
+            OpenProcessToken(
+                process.as_raw_handle(),
+                TOKEN_QUERY | probe_acl::TOKEN_DUPLICATE,
+                &mut token,
+            )
+        })?;
         let token = new_handle(token)?;
         let mut lpac = 0u32;
-        let mut capabilities = [0usize; 4];
-        token_info(&token, TOKEN_IS_LESS_PRIVILEGED_APP_CONTAINER, &mut lpac)?;
+        let mut capabilities = [0usize; 16];
+        let mut container = 0u32;
+        token_info(&token, 29, &mut container)?;
+        let query =
+            token_info(&token, TOKEN_IS_LESS_PRIVILEGED_APP_CONTAINER, &mut lpac).map(|()| lpac);
+        probe_acl::require_restricted(token.as_raw_handle(), query)?;
         token_info(&token, TOKEN_CAPABILITIES, &mut capabilities)?;
-        if lpac != 1 || capabilities[0] as u32 != 0 {
+        probe_acl::require_capabilities(&capabilities)?;
+        if container != 1 {
             return Err(refused("The probe process lacks the required LPAC token."));
         }
         // The first pointer refers to SID storage within this kernel-filled buffer.
@@ -411,10 +425,15 @@ impl ProbeParent {
             let handles = inherited.each_ref().map(AsRawHandle::as_raw_handle);
             let arguments = arguments(handles)?;
             let jobs = [self.job.as_raw_handle()];
+            #[cfg(yomi_probe_com)]
+            let mut com = probe_acl::Capability::com_only()?;
             let security = SecurityCapabilities {
                 app_container_sid: self.sid.0,
+                #[cfg(yomi_probe_com)]
+                capabilities: (&mut com as *mut probe_acl::Capability).cast(),
+                #[cfg(not(yomi_probe_com))]
                 capabilities: null_mut(),
-                count: 0,
+                count: u32::from(cfg!(yomi_probe_com)),
                 reserved: 0,
             };
             let opt_out = ALL_APPLICATION_PACKAGES_OPT_OUT;
@@ -602,6 +621,10 @@ impl ProbeParent {
     }
 
     fn active_job_processes(&self) -> io::Result<u32> {
+        Ok(self.job_accounting()?.active_processes)
+    }
+
+    fn job_accounting(&self) -> io::Result<JobAccounting> {
         let mut info = JobAccounting::default();
         win32(unsafe {
             QueryInformationJobObject(
@@ -612,7 +635,7 @@ impl ProbeParent {
                 null_mut(),
             )
         })?;
-        Ok(info.active_processes)
+        Ok(info)
     }
 }
 
@@ -744,6 +767,26 @@ mod tests {
                 std::process::id(),
             )
         })
+    }
+
+    #[test]
+    fn a_query_error_or_claim_cannot_admit_an_ordinary_token() -> io::Result<()> {
+        let mut raw = null_mut();
+        win32(unsafe {
+            OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_QUERY | probe_acl::TOKEN_DUPLICATE,
+                &mut raw,
+            )
+        })?;
+        let token = new_handle(raw)?;
+        let check = |query| probe_acl::require_restricted(token.as_raw_handle(), query);
+        assert!(check(Ok(0)).is_err());
+        assert!(check(Ok(1)).is_err());
+        assert!(check(Err(io::Error::from_raw_os_error(87))).is_err());
+        let unexpected = check(Err(io::Error::from_raw_os_error(5))).unwrap_err();
+        assert_eq!(unexpected.raw_os_error(), Some(5));
+        Ok(())
     }
 
     #[test]

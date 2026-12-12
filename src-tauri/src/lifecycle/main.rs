@@ -1,5 +1,6 @@
 #![cfg(windows)]
 #![cfg_attr(yomi_gui_launcher, windows_subsystem = "windows")]
+#![cfg_attr(yomi_recovery_qualification, allow(dead_code))]
 
 mod broker;
 #[allow(dead_code)]
@@ -8,6 +9,8 @@ mod bridge_images;
 mod bridge_recovery;
 #[allow(dead_code)]
 mod recovery_context;
+#[cfg(yomi_recovery_qualification)]
+mod recovery_qualification;
 #[allow(dead_code)]
 mod recovery_worker;
 mod catalog;
@@ -27,6 +30,8 @@ mod legacy_bridge;
 #[allow(dead_code)]
 mod legacy_processes;
 mod paths;
+#[allow(dead_code)]
+mod p0_bridge;
 mod policy;
 #[allow(dead_code)]
 mod probe_parent;
@@ -737,11 +742,19 @@ fn run(args: &[String]) -> Result<()> {
 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(yomi_recovery_qualification)]
+    std::process::exit(recovery_qualification::dispatch(&args));
+    #[cfg(not(yomi_recovery_qualification))]
+    maintenance_main(&args);
+}
+
+#[cfg(not(yomi_recovery_qualification))]
+fn maintenance_main(args: &[String]) {
     if args
         .first()
         .is_some_and(|command| command == "run-uninstaller")
     {
-        let result = match args.as_slice() {
+        let result = match args {
             [_, path, flags @ ..] => broker::run(Path::new(path), flags),
             _ => Err(blocked("Run the verified Windows uninstall command again.")),
         };
@@ -756,7 +769,7 @@ fn main() {
             }
         });
     }
-    if let [command, name] = args.as_slice() {
+    if let [command, name] = args {
         if command == "emit-app-digest" {
             // This build-only command provides text to MakeNSIS. It never
             // writes or deletes a file and does not open the lifecycle catalog.
@@ -772,7 +785,7 @@ fn main() {
             }
         }
     }
-    match run(&args) {
+    match run(args) {
         Ok(()) if args.first().is_some_and(|command| command == "install") => (),
         Ok(()) => println!("Verified."),
         Err(error) => {

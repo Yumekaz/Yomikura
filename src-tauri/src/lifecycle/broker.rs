@@ -19,7 +19,7 @@ pub fn directory() -> Result<PathBuf> {
         .join("lifecycle"))
 }
 
-fn launcher_leaf(hash: &str) -> Result<String> {
+pub(super) fn launcher_leaf(hash: &str) -> Result<String> {
     if hash.len() != 64
         || !hash
             .bytes()
@@ -31,9 +31,13 @@ fn launcher_leaf(hash: &str) -> Result<String> {
 }
 
 pub fn command(root: &Directory, hash: &str) -> Result<String> {
+    command_at(&directory()?, root, hash)
+}
+
+pub(super) fn command_at(state: &Path, root: &Directory, hash: &str) -> Result<String> {
     Ok(format!(
         "\"{}\" run-uninstaller \"{}\"",
-        directory()?.join(launcher_leaf(hash)?).display(),
+        state.join(launcher_leaf(hash)?).display(),
         root.path().display()
     ))
 }

@@ -388,6 +388,25 @@ impl Catalog {
         Self::open_with_mode(directory, OpenMode::Existing)
     }
 
+    /// Verify that the existing lease is for the expected pinned P0 state.
+    pub(super) fn require_legacy_schema(&self, directory: &Path) -> Result<()> {
+        let registered = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .share_mode(FILE_SHARE_ALL)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(directory.join("catalog.sqlite3"))?;
+        if crate::paths::file_identity(&self._file)? != crate::paths::file_identity(&registered)? {
+            return Err(CatalogError::UnsafeStorage);
+        }
+        if self.db.query("PRAGMA application_id", &[])? != [vec![Cell::Integer(APPLICATION_ID)]]
+            || self.db.query("PRAGMA user_version", &[])? != [vec![Cell::Integer(SCHEMA_VERSION)]]
+            || !self.schema_matches(false)?
+        {
+            return Err(CatalogError::UnsupportedSchema);
+        }
+        Ok(())
+    }
+
     fn open_with_mode(directory: &Path, mode: OpenMode) -> Result<Self> {
         let directory_metadata = fs::symlink_metadata(directory)?;
         if !directory.is_absolute()

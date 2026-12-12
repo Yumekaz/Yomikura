@@ -269,6 +269,12 @@ struct ProcessIdentity {
     creation: u64,
 }
 
+#[cfg(yomi_recovery_qualification)]
+pub(super) fn qualification_identity() -> io::Result<(u32, u64)> {
+    let identity = ProcessIdentity::of(unsafe { GetCurrentProcess() })?;
+    Ok((identity.pid, identity.creation))
+}
+
 impl ProcessIdentity {
     fn of(handle: RawHandle) -> io::Result<Self> {
         let pid = unsafe { GetProcessId(handle) };
@@ -652,6 +658,17 @@ impl RecoveryChild {
     /// The coordinator must have released its catalog lease and recorded
     /// the process identity under the owning recovery admission.
     pub(super) unsafe fn grant(&mut self) -> io::Result<()> {
+        self.send_grant()
+    }
+
+    /// Qualification has no mutating worker route. The fixture still records
+    /// the exact identities outside the catalog before sending its grant.
+    #[cfg(yomi_recovery_qualification)]
+    pub(super) fn grant_qualification(&mut self) -> io::Result<()> {
+        self.send_grant()
+    }
+
+    fn send_grant(&mut self) -> io::Result<()> {
         let (mut request, mut response) = self
             .exchange
             .take()

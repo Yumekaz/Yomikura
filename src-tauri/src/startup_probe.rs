@@ -4,6 +4,9 @@
 //! It must observe the child and its browser process tree exit before
 //! recording a verified trial.
 
+#[path = "lifecycle/probe_acl.rs"]
+mod probe_acl;
+
 use std::{
     env,
     ffi::{c_void, OsStr, OsString},
@@ -11,7 +14,7 @@ use std::{
     io::{self, Read, Write},
     mem::size_of,
     os::windows::{
-        ffi::{OsStrExt, OsStringExt},
+        ffi::OsStrExt,
         fs::OpenOptionsExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
     },
@@ -131,7 +134,25 @@ pub fn dispatch(mut args: impl Iterator<Item = OsString>) -> Option<i32> {
     if args.next().as_deref() != Some(OsStr::new(MODE)) {
         return None;
     }
-    Some(if run(args).is_ok() { 0 } else { 2 })
+    let mut stage = 2;
+    Some(match run(args, &mut stage) {
+        Ok(()) => 0,
+        Err(_) if stage == 2 => 2,
+        Err(error) => {
+            // Keep failure diagnostics numeric. No paths or untrusted text
+            // leave the isolated process.
+            let detail = error
+                .raw_os_error()
+                .or_else(|| {
+                    error
+                        .get_ref()?
+                        .downcast_ref::<windows_core::Error>()
+                        .map(|e| e.code().0)
+                })
+                .unwrap_or(0);
+            (stage << 16) | (detail & 0xffff)
+        }
+    })
 }
 
 fn wire_handles(mut args: impl Iterator<Item = OsString>) -> io::Result<[RawHandle; 3]> {
@@ -185,11 +206,25 @@ fn token_value<T: Default>(token: RawHandle, class: i32) -> io::Result<T> {
 }
 
 fn require_lpac(token: RawHandle) -> io::Result<()> {
-    let lpac: u32 = token_value(token, TOKEN_IS_LESS_PRIVILEGED_APP_CONTAINER)?;
-    // TOKEN_GROUPS begins with GroupCount. This aligned buffer is larger than
-    // an empty TOKEN_GROUPS. More capabilities either fail or give nonzero count.
-    let capabilities: [usize; 4] = token_value(token, TOKEN_CAPABILITIES)?;
-    if lpac != 1 || capabilities[0] as u32 != 0 {
+    let container: u32 = token_value(token, 29)?;
+    probe_acl::require_restricted(
+        token,
+        token_value(token, TOKEN_IS_LESS_PRIVILEGED_APP_CONTAINER),
+    )?;
+    // TOKEN_GROUPS contains pointers into this buffer. Keep it in place.
+    let mut capabilities = [0usize; 16];
+    let mut bytes = 0;
+    unsafe {
+        ok(GetTokenInformation(
+            token,
+            TOKEN_CAPABILITIES,
+            capabilities.as_mut_ptr().cast(),
+            size_of::<[usize; 16]>() as u32,
+            &mut bytes,
+        ))?;
+    }
+    probe_acl::require_capabilities(&capabilities)?;
+    if container != 1 {
         return Err(refused());
     }
     Ok(())
@@ -232,7 +267,11 @@ fn require_run_sid(token: RawHandle, nonce: &[u8; 16]) -> io::Result<()> {
 fn process_token(process: RawHandle) -> io::Result<OwnedHandle> {
     let mut token = null_mut();
     unsafe {
-        ok(OpenProcessToken(process, TOKEN_QUERY, &mut token))?;
+        ok(OpenProcessToken(
+            process,
+            TOKEN_QUERY | probe_acl::TOKEN_DUPLICATE,
+            &mut token,
+        ))?;
         Ok(OwnedHandle::from_raw_handle(token))
     }
 }
@@ -303,29 +342,45 @@ fn check_profile(handle: RawHandle, expected: &FileId) -> io::Result<()> {
     Ok(())
 }
 
-fn profile_path(handle: RawHandle, expected: &FileId) -> io::Result<PathBuf> {
+fn profile_path(handle: RawHandle, expected: &FileId, stage: &mut i32) -> io::Result<PathBuf> {
     check_profile(handle, expected)?;
-    let mut path = vec![0u16; 32768];
-    let length =
-        unsafe { GetFinalPathNameByHandleW(handle, path.as_mut_ptr(), path.len() as u32, 0) };
-    if length < 8 || length as usize >= path.len() {
-        return Err(refused());
+    // The coordinator sets the working directory at process creation.
+    // Resolve only the volume-relative name from the handle. Mapping a
+    // volume to DOS names can require rights the LPAC deliberately lacks.
+    const FILE_NAME_OPENED: u32 = 8;
+    const VOLUME_NAME_NONE: u32 = 4;
+    *stage = 30;
+    let mut relative = vec![0u16; 32768];
+    let length = unsafe {
+        GetFinalPathNameByHandleW(
+            handle,
+            relative.as_mut_ptr(),
+            relative.len() as u32,
+            FILE_NAME_OPENED | VOLUME_NAME_NONE,
+        )
+    } as usize;
+    if length == 0 {
+        return Err(io::Error::last_os_error());
     }
-    // Only an ordinary DOS fixed-volume path from the coordinator-held handle
-    // is admissible. A UNC path cannot supply a dedicated offline profile.
-    if path[..4] != [92, 92, 63, 92]
-        || !u8::try_from(path[4]).is_ok_and(|c| c.is_ascii_alphabetic())
-        || path[5..7] != [58, 92]
+    *stage = 31;
+    let path = env::current_dir()?;
+    let dos: Vec<_> = path.as_os_str().encode_wide().collect();
+    if length >= relative.len()
+        || dos.len() < 4
+        || !u8::try_from(dos[0]).is_ok_and(|c| c.is_ascii_alphabetic())
+        || dos[1..3] != [58, 92]
+        || dos[2..] != relative[..length]
     {
         return Err(refused());
     }
-    let drive = [path[4], path[5], path[6], 0];
+    let drive = [dos[0], dos[1], dos[2], 0];
     if unsafe { GetDriveTypeW(drive.as_ptr()) } != DRIVE_FIXED {
         return Err(refused());
     }
-    let path = PathBuf::from(OsString::from_wide(&path[4..length as usize]));
+    *stage = 32;
     let opened = reopen_profile(&path)?;
     check_profile(opened.as_raw_handle(), expected)?;
+    *stage = 33;
     if path.read_dir()?.next().is_some() {
         return Err(refused());
     }
@@ -357,18 +412,20 @@ fn scrub_environment(profile: &Path) {
     env::set_var("TMP", profile);
 }
 
-fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
+fn run(args: impl Iterator<Item = OsString>, stage: &mut i32) -> io::Result<()> {
     let deadline = Instant::now() + LIMIT;
     let process = unsafe { GetCurrentProcess() };
     let token = process_token(process)?;
     // Verify containment before adopting any handles supplied by argv or
     // starting COM. A direct invocation outside LPAC has no side effects.
     require_lpac(token.as_raw_handle())?;
+    *stage = 10;
     let [request, response, directory] = wire_handles(args)?;
     let mut request = File::from(inherited_handle(request, FILE_TYPE_PIPE)?);
     let mut response = File::from(inherited_handle(response, FILE_TYPE_PIPE)?);
     let directory = inherited_handle(directory, FILE_TYPE_DISK)?;
 
+    *stage = 11;
     let frame = read_frame::<60>(&mut request, deadline)?;
     if &frame[..8] != REQUEST
         || frame[8..12] != std::process::id().to_le_bytes()
@@ -380,22 +437,32 @@ fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
     if nonce == [0; 16] {
         return Err(refused());
     }
+    *stage = 12;
     require_run_sid(token.as_raw_handle(), &nonce)?;
     let expected = FileId {
         volume: u64::from_le_bytes(frame[36..44].try_into().unwrap()),
         id: frame[44..60].try_into().unwrap(),
     };
-    let profile = profile_path(directory.as_raw_handle(), &expected)?;
+    *stage = 13;
+    let profile = profile_path(directory.as_raw_handle(), &expected, stage)?;
+    *stage = 14;
     env::set_current_dir(&profile)?;
     scrub_environment(&profile);
 
+    *stage = 15;
     let _com = Com::new()?;
+    *stage = 16;
     let window = Window::new()?;
+    *stage = 17;
     let environment = webview_environment(&profile, deadline)?;
+    *stage = 18;
     verify_effective_profile(&environment, &profile, &expected)?;
-    let controller = create_controller(&environment, window.0, deadline)?;
+    *stage = 19;
+    let controller = create_controller(&environment, window.0, deadline, stage)?;
+    *stage = 27;
     let webview = unsafe { controller.0.CoreWebView2().map_err(io::Error::other)? };
 
+    *stage = 20;
     let mut pid = 0;
     unsafe { win(webview.BrowserProcessId(&mut pid))? };
     if pid == 0 || pid == std::process::id() {
@@ -410,11 +477,14 @@ fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
     if browser_created < creation_time(process)? {
         return Err(refused());
     }
+    *stage = 21;
     let browser_token = process_token(browser.as_raw_handle())?;
     require_lpac(browser_token.as_raw_handle())?;
     require_run_sid(browser_token.as_raw_handle(), &nonce)?;
+    *stage = 22;
     render_probe(&environment, &webview, deadline)?;
 
+    *stage = 23;
     let mut acknowledgement = [0; 36];
     acknowledgement[..8].copy_from_slice(ACK);
     acknowledgement[8..24].copy_from_slice(&nonce);
@@ -434,9 +504,10 @@ struct Com;
 impl Com {
     fn new() -> io::Result<Self> {
         unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED)
-                .ok()
-                .map_err(io::Error::other)?
+            let result = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            if result.is_err() {
+                return Err(io::Error::from_raw_os_error(result.0));
+            }
         };
         Ok(Self)
     }
@@ -534,8 +605,35 @@ fn webview_environment(profile: &Path, deadline: Instant) -> io::Result<ICoreWeb
                 Ok(())
             },
         ));
+        // Only a separately compiled COM feasibility run may select the
+        // preverified machine runtime by build-time version. No caller or
+        // inherited environment can supply a path.
+        #[cfg(yomi_probe_com)]
+        let folder = option_env!("YOMIKURA_PROBE_EVERGREEN_VERSION")
+            .map(|version| {
+                if version.split('.').count() != 4
+                    || version.split('.').any(|part| {
+                        part.parse::<u16>().map(|v| v.to_string()).as_deref() != Ok(part)
+                    })
+                {
+                    return Err(refused());
+                }
+                Ok(
+                    format!(r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\{version}")
+                        .encode_utf16()
+                        .chain([0])
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .transpose()?;
+        #[cfg(yomi_probe_com)]
+        let browser = folder
+            .as_ref()
+            .map_or(PCWSTR::null(), |value| PCWSTR(value.as_ptr()));
+        #[cfg(not(yomi_probe_com))]
+        let browser = PCWSTR::null();
         win(CreateCoreWebView2EnvironmentWithOptions(
-            PCWSTR::null(),
+            browser,
             PCWSTR(path.as_ptr()),
             &options,
             &handler,
@@ -567,6 +665,7 @@ fn create_controller(
     environment: &ICoreWebView2Environment,
     window: HWND,
     deadline: Instant,
+    stage: &mut i32,
 ) -> io::Result<Controller> {
     let (tx, rx) = mpsc::channel();
     let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
@@ -581,7 +680,9 @@ fn create_controller(
     unsafe {
         win(environment.CreateCoreWebView2Controller(std::mem::transmute(window), &handler))?
     };
+    *stage = 25;
     let controller = wait_with_pump(rx, deadline)?;
+    *stage = 26;
     unsafe {
         win(controller.0.SetBounds(std::mem::transmute(RECT {
             left: 0,

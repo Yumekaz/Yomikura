@@ -98,6 +98,7 @@ fn win32(result: i32) -> io::Result<()> {
 enum CandidateKind {
     Java,
     Uninstaller,
+    ReceiptBroker,
     ReceiptWorker,
 }
 
@@ -148,6 +149,10 @@ struct Census {
 
 impl Census {
     fn capture() -> io::Result<Self> {
+        Self::capture_matching(candidate_kind)
+    }
+
+    fn capture_matching(matching: impl Fn(&OsStr) -> Option<CandidateKind>) -> io::Result<Self> {
         let mut started = FileTime::default();
         unsafe { GetSystemTimePreciseAsFileTime(&mut started) };
         let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
@@ -169,7 +174,7 @@ impl Census {
                 .position(|&unit| unit == 0)
                 .ok_or_else(|| refused("A Windows process name could not be read."))?;
             let leaf = OsString::from_wide(&entry.executable[..end]);
-            if let Some(kind) = candidate_kind(&leaf) {
+            if let Some(kind) = matching(&leaf) {
                 candidates.push(Candidate {
                     pid: entry.pid,
                     leaf,
@@ -381,6 +386,7 @@ fn verify_candidate(candidate: &Candidate, started: u64, current: &Owner) -> io:
     // therefore be managed even if the app has exited and no PID file remains.
     let message = match candidate.kind {
         CandidateKind::Java => "A Java process for this user is still running. Legacy library inactivity could not be verified.",
+        CandidateKind::ReceiptBroker => "A possible registered Yomikura uninstall controller is still running.",
         CandidateKind::ReceiptWorker => "A possible receipted Yomikura uninstall worker is still running.",
         CandidateKind::Uninstaller => {
             // The on-disk path can have changed since the image was mapped. A
@@ -406,8 +412,25 @@ fn verify_candidate(candidate: &Candidate, started: u64, current: &Owner) -> io:
 /// copied/renamed legacy executables started outside the supported ingress do
 /// not participate in that fence. Absence here grants no clean-close evidence.
 pub(super) fn require_idle_legacy_processes() -> io::Result<()> {
+    require_idle(Census::capture()?)
+}
+
+/// The caller separately fences the exact registered broker and direct
+/// installed uninstaller. Search every session for the known broker leaf and
+/// possible detached P0 workers, refusing uncertain ownership.
+pub(super) fn require_idle_p0_removal(broker_leaf: &str) -> io::Result<()> {
+    let census = Census::capture_matching(|leaf| {
+        if leaf.eq_ignore_ascii_case(broker_leaf) {
+            Some(CandidateKind::ReceiptBroker)
+        } else {
+            candidate_kind(leaf).filter(|kind| *kind == CandidateKind::ReceiptWorker)
+        }
+    })?;
+    require_idle(census)
+}
+
+fn require_idle(census: Census) -> io::Result<()> {
     let current = Owner::from_process(unsafe { GetCurrentProcess() }, std::process::id())?;
-    let census = Census::capture()?;
     for candidate in &census.candidates {
         verify_candidate(candidate, census.started, &current)?;
     }

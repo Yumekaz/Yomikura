@@ -62,6 +62,19 @@ impl RecoveryContext {
     pub fn operation_id(&self) -> i64 {
         self.operation.id
     }
+
+    #[cfg(yomi_recovery_qualification)]
+    pub(super) fn require_qualification(&self, expected_root: &Directory) -> Result<()> {
+        let identity = expected_root.identity()?;
+        if self.root.identity()? != identity
+            || required(&self.db, &self.operation, "recovery-qualification-root")? != identity
+            || generation_journal::read(&self.db, &self.operation, "flat-image-plan")?
+                != Some(format!("{identity}|read-only-recovery-qualification"))
+        {
+            return Err(blocked("The pending bridge is not the synthetic recovery fixture."));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

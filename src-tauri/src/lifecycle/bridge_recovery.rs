@@ -446,6 +446,11 @@ fn known_programs() -> io::Result<PathBuf> {
     Ok(PathBuf::from(path))
 }
 
+#[cfg(yomi_recovery_qualification)]
+pub(super) fn qualification_shortcut() -> io::Result<PathBuf> {
+    Ok(known_programs()?.join(SHORTCUT))
+}
+
 const MAX_PATH: usize = 260;
 
 struct Apartment;
