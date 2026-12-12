@@ -65,6 +65,7 @@ extern "system" {
         data: *mut c_void,
         bytes: *mut u32,
     ) -> i32;
+    #[cfg(test)]
     fn RegOpenKeyExW(
         key: isize,
         subkey: *const u16,
@@ -72,7 +73,9 @@ extern "system" {
         access: u32,
         opened: *mut isize,
     ) -> i32;
+    #[cfg(test)]
     fn RegCloseKey(key: isize) -> i32;
+    #[cfg(test)]
     fn RegEnumKeyExW(
         key: isize,
         index: u32,
@@ -114,10 +117,13 @@ pub fn appdata(roaming: bool) -> io::Result<PathBuf> {
 }
 
 const HKCU: isize = 0x80000001u32 as i32 as isize;
+#[cfg(test)]
 const HKLM: isize = 0x80000002u32 as i32 as isize;
+#[cfg(test)]
 const UNINSTALL_PARENT: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
 const YOMIKURA_UNINSTALL_KEY: &str =
     "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Yomikura";
+#[cfg(test)]
 const YOMIKURA_INSTALL_KEY: &str = "Software\\yomikura\\Yomikura";
 
 fn registry_string(
@@ -162,6 +168,7 @@ pub fn uninstall_string(name: &str) -> io::Result<Option<String>> {
     registry_string(HKCU, YOMIKURA_UNINSTALL_KEY, name, 0x10000)
 }
 
+#[cfg(test)]
 fn registry_key_exists(key: isize, subkey: &str, view_flag: u32) -> io::Result<bool> {
     let subkey: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
     let mut opened = 0;
@@ -177,40 +184,17 @@ fn registry_key_exists(key: isize, subkey: &str, view_flag: u32) -> io::Result<b
     }
 }
 
-/// A readiness trial must not honor enterprise redirects or debugging
-/// configuration. Read both scopes and views, without changing policy.
-#[allow(dead_code)]
-pub(super) fn require_probe_webview_policy_clear() -> io::Result<()> {
-    let prefix = r"Software\Policies\Microsoft\Edge\WebView2";
-    for hive in [HKLM, HKCU] {
-        for view in [0x0100, 0x0200] {
-            for name in [
-                "BrowserExecutableFolder",
-                "ChannelSearchKind",
-                "ReleaseChannels",
-                "AdditionalBrowserArguments",
-                "UserDataFolder",
-            ] {
-                if registry_key_exists(hive, &format!("{prefix}\\{name}"), view)? {
-                    return Err(io::Error::new(
-                        io::ErrorKind::PermissionDenied,
-                        "WebView2 policy overrides prevent an isolated startup trial.",
-                    ));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
+#[cfg(test)]
 struct RegistryReadKey(isize);
 
+#[cfg(test)]
 impl Drop for RegistryReadKey {
     fn drop(&mut self) {
         unsafe { RegCloseKey(self.0) };
     }
 }
 
+#[cfg(test)]
 fn prior_wix_registration(open_view: u32, value_view: u32) -> io::Result<bool> {
     let parent: Vec<u16> = UNINSTALL_PARENT
         .encode_utf16()
@@ -263,6 +247,7 @@ fn prior_wix_registration(open_view: u32, value_view: u32) -> io::Result<bool> {
 }
 
 #[allow(dead_code)]
+#[cfg(test)]
 pub(super) fn legacy_registration() -> io::Result<super::legacy_bridge::Registration> {
     const WIN64_OPEN: u32 = 0x0100;
     const WIN32_OPEN: u32 = 0x0200;
@@ -516,6 +501,7 @@ pub fn require_app_closed(executable: &std::path::Path) -> io::Result<()> {
 
 /// Use only while the independent helper holds the verified file. Restart
 /// Manager reports that helper as a resource user even when no app is running.
+#[cfg(test)]
 pub(super) fn require_app_closed_while_pinned(executable: &std::path::Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
 

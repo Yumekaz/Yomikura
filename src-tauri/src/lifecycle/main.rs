@@ -1,42 +1,20 @@
 #![cfg(windows)]
 #![cfg_attr(yomi_gui_launcher, windows_subsystem = "windows")]
-#![cfg_attr(yomi_recovery_qualification, allow(dead_code))]
 
 mod broker;
-#[allow(dead_code)]
-mod bridge_images;
-#[allow(dead_code)]
-mod bridge_recovery;
-#[allow(dead_code)]
-mod recovery_context;
-#[cfg(yomi_recovery_qualification)]
-mod recovery_qualification;
-#[allow(dead_code)]
-mod recovery_worker;
-mod catalog;
-// P1-M2 foundations have no production entry point until the M3 bridge.
-#[allow(dead_code)]
-mod generation_directories;
-#[allow(dead_code)]
-mod generation_journal;
-#[allow(dead_code)]
-mod generation_stage;
-#[allow(dead_code)]
+// Legacy qualification controls stay out of the distributed helper until
+// their installed transitions have passed the corresponding release gates.
+#[cfg(test)]
 mod launch_admission;
-#[allow(dead_code)]
-mod launcher_target;
-#[allow(dead_code)]
+#[cfg(test)]
 mod legacy_bridge;
-#[allow(dead_code)]
+#[cfg(test)]
 mod legacy_processes;
-mod paths;
-#[allow(dead_code)]
+#[cfg(test)]
 mod p0_bridge;
+mod catalog;
+mod paths;
 mod policy;
-#[allow(dead_code)]
-mod probe_parent;
-#[allow(dead_code)]
-mod trial_receipt;
 mod windows;
 
 use catalog::{Catalog, Operation, OperationKind, Outcome};
@@ -742,19 +720,11 @@ fn run(args: &[String]) -> Result<()> {
 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
-    #[cfg(yomi_recovery_qualification)]
-    std::process::exit(recovery_qualification::dispatch(&args));
-    #[cfg(not(yomi_recovery_qualification))]
-    maintenance_main(&args);
-}
-
-#[cfg(not(yomi_recovery_qualification))]
-fn maintenance_main(args: &[String]) {
     if args
         .first()
         .is_some_and(|command| command == "run-uninstaller")
     {
-        let result = match args {
+        let result = match args.as_slice() {
             [_, path, flags @ ..] => broker::run(Path::new(path), flags),
             _ => Err(blocked("Run the verified Windows uninstall command again.")),
         };
@@ -769,7 +739,7 @@ fn maintenance_main(args: &[String]) {
             }
         });
     }
-    if let [command, name] = args {
+    if let [command, name] = args.as_slice() {
         if command == "emit-app-digest" {
             // This build-only command provides text to MakeNSIS. It never
             // writes or deletes a file and does not open the lifecycle catalog.
@@ -785,7 +755,7 @@ fn maintenance_main(args: &[String]) {
             }
         }
     }
-    match run(args) {
+    match run(&args) {
         Ok(()) if args.first().is_some_and(|command| command == "install") => (),
         Ok(()) => println!("Verified."),
         Err(error) => {

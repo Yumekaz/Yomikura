@@ -440,38 +440,6 @@ impl Directory {
         Self::walk(path, Missing::Create)
     }
 
-    pub fn open_child(&self, name: &str) -> io::Result<Self> {
-        self.child(name, NT_OPEN)
-    }
-
-    /// Create a child relative to the retained parent. A name collision never
-    /// grants ownership of the existing directory.
-    pub fn create_child(&self, name: &str) -> io::Result<Self> {
-        self.child(name, NT_CREATE)
-    }
-
-    fn child(&self, name: &str, disposition: u32) -> io::Result<Self> {
-        let mut chain = self
-            .chain
-            .iter()
-            .map(File::try_clone)
-            .collect::<io::Result<Vec<_>>>()?;
-        let child = relative_open(
-            self.handle(),
-            name,
-            true,
-            TRAVERSE,
-            SHARE_READ | SHARE_WRITE,
-            disposition,
-        )?;
-        chain.push(child);
-        Ok(Self {
-            chain,
-            path: self.path.join(name),
-            volume: self.volume.clone(),
-        })
-    }
-
     /// Check create rights and available bytes without creating the destination.
     pub fn preflight(path: &Path) -> io::Result<u64> {
         let nearest = Self::walk(path, Missing::Nearest)?;
@@ -511,17 +479,6 @@ impl Directory {
     /// Observe the contents of the retained directory object. A later create
     /// must still be exclusive because another process can add a directory entry.
     pub fn is_empty(&self) -> io::Result<bool> {
-        self.has_only_entry(None)
-    }
-
-    /// Accept exactly the manifested entry. Stop at the first unexpected name.
-    pub fn contains_only(&self, name: &str) -> io::Result<bool> {
-        validate_filename(name)?;
-        let expected: Vec<u16> = name.encode_utf16().collect();
-        self.has_only_entry(Some(&expected))
-    }
-
-    fn has_only_entry(&self, mut expected: Option<&[u16]>) -> io::Result<bool> {
         let directory = self.reopen(READ_DATA)?;
         loop {
             let mut status = IoStatusBlock {
@@ -552,7 +509,7 @@ impl Directory {
                 )
             };
             if result == STATUS_NO_MORE_FILES {
-                return Ok(expected.is_none());
+                return Ok(true);
             }
             if result != 0 {
                 return Err(io::Error::from_raw_os_error(
@@ -568,11 +525,7 @@ impl Directory {
                 return Err(rejected("Windows returned an incomplete directory entry."));
             }
             const DOT: u16 = b'.' as u16;
-            let name = &entry.name[..bytes / size_of::<u16>()];
-            if matches!(name, [DOT] | [DOT, DOT]) {
-                continue;
-            }
-            if expected.take() != Some(name) {
+            if !matches!(&entry.name[..bytes / size_of::<u16>()], [DOT] | [DOT, DOT]) {
                 return Ok(false);
             }
         }
@@ -653,9 +606,14 @@ impl Directory {
     }
 
     pub fn identity(&self) -> io::Result<String> {
-        self.ancestor_identity(0)
+        Ok(format!(
+            "{}:{}",
+            self.volume,
+            object_identity(self.handle())?
+        ))
     }
 
+    #[cfg(test)]
     pub(super) fn volume_path(&self) -> io::Result<PathBuf> {
         use std::os::windows::ffi::OsStringExt;
 
@@ -680,20 +638,7 @@ impl Directory {
         Ok(PathBuf::from(std::ffi::OsString::from_wide(&path[..len])))
     }
 
-    pub(super) fn ancestor_identity(&self, levels: usize) -> io::Result<String> {
-        let ancestor = self
-            .chain
-            .iter()
-            .rev()
-            .nth(levels)
-            .ok_or_else(|| invalid("The installation directory has no such ancestor."))?;
-        Ok(format!("{}:{}", self.volume, object_identity(ancestor)?))
-    }
-
-    pub fn open_file(&self, name: &str) -> io::Result<File> {
-        relative_open(self.handle(), name, false, READ_DATA, SHARE_READ, NT_OPEN)
-    }
-
+    #[cfg(test)]
     pub(super) fn lock_file(&self, name: &str, create: bool) -> io::Result<File> {
         relative_open(
             self.handle(),
@@ -707,8 +652,13 @@ impl Directory {
 
     /// Hold the exact flat file against new image opens. The bridge plans
     /// replacement separately and must also check live image users.
+    #[cfg(test)]
     pub(super) fn exclude_image_open(&self, name: &str) -> io::Result<File> {
         relative_open(self.handle(), name, false, READ_DATA | DELETE, 0, NT_OPEN)
+    }
+
+    pub fn open_file(&self, name: &str) -> io::Result<File> {
+        relative_open(self.handle(), name, false, READ_DATA, SHARE_READ, NT_OPEN)
     }
 
     pub fn create_file(&self, name: &str) -> io::Result<File> {
@@ -722,19 +672,6 @@ impl Directory {
         )
     }
 
-    /// Opens an ordinary file for flushing or verified rewriting, without
-    /// modifying it. The caller must check ownership before any write.
-    pub(super) fn open_file_for_write(&self, name: &str) -> io::Result<File> {
-        relative_open(
-            self.handle(),
-            name,
-            false,
-            READ_DATA | WRITE_DATA,
-            SHARE_READ,
-            NT_OPEN,
-        )
-    }
-
     /// Rewrites an already recorded staging object without ever truncating an
     /// unrelated file placed at the staging name after an interruption.
     pub fn rewrite_file_if(
@@ -742,7 +679,14 @@ impl Directory {
         name: &str,
         matches: impl FnOnce(&File) -> io::Result<bool>,
     ) -> io::Result<File> {
-        let file = self.open_file_for_write(name)?;
+        let file = relative_open(
+            self.handle(),
+            name,
+            false,
+            READ_DATA | WRITE_DATA,
+            SHARE_READ,
+            NT_OPEN,
+        )?;
         if !matches(&file)? {
             return Err(rejected(
                 "The staging file no longer matches the installation plan.",

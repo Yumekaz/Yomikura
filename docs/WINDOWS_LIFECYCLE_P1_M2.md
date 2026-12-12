@@ -1,5 +1,7 @@
 # Windows lifecycle P1-M2 foundation
 
+> Historical experiment through 6a5c553. The [revised lifecycle plan](WINDOWS_LIFECYCLE_P1_PLAN.md) governs current work. Earlier results and decisions below apply to their original artifacts only.
+
 **GO for local M3 implementation.** The Windows-native M2 suite passed 41 tests. Its child fixture is invoked by a qualification test and is ignored as a standalone test. Independent static review cleared the final source gates after the catalog required committed activation and subsequent shell verification for a successful update. The reviewer did not run the fixture suite or the installer.
 
 - The P0 helper still opens catalog schema v1 at its existing entry points. The new existing-only path refuses missing, empty, incompatible or altered catalogs. Verified P1 cutover creates schema v2 and selects the first generation together in WinSQLite. The transaction checks the staged receipt, P0 foreign keys, the new schema and selection, and the required recovery, shell, quiescence and probe checkpoints.

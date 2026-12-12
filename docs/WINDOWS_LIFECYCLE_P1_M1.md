@@ -1,5 +1,7 @@
 # Windows lifecycle P1-M1 feasibility results
 
+> Historical experiment through 6a5c553. The [revised lifecycle plan](WINDOWS_LIFECYCLE_P1_PLAN.md) governs current work. Earlier results and decisions below apply to their original artifacts only.
+
 **GO for bounded M2 catalog, staging and recovery.** Independent review accepted the safety contract at SHA-256 `8476800c6d9e8525fc2dd5acac0a7b54d7850e1b3769450c9126ca6d851ac876`, over source `92dfe6c`. The reviewer found and rechecked first-cutover ordering, independent recovery discovery, cross-session admission, native updater handoff and completion semantics. Both public installers and embedded app hashes matched the reviewed table in a separate read-only archive check. Neither legacy installer was executed by the reviewer. [Reviewed safety contract](WINDOWS_LIFECYCLE_P1_CONTRACT.md)
 
 | Check | Result | Scope |

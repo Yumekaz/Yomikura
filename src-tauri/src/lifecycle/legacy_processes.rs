@@ -270,18 +270,6 @@ impl Owner {
     }
 }
 
-/// Compare the user SID and Windows session of two retained process objects.
-/// Callers separately validate creation identity and current process state.
-pub(super) fn require_same_owner_session(first: RawHandle, second: RawHandle) -> io::Result<()> {
-    let owner = Owner::from_process(first, unsafe { GetProcessId(first) })?;
-    if owner != Owner::from_process(second, unsafe { GetProcessId(second) })? {
-        return Err(refused(
-            "The recovery processes belong to different Windows users or sessions.",
-        ));
-    }
-    Ok(())
-}
-
 fn sid_bytes(bytes: &[u8]) -> Option<&[u8]> {
     // A SID has a revision byte, a subauthority count, six authority bytes
     // and one 32-bit word for each of at most 15 subauthorities.

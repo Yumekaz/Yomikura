@@ -1,5 +1,7 @@
 # Windows lifecycle P1-M3 launcher and bridge checkpoint
 
+> Historical experiment through 6a5c553. The [revised lifecycle plan](WINDOWS_LIFECYCLE_P1_PLAN.md) governs current work. Earlier results and decisions below apply to their original artifacts only.
+
 **M3 in progress. M4 admission is closed.** The native core is independently reviewed and still disconnected from Setup, the desktop entry point and Windows registration writes. P0 remains the installed behavior.
 
 | Native slice | Evidence |
@@ -47,7 +49,7 @@ The receipted flat P0 lane requires its exact registered broker to be fenced acr
 
 ## Explorer recovery and WebView2 qualification
 
-The isolated recovery build publishes the pinned worker and per-user Programs shortcut for a synthetic pending update. The [guest harness](../scripts/test-windows-recovery-bootstrap.ps1) removes its exact staging copy, confirms the normal application is absent, refuses a forged worker command, and invokes the real shortcut through the Explorer Programs view. The controller releases its catalog lease before granting admission. A separate worker reopens the catalog, verifies the bound operation and file identities, and reports its result to the controller. The qualification build excludes ordinary maintenance dispatch.
+The isolated recovery build publishes the pinned worker and per-user Programs shortcut for a synthetic pending update. The guest harness at this experimental revision (scripts/test-windows-recovery-bootstrap.ps1) removes its exact staging copy, confirms the normal application is absent, refuses a forged worker command, and invokes the real shortcut through the Explorer Programs view. The controller releases its catalog lease before granting admission. A separate worker reopens the catalog, verifies the bound operation and file identities, and reports its result to the controller. The qualification build excludes ordinary maintenance dispatch.
 
 In the Windows 11 standard-reader session the seed and admitted worker exited 0, the duplicate-handle request exited 2, and both records agreed on the operation, session, PID and creation time. Catalog, shortcut, worker and two protected sentinel digests matched. This **PASS** covers installed discovery and handoff. The fixture contains no destructive replay or registry cutover.
 

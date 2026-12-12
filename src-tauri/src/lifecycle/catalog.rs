@@ -1,10 +1,6 @@
 //! Local lifecycle metadata only. Callers must verify Windows paths and
 //! filesystem effects independently of every record in this catalog.
 
-mod generations;
-pub(super) use generations::GenerationSelection;
-use generations::GENERATION_SCHEMA;
-
 use std::{
     ffi::{c_char, c_int, c_void, CString},
     fmt,
@@ -33,7 +29,6 @@ const FILE_SHARE_READ_WRITE: u32 = 3;
 const FILE_SHARE_ALL: u32 = 7;
 const APPLICATION_ID: i64 = 0x594f4d49;
 const SCHEMA_VERSION: i64 = 1;
-const GENERATION_SCHEMA_VERSION: i64 = 2;
 
 // The SDK's import library addresses Windows' maintained SQLite implementation.
 #[link(name = "winsqlite3")]
@@ -131,7 +126,7 @@ impl From<io::Error> for CatalogError {
     }
 }
 
-pub(super) type Result<T> = std::result::Result<T, CatalogError>;
+type Result<T> = std::result::Result<T, CatalogError>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperationKind {
@@ -233,6 +228,7 @@ const SCHEMA: &[(&str, &str)] = &[
 #[derive(Clone, Copy)]
 enum OpenMode {
     LegacySetup,
+    #[cfg(test)]
     Existing,
 }
 
@@ -383,12 +379,14 @@ impl Catalog {
         Self::open_with_mode(directory, OpenMode::LegacySetup)
     }
 
-    /// Use for recovery. Never initialize a missing or empty database.
+    /// A qualification observer must never initialize a missing or empty database.
+    #[cfg(test)]
     pub fn open_existing(directory: &Path) -> Result<Self> {
         Self::open_with_mode(directory, OpenMode::Existing)
     }
 
-    /// Verify that the existing lease is for the expected pinned P0 state.
+    /// Check the catalog object against the pinned state directory.
+    #[cfg(test)]
     pub(super) fn require_legacy_schema(&self, directory: &Path) -> Result<()> {
         let registered = OpenOptions::new()
             .access_mode(FILE_READ_ATTRIBUTES)
@@ -400,7 +398,7 @@ impl Catalog {
         }
         if self.db.query("PRAGMA application_id", &[])? != [vec![Cell::Integer(APPLICATION_ID)]]
             || self.db.query("PRAGMA user_version", &[])? != [vec![Cell::Integer(SCHEMA_VERSION)]]
-            || !self.schema_matches(false)?
+            || !self.schema_matches()?
         {
             return Err(CatalogError::UnsupportedSchema);
         }
@@ -464,15 +462,12 @@ impl Catalog {
         Ok(catalog)
     }
 
-    fn schema_matches(&self, generation_schema: bool) -> Result<bool> {
+    fn schema_matches(&self) -> Result<bool> {
         let actual = self.db.query(
             "SELECT name, sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY name",
             &[],
         )?;
         let mut expected = SCHEMA.to_vec();
-        if generation_schema {
-            expected.extend_from_slice(GENERATION_SCHEMA);
-        }
         expected.sort_unstable_by_key(|(name, _)| *name);
         let expected: Vec<_> = expected
             .into_iter()
@@ -492,12 +487,9 @@ impl Catalog {
                 .query("SELECT 1 FROM sqlite_master LIMIT 1", &[])?
                 .is_empty();
         if !empty {
-            let generation_schema = matches!(mode, OpenMode::Existing)
-                && version.as_slice() == [vec![Cell::Integer(GENERATION_SCHEMA_VERSION)]];
             if id.as_slice() != [vec![Cell::Integer(APPLICATION_ID)]]
-                || (!generation_schema
-                    && version.as_slice() != [vec![Cell::Integer(SCHEMA_VERSION)]])
-                || !self.schema_matches(generation_schema)?
+                || version.as_slice() != [vec![Cell::Integer(SCHEMA_VERSION)]]
+                || !self.schema_matches()?
             {
                 return Err(CatalogError::UnsupportedSchema);
             }
@@ -525,24 +517,6 @@ impl Catalog {
         if self.db.query("PRAGMA quick_check(1)", &[])? != [vec![Cell::Text("ok".into())]] {
             return Err(CatalogError::JournalConflict);
         }
-        if matches!(mode, OpenMode::Existing)
-            && version == [vec![Cell::Integer(GENERATION_SCHEMA_VERSION)]]
-        {
-            let installs = self
-                .db
-                .query("SELECT installation FROM generation_selection LIMIT 2", &[])?;
-            let [row] = installs.as_slice() else {
-                return Err(CatalogError::JournalConflict);
-            };
-            let [Cell::Text(installation)] = row.as_slice() else {
-                return Err(CatalogError::JournalConflict);
-            };
-            if !self.db.query("PRAGMA foreign_key_check", &[])?.is_empty()
-                || self.generation_selection(installation)?.is_none()
-            {
-                return Err(CatalogError::JournalConflict);
-            }
-        }
         Ok(())
     }
 
@@ -562,16 +536,6 @@ impl Catalog {
         target: &str,
         entries: &[(&str, &str)],
     ) -> Result<Operation> {
-        self.begin_operation(kind, target, entries, None)
-    }
-
-    fn begin_operation(
-        &self,
-        kind: OperationKind,
-        target: &str,
-        entries: &[(&str, &str)],
-        fallback: Option<(&str, &GenerationSelection)>,
-    ) -> Result<Operation> {
         validate_text(target, 32 * 1024)?;
         if entries.len() > 32
             || entries.iter().map(|(_, value)| value.len()).sum::<usize>() > 512 * 1024
@@ -581,38 +545,6 @@ impl Catalog {
         self.db.transaction(|| {
             if !self.pending()?.is_empty() {
                 return Err(CatalogError::RecoveryRequired);
-            }
-            let generation_schema = self.db.query("PRAGMA user_version", &[])?
-                == [vec![Cell::Integer(GENERATION_SCHEMA_VERSION)]];
-            match fallback {
-                Some((installation, failed)) => {
-                    if !generation_schema
-                        || failed.launch_state != "pending"
-                        || failed.launch_nonce.is_none()
-                        || failed.previous.is_none()
-                        || self.generation_selection(installation)?.as_ref() != Some(failed)
-                    {
-                        return Err(CatalogError::RecoveryRequired);
-                    }
-                }
-                None if generation_schema => {
-                    let rows = self
-                        .db
-                        .query("SELECT installation FROM generation_selection LIMIT 2", &[])?;
-                    let [row] = rows.as_slice() else {
-                        return Err(CatalogError::JournalConflict);
-                    };
-                    let [Cell::Text(installation)] = row.as_slice() else {
-                        return Err(CatalogError::JournalConflict);
-                    };
-                    let selection = self
-                        .generation_selection(installation)?
-                        .ok_or(CatalogError::JournalConflict)?;
-                    if selection.target != target || selection.launch_state != "healthy" {
-                        return Err(CatalogError::RecoveryRequired);
-                    }
-                }
-                None => {}
             }
             self.db.query(
                 "INSERT INTO operations(kind, target, state) VALUES (?1, ?2, 'pending')",
@@ -625,14 +557,6 @@ impl Catalog {
             };
             for &(name, value) in entries {
                 self.set_evidence(&operation, name, value)?;
-            }
-            if let Some((_, failed)) = fallback {
-                super::generation_journal::save(
-                    self,
-                    &operation,
-                    "fallback-selection",
-                    &failed.proof_value(),
-                )?;
             }
             Ok(operation)
         })
@@ -742,19 +666,6 @@ impl Catalog {
     pub fn mark_verified(&self, operation: &Operation, name: &str) -> Result<()> {
         validate_name(name)?;
         self.require_pending(operation)?;
-        if name == "verified-shell"
-            && (self.db.query("PRAGMA user_version", &[])?
-                != [vec![Cell::Integer(GENERATION_SCHEMA_VERSION)]]
-                || self
-                    .db
-                    .query(
-                        "SELECT 1 FROM generation_selection WHERE operation_id=?1",
-                        &[Param::Integer(operation.id)],
-                    )?
-                    .is_empty())
-        {
-            return Err(CatalogError::RecoveryRequired);
-        }
         if self.step_pending(operation, name)? {
             self.db.query(
                 "UPDATE operation_steps SET verified = 1 WHERE operation_id = ?1 AND name = ?2",
@@ -769,35 +680,7 @@ impl Catalog {
     pub fn finish(&self, operation: &Operation, outcome: Outcome) -> Result<()> {
         self.db.transaction(|| {
             self.require_pending(operation)?;
-            let generation_catalog = self.db.query("PRAGMA user_version", &[])?
-                == [vec![Cell::Integer(GENERATION_SCHEMA_VERSION)]];
-            let selection_committed = generation_catalog && !self.db.query(
-                    "SELECT 1 FROM generation_selection WHERE operation_id=?1",
-                    &[Param::Integer(operation.id)],
-                )?.is_empty();
-            if generation_catalog
-                && operation.kind == OperationKind::Update
-                && outcome != Outcome::Failed
-                && !selection_committed
-            {
-                return Err(CatalogError::RecoveryRequired);
-            }
-            if selection_committed {
-                let steps = self.db.query(
-                    "SELECT name FROM operation_steps WHERE operation_id=?1 AND verified=1
-                     AND name IN ('verified-shell', 'generation-fallback') ORDER BY name",
-                    &[Param::Integer(operation.id)],
-                )?;
-                let required = match outcome {
-                    Outcome::Complete => vec![vec![Cell::Text("verified-shell".into())]],
-                    Outcome::RolledBack => vec![vec![Cell::Text("generation-fallback".into())], vec![Cell::Text("verified-shell".into())]],
-                    Outcome::Failed => return Err(CatalogError::RecoveryRequired),
-                };
-                if steps != required {
-                    return Err(CatalogError::RecoveryRequired);
-                }
-            }
-            if outcome == Outcome::Complete || selection_committed {
+            if outcome == Outcome::Complete {
                 let rows = self.db.query(
                     "SELECT count(*) > 0 AND min(verified) = 1 FROM operation_steps WHERE operation_id = ?1",
                     &[Param::Integer(operation.id)],
@@ -944,247 +827,6 @@ mod tests {
     }
 
     #[test]
-    fn generation_cutover_requires_verified_prerequisites_and_survives_reopen() {
-        let root = Scratch::new();
-        let catalog = Catalog::open(&root.0).unwrap();
-        let operation = catalog
-            .begin_with_evidence(
-                OperationKind::Update,
-                "verified-root",
-                &[("p0", "retained")],
-            )
-            .unwrap();
-        let steps = [
-            "recovery-entry",
-            "launcher-registration",
-            "verified-generation",
-            "quiesced",
-            "trial-verified",
-        ];
-        for step in steps {
-            catalog.intent(&operation, step).unwrap();
-        }
-        let manifest = "a".repeat(64);
-        for step in steps {
-            assert!(matches!(
-                catalog.cutover_generations(&operation, "root-object", &manifest),
-                Err(CatalogError::RecoveryRequired)
-            ));
-            assert!(catalog.schema_matches(false).unwrap());
-            catalog.mark_verified(&operation, step).unwrap();
-        }
-        stage_proof(&catalog, &operation, &manifest);
-        assert!(matches!(
-            catalog.cutover_generations(&operation, "root-object", &"b".repeat(64)),
-            Err(CatalogError::JournalConflict)
-        ));
-        assert!(catalog.schema_matches(false).unwrap());
-        catalog
-            .cutover_generations(&operation, "root-object", &manifest)
-            .unwrap();
-        drop(catalog);
-
-        assert!(matches!(
-            Catalog::open(&root.0),
-            Err(CatalogError::UnsupportedSchema)
-        ));
-        let catalog = Catalog::open_existing(&root.0).unwrap();
-        assert_eq!(catalog.pending().unwrap(), vec![operation.clone()]);
-        assert_eq!(
-            catalog.evidence(&operation, "p0").unwrap().as_deref(),
-            Some("retained")
-        );
-        assert!(!catalog
-            .step_pending(&operation, "generation-cutover")
-            .unwrap());
-        assert_eq!(
-            catalog.db.query(
-                "SELECT installation, active_manifest, sequence, launch_state FROM generation_selection",
-                &[],
-            ).unwrap(),
-            vec![vec![Cell::Text("root-object".into()), Cell::Text(manifest), Cell::Integer(1), Cell::Text("pending".into())]]
-        );
-        catalog
-            .db
-            .query("UPDATE generation_selection SET sequence=2", &[])
-            .unwrap();
-        assert!(matches!(
-            catalog.generation_selection("root-object"),
-            Err(CatalogError::JournalConflict)
-        ));
-        drop(catalog);
-        assert!(matches!(
-            Catalog::open_existing(&root.0),
-            Err(CatalogError::JournalConflict)
-        ));
-    }
-
-    fn stage_proof(catalog: &Catalog, operation: &Operation, manifest: &str) {
-        use crate::generation_journal::save;
-
-        let binding = format!(
-            "Yomikura/P1/stage/v1|{manifest}|{}|1|directory|draft",
-            "d".repeat(64)
-        );
-        save(catalog, operation, "stage-binding", &binding).unwrap();
-        save(catalog, operation, "stage-object", "file-object").unwrap();
-        save(catalog, operation, "generation-root-object", "root-object").unwrap();
-        save(catalog, operation, "generation-directory-binding", manifest).unwrap();
-        for (step, value) in [
-            ("generation-store-object", "store"),
-            ("generation-directory-object", "directory"),
-        ] {
-            catalog.intent(operation, step).unwrap();
-            save(catalog, operation, step, value).unwrap();
-            catalog.mark_verified(operation, step).unwrap();
-        }
-    }
-
-    fn verify_shell(catalog: &Catalog, operation: &Operation) {
-        catalog.intent(operation, "verified-shell").unwrap();
-        catalog.mark_verified(operation, "verified-shell").unwrap();
-    }
-
-    #[test]
-    fn durable_launch_nonce_and_fallback_prevent_an_activation_loop() {
-        const INSTALLATION: &str = "root-object";
-        let root = Scratch::new();
-        let catalog = Catalog::open(&root.0).unwrap();
-        let first = "a".repeat(64);
-        let second = "b".repeat(64);
-        let nonce = "c".repeat(64);
-        let op = catalog.begin(OperationKind::Install, "root").unwrap();
-        for step in [
-            "recovery-entry",
-            "launcher-registration",
-            "verified-generation",
-            "quiesced",
-            "trial-verified",
-        ] {
-            catalog.intent(&op, step).unwrap();
-            catalog.mark_verified(&op, step).unwrap();
-        }
-        stage_proof(&catalog, &op, &first);
-        catalog
-            .cutover_generations(&op, INSTALLATION, &first)
-            .unwrap();
-        let before_launch = catalog.generation_selection(INSTALLATION).unwrap().unwrap();
-        assert!(matches!(
-            catalog.begin_generation_launch(INSTALLATION, &before_launch, &nonce),
-            Err(CatalogError::RecoveryRequired)
-        ));
-        assert!(matches!(
-            catalog.finish(&op, Outcome::Complete),
-            Err(CatalogError::RecoveryRequired)
-        ));
-        verify_shell(&catalog, &op);
-        catalog.finish(&op, Outcome::Complete).unwrap();
-        catalog
-            .begin_generation_launch(INSTALLATION, &before_launch, &nonce)
-            .unwrap();
-        drop(catalog);
-
-        let catalog = Catalog::open_existing(&root.0).unwrap();
-        let launched = catalog.generation_selection(INSTALLATION).unwrap().unwrap();
-        assert!(matches!(
-            catalog.begin_generation_launch(INSTALLATION, &launched, &nonce),
-            Err(CatalogError::InvalidRequest)
-        ));
-        assert!(matches!(
-            catalog.record_generation_health(INSTALLATION, &launched, &second, true),
-            Err(CatalogError::InvalidRequest)
-        ));
-        catalog
-            .record_generation_health(INSTALLATION, &launched, &nonce, true)
-            .unwrap();
-        let healthy = catalog.generation_selection(INSTALLATION).unwrap().unwrap();
-        let op = catalog.begin(OperationKind::Update, "root").unwrap();
-        for step in ["verified-generation", "quiesced", "trial-verified"] {
-            catalog.intent(&op, step).unwrap();
-            catalog.mark_verified(&op, step).unwrap();
-        }
-        stage_proof(&catalog, &op, &second);
-        catalog.intent(&op, "verified-shell").unwrap();
-        assert!(matches!(
-            catalog.mark_verified(&op, "verified-shell"),
-            Err(CatalogError::RecoveryRequired)
-        ));
-        assert!(matches!(
-            catalog.finish(&op, Outcome::Complete),
-            Err(CatalogError::RecoveryRequired)
-        ));
-        assert!(matches!(
-            catalog.activate_generation(&op, INSTALLATION, &launched, &second),
-            Err(CatalogError::InvalidRequest)
-        ));
-        catalog
-            .activate_generation(&op, INSTALLATION, &healthy, &second)
-            .unwrap();
-        verify_shell(&catalog, &op);
-        catalog.finish(&op, Outcome::Complete).unwrap();
-        let candidate = catalog.generation_selection(INSTALLATION).unwrap().unwrap();
-        assert_eq!(candidate.previous.as_deref(), Some(first.as_str()));
-        assert_eq!(candidate.sequence, 2);
-        catalog
-            .begin_generation_launch(INSTALLATION, &candidate, &nonce)
-            .unwrap();
-        let failed = catalog.generation_selection(INSTALLATION).unwrap().unwrap();
-
-        assert!(matches!(
-            catalog.begin(OperationKind::Uninstall, "root"),
-            Err(CatalogError::RecoveryRequired)
-        ));
-        let rollback = catalog
-            .begin_generation_fallback(INSTALLATION, &failed)
-            .unwrap();
-        for step in ["rollback-compatible", "quiesced"] {
-            catalog.intent(&rollback, step).unwrap();
-            catalog.mark_verified(&rollback, step).unwrap();
-        }
-        catalog
-            .fallback_generation(&rollback, INSTALLATION, &failed)
-            .unwrap();
-        drop(catalog);
-        let catalog = Catalog::open_existing(&root.0).unwrap();
-        assert!(matches!(
-            catalog.fallback_generation(&rollback, INSTALLATION, &failed),
-            Err(CatalogError::RecoveryRequired)
-        ));
-        assert!(matches!(
-            catalog.finish(&rollback, Outcome::RolledBack),
-            Err(CatalogError::RecoveryRequired)
-        ));
-        verify_shell(&catalog, &rollback);
-        catalog.finish(&rollback, Outcome::RolledBack).unwrap();
-        let restored = catalog.generation_selection(INSTALLATION).unwrap().unwrap();
-        assert_eq!(restored.active, first);
-        assert_eq!(restored.sequence, 3);
-        assert_eq!(restored.previous, None);
-        catalog
-            .begin_generation_launch(INSTALLATION, &restored, &nonce)
-            .unwrap();
-        let restored = catalog.generation_selection(INSTALLATION).unwrap().unwrap();
-        catalog
-            .record_generation_health(INSTALLATION, &restored, &nonce, true)
-            .unwrap();
-        let restored = catalog.generation_selection(INSTALLATION).unwrap().unwrap();
-        let repeat = catalog.begin(OperationKind::Update, "root").unwrap();
-        for step in ["verified-generation", "quiesced", "trial-verified"] {
-            catalog.intent(&repeat, step).unwrap();
-            catalog.mark_verified(&repeat, step).unwrap();
-        }
-        stage_proof(&catalog, &repeat, &second);
-        assert!(matches!(
-            catalog.activate_generation(&repeat, INSTALLATION, &restored, &second),
-            Err(CatalogError::RecoveryRequired)
-        ));
-        assert_eq!(
-            catalog.generation_selection(INSTALLATION).unwrap(),
-            Some(restored)
-        );
-    }
-
-    #[test]
     fn durable_intent_resumes_idempotently_after_interruption() {
         let root = Scratch::new();
         let catalog = Catalog::open(&root.0).unwrap();
@@ -1289,6 +931,12 @@ mod tests {
         let catalog = Catalog::open(&root.0).unwrap();
         catalog.db.query("PRAGMA user_version = 2", &[]).unwrap();
         drop(catalog);
+        let before = fs::read(root.0.join("catalog.sqlite3")).unwrap();
+        assert!(matches!(
+            Catalog::open_existing(&root.0),
+            Err(CatalogError::UnsupportedSchema)
+        ));
+        assert_eq!(fs::read(root.0.join("catalog.sqlite3")).unwrap(), before);
         assert!(matches!(
             Catalog::open(&root.0),
             Err(CatalogError::UnsupportedSchema)

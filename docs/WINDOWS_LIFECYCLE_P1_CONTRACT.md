@@ -1,5 +1,7 @@
 # Windows lifecycle P1 safety contract
 
+> Historical experiment through 6a5c553. The [revised lifecycle plan](WINDOWS_LIFECYCLE_P1_PLAN.md) governs current work. Earlier results and decisions below apply to their original artifacts only.
+
 This contract implements the decisions in the [approved P1 plan](WINDOWS_LIFECYCLE_P1_PLAN.md). M1 defines behavior and records feasibility. Later milestones build and qualify it. Scope is a single Windows x64 per-user installation, including a verified custom fixed-volume destination.
 
 ## Authority and invariants
