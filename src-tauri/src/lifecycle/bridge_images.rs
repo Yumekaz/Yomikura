@@ -171,12 +171,19 @@ impl<'a> BridgeImages<'a> {
     pub(super) fn switch_images<'hold>(
         &'hold self,
         recovery: &'hold super::bridge_recovery::ReadyRecovery<'_>,
+        manifest: &str,
     ) -> Result<SwitchedImages<'hold>> {
         if !recovery.belongs_to(self.operation, self.root)? {
             return Err(blocked(
                 "The installed recovery entry belongs to a different bridge.",
             ));
         }
+        super::trial_receipt::require_completed(
+            self.db,
+            self.operation,
+            &self.root.identity()?,
+            manifest,
+        )?;
         self.switch_with_idle_check(super::legacy_processes::require_idle_legacy_processes)
     }
 

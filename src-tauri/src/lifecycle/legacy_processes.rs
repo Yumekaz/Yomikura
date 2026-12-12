@@ -98,6 +98,7 @@ fn win32(result: i32) -> io::Result<()> {
 enum CandidateKind {
     Java,
     Uninstaller,
+    ReceiptWorker,
 }
 
 fn candidate_kind(leaf: &OsStr) -> Option<CandidateKind> {
@@ -117,6 +118,19 @@ fn candidate_kind(leaf: &OsStr) -> Option<CandidateKind> {
             })
     {
         return Some(CandidateKind::Uninstaller);
+    }
+    if leaf
+        .strip_prefix("uninstall-worker-")
+        .and_then(|name| name.strip_suffix(".exe"))
+        .and_then(|name| name.split_once('-'))
+        .is_some_and(|(pid, nonce)| {
+            !pid.is_empty()
+                && pid.bytes().all(|b| b.is_ascii_digit())
+                && !nonce.is_empty()
+                && nonce.bytes().all(|b| b.is_ascii_digit())
+        })
+    {
+        return Some(CandidateKind::ReceiptWorker);
     }
     None
 }
@@ -355,6 +369,7 @@ fn verify_candidate(candidate: &Candidate, started: u64, current: &Owner) -> io:
     // therefore be managed even if the app has exited and no PID file remains.
     let message = match candidate.kind {
         CandidateKind::Java => "A Java process for this user is still running. Legacy library inactivity could not be verified.",
+        CandidateKind::ReceiptWorker => "A possible receipted Yomikura uninstall worker is still running.",
         CandidateKind::Uninstaller => {
             // The on-disk path can have changed since the image was mapped. A
             // match gives a specific diagnostic; a mismatch cannot grant admission.
@@ -373,7 +388,9 @@ fn verify_candidate(candidate: &Candidate, started: u64, current: &Owner) -> io:
 /// through the cutover. Toolhelp's process snapshot spans Windows sessions;
 /// an inaccessible candidate in any session refuses admission. This check
 /// covers stock uninstaller workers across SIDs and stock Java under the
-/// installing SID. Historical Setup or
+/// installing SID. A receipted P0 bridge must additionally fence the old
+/// registered broker: it can release its catalog lease before spawning a
+/// worker. Historical Setup or
 /// copied/renamed legacy executables started outside the supported ingress do
 /// not participate in that fence. Absence here grants no clean-close evidence.
 pub(super) fn require_idle_legacy_processes() -> io::Result<()> {
@@ -461,6 +478,14 @@ mod tests {
                 Some(CandidateKind::Uninstaller)
             );
         }
+        assert_eq!(
+            candidate_kind(OsStr::new("Uninstall-Worker-18-946715.EXE")),
+            Some(CandidateKind::ReceiptWorker)
+        );
+        assert_eq!(
+            candidate_kind(OsStr::new("uninstall-worker-18-bogus.exe")),
+            None
+        );
         for name in ["uninstall.exe", "javac.exe", "java.exe.old", "un_other.bak"] {
             assert_eq!(candidate_kind(OsStr::new(name)), None);
         }

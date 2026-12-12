@@ -6,6 +6,8 @@ mod broker;
 mod bridge_images;
 #[allow(dead_code)]
 mod bridge_recovery;
+#[allow(dead_code)]
+mod recovery_context;
 mod catalog;
 // P1-M2 foundations have no production entry point until the M3 bridge.
 #[allow(dead_code)]
@@ -24,6 +26,10 @@ mod legacy_bridge;
 mod legacy_processes;
 mod paths;
 mod policy;
+#[allow(dead_code)]
+mod probe_parent;
+#[allow(dead_code)]
+mod trial_receipt;
 mod windows;
 
 use catalog::{Catalog, Operation, OperationKind, Outcome};

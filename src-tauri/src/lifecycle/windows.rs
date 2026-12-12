@@ -177,6 +177,32 @@ fn registry_key_exists(key: isize, subkey: &str, view_flag: u32) -> io::Result<b
     }
 }
 
+/// A readiness trial must not honor enterprise redirects or debugging
+/// configuration. Read both scopes and views, without changing policy.
+#[allow(dead_code)]
+pub(super) fn require_probe_webview_policy_clear() -> io::Result<()> {
+    let prefix = r"Software\Policies\Microsoft\Edge\WebView2";
+    for hive in [HKLM, HKCU] {
+        for view in [0x0100, 0x0200] {
+            for name in [
+                "BrowserExecutableFolder",
+                "ChannelSearchKind",
+                "ReleaseChannels",
+                "AdditionalBrowserArguments",
+                "UserDataFolder",
+            ] {
+                if registry_key_exists(hive, &format!("{prefix}\\{name}"), view)? {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "WebView2 policy overrides prevent an isolated startup trial.",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 struct RegistryReadKey(isize);
 
 impl Drop for RegistryReadKey {

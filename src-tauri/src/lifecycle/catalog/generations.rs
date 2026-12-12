@@ -108,6 +108,10 @@ impl Catalog {
         }
         self.db.transaction(|| {
             self.require_pending(operation)?;
+            if generation_journal::read(self, operation, "flat-image-plan")?.is_some() {
+                crate::trial_receipt::require_completed(self, operation, installation, manifest)
+                    .map_err(|_| CatalogError::RecoveryRequired)?;
+            }
             if self.db.query("PRAGMA user_version", &[])? != [vec![Cell::Integer(SCHEMA_VERSION)]]
                 || !self.schema_matches(false)?
             {
