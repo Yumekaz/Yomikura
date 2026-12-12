@@ -1,10 +1,10 @@
 import { unfinishedBarWidth } from "../manga/chapterProgressLabel";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { LibraryCover } from "../../components/library/LibraryCover";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ChevronRight } from "lucide-react";
+import { ArrowRight, Bookmark, ChevronDown } from "lucide-react";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { ChapterOrderBy, SortOrder } from "../../api/graphql/generated/graphql";
 import { progressBackend } from "../../api/suwayomi/backendIdentity";
@@ -35,24 +35,24 @@ function timestamp(value: unknown) {
   return Number.isFinite(number) ? (number < 30_000_000_000 ? number * 1000 : number) : Date.parse(String(value)) || 0;
 }
 
-export function ContinueReading({ books, offline = false, cachedChapterIds }: { books: { id: number; title: string; thumbnailUrl?: string | null }[]; offline?: boolean; cachedChapterIds?: ReadonlySet<number> }) {
+export function ContinueReading({ compact, toggle, books, offline = false, cachedChapterIds }: { compact: boolean; toggle: () => void; books: { id: number | string; title: string; thumbnailUrl?: string | null }[]; offline?: boolean; cachedChapterIds?: ReadonlySet<number> }) {
+  const art = useRef<HTMLCanvasElement>(null);
   const { serverBaseUrl, mockMode, chapterPolicies, experience } = useSettingsStore();
-  const backend = useMemo(() => progressBackend(serverBaseUrl, mockMode), [serverBaseUrl, mockMode]);
+  const backend = progressBackend(serverBaseUrl, mockMode);
   const sdk = useMemo(() => createGraphqlClient(`${serverBaseUrl.replace(/\/$/, "")}/api/graphql`, undefined, mockMode ? "demo" : "live"), [serverBaseUrl, mockMode]);
   const server = useQuery({
     queryKey: ["history", "continue", serverBaseUrl, mockMode],
     queryFn: () => sdk.GetHistory({ filter: { lastReadAt: { greaterThan: "0" } }, order: [{ by: ChapterOrderBy.LastReadAt, byType: SortOrder.Desc }, { by: ChapterOrderBy.Id, byType: SortOrder.Desc }], first: 20 }),
     retry: false, enabled: !!serverBaseUrl,
   });
-  const local = useQuery({ queryKey: ["history", "local", serverBaseUrl, mockMode], queryFn: () => readProgressHistory(progressBackend(serverBaseUrl, mockMode)), enabled: !!serverBaseUrl });
-  const heads = useQuery({ queryKey: ["progress-local", progressBackend(serverBaseUrl, mockMode).key], queryFn: () => getProgressHeads(progressBackend(serverBaseUrl, mockMode)), enabled: !!serverBaseUrl });
+  const local = useQuery({ queryKey: ["history", "local", serverBaseUrl, mockMode], queryFn: () => readProgressHistory(backend), enabled: !!serverBaseUrl });
+  const heads = useQuery({ queryKey: ["progress-local", backend.key], queryFn: () => getProgressHeads(backend), enabled: !!serverBaseUrl });
   const candidates = useMemo(() => {
-    const titles = new Map(books.map((book) => [book.id, book.title]));
-    const covers = new Map(books.map((book) => [book.id, book.thumbnailUrl]));
+    const library = new Map(books.map((book) => [Number(book.id), book]));
     const cutoffs = historyCutoffs(local.data ?? [], mockMode);
-    const remote = (server.data?.chapters.nodes ?? []).filter((chapter) => titles.get(chapter.mangaId) === chapter.manga.title && timestamp(chapter.lastReadAt) > (cutoffs.get(historyTitleKey(chapter.mangaId, chapter.manga.title))?.serverBefore ?? 0)).map((chapter) => ({ chapterId: chapter.id, mangaId: chapter.mangaId, title: chapter.manga.title, chapterName: chapter.name, thumbnailUrl: chapter.manga.thumbnailUrl, lastPageRead: chapter.lastPageRead, readAt: timestamp(chapter.lastReadAt), isRead: chapter.isRead }));
-    const saved = (local.data ?? []).filter((event) => !event.hideMangaBefore && (event.isDemo ?? event.mangaTitle.startsWith("[Demo]")) === mockMode && titles.get(event.mangaId) === event.mangaTitle && (event.isHidden || event.readAt > (cutoffs.get(historyTitleKey(event.mangaId, event.mangaTitle))?.localBefore ?? 0))).map((event) => ({ chapterId: event.chapterId, mangaId: event.mangaId, title: event.mangaTitle, chapterName: event.chapterName, thumbnailUrl: event.thumbnailUrl || covers.get(event.mangaId), lastPageRead: event.lastPageRead, pageCount: event.pageCount, readAt: event.readAt, isRead: event.isRead ?? false, isHidden: event.isHidden, authoritative: mockMode || server.isError || heads.data?.some((head) => head.chapter.chapterId === event.chapterId && head.chapter.mangaId === event.mangaId && head.chapter.mangaTitle === event.mangaTitle && head.chapter.chapterName === event.chapterName && head.sequence > head.acknowledgedSequence) }));
-    const ids = new Set(titles.keys());
+    const remote = (server.data?.chapters.nodes ?? []).filter((chapter) => library.get(chapter.mangaId)?.title === chapter.manga.title && timestamp(chapter.lastReadAt) > (cutoffs.get(historyTitleKey(chapter.mangaId, chapter.manga.title))?.serverBefore ?? 0)).map((chapter) => ({ chapterId: chapter.id, mangaId: chapter.mangaId, title: chapter.manga.title, chapterName: chapter.name, thumbnailUrl: chapter.manga.thumbnailUrl || library.get(chapter.mangaId)?.thumbnailUrl, lastPageRead: chapter.lastPageRead, readAt: timestamp(chapter.lastReadAt), isRead: chapter.isRead }));
+    const saved = (local.data ?? []).filter((event) => !event.hideMangaBefore && (event.isDemo ?? event.mangaTitle.startsWith("[Demo]")) === mockMode && library.get(event.mangaId)?.title === event.mangaTitle && (event.isHidden || event.readAt > (cutoffs.get(historyTitleKey(event.mangaId, event.mangaTitle))?.localBefore ?? 0))).map((event) => ({ chapterId: event.chapterId, mangaId: event.mangaId, title: event.mangaTitle, chapterName: event.chapterName, thumbnailUrl: event.thumbnailUrl || library.get(event.mangaId)?.thumbnailUrl, lastPageRead: event.lastPageRead, pageCount: event.pageCount, readAt: event.readAt, isRead: event.isRead ?? false, isHidden: event.isHidden, authoritative: mockMode || server.isError || heads.data?.some((head) => head.chapter.chapterId === event.chapterId && head.chapter.mangaId === event.mangaId && head.chapter.mangaTitle === event.mangaTitle && head.chapter.chapterName === event.chapterName && head.sequence > head.acknowledgedSequence) }));
+    const ids = new Set(library.keys());
     return { latest: recentReading(remote, saved, ids, true), unfinished: recentReading(remote, saved, ids) };
   }, [books, local.data, heads.data, mockMode, server.data, server.isError]);
   const latest = candidates.latest;
@@ -73,12 +73,36 @@ export function ContinueReading({ books, offline = false, cachedChapterIds }: { 
   const needsConnection = offline && !cachedChapterIds?.has(item.chapterId);
   const cover = item.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, item.thumbnailUrl) : "identity/missing-cover.webp";
   const page = Math.max(1, item.lastPageRead + 1);
+  const title = item.title.replace(/^\[Demo\]\s*/, "");
+  const details = `/manga/${item.mangaId}`;
+  const total = item.pageCount && item.pageCount >= page ? item.pageCount : undefined;
   return <section className="yomi-continue" aria-label="Continue reading">
-    <div className="yomi-section-heading"><h2>{needsConnection ? "Last read" : "Continue reading"}</h2><Link to="/history">View history<ChevronRight aria-hidden="true" /></Link></div>
-    <div className="yomi-continue-card">
-      <Link to={needsConnection ? `/manga/${item.mangaId}` : `/reader/${item.chapterId}`} className="yomi-continue-cover" aria-label={`${needsConnection ? "View" : "Resume"} ${item.title}`}><LibraryCover bookId={item.mangaId} src={cover} alt="" /></Link>
-      <div className="yomi-continue-copy"><Link to={`/manga/${item.mangaId}`}>{item.title.replace(/^\[Demo\]\s*/, "")}</Link><p>{item.chapterName}</p><span>Page {page}{item.pageCount && item.pageCount >= page ? ` of ${item.pageCount}` : ""}</span>{!!item.pageCount && item.pageCount >= page && <div className="yomi-progress-line" aria-hidden="true"><span style={{ width: `${unfinishedBarWidth(page, item.pageCount)}%` }} /></div>}{needsConnection && <p className="yomi-continue-availability">This chapter isn’t saved on this device. Reconnect to continue here.</p>}</div>
-      <Link className="yomi-button yomi-button-primary yomi-continue-action" to={needsConnection ? "/downloads" : `/reader/${item.chapterId}`}>{needsConnection ? "Read saved chapters" : <><span className="yomi-continue-full-label">Continue reading</span><span className="yomi-continue-short-label">Resume</span></>}<ArrowRight aria-hidden="true" /></Link>
+    <div className="yomi-continue-card" data-compact={compact || undefined} data-demo={mockMode || undefined}>
+      <Link key={JSON.stringify([item.mangaId, cover])} className="yomi-continue-cover" to={details} aria-label={`View ${title}`}>
+        {/* Paint only the image LibraryCover has already resolved, including private and cached covers. */}
+        <canvas ref={art} width={640} height={960} className="yomi-backdrop" aria-hidden="true" />
+        <LibraryCover bookId={item.mangaId} src={cover} alt="" onLoad={({ currentTarget: image }) => {
+          const context = art.current?.getContext("2d");
+          context?.clearRect(0, 0, 640, 960);
+          if (!image.getAttribute("src")?.startsWith("identity/missing-cover")) {
+            context?.drawImage(image, 0, 0, 640, 960);
+          }
+        }} />
+      </Link>
+      <div className="yomi-continue-copy">
+        <h2><Bookmark aria-hidden="true" />{needsConnection ? "Last read" : "Continue reading"}</h2>
+        <Link to={details} title={title}>{title}</Link>
+        <p><span title={item.chapterName}>{item.chapterName}</span><span>Page {page}{total && ` of ${total}`}</span></p>
+        {total && <div className="yomi-progress-line" aria-hidden="true"><span style={{ width: `${unfinishedBarWidth(page, total)}%` }} /></div>}
+        {needsConnection && <p className="yomi-continue-availability">This chapter isn’t saved on this device. Reconnect to continue here.</p>}
+      </div>
+      <div className="yomi-continue-actions">
+        <Link className="yomi-button yomi-button-primary" to={needsConnection ? "/downloads" : `/reader/${item.chapterId}`}>
+          {needsConnection ? "Read saved chapters" : page > 1 ? "Resume" : "Read"}<ArrowRight aria-hidden="true" />
+        </Link>
+        <Link to="/history">View history</Link>
+      </div>
+      <button type="button" aria-label={(compact ? "Expand" : "Collapse") + " Continue reading"} aria-expanded={!compact} onClick={toggle}><ChevronDown aria-hidden="true" /></button>
     </div>
   </section>;
 }

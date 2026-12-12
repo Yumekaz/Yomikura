@@ -61,6 +61,7 @@ for (const light of [false, true]) test(`an unsaved latest chapter offers saved 
   await expect(recent.locator(".yomi-continue-availability")).toHaveCSS("white-space", "normal");
   expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(recent.getByRole("link", { name: "Continue reading", exact: true })).toHaveCount(0);
+  await expect(recent.locator('a[href^="/reader/"]')).toHaveCount(0);
   await recent.getByRole("link", { name: "Read saved chapters", exact: true }).click();
   await expect(page.getByRole("link", { name: "Read", exact: true })).toBeVisible();
 

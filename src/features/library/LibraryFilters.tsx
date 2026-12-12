@@ -74,6 +74,7 @@ export function LibraryFilters(props: LibraryFiltersProps) {
     <div className="ml-auto flex gap-2"><button className="yomi-button yomi-button-secondary" onClick={props.onSelectAll} disabled={!props.hasVisibleBooks}>{props.allVisibleSelected ? "Deselect visible" : "Select visible"}</button><button className="yomi-button yomi-button-primary" onClick={props.onCancelSelect}>Done</button></div>
   </div>;
 
+  const shortcuts = [["", "All"], ["smart:reading", t("reading")], ["smart:plan_to_read", t("plan_to_read")]];
   const savedViews = [
     ["smart:downloaded", t("downloaded")],
     ["smart:on_device", "On this device"],
@@ -131,12 +132,15 @@ export function LibraryFilters(props: LibraryFiltersProps) {
       </LibraryToolbarPanel>
     </div>
     <div className="yomi-shelf-collection">
+      {props.serverAvailable && shortcuts.map(([id, label]) => (
+        <button type="button" key={id} aria-pressed={(props.activeCategoryId ?? "") === id}
+          onClick={() => props.onCategorySelect(id || null)}>{label}</button>
+      ))}
       <ThemedSelect aria-label="Collection" id="library-collection" className="yomi-collection-select" value={props.activeCategoryId ?? ""}
         onValueChange={(value) => props.onCategorySelect(value || null)}>
         <option value="">All books</option>
         <optgroup label={t("reading_status")}>
-          <option value="smart:reading">{t("reading")}</option>
-          <option value="smart:plan_to_read">{t("plan_to_read")}</option>
+          {shortcuts.slice(1).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           <option value="smart:completed">{t("completed")}</option>
         </optgroup>
         <optgroup label="Saved books">{savedViews.map(([id, name]) => <option key={id} value={id} disabled={id === "smart:on_server" && props.serverAvailable === false}>

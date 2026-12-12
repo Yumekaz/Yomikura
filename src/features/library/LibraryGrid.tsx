@@ -38,7 +38,7 @@ export function libraryGridLayout(width: number, density: "compact" | "normal" |
   const minimum = density === "compact" ? 116 : density === "spacious" ? 212 : width < 520 ? 128 : 154;
   const columns = Math.max(1, Math.floor((width + gap) / (minimum + gap)));
   const coverWidth = Math.max(1, (width - (columns - 1) * gap) / columns);
-  return { columns, gap, rowHeight: coverWidth * 1.5 + 36 + gap };
+  return { columns, gap, rowHeight: coverWidth * 1.5 + 52 + gap };
 }
 
 interface LibraryGridProps {
@@ -110,6 +110,7 @@ export function LibraryGrid({ mangas, reading, offlineChapterIds, serverBaseUrl,
             </div>
             <div className="yomi-book-caption">
               <h2 data-tooltip={manga.title}>{title}</h2>
+              <small>{position ? `Page ${position.page} of ${position.total}` : activity?.isRead ? "Chapter read" : manga.unreadCount ? `${manga.unreadCount} unread` : ""}</small>
             </div>
           </>;
           return isSelectMode ? <button key={manga.id} type="button" aria-label={manga.title} aria-pressed={selected} onClick={(event) => onToggleSelectManga?.(manga.id, event.shiftKey)} onKeyDown={(event) => { if (rangeKey(event)) onToggleSelectManga?.(manga.id, true); }} className="yomi-book">{body}</button> : (

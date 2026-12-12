@@ -83,7 +83,25 @@ test("Resume advances from 50 completed chapters to chapter 51 in either display
 
 test("the library Continue card advances past a completed latest chapter", async ({ page }) => {
   await fixture(page); await page.goto("/library");
-  await expect(page.getByRole("region", { name: "Continue reading", exact: true }).getByRole("link", { name: "Continue reading", exact: true })).toHaveAttribute("href", "/reader/51");
+  const banner = page.getByRole("region", { name: "Continue reading", exact: true });
+  const resume = banner.getByRole("link", { name: "Resume", exact: true });
+  await expect(resume).toHaveAttribute("href", "/reader/51");
+  await expect(banner).toContainText("Chapter 51");
+  await expect(banner.getByRole("link", { name: "View Fixture comic" })).toHaveAttribute("href", "/manga/10002");
+  const fold = banner.getByRole("button");
+  await fold.click();
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await expect(banner.locator("canvas")).toBeHidden();
+  await expect(resume).toHaveAttribute("href", "/reader/51");
+  await page.getByRole("button", { name: "Reading", exact: true }).click();
+  await expect(banner).toHaveCount(0);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await page.setViewportSize({ width: 320, height: 720 });
+  await fold.press("Enter");
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  expect(await banner.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(resume).toBeVisible();
 });
 
 test("Library card quick resume opens the saved chapter and shows chapter-only progress", async ({ page }) => {

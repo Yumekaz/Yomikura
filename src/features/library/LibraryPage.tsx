@@ -52,7 +52,7 @@ export default function LibraryPage() {
 
   const backend = useProgressBackend();
   const shelfKey = JSON.stringify([activeProfileId, backendKey, backend?.libraryId]);
-  const [{ searchQuery, activeCategoryId, toolsFor }, setView] = useBookListView({ toolsFor: "", searchQuery: "", activeCategoryId: null as string | number | null });
+  const [{ searchQuery, activeCategoryId, toolsFor, compact }, setView] = useBookListView({ compact: false, toolsFor: "", searchQuery: "", activeCategoryId: null as string | number | null });
   const [searchParams, setSearchParams] = useSearchParams();
   const metadata = useMemo(() => metadataFilters(searchParams), [searchParams]);
   const detailFilters = Object.values(metadata).filter(Boolean).length;
@@ -266,7 +266,7 @@ export default function LibraryPage() {
     }));
   }, [libData, searchQuery, downloadedFallback, cachedChapters, activeCategoryId, localDownloadCounts, mockMode, demoProgress.data, bookmarkedIds, metadata, metadataActive, JSON.stringify(filterChoices)]);
 
-  const gridReading = libraryViewMode === "grid" && !isSelectMode;
+  const gridReading = !experience.incognito && libraryViewMode === "grid" && !isSelectMode;
   const { data: readingHistory } = useQuery({
     queryKey: ["history", "local", serverBaseUrl, mockMode],
     queryFn: () => readProgressHistory(progressBackend(serverBaseUrl, mockMode)),
@@ -420,6 +420,7 @@ export default function LibraryPage() {
         </div>
         <Link className="yomi-button yomi-button-primary" to="/browse/sources"><Plus aria-hidden="true" />{t("add_books")}</Link>
       </header>
+      {!isSelectMode && !filtersApplied && !experience.incognito && <ContinueReading key={shelfKey} compact={compact} toggle={() => setView({ compact: !compact })} offline={isOfflineMode} cachedChapterIds={cachedChapterIds} books={mangas} />}
       <LibraryFilters
         search={<label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={isOfflineMode ? "Search titles…" : "Search title or creator…"} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label>}
         bookDetails={<LibraryMetadataFilters value={metadata} books={libData?.mangas.nodes} onChange={changeMetadata} offline={isOfflineMode} />}
@@ -455,7 +456,6 @@ export default function LibraryPage() {
         onSortDirectionChange={changeSortDirection}
       />
 
-      {!isSelectMode && !searchQuery && !metadataActive && activeCategoryId === null && <ContinueReading offline={isOfflineMode} cachedChapterIds={cachedChapterIds} books={downloadedFallback ? [...new Map(cachedChapters.map((chapter) => [Number(chapter.mangaId), { id: Number(chapter.mangaId), title: chapter.mangaTitle }])).values()] : (libData?.mangas.nodes ?? []).map((manga) => ({ id: Number(manga.id), title: manga.title, thumbnailUrl: manga.thumbnailUrl }))} />}
 
       {/* Main Grid Area */}
       <div className="flex-1 overflow-visible">
@@ -477,7 +477,7 @@ export default function LibraryPage() {
             <img src="yomikura-logo.png" alt="" />
           </div>
         ) : (
-          libraryViewMode === "grid" ? <LibraryGrid mangas={displayMangas} reading={cardReading} offlineChapterIds={isOfflineMode ? cachedChapterIds : undefined} filtered={!!searchQuery || metadataActive || activeCategoryId !== null || activeFilterCount > 0} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} /> : <LibraryList mangas={displayMangas} filtered={!!searchQuery || metadataActive || activeCategoryId !== null || activeFilterCount > 0} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} />
+          libraryViewMode === "grid" ? <LibraryGrid mangas={displayMangas} reading={cardReading} offlineChapterIds={isOfflineMode ? cachedChapterIds : undefined} filtered={!!filtersApplied} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} /> : <LibraryList mangas={displayMangas} filtered={!!filtersApplied} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} />
         )}
       </div>
 
