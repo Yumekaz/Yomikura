@@ -64,6 +64,21 @@ impl FlatImage {
             ),
         }
     }
+
+    pub(super) fn retained_leaf(self, nonce: &str) -> io::Result<String> {
+        if nonce.len() != 32
+            || !nonce
+                .bytes()
+                .all(|ch| ch.is_ascii_digit() || (b'a'..=b'f').contains(&ch))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid flat bridge nonce.",
+            ));
+        }
+        let (_, prefix) = self.leaves();
+        Ok(format!("{prefix}-{nonce}.retained"))
+    }
 }
 
 impl<'a> FlatLaunchExclusion<'a> {
@@ -99,20 +114,47 @@ impl<'a> FlatLaunchExclusion<'a> {
     /// durable. This preserves the original object instead of reopening it by
     /// path between exclusion and rename.
     pub fn retain_flat_image(self, nonce: &str) -> io::Result<String> {
-        if nonce.len() != 32
-            || !nonce
-                .bytes()
-                .all(|ch| ch.is_ascii_digit() || (b'a'..=b'f').contains(&ch))
-        {
+        let leaf = self.kind.retained_leaf(nonce)?;
+        self.rename_to_retained(nonce)?;
+        Ok(leaf)
+    }
+
+    pub(super) fn rename_to_retained(&self, nonce: &str) -> io::Result<()> {
+        paths::Directory::rename_verified_open_file(&self.image, &self.kind.retained_leaf(nonce)?)
+    }
+
+    /// A retained executable can still be launched by its exact path even
+    /// without an .exe extension. Reacquire its image fence on each retry.
+    pub(super) fn pin_retained(
+        directory: &'a paths::Directory,
+        kind: FlatImage,
+        nonce: &str,
+        receipt: &str,
+    ) -> io::Result<Self> {
+        let leaf = kind.retained_leaf(nonce)?;
+        let path = directory.volume_path()?.join(&leaf);
+        windows::require_app_closed(&path).map_err(|e| {
+            io::Error::other(format!("Could not establish retained image idleness: {e}"))
+        })?;
+        let mut image = directory
+            .exclude_image_open(&leaf)
+            .map_err(|e| io::Error::other(format!("Could not pin the retained image: {e}")))?;
+        if !super::matches_file(&mut image, receipt).map_err(io::Error::other)? {
             return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Invalid flat bridge nonce.",
+                io::ErrorKind::PermissionDenied,
+                "The retained image changed.",
             ));
         }
-        let (_, prefix) = self.kind.leaves();
-        let leaf = format!("{prefix}-{nonce}.retained");
-        paths::Directory::rename_verified_open_file(&self.image, &leaf)?;
-        Ok(leaf)
+        windows::require_app_closed_while_pinned(&path).map_err(|e| {
+            io::Error::other(format!(
+                "Could not verify held retained image idleness: {e}"
+            ))
+        })?;
+        Ok(Self {
+            _directory: directory,
+            kind,
+            image,
+        })
     }
 }
 

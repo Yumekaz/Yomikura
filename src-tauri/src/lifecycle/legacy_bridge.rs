@@ -55,6 +55,12 @@ const PUBLIC_PACKAGES: [Package; 2] = [
     },
 ];
 
+pub(super) fn is_public_uninstaller_digest(digest: &str) -> bool {
+    PUBLIC_PACKAGES
+        .iter()
+        .any(|package| package.uninstaller.sha256 == digest)
+}
+
 /// The caller supplies exact per-user values and rejects competing installations
 /// and unreadable or missing values before supplying this snapshot.
 #[derive(Eq, PartialEq)]
@@ -87,7 +93,10 @@ fn quote(path: &Path) -> String {
     format!(r#""{}""#, path.display())
 }
 
-fn verify_registration(root: &paths::Directory, registration: &Registration) -> io::Result<()> {
+pub(super) fn verify_registration(
+    root: &paths::Directory,
+    registration: &Registration,
+) -> io::Result<()> {
     let location = registration
         .install_location
         .strip_prefix('"')

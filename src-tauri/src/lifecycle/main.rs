@@ -2,6 +2,10 @@
 #![cfg_attr(yomi_gui_launcher, windows_subsystem = "windows")]
 
 mod broker;
+#[allow(dead_code)]
+mod bridge_images;
+#[allow(dead_code)]
+mod bridge_recovery;
 mod catalog;
 // P1-M2 foundations have no production entry point until the M3 bridge.
 #[allow(dead_code)]
@@ -16,6 +20,8 @@ mod launch_admission;
 mod launcher_target;
 #[allow(dead_code)]
 mod legacy_bridge;
+#[allow(dead_code)]
+mod legacy_processes;
 mod paths;
 mod policy;
 mod windows;
