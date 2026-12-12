@@ -92,8 +92,12 @@ impl<'a> FlatLaunchExclusion<'a> {
     ) -> io::Result<Self> {
         let (name, _) = kind.leaves();
         let executable = directory.volume_path()?.join(name);
-        windows::require_app_closed(&executable)?;
-        let mut image = directory.exclude_image_open(name)?;
+        windows::require_app_closed(&executable).map_err(|e| {
+            io::Error::other(format!("Could not establish {name} image idleness: {e}"))
+        })?;
+        let mut image = directory.exclude_image_open(name).map_err(|e| {
+            io::Error::other(format!("Could not exclude a new {name} image open: {e}"))
+        })?;
         if paths::file_identity(&image)? != expected_file
             || windows::sha256(&mut image)? != expected_sha
         {
@@ -102,7 +106,9 @@ impl<'a> FlatLaunchExclusion<'a> {
                 "The flat application image changed.",
             ));
         }
-        windows::require_app_closed_while_pinned(&executable)?;
+        windows::require_app_closed_while_pinned(&executable).map_err(|e| {
+            io::Error::other(format!("Could not verify held {name} image idleness: {e}"))
+        })?;
         Ok(Self {
             _directory: directory,
             kind,

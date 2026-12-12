@@ -23,6 +23,8 @@ The prerelease uninstaller control observed the verified registered executable e
 
 The follow-up Windows-native run passed 63 tests, with two subprocess entry points ignored in standalone mode. These checks use synthetic process and file fixtures. Windows release Cargo checks passed with the probe feature enabled and disabled, and both targeted probe tests passed. The cached toolchain lacked Clippy. The retained exact historical package control remains separate. No production entry point switches to the bridge on this evidence.
 
+The disposable Windows Session 0 control used the static-CRT test executable SHA-256 `48f64ad31a1d7266e2caf1b09692b4a36b9f9e76cbe2668f9ea80269b6612b23`. The process census passed all four tests and recovery worker/link publication and replay passed. The flat-image replay fixture failed with Win32 error 29. The same executable passed that fixture in the workstation test session. The guest failure remains open and needs a real standard-reader desktop retry with stage-specific diagnostics. The unrelated guest-volume sentinel SHA-256 matched before and after. An earlier dynamically linked test executable could not start in the guest and is retained separately.
+
 ## Remaining M3 gates
 
 1. Implement cross-process ownership transfer and a single-instance forwarding path. Reject direct generation startup without an admitted claim. Verify relevant Windows sessions and independently prove legacy managed Java is absent before replacing old controls.
