@@ -18,7 +18,7 @@ async function chooseMode(page: Page, mode: string) {
 }
 const picture = (chapter: number, index: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="${height}"><rect width="600" height="${height}" fill="${chapter === 12 ? "#264653" : "#563d55"}"/><text x="35" y="100" font-size="30" fill="white">Chapter ${chapter} / Page ${index + 1}</text></svg>`;
 
-async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; nextGate?: Promise<void>; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean; chapterSource?: boolean; chapterCount?: number; tallPages?: boolean } = {}) {
+async function fixture(page: Page, options: { flow?: "LTR" | "RTL"; pause?: boolean; saved?: number; single?: boolean; failNext?: boolean; nextGate?: Promise<void>; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean; chapterSource?: boolean; chapterCount?: number; tallPages?: boolean } = {}) {
   const records = new Map([
     [12, { name: "First chapter", number: 1, heights: options.single ? [400] : options.tallPages ? [400, 3200, 2400, 3000] : [400, 900, 700, 500], page: options.saved ?? 0, read: false, bookmarked: false }],
     [13, { name: "Second chapter", number: 2, heights: [500, 1000], page: 0, read: false, bookmarked: false }],
@@ -33,10 +33,10 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
   const metadataFetches: number[] = [];
   let allowNext = !options.failNext;
   let online = !options.offline;
-  await page.addInitScript(({ backend, paged, fitWidth, libraryMarker }) => { localStorage.setItem("yomikura-library-sessions-v1", JSON.stringify({ [backend]: { marker: libraryMarker } })); if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ state: {
-    serverBaseUrl: backend, mockMode: false, connectionStatus: "connected", readerMode: paged ? "LTR" : "WEBTOON", fitMode: fitWidth ? "FIT_WIDTH" : "FIT_SCREEN", autoDownloadCount: 0,
+  await page.addInitScript(({ backend, paged, fitWidth, libraryMarker, flow, pause }) => { localStorage.setItem("yomikura-library-sessions-v1", JSON.stringify({ [backend]: { marker: libraryMarker } })); if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ state: {
+    serverBaseUrl: backend, mockMode: false, connectionStatus: "connected", readerMode: flow ?? (paged ? "LTR" : "WEBTOON"), experience: {reader:{continuous:!!flow,pauseBetweenChapters:pause}}, fitMode: fitWidth ? "FIT_WIDTH" : "FIT_SCREEN", autoDownloadCount: 0,
     autoDeleteReadChapters: false, infiniteChapterReading: true, pageTransition: "none",
-  }, version: 0 })); }, { backend, paged: options.paged ?? false, fitWidth: options.fitWidth ?? false, libraryMarker });
+  }, version: 0 })); }, { backend, flow:options.flow, pause:options.pause, paged: options.paged ?? false, fitWidth: options.fitWidth ?? false, libraryMarker });
   await page.route("**/api/graphql", async (route) => {
     if (new URL(route.request().url()).origin !== backend || !online) return route.abort("connectionrefused");
     const { query, variables = {}, operationName } = route.request().postDataJSON();
@@ -790,4 +790,137 @@ test("chapter shortcuts follow the filtered list and leave editable search to th
   await expect(page.locator(".yomi-reader-top").getByText("Second chapter",{exact:true})).toBeVisible();
   await readingSurface(page).press("[");
   await expect(page).toHaveURL(/reader\/12$/);
+});
+
+for (const flow of ["LTR","RTL"] as const) {
+  test("horizontal flow follows the center across chapters and resize in " + flow,async({page})=>{
+    await page.setViewportSize({width:1000,height:700});
+    const state=await fixture(page,{flow,saved:1});
+    const rail=page.locator("[data-horizontal-strip]");
+    const step=flow==="RTL"?-1:1;
+    await expect(rail).toBeVisible();
+    await expect.poll(()=>rail.evaluate(el=>el.scrollLeft)).toBe(step*540);
+    await expect(page.getByText("2 of 4 pages",{exact:true})).toBeVisible();
+    await page.mouse.move(440,350);
+    await page.mouse.wheel(0,135);
+    await expect.poll(()=>rail.evaluate(el=>el.scrollLeft)).toBe(step*675);
+    await page.setViewportSize({width:440,height:760});
+    await expect.poll(()=>rail.evaluate(el=>el.scrollLeft)).toBe(step*448);
+    expect(state.records.get(12)!.read).toBe(false);
+    await page.mouse.move(220,360);
+    await page.mouse.wheel(0,390);
+    await expect(page.getByText("3 of 4 pages",{exact:true})).toBeVisible();
+    await readingSurface(page).press(flow==="RTL"?"ArrowLeft":"ArrowRight");
+    await expect(page.getByText("4 of 4 pages",{exact:true})).toBeVisible();
+    await expect(rail.locator('[data-flow-chapter="13"]')).not.toHaveCount(0);
+    await expect(page).toHaveURL(/reader\/12$/);
+    expect(state.writes.some(w=>w.id===13)).toBe(false);
+    await page.mouse.wheel(0,448);
+    await expect(page).toHaveURL(/reader\/13$/);
+    await expect(page.getByText("1 of 2 pages",{exact:true})).toBeVisible();
+    await expect.poll(()=>state.writes.some(w=>w.id===13)).toBe(true);
+    await page.mouse.move(step>0?40:400,360);
+    await page.mouse.down();
+    await page.mouse.move(step>0?380:60,360,{steps:6});
+    await page.mouse.up();
+    await expect(page).toHaveURL(/reader\/12$/);
+    expect(state.pageFetches.filter(id=>id===13)).toHaveLength(1);
+  });
+}
+test("flow restore on the last page does not complete a chapter by reflow",async({page})=>{
+  const state=await fixture(page,{flow:"RTL",saved:3});
+  await expect(page.locator('[data-flow-page="3"] img')).toHaveCSS("opacity","1");
+  await page.setViewportSize({width:420,height:850});
+  await expect(page.getByText("4 of 4 pages",{exact:true})).toBeVisible();
+  await expect.poll(()=>state.writes.length).toBeGreaterThan(0);
+  expect(state.records.get(12)!.read).toBe(false);
+});
+
+test("horizontal flow rejects passive focus scrolling into a buffered chapter",async({page})=>{
+  const data=await fixture(page,{flow:"LTR",single:true});
+  const rail=page.locator("[data-horizontal-strip]");
+  await expect(rail.locator('[data-flow-chapter="13"]')).not.toHaveCount(0);
+  await rail.evaluate(node=>{node.scrollLeft=node.scrollWidth;});
+  await expect.poll(()=>rail.evaluate(node=>node.scrollLeft)).toBe(0);
+  await expect(page).toHaveURL(/reader\/12$/);
+  expect(data.records.get(12)!.read).toBe(false);
+  await readingSurface(page).press("ArrowRight");
+  await expect(page).toHaveURL(/reader\/13$/);
+  await expect.poll(()=>data.records.get(12)!.read).toBe(true);
+});
+
+test("horizontal flow keeps offline chapter ownership during an emulated touch swipe",async({page,context})=>{
+  await page.setViewportSize({width:420,height:760});
+  await fixture(page,{flow:"LTR",offline:true});
+  const rail = page.locator("[data-horizontal-strip]");
+  await expect(rail.locator('[data-flow-page="0"] img')).toHaveCSS("opacity","1");
+  const session=await context.newCDPSession(page);
+  await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:390,y:380}]});
+  for (const x of [340,280,220,160,100,80,72,70]) {
+    await session.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x,y:380}]});
+  }
+  await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await expect(page.getByText("2 of 4 pages",{exact:true})).toBeVisible();
+  await expect(rail.locator('[data-flow-page="1"] img')).toHaveCSS("opacity","1");
+  await expect(page).toHaveURL(/reader\/12$/);
+  await session.detach();
+});
+
+test("horizontal flow has no Incognito progress writes",async({page})=>{
+  const data=await fixture(page,{flow:"LTR"});
+  await expect.poll(()=>data.writes.length).toBeGreaterThan(0);
+  await page.goto("/library");
+  await page.getByRole("switch",{name:"Incognito reading"}).click();
+  await page.goto("/reader/12");
+  await expect(page.locator("[data-horizontal-strip]")).toBeVisible();
+  const before=data.writes.length;
+  await readingSurface(page).press("End");
+  await expect(page.getByText("4 of 4 pages",{exact:true})).toBeVisible();
+  await expect(page.locator('[data-flow-page="3"] img')).toHaveCSS("opacity","1");
+  await expect(page.getByRole("button",{name:"Mark read",exact:true})).toHaveCount(0);
+  await page.goto("/library");
+  await page.getByRole("button",{name:"Turn off Incognito"}).click();
+  expect(data.writes).toHaveLength(before);
+});
+
+test("one-page horizontal flow completes only after explicit Continue reading",async({page})=>{
+  const data=await fixture(page,{flow:"LTR",single:true});
+  const action=page.getByRole("button",{name:"Continue reading",exact:true});
+  await expect(action).toBeVisible();
+  await expect(page.getByText("Finished",{exact:true})).toHaveCount(0);
+  expect(data.records.get(12)!.read).toBe(false);
+  await action.click();
+  await expect(page).toHaveURL(/reader\/13$/);
+  await expect.poll(()=>data.records.get(12)!.read).toBe(true);
+});
+
+test("paused horizontal flow waits for confirmation before completing or fetching the next chapter",async({page})=>{
+  const data=await fixture(page,{flow:"LTR",single:true,pause:true});
+  await expect(page.locator("[data-flow-page] img").first()).toHaveCSS("opacity","1");
+  await readingSurface(page).press("ArrowRight");
+  const panel=page.locator(".yomi-chapter-transition");
+  await expect(panel).toBeVisible();
+  await page.mouse.click(page.viewportSize()!.width - 45,180);
+  await page.waitForTimeout(350); // Allow a queued artwork tap to expire.
+  await expect(panel).toBeVisible();
+  await expect(page).toHaveURL(/reader\/12$/);
+  expect(data.pageFetches).not.toContain(13);
+  expect(data.records.get(12)!.read).toBe(false);
+  await panel.getByRole("button",{name:"Continue reading"}).click();
+  await expect(page).toHaveURL(/reader\/13$/);
+  await expect.poll(()=>data.records.get(12)!.read).toBe(true);
+});
+
+test("changing strip width offline keeps the same fractional position inside tall artwork",async({page})=>{
+  await page.setViewportSize({width:1280,height:800});
+  await fixture(page,{tallPages:true,offline:true,saved:1});
+  await waitForStripPage(page);
+  await scrollInsideStripPage(page,.6);
+  await layout(page).click();
+  await page.getByRole("combobox",{name:"Strip width"}).click();
+  await page.getByRole("option",{name:"640 px"}).click();
+  await expect(fullPage(page,12,1)).toHaveCSS("width","640px");
+  await page.keyboard.press("Escape");
+  await waitForStripPage(page);
+  await expect.poll(()=>stripOffset(page)).toBeCloseTo(.6,1);
 });

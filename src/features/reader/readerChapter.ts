@@ -7,7 +7,7 @@ import { getProgressHead, progressHeadVersion } from "../../api/suwayomi/progres
 
 type LiveChapterDetails = Awaited<ReturnType<SuwayomiSdk["GetChapter"]>>["chapter"];
 type ChapterDetails = Omit<LiveChapterDetails, "url" | "realUrl" | "manga"> & {
-  url?: string; realUrl?: string | null; localPath?: string; manga: { title: string; sourceId?: unknown };
+  url?: string; realUrl?: string | null; localPath?: string; manga: { title: string; sourceId?: unknown; genre?: readonly string[] | null };
 };
 export type ReaderChapterDetails = Awaited<ReturnType<typeof loadReaderChapterDetails>>;
 export type ReaderChapter = {

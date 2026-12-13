@@ -28,6 +28,14 @@ export function ReaderExperiencePanel() {
       {toggle("autoZoomWide", "Zoom wide pages to fill the screen")}
       {toggle("panWidePages", "Allow dragging across wide pages")}
       {toggle("pageActions", "Page actions", "Right click or hold a page, or open Page actions from the toolbar.")}
+      {toggle("autoWebtoon", "Detect long strips", "Use long strip for tagged Webtoon, Manhwa or Manhua titles unless the book has its own reading mode.")}
+      {toggle("reverseWideRotation", "Rotate wide pages counterclockwise", "Applies when wide pages are set to rotate.")}
+      <label className="yomi-preference-choice"><span>Long strip zoom out</span>
+        <ThemedSelect aria-label="Long strip zoom out" value={String(value.disableStripZoomOut)}
+          onValueChange={next=>patch({disableStripZoomOut:next === "null" ? null : next === "true"})}>
+          <option value="null">Follow paged setting</option><option value="false">Allow down to 20%</option><option value="true">Stop at 100%</option>
+        </ThemedSelect>
+      </label>
       {toggle("eInkFlash", "Refresh flash for e-ink displays", "A brief visual refresh on page turns. Disabled by reduced motion.")}
       {value.eInkFlash && <>
         <div className="yomi-preference-grid">

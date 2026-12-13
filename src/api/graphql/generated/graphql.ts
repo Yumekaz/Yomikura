@@ -1137,7 +1137,7 @@ export type GetChapterQueryVariables = Exact<{
 }>;
 
 
-export type GetChapterQuery = { koSyncStatus?: { isLoggedIn: boolean }, chapter: { id: number, url: string, realUrl: string | null, name: string, chapterNumber: number, isRead: boolean, isBookmarked: boolean, scanlator: string | null, uploadDate: unknown, lastPageRead: number, lastReadAt: unknown, pageCount: number, sourceOrder: number, mangaId: number, manga: { title: string, sourceId: unknown } } };
+export type GetChapterQuery = { koSyncStatus?: { isLoggedIn: boolean }, chapter: { id: number, url: string, realUrl: string | null, name: string, chapterNumber: number, isRead: boolean, isBookmarked: boolean, scanlator: string | null, uploadDate: unknown, lastPageRead: number, lastReadAt: unknown, pageCount: number, sourceOrder: number, mangaId: number, manga: { title: string, sourceId: unknown, genre: Array<string> } } };
 
 export type GetReadingChaptersQueryVariables = Exact<{
   mangaId: number;
@@ -2356,6 +2356,7 @@ export const GetChapterDocument = gql`
     manga {
       title
       sourceId
+      genre
     }
   }
 }

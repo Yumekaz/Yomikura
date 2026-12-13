@@ -81,6 +81,8 @@ interface ReaderOverlayProps {
   onFitModeChange: (mode: FitMode) => void;
   pageSpread: PageSpread;
   onPageSpreadChange: (spread: PageSpread) => void;
+  pageLayout: import("../../stores/readerExperience").PageLayout;
+  changeLayout: (patch: Partial<import("../../stores/readerExperience").PageLayout>) => void;
   tapLayout: ReaderExperience["tapLayout"];
   onTapLayoutChange: (value: ReaderExperience["tapLayout"]) => void;
   stripPageGap: number;
@@ -128,7 +130,7 @@ export function ReaderOverlay({
   onFitModeChange,
   pageSpread,
   onPageSpreadChange,
-  tapLayout, onTapLayoutChange, stripPageGap,
+  pageLayout, changeLayout, tapLayout, onTapLayoutChange, stripPageGap,
   onStripPageGapChange,
   imageFilters,
   onImageFiltersChange: setImageFilters,
@@ -203,6 +205,11 @@ export function ReaderOverlay({
   } = useSettingsStore();
 
   const strip = readerMode === "WEBTOON";
+  const side = readerMode==="LTR" || readerMode==="RTL";
+  const flow = side && pageLayout.continuous;
+  const layoutToggle = (key:"continuous"|"isolateWide"|"swapPages", label:string) =>
+    <label className="yomi-reader-setting-row"><span>{label}</span>
+      <input type="checkbox" checked={pageLayout[key]} onChange={e=>changeLayout({[key]:e.target.checked})}/></label>;
   const shownPage = seekPreview ?? currentPage;
   const panelLabel = activeSubTab ? t(panelLabels[activeSubTab]) : "";
 
@@ -302,14 +309,29 @@ export function ReaderOverlay({
                 </div>}
                 {readerMode === "WEBTOON" && <StripPageGap value={stripPageGap} onChange={onStripPageGapChange} />}
 
-                {readerMode !== "WEBTOON" && <>
+                {strip && <label className="yomi-reader-setting-row"><span>Strip width</span>
+                  <ThemedSelect aria-label="Strip width" className="yomi-select" value={pageLayout.stripWidth}
+                    onValueChange={width=>changeLayout({stripWidth:Number(width)})}>
+                    {[480,640,768,896,1080,1280,1600,0].map(width=><option key={width} value={width}>{width ? width+" px" : "Full width"}</option>)}
+                  </ThemedSelect></label>}
+                {side && layoutToggle("continuous","Continuous horizontal scrolling")}
+                {!strip && !flow && <>
                   <LayoutChoices label={t("reader_scaling")} value={fitMode} onChange={onFitModeChange}
                     options={FIT_MODES.map((mode) => [mode, t(fitLabels[mode])])} />
                   <LayoutChoices label={t("reader_spread")} value={pageSpread} onChange={onPageSpreadChange}
                     options={[["SINGLE", t("spread_single")], ["DOUBLE", t("spread_double")], ["DOUBLE_COVER", t("spread_cover")]]} />
                 </>}
 
-                <div className="yomi-reader-setting-row border-t border-white/5 pt-3">
+                {!strip && !flow && pageSpread !== "SINGLE" && <>
+                  {layoutToggle("isolateWide","Show wide pages alone")}
+                  {layoutToggle("swapPages","Swap left and right pages")}
+                </>}
+                {!strip && (flow || pageSpread!=="SINGLE") && <label className="yomi-reader-setting-row">
+                  <span>Page gutter · {pageLayout.gutter} px</span>
+                  <input type="range" min={0} max={48} aria-label="Page gutter" value={pageLayout.gutter}
+                    onChange={e=>changeLayout({gutter:e.target.valueAsNumber})}/>
+                </label>}
+                {!flow && <div className="yomi-reader-setting-row border-t border-white/5 pt-3">
                   <span className="text-xs font-semibold text-slate-300">{t("reader_transition")}</span>
                   <ThemedSelect
                     aria-label={t("reader_transition")}
@@ -321,7 +343,7 @@ export function ReaderOverlay({
                     <option value="fade">{t("transition_fade")}</option>
                     <option value="slide">{t("transition_slide")}</option>
                   </ThemedSelect>
-                </div>
+                </div>}
 
                 <div className="yomi-reader-setting-row">
                   <span className="text-xs font-semibold text-slate-300">{t("reader_auto_download")}</span>

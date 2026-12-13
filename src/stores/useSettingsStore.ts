@@ -41,6 +41,7 @@ export interface ServerProfile {
 }
 
 export interface MangaOverride {
+  layout?: import("./readerExperience").PageLayout;
   tapLayout?: import("./readerExperience").ReaderExperience["tapLayout"];
   readerMode?: ReaderMode;
   fitMode?: FitMode;

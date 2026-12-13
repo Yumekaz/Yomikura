@@ -19,7 +19,15 @@ export const scrollsPagedImage = (mode: FitMode) => mode === "FIT_WIDTH" || mode
 export const MAX_STRIP_PAGE_GAP = 48;
 
 export type ChapterSwipe = "read" | "bookmark" | "select" | "off";
-export interface ReaderExperience {
+export const layoutDefaults = {
+  continuous: false, isolateWide: false, swapPages: false, gutter: 8, stripWidth: 896,
+};
+export type PageLayout = typeof layoutDefaults;
+
+export interface ReaderExperience extends PageLayout {
+  autoWebtoon: boolean;
+  disableStripZoomOut: boolean | null;
+  reverseWideRotation: boolean;
   swipeLeft: ChapterSwipe; swipeRight: ChapterSwipe;
   swipePages: boolean; swipeAcrossChapters: boolean;
   startHidden: boolean; turnSeconds: number; flashEvery: number; flashDuration: number; darkFlash: boolean;
@@ -38,6 +46,7 @@ export interface ReaderExperience {
   exportTitleFolders: boolean;
 }
 export const DEFAULT_READER_EXPERIENCE: ReaderExperience = {
+  ...layoutDefaults, autoWebtoon: false, disableStripZoomOut: null, reverseWideRotation: false,
   swipePages: false, swipeAcrossChapters: true, swipeLeft: "bookmark", swipeRight: "read", startHidden: false, turnSeconds: 10, flashEvery: 1, flashDuration: 90, darkFlash: false,
   background: "black", showPageNumber: false, keepAwake: false, autoFullscreen: false, showReadingMode: true, showTapZones: false,
   skipRead: false, skipFiltered: true, skipDuplicates: false, pauseBetweenChapters: false,
@@ -53,6 +62,9 @@ export function normalizeReaderExperience(value: unknown): ReaderExperience {
   const booleans = Object.fromEntries(Object.entries(DEFAULT_READER_EXPERIENCE).filter(([, item]) => typeof item === "boolean").map(([key, fallback]) => [key, typeof input[key as keyof ReaderExperience] === "boolean" ? input[key as keyof ReaderExperience] : fallback]));
   const bounded = (value: unknown, fallback: number, min: number, max: number) => typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
   return { ...DEFAULT_READER_EXPERIENCE, ...booleans,
+    stripWidth: bounded(input.stripWidth, 896, 0, 2400),
+    gutter: bounded(input.gutter, 8, 0, 48),
+    disableStripZoomOut: typeof input.disableStripZoomOut === "boolean" ? input.disableStripZoomOut : null,
     swipeLeft: oneOf(input.swipeLeft, ["read", "bookmark", "select", "off"], "bookmark"),
     swipeRight: oneOf(input.swipeRight, ["read", "bookmark", "select", "off"], "read"),
     turnSeconds: bounded(input.turnSeconds, 10, 2, 60),

@@ -44,12 +44,12 @@ export function useImageLayout({ url, container, image, mode, fit, crop, prefere
     const wide = natural.width > natural.height;
     const treatment = mode === "webtoon" ? preferences.wideWebtoon : preferences.widePages;
     if (wide && treatment === "split" && half !== undefined) visible = splitImageBounds(visible, natural.width, half);
-    const rotation = preferences.rotation || (wide && treatment === "rotate" ? 90 : 0);
-    const frame = imageFrame(visible, Math.min(area.width, mode === "webtoon" ? 896 : area.width), area.height, mode === "webtoon" ? "FIT_WIDTH" : fit, rotation);
+    const rotation = preferences.rotation || (wide && treatment === "rotate" ? preferences.reverseWideRotation ? 270 : 90 : 0);
+    const frame = imageFrame(visible, area.width, area.height, mode === "webtoon" ? "FIT_WIDTH" : fit, rotation);
     const viewportWidth = Math.min(area.width, frame.width);
     const viewportHeight = mode === "webtoon" || scrollsPagedImage(fit) ? frame.height : Math.min(area.height, frame.height);
     return { ...frame, visible, rotation, viewportWidth, viewportHeight, wide };
-  }, [natural, bounds, area, mode, fit, preferences.rotation, preferences.widePages, preferences.wideWebtoon, half]);
+  }, [natural, bounds, area, mode, fit, preferences.rotation, preferences.widePages, preferences.wideWebtoon, preferences.reverseWideRotation, half]);
   const clamp = useCallback((x: number, y: number, nextZoom: number) => layout ? { x: clampPan(x, layout.viewportWidth, layout.width, nextZoom), y: clampPan(y, layout.viewportHeight, layout.height, nextZoom) } : { x: 0, y: 0 }, [layout]);
   useEffect(() => { setPan((current) => clamp(current.x, current.y, zoom)); }, [clamp, zoom]);
   const automaticKey = useRef("");

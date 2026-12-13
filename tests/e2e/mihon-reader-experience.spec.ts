@@ -6,7 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { openReaderPagePreviews } from "../../scripts/fixtures/reader-controls.mjs";
 const backend = "http://127.0.0.1:45679";
-async function fixture(page: Page, options: { spread?: string; mode?: string; wide?: boolean; crop?: boolean; count?: number; reader?: Partial<ReaderExperience>; navigation?: "edge" | "wide" | "disabled" } = {}) {
+async function fixture(page: Page, options: { tags?: string[]; spread?: string; mode?: string; wide?: boolean; crop?: boolean; count?: number; reader?: Partial<ReaderExperience>; navigation?: "edge" | "wide" | "disabled" } = {}) {
   const count = options.count ?? 3;
   const chapter = { id: 12, name: "Chapter 1", chapterNumber: 1, sourceOrder: 1, mangaId: 10002, isRead: false, isBookmarked: false, lastPageRead: 0, pageCount: count, scanlator: "A" };
   const writes: { isRead?: boolean; lastPageRead?: number }[] = [];
@@ -17,7 +17,7 @@ async function fixture(page: Page, options: { spread?: string; mode?: string; wi
     const { query, variables = {}, operationName } = route.request().postDataJSON();
     const name = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1] || "ConnectionTest";
     let data: unknown;
-    if (name === "GetChapter") data = { chapter: { ...chapter, manga: { title: "Reader experience fixture" } } };
+    if (name === "GetChapter") data = { chapter: { ...chapter, manga: { title: "Reader experience fixture", genre: options.tags } } };
     else if (name === "GetReadingChapters") data = chapterConnection(10002, [chapter, { ...chapter, id: 13, chapterNumber: 2, name: "Chapter 2", sourceOrder: 2 }]);
     else if (name === "FetchChapterPages") data = { fetchChapterPages: { pages: Array.from({ length: count }, (_, index) => `${backend}/api/v1/manga/10002/chapter/1/page/${index}`) } };
     else if (name === "UpdateChapterProgress") { writes.push(variables.input.patch); Object.assign(chapter, variables.input.patch); data = { updateChapter: { chapter } }; }
@@ -553,4 +553,177 @@ test("CBZ chapter details include only the requested portable reading metadata",
     "<ComicInfo><Title>Chapter 1</Title><Series>Reader experience fixture</Series><Number>1</Number><PageCount>3</PageCount></ComicInfo>"
   );
   expect(state.chapter).toMatchObject({ lastPageRead: 0, isRead: false });
+});
+
+test("tall strip keeps its extent with bounded mounted images", async ({ page }, info) => {
+  await page.setViewportSize({width:1280,height:800});
+  await fixture(page,{count:120,mode:"WEBTOON"});
+  await page.route("**/chapter/1/page/*", route=>route.fulfill({
+    contentType:"image/svg+xml",headers:{"access-control-allow-origin":"*"},
+    body:'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="14000"><rect width="600" height="14000" fill="blue"/></svg>',
+  }));
+  const started=Date.now();
+  await page.goto("/reader/12");
+  await expect(screenPage(page,1)).toHaveCSS("opacity","1",{timeout:12000});
+  const first=Date.now()-started;
+  const measured=page.locator('[data-reader-page="0"]').first();
+  await expect.poll(async()=> (await measured.boundingBox())!.height).toBeGreaterThan(14000);
+  const height=(await measured.boundingBox())!.height;
+  await page.mouse.move(600,400);
+  await page.mouse.wheel(0,height+400);
+  await expect(screenPage(page,2)).toHaveCSS("opacity","1");
+  await expect.poll(async()=> (await measured.boundingBox())!.height).toBeCloseTo(height,0);
+  const mounted=await images(page).locator("img").count();
+  expect(mounted).toBeLessThan(10);
+  const session=await page.context().newCDPSession(page);
+  const heap=await session.send("Runtime.getHeapUsage");
+  console.log("Tall strip sample", first, height, mounted, heap.usedSize);
+  await session.detach();
+});
+
+test("strip detection is opt-in and yields to a remembered paged mode",async({page})=>{
+  await fixture(page,{tags:["Manhwa"],reader:{autoWebtoon:true}});
+  await page.goto("/reader/12");
+  await expect(page.locator("[data-reader-page]").first()).toBeVisible();
+  await button(page,"Layout").click();
+  await button(page,"Remember reader settings for this manga").click();
+  await page.getByRole("combobox",{name:"Reading mode",exact:true}).click();
+  await page.getByRole("option",{name:"Right to left",exact:true}).click();
+  await expect(page.locator("[data-reader-page]")).toHaveCount(0);
+  await page.reload();
+  await expect(screenPage(page,1)).toHaveCSS("opacity","1");
+  await expect(page.locator("[data-reader-page]")).toHaveCount(0);
+});
+test("strip width keeps the active tall page and zoom policy after reload",async({page})=>{
+  await page.setViewportSize({width:1450,height:780});
+  await turnFixture(page,{mode:"WEBTOON",count:7,reader:{disableStripZoomOut:false}});
+  await button(page,"Layout").click();
+  const control=page.getByRole("combobox",{name:"Strip width"});
+  await control.click();
+  await page.getByRole("option",{name:"1080 px"}).click();
+  await expect(screenPage(page,1)).toHaveCSS("width","1080px");
+  await page.reload();
+  await expect(screenPage(page,1)).toHaveCSS("width","1080px");
+  await page.getByRole("region",{name:"Reading surface"}).press("-");
+  for(let i=0;i<9;i++)await page.keyboard.press("-");
+  await expect(page.locator("[data-image-zoom]").first()).toHaveAttribute("data-image-zoom","0.20");
+});
+test("standalone landscape pages never skip their portrait neighbors",async({page})=>{
+  await fixture(page,{spread:"DOUBLE",count:6,reader:{isolateWide:true}});
+  await page.route("**/chapter/1/page/{1,2}",route=>route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"/>'}));
+  await page.goto("/reader/12");
+  const surface=page.getByRole("region",{name:"Reading surface"});
+  await expect(screenPage(page,1)).toHaveCSS("opacity","1");
+  await expect(images(page)).toHaveCount(1);
+  for(const n of [2,3,4,6]){
+    await surface.press("ArrowRight");
+    await expect(screenPage(page,n)).toHaveCSS("opacity","1");
+  }
+  for(const n of [4,3,2,1]){
+    await surface.press("ArrowLeft");
+    await expect(screenPage(page,n)).toHaveCSS("opacity","1");
+  }
+});
+
+test("a late standalone landscape partner cannot be skipped by Next",async({page})=>{
+  const state=await fixture(page,{spread:"DOUBLE",count:3,reader:{isolateWide:true}});
+  let resume!:()=>void;
+  const wait=new Promise<void>(resolve=>{resume=resolve;});
+  await page.route("**/chapter/1/page/1",async route=>{
+    await wait;
+    await route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"/>'});
+  });
+  try {
+    await page.goto("/reader/12");
+    await expect(screenPage(page,1)).toHaveCSS("opacity","1");
+    await page.getByRole("region",{name:"Reading surface"}).press("ArrowRight");
+    await expect(page.getByText("2 of 3 pages",{exact:true})).toBeVisible();
+  } finally {resume();}
+  await expect(screenPage(page,2)).toHaveCSS("opacity","1");
+  await expect(images(page)).toHaveCount(1);
+  expect(state.chapter.isRead).toBe(false);
+  await expect(screenPage(page,3)).toHaveCount(0);
+});
+
+test("metered and slow connection changes constrain speculative page requests",async({page})=>{
+  await fixture(page,{count:12});
+  await page.addInitScript(()=>{
+    const network=Object.assign(new EventTarget(),{type:"cellular",effectiveType:"4g",saveData:true});
+    Object.defineProperty(navigator,"connection",{configurable:true,value:network});
+  });
+  const requested=new Set<number>();
+  page.on("request",r=>{
+    const match=r.url().match(/chapter\/1\/page\/(\d+)$/);
+    if(match)requested.add(Number(match[1]));
+  });
+  await page.goto("/reader/12");
+  await expect(screenPage(page,1)).toHaveCSS("opacity","1");
+  expect([...requested]).toEqual([0]);
+  const change=(type:string)=>page.evaluate(type=>{
+    const connection=(navigator as Navigator & {connection:EventTarget}).connection;
+    Object.assign(connection,{saveData:false,effectiveType:type});
+    connection.dispatchEvent(new Event("change"));
+  },type);
+  await change("2g");
+  await expect.poll(()=>requested.size).toBe(2);
+  await change("4g");
+  await expect.poll(()=>requested.size).toBe(4);
+  expect([...requested].sort()).toEqual([0,1,2,3]);
+});
+
+test("AVIF art decodes in the reader and original export is byte exact",async({page})=>{
+  // Solid 6 x 12 green test image.
+  const bytes=Buffer.from("AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAALAAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAABgAAAAwAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAANG1kYXQSAAoIGAjttEBDQaEyHhTHh4ZlAgggnlAAAAC+s0J6iSMP+FYLdTCnrsd1QA==","base64");
+  await fixture(page);
+  await page.route("**/chapter/1/page/0",route=>route.fulfill({contentType:"image/avif",headers:{"access-control-allow-origin":"*"},body:bytes}));
+  await page.goto("/reader/12");
+  await expect(screenPage(page,1)).toHaveCSS("opacity","1");
+  await expect(screenPage(page,1)).toHaveJSProperty("naturalHeight",12);
+  await button(page,"Page actions").click();
+  const event=page.waitForEvent("download");
+  await page.getByRole("menuitem",{name:/Save page/i}).first().click();
+  const file=await event;
+  expect(file.suggestedFilename()).toMatch(/\.avif$/);
+  expect(await readFile((await file.path())!)).toEqual(bytes);
+});
+
+test("flow can be enabled for just one book and restored to its original spread",async({page},info)=>{
+  await page.setViewportSize({width:390,height:830});
+  await turnFixture(page,{spread:"DOUBLE",count:9});
+  await button(page,"Reader controls").click();
+  await button(page,"Layout").click();
+  const remember=button(page,"Remember reader settings for this manga");
+  await remember.click();
+  const toggle=page.getByRole("checkbox",{name:"Continuous horizontal scrolling"});
+  await toggle.check();
+  await page.keyboard.press("Escape");
+  const strip=page.locator("[data-horizontal-strip]");
+  await expect(strip).toBeVisible();
+  await page.reload();
+  await expect(strip).toBeVisible();
+  await expect(strip.locator("img").first()).toHaveCSS("opacity","1");
+  await page.screenshot({path:info.outputPath("strip-compact.png")});
+  await button(page,"Reader controls").click();
+  await button(page,"Layout").click();
+  await remember.click();
+  await expect(strip).toHaveCount(0);
+  await expect(images(page)).toHaveCount(2);
+});
+
+test("swapped spreads align to the requested gutter without changing the saved cursor",async({page})=>{
+  await page.setViewportSize({width:1250,height:600});
+  const state=await turnFixture(page,{spread:"DOUBLE",count:4,reader:{gutter:24,swapPages:true}});
+  await expect(screenPage(page,2)).toHaveCSS("opacity","1");
+  const first=await screenPage(page,1).boundingBox(),second=await screenPage(page,2).boundingBox();
+  expect(first!.x-second!.x-second!.width).toBeCloseTo(24,0);
+  // Observe the debounced server acknowledgement before testing a presentation-only swap.
+  await expect.poll(()=>state.chapter.lastPageRead).toBe(1);
+  const writes = state.writes.length;
+  await button(page,"Layout").click();
+  const swap=page.getByRole("checkbox",{name:"Swap left and right pages"});
+  await swap.uncheck();
+  await expect.poll(async()=> (await screenPage(page,1).boundingBox())!.x).toBeLessThan(first!.x);
+  await page.waitForTimeout(1200); // Include the sync debounce in the negative check.
+  expect(state.writes).toHaveLength(writes);
+  expect(state.chapter).toMatchObject({isRead:false,lastPageRead:1});
 });
