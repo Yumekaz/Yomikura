@@ -1,3 +1,4 @@
+import { groupLabels, type Grouping } from "./libraryFacets";
 import { CollectionBar, CollectionPicker, type Shelf } from "./CollectionBar";
 import { LibraryRefresh, PullPreference } from "../../components/library/RefreshActions";
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
@@ -13,6 +14,11 @@ import { LibraryToolbarPanel } from "./LibraryToolbarPanel";
 
 export interface Category { id: string | number; name: string }
 interface LibraryFiltersProps {
+  groupViews: Shelf[];
+  grouping: Grouping;
+  onGroupChange: (value: Grouping) => void;
+  canScope: boolean;
+  shuffle: () => void;
   search: ReactNode;
   count: number;
   bookDetails: ReactNode;
@@ -72,6 +78,7 @@ export function LibraryFilters(props: LibraryFiltersProps) {
   };
   const coverDensity = useSettingsStore(state => state.coverDensity);
   const setCoverDensity = useSettingsStore(state => state.setCoverDensity);
+  const { experience, updateExperience } = useSettingsStore();
   const filterCount = activeLibraryFilterCount(props.filterChoices) + props.detailFilters;
 
   if (props.isSelectMode) return <div className="yomi-selection-bar flex-wrap">
@@ -98,9 +105,9 @@ export function LibraryFilters(props: LibraryFiltersProps) {
     ...smart,...saved.filter(v=>!v.disabled)];
   const shared = {active:String(props.activeCategoryId ?? ""),select:props.onCategorySelect,counts:props.downloadCounts ?? {}};
   return <div ref={toolbarRef} className="yomi-library-tools">
-    <CollectionBar {...shared} views={views} />
+    <CollectionBar {...shared} views={props.grouping === "collections" ? views : [views[0], ...props.groupViews]} />
     <div className="yomi-shelf-controls">
-      <CollectionPicker {...shared} views={[all,...smart,...saved,...custom]} manage={props.serverAvailable ? props.onManageCategories : undefined} />
+      <CollectionPicker {...shared} views={[all,...props.groupViews,...smart,...saved,...custom]} manage={props.serverAvailable ? props.onManageCategories : undefined} />
       <small className="shelf-total">{props.count} {props.count === 1 ? "title" : "titles"}</small>
       <div className="shelf-find">{props.search}</div>
       <LibraryRefresh active={props.activeCategoryId} categories={props.categories} filtered={props.filtered} button />
@@ -109,6 +116,7 @@ export function LibraryFilters(props: LibraryFiltersProps) {
           onValueChange={(value) => props.onSortModeChange(value as LibrarySortMode)}>
           <option value="title">Title</option><option value="unread">Unread</option><option value="status">Reading status</option>
           <option value="last_read">Last read</option><option value="latest_update">Latest chapter</option>
+          <option value="last_fetched">Last fetched</option><option value="shuffle">Shuffle</option>
           <option value="date_added">Date added</option><option value="total_chapters">Total chapters</option>
         </ThemedSelect>
         <button type="button" className="yomi-toolbar-button yomi-sort-direction" aria-label={props.sortDescending ? "Sort ascending" : "Sort descending"}
@@ -120,7 +128,7 @@ export function LibraryFilters(props: LibraryFiltersProps) {
       <LibraryToolbarPanel label="Filters" open={panel === "filters"} onOpenChange={setOpen("filters")} panelClass="yomi-toolbar-filter-panel"
         tooltip={filterCount ? "Filters · " + filterCount + " active" : "Filters"}
         trigger={<><SlidersHorizontal aria-hidden="true" /><span className="yomi-toolbar-label">Filters</span>{filterCount > 0 && <span className="yomi-toolbar-filter-count" aria-hidden="true">{filterCount}</span>}</>}>
-        <LibraryFilterChoices value={props.filterChoices} onChange={props.onFilterChoicesChange}
+        <LibraryFilterChoices canScope={props.canScope} value={props.filterChoices} onChange={props.onFilterChoicesChange}
           perCategorySort={props.perCategorySort} onPerCategorySortChange={props.onPerCategorySortChange}
           detailFilters={props.detailFilters} onClearDetails={props.onClearDetails}>{props.bookDetails}</LibraryFilterChoices>
       </LibraryToolbarPanel>
@@ -129,6 +137,12 @@ export function LibraryFilters(props: LibraryFiltersProps) {
         trigger={<>{props.viewMode === "grid" ? <Grid2X2 aria-hidden="true" /> : <List aria-hidden="true" />}</>}>
         <header className="yomi-toolbar-panel-heading"><strong>Display</strong></header>
         <div className="yomi-display-choices">
+          <label className="text-xs text-slate-300">Group tabs by
+            <ThemedSelect className="yomi-field mt-1 w-full" aria-label="Group tabs by" value={props.grouping}
+              onValueChange={value => props.onGroupChange(value as Grouping)}>
+              {Object.entries(groupLabels).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+            </ThemedSelect>
+          </label>
           <fieldset><legend>Layout</legend><div className="yomi-toolbar-segment">
             <button type="button" aria-label="Grid view" aria-pressed={props.viewMode === "grid"} onClick={() => props.onViewModeChange("grid")}>Grid</button>
             <button type="button" aria-label="List view" aria-pressed={props.viewMode === "list"} onClick={() => props.onViewModeChange("list")}>List</button>
@@ -137,6 +151,8 @@ export function LibraryFilters(props: LibraryFiltersProps) {
             {(["compact", "normal", "spacious"] as const).map(density => <button type="button" key={density}
               aria-pressed={coverDensity === density} onClick={() => setCoverDensity(density)}>{density[0].toUpperCase() + density.slice(1)}</button>)}
           </div></fieldset>}
+          {props.viewMode === "grid" && <label className="yomi-filter-sort-setting"><input type="checkbox" checked={!experience.hideUnreadBadge}
+            onChange={e => updateExperience({ hideUnreadBadge: !e.target.checked })} />Unread badges on covers</label>}
         </div>
       </LibraryToolbarPanel>
 
@@ -147,6 +163,7 @@ export function LibraryFilters(props: LibraryFiltersProps) {
           <button type="button" onClick={runAction(props.onManageCategories)}><FolderEdit aria-hidden="true" />Manage collections</button>
           <button type="button" onClick={runAction(props.onStartSelect)} disabled={!props.hasVisibleBooks}><ListChecks aria-hidden="true" />Select books</button>
           <button type="button" onClick={runAction(props.onPickBook)} disabled={!props.hasVisibleBooks}><Shuffle aria-hidden="true" />Surprise me</button>
+          {props.sortMode === "shuffle" && <button type="button" onClick={runAction(props.shuffle)}><Shuffle />Shuffle again</button>}
           <LibraryUpdateButton global />
           <PullPreference />
         </div>

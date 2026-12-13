@@ -1,3 +1,5 @@
+import { useProgressBackend } from "../../hooks/useProgressSynchronization";
+import { libraryInventoryKey } from "../../api/suwayomi/backendIdentity";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -48,8 +50,9 @@ export function SavedDownloads({ activeOnly, chapters, activeDownloads, repairAv
   const { t } = useTranslation();
   const active = Object.entries(activeDownloads);
 
-  const { serverBaseUrl, mockMode } = useSettingsStore();
-  const library = useQueryClient().getQueryData<{ mangas: { nodes: Book[] } }>(["library", serverBaseUrl, mockMode]);
+  const { serverBaseUrl, mockMode, activeProfileId } = useSettingsStore();
+  const backend = useProgressBackend();
+  const library = useQueryClient().getQueryData<{ mangas: { nodes: Book[] } }>(libraryInventoryKey(serverBaseUrl, mockMode, backend?.libraryId, activeProfileId));
   const books = useMemo(() => {
     const groups = new Map<number, CachedChapter[]>();
     for (const chapter of chapters) {

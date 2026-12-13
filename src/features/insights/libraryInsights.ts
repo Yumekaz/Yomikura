@@ -5,10 +5,11 @@ export type InsightBook = GetLibraryInsightsQuery["mangas"]["nodes"][number];
 export type StatisticsBook = GetLibraryQuery["mangas"]["nodes"][number];
 const DAY = 86400000;
 export function libraryStatistics(books: StatisticsBook[]) {
-  const result = { books: books.length, started: 0, reading: 0, caughtUp: 0, completed: 0, chapters: 0, read: 0, downloaded: 0, tracked: 0, genres: new Map<string, number>() };
+  const labels = new Map<string, string>();
+  const result = { books: books.length, unread: 0, unknownTracking: 0, started: 0, reading: 0, caughtUp: 0, completed: 0, chapters: 0, read: 0, downloaded: 0, tracked: 0, genres: new Map<string, number>() };
   for (const book of books) {
-    const chapters = Math.max(0, book.chapters.totalCount), read = Math.max(0, chapters - Math.max(0, book.unreadCount));
-    result.chapters += chapters; result.read += read; result.downloaded += Math.max(0, book.downloadCount);
+    const chapters = Math.max(0, book.chapters?.totalCount ?? 0), read = Math.max(0, chapters - Math.max(0, book.unreadCount));
+    result.unread += chapters - read; result.chapters += chapters; result.read += read; result.downloaded += Math.max(0, book.downloadCount ?? 0);
     const traits = libraryTraits(book, 0, false);
     if (traits.started) result.started++;
     if (inReadingCollection(book)) result.reading++;
@@ -16,8 +17,18 @@ export function libraryStatistics(books: StatisticsBook[]) {
       result.caughtUp++;
       if (chapters > 0 && traits.completed) result.completed++;
     }
-    if (book.trackRecords.totalCount > 0) result.tracked++;
-    for (const genre of new Set(book.genre.map((item) => item.trim()).filter(Boolean))) result.genres.set(genre, (result.genres.get(genre) ?? 0) + 1);
+    const tracks = book.trackRecords?.totalCount;
+    if (!Number.isSafeInteger(tracks) || tracks < 0) result.unknownTracking++;
+    else if (tracks > 0) result.tracked++;
+    const genres = new Set<string>();
+    for (const raw of book.genre ?? []) {
+      const name = raw.trim(), key = name.normalize("NFKC").toLowerCase();
+      if (!key || genres.has(key)) continue;
+      genres.add(key);
+      const label = labels.get(key) ?? name;
+      labels.set(key, label);
+      result.genres.set(label, (result.genres.get(label) ?? 0) + 1);
+    }
   }
   return result;
 }

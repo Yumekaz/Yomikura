@@ -25,6 +25,7 @@ async function fixture(page: Page, options: { incomplete?: boolean; rejectOrder?
 }
 test("statistics use the entire library and keep server and device counts separate", async ({ page }) => {
   await fixture(page); await page.goto("/statistics"); const grid = page.locator("dl");
+  await expect(grid.locator("div").filter({ has: page.getByText("Unread chapters", {exact:true}) }).locator("dd")).toHaveText("40");
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Chapters read" }) }).locator("dd")).toHaveText("80");
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Saved on the server" }) }).locator("dd")).toHaveText("3");
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Saved on this device" }) }).locator("dd")).toHaveText("0");

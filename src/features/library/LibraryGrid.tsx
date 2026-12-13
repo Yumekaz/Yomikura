@@ -29,6 +29,7 @@ export interface LibraryManga {
   totalChapters?: number;
   lastReadAt?: number;
   latestUpdateAt?: number;
+  fetchedAt?: number;
   addedAt?: number;
 }
 
@@ -54,7 +55,7 @@ interface LibraryGridProps {
 }
 
 export function LibraryGrid({ mangas, reading, offlineChapterIds, serverBaseUrl, isSelectMode = false, selectedMangaIds = new Set(), onToggleSelectManga, filtered, onClearFilters }: LibraryGridProps) {
-  const { coverDensity } = useSettingsStore();
+  const { coverDensity, experience: { hideUnreadBadge } } = useSettingsStore();
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -106,7 +107,7 @@ export function LibraryGrid({ mangas, reading, offlineChapterIds, serverBaseUrl,
                 aria-valuemin={0} aria-valuemax={position.total} aria-valuenow={position.page} aria-valuetext={`Page ${position.page} of ${position.total}`}>
                 <span style={{ width: `${unfinishedBarWidth(position.page, position.total)}%` }} />
               </div>}
-              {isSelectMode ? <span className={`yomi-book-selection ${selected ? "is-selected" : ""}`}><Check aria-hidden="true" /></span> : manga.unreadCount > 0 && <span className="yomi-unread-badge" id={"unread-" + manga.id} aria-label={`${manga.unreadCount} unread chapters`}>{manga.unreadCount}</span>}
+              {isSelectMode ? <span className={`yomi-book-selection ${selected ? "is-selected" : ""}`}><Check aria-hidden="true" /></span> : !hideUnreadBadge && manga.unreadCount > 0 && <span className="yomi-unread-badge" id={"unread-" + manga.id} aria-label={`${manga.unreadCount} unread chapters`}>{manga.unreadCount}</span>}
             </div>
             <div className="yomi-book-caption">
               <h2 data-tooltip={manga.title}>{title}</h2>
@@ -115,7 +116,7 @@ export function LibraryGrid({ mangas, reading, offlineChapterIds, serverBaseUrl,
           </>;
           return isSelectMode ? <button key={manga.id} type="button" aria-label={manga.title} aria-pressed={selected} onClick={(event) => onToggleSelectManga?.(manga.id, event.shiftKey)} onKeyDown={(event) => { if (rangeKey(event)) onToggleSelectManga?.(manga.id, true); }} className="yomi-book">{body}</button> : (
             <div key={manga.id} className="yomi-library-card">
-              <BookLink aria-label={manga.title} aria-describedby={manga.unreadCount ? "unread-" + manga.id : undefined} bookId={manga.id} onContextMenu={(event) => { event.preventDefault(); onToggleSelectManga?.(manga.id); }} className="yomi-book">{body}</BookLink>
+              <BookLink aria-label={manga.title} aria-describedby={!hideUnreadBadge && manga.unreadCount ? "unread-" + manga.id : undefined} bookId={manga.id} onContextMenu={(event) => { event.preventDefault(); onToggleSelectManga?.(manga.id); }} className="yomi-book">{body}</BookLink>
               {resume && <div className="yomi-card-cover-actions">
                 <button type="button" className="yomi-card-resume" aria-label={resumeLabel} data-tooltip="" onClick={(event) => {
                   event.stopPropagation();

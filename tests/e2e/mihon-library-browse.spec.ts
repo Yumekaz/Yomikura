@@ -1,3 +1,4 @@
+import { chooseOption } from "./fixtures/themedSelect";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
@@ -21,7 +22,8 @@ async function fixture(page: Page, options: {
     const name = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1] || "ConnectionTest";
     requests.push({ name, variables });
     let data: unknown;
-    if (name === "GetLibrary") data = { mangas: { nodes: books, pageInfo: { hasNextPage: false, endCursor: null } } };
+    if (name === "GetCategories") data = { categories: { nodes: [{ id: 0, name: "Default", order: 0 }, { id: 1, name: "Weekends", order: 1 }] } };
+    else if (name === "GetLibrary") data = { mangas: { nodes: books, pageInfo: { hasNextPage: false, endCursor: null } } };
     else if (name === "GetBookmarkedLibraryChapters") {
       if (options.bookmarkError) return route.fulfill({ json: { errors: [{ message: "Bookmarks unavailable" }] } });
       data = { chapters: { totalCount: 1, nodes: [{ id: 11, mangaId: 1 }], pageInfo: { hasNextPage: false, endCursor: null } } };
@@ -253,4 +255,87 @@ test("Discover scope supports keyboard selection, Escape and return to all sourc
   await trigger.click();
   await page.getByRole("option", { name: "All sources" }).click();
   await expect(trigger).toHaveText("All sources");
+});
+
+test("source and status tabs preserve search and never become writable collections", async ({ page }) => {
+  const requests = await fixture(page);
+  await page.goto("/library");
+  await page.getByRole("button", { name: "Display", exact: true }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Group tabs by" }), "source");
+  await page.getByLabel("Unread badges on covers").uncheck();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".yomi-unread-badge")).toHaveCount(0);
+  await page.getByRole("button", { name: "Source b", exact: true }).click();
+  await expect(page.locator(".yomi-book")).toHaveCount(2);
+  await page.getByRole("searchbox", { name: "Search library" }).fill("collection:Weekends -status:completed");
+  await expect(page.locator(".yomi-book")).toHaveText(/Caught up story/);
+  await page.getByRole("button", { name: "Choose update scope" }).click();
+  await expect(page.getByText("Check the whole library?")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Display", exact: true }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Group tabs by" }), "status");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Ongoing", exact: true }).click();
+  await expect(page.locator(".yomi-book")).toHaveCount(2);
+  await chooseOption(page.getByRole("combobox", { name: "Collection", exact: true }), "1");
+  await expect(page.getByRole("button", { name: "Weekends", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(requests.filter(r => /UpdateMangaCategories|UpdateLibrary/.test(r.name))).toHaveLength(0);
+  await page.reload();
+  await expect(page.locator(".yomi-book")).toHaveCount(3);
+  await expect(page.locator(".yomi-unread-badge")).toHaveCount(0);
+});
+
+test("collection filters survive reload and toggling the mode restores the global choices", async ({ page }) => {
+  await fixture(page);
+  await page.goto("/library");
+  await openFilters(page);
+  const mode = page.getByRole("checkbox", { name: /Remember separate reading/ });
+  await page.getByRole("button", { name: "Read status: No unread" }).click();
+  await mode.check();
+  await page.keyboard.press("Escape");
+  const picker = page.getByRole("combobox", { name: "Collection", exact: true });
+  await chooseOption(picker, "1");
+  await expect(page.locator(".yomi-book")).toHaveCount(3);
+  await openFilters(page);
+  await page.getByRole("button", { name: "Downloaded: Yes" }).click();
+  await page.keyboard.press("Escape");
+  await chooseOption(picker, "0");
+  await openFilters(page);
+  await page.getByRole("button", { name: "Publication completed: Yes" }).click();
+  await page.reload();
+  await expect(page.locator(".yomi-book")).toHaveText(/Caught up story/);
+  await chooseOption(picker, "1");
+  await expect(page.locator(".yomi-book")).toHaveText(/Active story/);
+  await openFilters(page);
+  await mode.uncheck();
+  await expect(page.locator(".yomi-book")).toHaveText(/Caught up story/);
+  await mode.check();
+  await page.keyboard.press("Escape");
+  await chooseOption(picker, "0");
+  await openFilters(page);
+  await expect(page.getByRole("button", { name: "Publication completed: Yes" })).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(() => {
+    const stored = JSON.parse(localStorage.getItem("yomikura-settings")!);
+    stored.state.activeProfileId = "other";
+    stored.state.profiles = [{id: "other", name: "Other", url: stored.state.serverBaseUrl}];
+    localStorage.setItem("yomikura-settings", JSON.stringify(stored));
+  });
+  await page.reload();
+  await chooseOption(picker, "1");
+  await expect(page.locator(".yomi-book")).toHaveCount(3);
+});
+
+test("narrow grouping and advanced search help stay inside the viewport", async ({ page }) => {
+  await page.setViewportSize({width: 360, height: 720});
+  await fixture(page);
+  await page.goto("/library");
+  await page.getByRole("button", { name: "Display", exact: true }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Group tabs by" }), "tracking");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Tracking unknown", exact: true }).click();
+  await expect(page.locator(".yomi-book")).toHaveCount(3);
+  await openFilters(page);
+  await page.getByText("Search tips", {exact:true}).click();
+  await expect(page.getByText(/Repeat a field/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });

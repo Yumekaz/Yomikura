@@ -23,3 +23,11 @@ it("counts completed publications only when caught up and deduplicates genres", 
   const stats = libraryStatistics([book, { ...book, id: 2, unreadCount: 25, status: MangaStatus.Ongoing, downloadCount: 0, trackRecords: { totalCount: 0 } }]);
   expect(stats).toMatchObject({ books: 2, started: 2, reading: 1, caughtUp: 1, completed: 1, chapters: 100, read: 75, downloaded: 4, tracked: 1 }); expect(stats.genres.get("Fantasy")).toBe(2);
 });
+
+it("counts unread chapters, normalizes overlapping genre labels and marks absent tracker data", () => {
+  const books = [{id: 1, chapters: {totalCount: 8}, unreadCount: 3, genre: [" Adventure ", "Ａdventure"]},
+    {id: 2, chapters: {totalCount: 4}, unreadCount: 4, genre: ["adventure"], trackRecords: {totalCount:0}}] as StatisticsBook[];
+  const stats = libraryStatistics(books);
+  expect(stats).toMatchObject({read: 5, unread: 7, tracked: 0, unknownTracking: 1});
+  expect([...stats.genres]).toEqual([["Adventure", 2]]);
+});

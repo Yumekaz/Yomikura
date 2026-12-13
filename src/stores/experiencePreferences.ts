@@ -21,10 +21,12 @@ export interface ExperiencePreferences {
   hideLibraryEntries: boolean;
   applyContentFilterToInstalled: boolean;
   libraryFilters: Record<string, LibraryFilterSet>;
+  perCategoryFilters: boolean;
+  hideUnreadBadge: boolean;
   perCategorySort: boolean;
   categorySorts: Record<string, { mode: string; descending: boolean }>;
 }
-export const DEFAULT_EXPERIENCE: ExperiencePreferences = { reader: DEFAULT_READER_EXPERIENCE, downloads: DEFAULT_DOWNLOAD_EXPERIENCE, chapterNotices: DEFAULT_CHAPTER_NOTICES, incognito: false, downloadedOnly: false, privacyCurtain: false, pureBlack: false, chapterDateFormat: "locale", duplicateReadLibraries: {}, trackingPolicies: {}, sourcePins: {}, recentSources: {}, hideLibraryEntries: false, applyContentFilterToInstalled: false, libraryFilters: {}, perCategorySort: false, categorySorts: {} };
+export const DEFAULT_EXPERIENCE: ExperiencePreferences = { reader: DEFAULT_READER_EXPERIENCE, downloads: DEFAULT_DOWNLOAD_EXPERIENCE, chapterNotices: DEFAULT_CHAPTER_NOTICES, incognito: false, downloadedOnly: false, privacyCurtain: false, pureBlack: false, chapterDateFormat: "locale", duplicateReadLibraries: {}, trackingPolicies: {}, sourcePins: {}, recentSources: {}, hideLibraryEntries: false, applyContentFilterToInstalled: false, libraryFilters: {}, perCategoryFilters: false, hideUnreadBadge: false, perCategorySort: false, categorySorts: {} };
 
 export function normalizeLibraryFilters(value?: Partial<LibraryFilterSet>): LibraryFilterSet {
   return Object.fromEntries(Object.keys(EMPTY_LIBRARY_FILTERS).map((key) => {
@@ -49,6 +51,8 @@ export function normalizeExperience(value: unknown): ExperiencePreferences {
     trackingPolicies: input.trackingPolicies && typeof input.trackingPolicies === "object" ? Object.fromEntries(Object.entries(input.trackingPolicies).filter(([, value]) => value && typeof value === "object").map(([key, value]) => [key, { automaticProgress: value.automaticProgress !== false }])) : {},
     sourcePins: ids(input.sourcePins), recentSources: ids(input.recentSources),
     hideLibraryEntries: input.hideLibraryEntries === true, applyContentFilterToInstalled: input.applyContentFilterToInstalled === true,
+    perCategoryFilters: input.perCategoryFilters === true,
+    hideUnreadBadge: input.hideUnreadBadge === true,
     perCategorySort: input.perCategorySort === true,
     libraryFilters: input.libraryFilters && typeof input.libraryFilters === "object" ? Object.fromEntries(Object.entries(input.libraryFilters).map(([key, filters]) => [key, normalizeLibraryFilters(filters)])) : {},
     categorySorts: input.categorySorts && typeof input.categorySorts === "object" ? Object.fromEntries(Object.entries(input.categorySorts).filter(([, choice]) => choice && typeof choice.mode === "string").map(([key, choice]) => [key, { mode: choice.mode, descending: choice.descending === true }])) : {},

@@ -202,3 +202,48 @@ test("ranked releases persist per title without hiding alternatives or retargeti
   await expect(page).toHaveURL(/reader\/13$/);
   await expect(page.getByRole("link",{name:"Next",exact:true})).toHaveAttribute("href","/reader/15");
 });
+
+test("next unread per selected book skips jobs already in the server queue", async ({ page }) => {
+  const state = await fixture(page);
+  await page.route("**/api/graphql", route => route.request().postDataJSON().operationName === "GetDownloadStatus"
+    ? route.fulfill({ json: { data: { downloadStatus: { state: "RUNNING", queue: [{ chapter: { id: 13 } }] } } } })
+    : route.fallback());
+  await page.locator(".yomi-bookshelf").getByRole("link", { name: "Device only", exact: true }).click({ button: "right" });
+  await chooseOption(page.getByRole("combobox", { name: "Unread chapters per book" }), "1");
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await expect(page.getByText(/Download requests sent/)).toBeVisible();
+  expect(state.queued).toEqual([14]);
+});
+
+test("bulk download reports a failed book and continues with the other visible title", async ({ page }) => {
+  const state = await fixture(page);
+  await page.route("**/api/graphql", route => {
+    const { operationName, variables } = route.request().postDataJSON();
+    return operationName === "GetMangaDetails" && variables.id === 44
+      ? route.fulfill({ json: { errors: [{message: "Unavailable"}] } }) : route.fallback();
+  });
+  await page.locator(".yomi-bookshelf").getByRole("link", { name: "Both copies", exact: true }).click({ button: "right" });
+  await page.getByRole("button", { name: "Device only", exact: true }).click();
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await expect(page.getByText(/Couldn’t finish requesting downloads for 1/)).toBeVisible();
+  expect(state.queued).toEqual([13, 14, 15]);
+});
+
+test("shuffled books retain their order after filtering and returning from a title", async ({ page }) => {
+  await fixture(page);
+  await chooseOption(page.getByRole("combobox", { name: "Sort library", exact: true }), "shuffle");
+  const links = page.locator(".yomi-book");
+  await expect(links).toHaveCount(4);
+  const order = () => links.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label")));
+  const initial = await order();
+  const search = page.getByRole("searchbox", { name: "Search library" });
+  await search.fill("only");
+  await expect(links).toHaveCount(2);
+  expect(await order()).toEqual(initial.filter(title => title?.includes("only")));
+  await search.fill("");
+  await links.first().click();
+  await expect(page).toHaveURL(/manga/);
+  await page.goBack();
+  await expect(links).toHaveCount(4);
+  expect(await order()).toEqual(initial);
+});

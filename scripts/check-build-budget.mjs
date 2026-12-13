@@ -37,8 +37,8 @@ const limits = {
   // Includes the source queue and saved chapter manager. Shared storage UI stays under Settings.
   historyAndDownloadsBytes: 36 * 1024,
   downloadsVisualBytes: 52 * 1024,
-  // Includes the lazy continuation policy shared with Reader, First Shelf and History.
-  libraryRoutesBytes: 102 * 1024,
+  // Includes the shared continuation policy and 6 KiB for Library facets, query parsing and bulk presets.
+  libraryRoutesBytes: 108 * 1024,
   bookDetailsCssBytes: 20 * 1024,
   bookOrganizationBytes: 9 * 1024,
   trackerPanelBytes: 16 * 1024,
