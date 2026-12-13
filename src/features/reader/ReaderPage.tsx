@@ -35,6 +35,7 @@ import { allowDeviceDownload, allowedPreloadPages } from "../../api/suwayomi/net
 import { useConnectionInformation } from "../../hooks/useConnectionInformation";
 import { ReaderZoomContext, useReaderZoom, type ReaderZoom } from "./useReaderZoom";
 import { ReaderEndStatus } from "./ReaderEndStatus";
+import { ReaderStartStatus } from "./ReaderStartStatus";
 import { readerChapterGap } from "./readerChapterGap";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { hasDesktopAuth, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
@@ -162,6 +163,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   const transitionTimer = useRef<ReturnType<typeof setTimeout>>();
   const [appendError, setAppendError] = useState("");
   const [appending, setAppending] = useState(false);
+  const [showPagedStart, setShowPagedStart] = useState(false);
   const [reachedEnds, setReachedEnds] = useState<ReadonlySet<number>>(new Set());
   const tailAnchor = useRef<HTMLDivElement>(null);
   const sessionController = useRef<AbortController | null>(null);
@@ -618,6 +620,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     if (readerMode === "WEBTOON" && activeChapter) { restored.current = undefined; webtoon.jump(activeChapter.id, nextIndex); return; }
     clearTimeout(transitionTimer.current);
     const applyPage = () => {
+      setShowPagedStart(false);
       pagedPosition.current = options.exactPage ? "jump" : "turn";
       alignToPageEnd.current = !!options.fromEnd && scrollsPagedImage(fitMode);
       if (readingSurface.current) readingSurface.current.scrollTop = 0;
@@ -673,6 +676,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     if (splitWide && ((dir > 0 && splitHalf === 0) || (dir < 0 && splitHalf === 1))) {
       pagedPosition.current = "turn";
       if (readingSurface.current) readingSurface.current.scrollTop = 0;
+      setShowPagedStart(false);
       setSplitCursor({ key: splitKey, half: splitHalf === 0 ? 1 : 0 });
       return true;
     }
@@ -685,8 +689,10 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       if (activeGap) { void confirmNextGap(); return true; }
       if (readerPreferences.pauseBetweenChapters && transitionTarget !== nextChapterId) { setTransitionTarget(nextChapterId); setShowOverlay(true); }
       else navigate(`/reader/${nextChapterId}`);
-    } else if (next < 0 && prevChapterId) {
-      navigate(`/reader/${prevChapterId}`);
+    } else if (next < 0) {
+      if (prevChapterId !== undefined) navigate(`/reader/${prevChapterId}`);
+      else if (readerMode !== "WEBTOON") setShowPagedStart(true);
+      else return false;
     } else return false;
     return true;
   }, [idxA, idxB, readerMode, pageSpread, pages.length, nextChapterId, prevChapterId, activeGap, confirmNextGap, navigate, changePageWithTransition, readerPreferences.pauseBetweenChapters, transitionTarget, splitWide, splitHalf, splitKey, readerPreferences.widePages, wideImages, activeChapter?.id, isTransitioning]);
@@ -1023,6 +1029,24 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     />;
   };
 
+  const stripMode = readerMode === "WEBTOON";
+  const startingChapter = stripMode ? streamChapters[0] : activeChapter;
+  const startingSequenceIndex = siblingChapters.findIndex((entry) => entry.id === startingChapter.id);
+  const startingKnownIndex = readingSequence.data?.knownChapterIds.indexOf(startingChapter.id) ?? -1;
+  const firstPageKey = pageIdentity(startingChapter.id, 0);
+  const beginning = startingSequenceIndex <= 0
+    ? <ReaderStartStatus
+      chapterName={startingChapter.name}
+      firstPageReady={readyPagesRef.current.has(firstPageKey)}
+      firstPageFailed={failedPagesRef.current.has(firstPageKey)}
+      offline={navigator.onLine === false || connectionStatus === "error" || !!readingSequence.data?.offline}
+      failed={readingSequence.isError}
+      loading={readingSequence.isPending}
+      knownIndex={startingKnownIndex}
+      pagedTop={stripMode ? undefined : webtoon.headerInset}
+    />
+    : null;
+
   // Determine transition animations
   const endingChapter = readerMode === "WEBTOON" ? streamChapters[streamChapters.length - 1] : activeChapter;
   const endingIndex = endingChapter.pages.length - 1;
@@ -1138,6 +1162,8 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         pageTools={readerPreferences.pageActions && <ReaderPageTools {...(pageToolsTarget ?? pageToolsFor(activeChapter, currentPage))} open={pageToolsOpen} onToggle={() => { if (!pageToolsOpen) setPageToolsTarget(pageToolsFor(activeChapter, currentPage)); setPageToolsOpen(!pageToolsOpen); }} onClose={closePageTools} onRotate={() => updateExperience((current) => ({ reader: { ...current.reader, rotation: ((current.reader.rotation + 90) % 360) as 0 | 90 | 180 | 270 } }))} />}
       />
 
+      {!stripMode && showPagedStart && idxA === 0 && beginning}
+
       {/* Pages Container */}
       <div 
         ref={setReadingSurface}
@@ -1161,6 +1187,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         <p id="reader-keyboard-help" className="sr-only">{t("keyboard_reader_help")}</p>
         {readerMode === "WEBTOON" ? (
           <div className="flex flex-col w-full" style={{ paddingTop: webtoon.headerInset, paddingBottom: visibleFooterInset, paddingInline: `${readerPreferences.sidePadding}%` }}>
+            {beginning}
             {streamChapters.map((streamCh, ci) => (
               <div key={streamCh.id} className="flex w-full flex-col">
                 {ci > 0 && (

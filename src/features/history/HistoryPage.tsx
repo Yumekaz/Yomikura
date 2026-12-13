@@ -5,22 +5,24 @@ import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Clock3, Heart, Loader2, RotateCcw, Search, SkipForward, Trash2 } from "lucide-react";
+import { ChevronRight, Clock3, Heart, Loader2, Search, SkipForward, Trash2 } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { getErrorMessage } from "../../api/suwayomi/errors";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
+import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { isDemoCacheRecord, normalizeCacheServerUrl, hideMangaReadingHistory } from "../../api/suwayomi/offlineCache";
 import { ChapterOrderBy, SortOrder } from "../../api/graphql/generated/graphql";
 import { invalidateChapterState } from "../../api/suwayomi/chapterState";
-import { progressBackend } from "../../api/suwayomi/backendIdentity";
+import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { isCurrentProgressBackend, readProgressHistory, writeChapterProgress } from "../../api/suwayomi/progressSync";
 import { loadReadingSequence } from "../reader/readingSequence";
 import { bookPolicy } from "../manga/chapterPolicy";
 import { ReadingSpirit } from "../../components/Brand";
 import { mergeReadingHistory, type HistoryItem } from "./historyModel";
 import { findHistoryBookIds, historyChapterFilter } from "./historySearch";
+import { HistoryRowMenu } from "./HistoryRowMenu";
 
 import { libraryInventoryKey, loadLibraryInventory } from "../../components/library/libraryEntry";
 import { LibraryCover } from "../../components/library/LibraryCover";
@@ -28,6 +30,8 @@ import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { BookLink, useBookListView } from "../../app/BookNavigation";
 import { useTranslation } from "../../hooks/useTranslation";
 export { parseHistoryTimestamp, shouldShowReadingEvent } from "./historyModel";
+
+type HistoryTarget = { item: HistoryItem; backend: ProgressBackend | null };
 
 export function localDateKey(timestamp: number): string {
   const date = new Date(timestamp);
@@ -52,7 +56,7 @@ export default function HistoryPage() {
   const { t, language } = useTranslation();
   const { confirm, notify } = useFeedback();
   const navigate = useNavigate();
-  const [{ filter, searchQuery, pageBudget, titleTarget }, setView] = useBookListView({ filter: "all", searchQuery: "", pageBudget: 5, titleTarget: 20 });
+  const [{ filter, libraryFilter, searchQuery, pageBudget, titleTarget }, setView] = useBookListView({ filter: "all", libraryFilter: "all", searchQuery: "", pageBudget: 5, titleTarget: 20 });
   const [openingNextId, setOpeningNextId] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ mangaId: number; title: string }>();
   const { serverBaseUrl, mockMode, chapterPolicies, connectionStatus } = useSettingsStore();
@@ -70,6 +74,7 @@ export default function HistoryPage() {
     backend!.serverBaseUrl + "/api/graphql", { libraryId: backend!.libraryId ?? null, signal }, mockMode ? "demo" : "live",
   );
   const membership = useQuery({ queryKey: backend ? libraryInventoryKey(backend) : ["library-add-inventory", "unconfigured"], queryFn: ({ signal }) => loadLibraryInventory(backend!, signal), enabled: !!backend && (mockMode || connectionStatus === "connected"), retry: false });
+  const membershipKnown = membership.data !== undefined;
   const libraryIds = useMemo(() => new Set(membership.data?.map((entry) => entry.id)), [membership.data]);
 
   const titleMatches = useQuery({
@@ -122,13 +127,14 @@ export default function HistoryPage() {
   const items = useMemo(() => {
     return entries.filter(item => {
       if (query && !`${item.manga.title} ${item.name}`.toLowerCase().includes(query)) return false;
+      if (libraryFilter !== "all" && (!membershipKnown || libraryIds.has(item.mangaId) !== (libraryFilter === "library"))) return false;
       if (filter === "device") {
         const copy = device.get(item.id);
         return copy?.mangaId === item.mangaId && copy.mangaTitle === item.manga.title && copy.name === item.name;
       }
       return filter === "all" || item.isRead === (filter === "finished");
     });
-  }, [entries, query, device, filter]);
+  }, [entries, query, device, filter, libraryFilter, libraryIds, membershipKnown]);
   const searching = !!query && canSearchServer && (!currentSearch || titleMatches.isFetching || serverHistory.isFetching);
   const historyError = canSearchServer && currentSearch ? titleMatches.error ?? serverHistory.error : null;
   const canLoadOlder = !!serverPages && serverHistory.hasNextPage;
@@ -137,19 +143,19 @@ export default function HistoryPage() {
   // A chapter-based backend page can contain one comic many times. Fill a
   // useful title list without an unbounded background crawl.
   useEffect(() => {
-    if (items.length < titleTarget && (serverPages?.length ?? 0) < pageBudget
+    if ((libraryFilter === "all" || membershipKnown) && items.length < titleTarget && (serverPages?.length ?? 0) < pageBudget
       && canLoadOlder && !serverHistory.isFetching && !serverHistory.isFetchNextPageError) void serverHistory.fetchNextPage();
-  }, [items.length, pageBudget, titleTarget, serverPages?.length, canLoadOlder, serverHistory.isFetching, serverHistory.isFetchNextPageError, serverHistory.fetchNextPage]);
+  }, [items.length, pageBudget, titleTarget, libraryFilter, membershipKnown, serverPages?.length, canLoadOlder, serverHistory.isFetching, serverHistory.isFetchNextPageError, serverHistory.fetchNextPage]);
 
   const hideHistory = useMutation({
-    mutationFn: async (item: HistoryItem) => {
-      if (!backend || !isCurrentProgressBackend(backend)) throw new Error("The selected library changed.");
-      return hideMangaReadingHistory(backend.serverBaseUrl, {
-      libraryId: backend.libraryId,
-      chapterId: Number(item.id), chapterName: item.name, chapterNumber: item.chapterNumber,
-      mangaId: item.mangaId, mangaTitle: item.manga.title, thumbnailUrl: item.manga.thumbnailUrl,
-      lastPageRead: item.lastPageRead, pageCount: item.pageCount ?? 0, isRead: false,
-      isDemo: mockMode,
+    mutationFn: async ({ item, backend: target }: HistoryTarget) => {
+      if (!target || !isCurrentProgressBackend(target)) throw new Error("The selected library changed.");
+      return hideMangaReadingHistory(target.serverBaseUrl, {
+        libraryId: target.libraryId,
+        chapterId: Number(item.id), chapterName: item.name, chapterNumber: item.chapterNumber,
+        mangaId: item.mangaId, mangaTitle: item.manga.title, thumbnailUrl: item.manga.thumbnailUrl,
+        lastPageRead: item.lastPageRead, pageCount: item.pageCount ?? 0, isRead: false,
+        isDemo: target.isDemo,
       }, item.readAt);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["history", "local", serverBaseUrl, mockMode] }),
@@ -168,8 +174,9 @@ export default function HistoryPage() {
   }, [items]);
 
   const resetProgress = useMutation({
-    mutationFn: async (item: HistoryItem) => {
-      await writeChapterProgress(progressBackend(serverBaseUrl, mockMode), Number(item.id), { lastPageRead: 0, isRead: false }, { hideHistory: true,
+    mutationFn: async ({ item, backend: target }: HistoryTarget) => {
+      if (!target || !isCurrentProgressBackend(target)) throw new Error("The selected library changed.");
+      await writeChapterProgress(target, Number(item.id), { lastPageRead: 0, isRead: false }, { hideHistory: true,
         fallback: { chapterId: Number(item.id), chapterName: item.name, chapterNumber: item.chapterNumber, mangaId: item.mangaId, mangaTitle: item.manga.title, pageCount: item.pageCount ?? 0 },
       });
     },
@@ -227,6 +234,11 @@ export default function HistoryPage() {
           {Object.entries({ all: language === "en" ? "All" : t("history"), reading: language === "en" ? "In progress" : t("reader_current_chapter"), finished: t("chapter_end_finished"), device: language === "en" ? "On device" : t("on_device") }).map(([value, label]) =>
             <button key={value} aria-pressed={filter === value} onClick={() => setView({ filter: value })}>{label}</button>)}
         </div>
+        <ThemedSelect className="!w-auto" aria-label="Library membership" value={libraryFilter} onValueChange={(value) => setView({ libraryFilter: value })}>
+          <option value="all">All titles</option>
+          <option value="library" disabled={!membershipKnown}>{t("in_library")}</option>
+          <option value="outside" disabled={!membershipKnown}>Outside Library</option>
+        </ThemedSelect>
         <div className="flex w-full max-w-xs flex-col gap-2"><label className="yomi-search !w-full"><Search aria-hidden="true" /><span className="sr-only">{t("search_history")}</span><input type="search" maxLength={120} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} placeholder={language === "en" ? "Search history…" : t("search_history") + "…"} /></label>
           {(!canSearchServer || historyError) && <p className="text-xs text-slate-400" role="status">{t("device_history_search")} {historyError && <button className="yomi-text-link" type="button" onClick={retryHistory}>{t("retry_server_history")}</button>}</p>}
           {canSearchServer && currentSearch && titleMatches.data?.capped && <p className="text-xs text-slate-400" role="status">Showing matches from the first 2,000 books. Use a longer title to narrow the search.</p>}
@@ -234,7 +246,7 @@ export default function HistoryPage() {
       </div>
 
       <div className="yomi-timeline" aria-busy={searching}>
-        {items.length === 0 && filter !== "all" && !searching ? <div className="yomi-route-empty"><h2>{t("history_no_matches")}</h2><button className="yomi-button yomi-button-secondary" onClick={() => setView({ filter: "all", searchQuery: "" })}>{t("clear_filters")}</button></div> : items.length === 0 && (searching ? <p role="status">{t("history_searching")}</p> : <div className="yomi-route-empty"><h2>{t(query ? "history_no_matches" : "history_device_empty")}</h2><p>{t(query ? "history_try_title" : "history_reconnect")}</p>{query && <button className="yomi-button yomi-button-secondary" onClick={() => setView({ searchQuery: "" })}>{t("clear_search")}</button>}</div>)}
+        {items.length === 0 && (filter !== "all" || libraryFilter !== "all") && !searching ? <div className="yomi-route-empty"><h2>{libraryFilter !== "all" && !membershipKnown ? membership.isFetching ? "Loading library membership…" : "Library membership is unavailable" : t("history_no_matches")}</h2><button className="yomi-button yomi-button-secondary" onClick={() => setView({ filter: "all", libraryFilter: "all", searchQuery: "" })}>{t("clear_filters")}</button></div> : items.length === 0 && (searching ? <p role="status">{t("history_searching")}</p> : <div className="yomi-route-empty"><h2>{t(query ? "history_no_matches" : "history_device_empty")}</h2><p>{t(query ? "history_try_title" : "history_reconnect")}</p>{query && <button className="yomi-button yomi-button-secondary" onClick={() => setView({ searchQuery: "" })}>{t("clear_search")}</button>}</div>)}
         {groups.map((group) => (
           <section key={localDateKey(group.timestamp)} className="yomi-timeline-group">
             <div className="yomi-timeline-date"><Clock3 aria-hidden="true" /><span>{dateLabel(group.timestamp, language)}</span></div>
@@ -261,8 +273,15 @@ export default function HistoryPage() {
                       {(mockMode || connectionStatus === "connected") && membership.isSuccess && !libraryIds.has(item.mangaId) && <button type="button" className="yomi-icon-button" data-tooltip="Add to library" aria-label={`Add ${item.manga.title} to library`} onClick={() => setAdding({ mangaId: item.mangaId, title: item.manga.title })}><Heart /></button>}
                       {item.isRead && filter !== "device" ? <button type="button" className="yomi-button yomi-button-secondary journal-resume" data-tooltip="Continue reading" disabled={openingNextId === item.id} aria-label={`Continue ${item.manga.title}`} onClick={() => void openNextChapter(item, true)}>{openingNextId === item.id ? <Loader2 className="animate-spin" /> : t("continue_reading")}</button> : <Link to={`/reader/${item.id}`} className="yomi-button yomi-button-secondary journal-resume">{item.isRead ? t("read_again") : t("update_resume_chapter", { number: item.chapterNumber })}<ChevronRight /></Link>}
                       {filter !== "device" && <button className="yomi-icon-button" data-tooltip="Open next chapter" aria-label={`Open next chapter after ${item.name}`} disabled={openingNextId === item.id} onClick={() => void openNextChapter(item)}><SkipForward /></button>}
-                      <button className="yomi-icon-button danger" data-tooltip="Remove from history" aria-label={`Remove ${item.manga.title} from history`} onClick={async () => { if (await confirm({ title: "Remove from history?", detail: `Remove “${item.manga.title}” from recent activity on this device. Your reading progress will be kept.`, confirmLabel: "Remove", danger: true })) hideHistory.mutate(item); }}><Trash2 /></button>
-                      <button className="yomi-icon-button danger" data-tooltip="Reset chapter progress" aria-label={`Reset progress for ${item.name}`} onClick={async () => { if (await confirm({ title: "Reset reading progress?", detail: `This removes “${item.name}” from your recent activity and resets its saved position.`, confirmLabel: "Reset progress", danger: true })) resetProgress.mutate(item); }}><RotateCcw /></button>
+                      <button className="yomi-icon-button danger" data-tooltip="Remove from history" aria-label={`Remove ${item.manga.title} from history`} onClick={async () => { if (await confirm({ title: "Remove from history?", detail: `Remove “${item.manga.title}” from recent activity on this device. Your reading progress will be kept.`, confirmLabel: "Remove", danger: true })) hideHistory.mutate({ item, backend }); }}><Trash2 /></button>
+                      <HistoryRowMenu key={item.id} title={item.manga.title}>{(close) => <>
+                        {item.isRead && filter !== "device" && <button type="button" role="menuitem" onClick={() => { close(); navigate(`/reader/${item.id}`); }}>{t("read_again")}</button>}
+                        <BookLink bookId={item.mangaId} role="menuitem" tabIndex={-1} className="block min-h-[38px] rounded-md px-3 py-[9px] text-xs hover:bg-white/5 focus-visible:bg-white/5" onClick={close}>Book details</BookLink>
+                        <button type="button" role="menuitem" onClick={async () => {
+                          close();
+                          if (await confirm({ title: "Reset reading progress?", detail: `This removes “${item.name}” from your recent activity and resets its saved position.`, confirmLabel: "Reset progress", danger: true })) resetProgress.mutate({ item, backend });
+                        }}>Reset chapter progress</button>
+                      </>}</HistoryRowMenu>
                     </div>
                   </article>
                 );

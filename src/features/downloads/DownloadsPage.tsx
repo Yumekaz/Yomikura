@@ -1,5 +1,5 @@
 import { LibraryCover } from "../../components/library/LibraryCover";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpDown, ChevronDown, GripVertical, Download, Play, Pause, Ellipsis, RefreshCw, BookOpen, HardDrive, Server, X } from "lucide-react";
@@ -34,13 +34,14 @@ const group = (items: Queue) => {
   return groups;
 };
 
+const ManageCopies = lazy(() => import("./ManageCopies"));
 export default function DownloadsPage() {
   const { t } = useTranslation();
   const { confirm, notify } = useFeedback();
-  const { cachedChapters, activeDownloads, loadCachedChapters, deleteChapter, cancelDownload, retryDownload, repairChapter, restoreDownloadJobs, recoveryError } = useDownloadStore();
+  const { cachedChapters, activeDownloads, loadCachedChapters, cancelDownload, retryDownload, repairChapter, restoreDownloadJobs, recoveryError } = useDownloadStore();
   const savedBytes = cachedChapters.reduce((sum, chapter) => sum + (chapter.totalSizeBytes || 0), 0);
   const sizeLabel = cachedChapters.every(c=>c.totalSizeBytes>0)?formatBytes(savedBytes):savedBytes?"At least "+formatBytes(savedBytes):"Size unknown";
-  const { serverBaseUrl, connectionStatus, mockMode } = useSettingsStore();
+  const { activeProfileId, serverBaseUrl, connectionStatus, mockMode } = useSettingsStore();
   const queryClient = useQueryClient();
   const marker = rememberedLibrary(serverBaseUrl)?.marker;
   const target = useMemo(() => progressBackend(serverBaseUrl, mockMode), [serverBaseUrl, mockMode, marker]);
@@ -60,6 +61,7 @@ export default function DownloadsPage() {
   const queue = data?.downloadStatus.queue ?? [];
   const desktop = isTauri();
   const [tab, select] = useState(0);
+  const [managing, manage] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
   const [menu, setMenu] = useState<{ item?: Item; snapshot: Queue; backend: ProgressBackend }>();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -180,7 +182,12 @@ export default function DownloadsPage() {
     onCancel={(id) => cancelDownload(id, target)} onRetry={(id) => retryDownload(id, undefined, target).catch((error) => { notify(error instanceof Error ? error.message : "Download retry could not start.", "error"); })} onDelete={async (chapter) => {
     if (await confirm({ title: "Remove saved chapter?", detail: `Delete the offline pages for “${chapter.mangaTitle} · ${chapter.name}”?`, confirmLabel: "Remove download", danger: true })) {
       if (!isCurrentProgressBackend(target)) return;
-      try { await deleteChapter(chapter.id, target); } catch (error) { notify(error instanceof Error ? error.message : "Saved chapter could not be removed.", "error"); }
+      try {
+        const {removeCopies} = await import("./manualRemoval");
+        const result = await removeCopies({backend:target,profile:activeProfileId,targets:[{...chapter,server:false,device:chapter}]}, "device", new AbortController().signal);
+        await loadCachedChapters();
+        if (result.failures.length) notify(result.failures[0],"error");
+      } catch (error) { notify(error instanceof Error ? error.message : "Saved chapter could not be removed.", "error"); }
     }
   }} />
     {recoveryError && <div role="alert" className="rounded-lg border border-amber-200/20 p-3 text-sm text-slate-300">{recoveryError}<button type="button" className="ml-3 text-yomi-jade underline" onClick={() => void restoreDownloadJobs()}>Retry saved jobs</button></div>}</>;
@@ -196,10 +203,14 @@ export default function DownloadsPage() {
       <p>{tab===1?(unavailable||isLoading?status:queue.length+" chapters · "+groups.size+" sources"):tab===2?(desktop?"This PC":"This browser"):cachedChapters.length+" saved · "+formatBytes(savedBytes)}</p></div>
     <div className="dq-tabs">{[desktop?"Downloaded":"This device",desktop?"Activity":"On server","Storage"].map((name,i)=>{
       const Icon=[BookOpen,desktop?Download:Server,HardDrive][i];
-      return <button key={name} aria-pressed={tab===i} onClick={()=>select(i)}><Icon/>{name}{i!==2&&<small>{i===0?cachedChapters.length:unavailable||isLoading?"–":queue.length}</small>}</button>;
+      return <button key={name} aria-pressed={tab===i} onClick={()=>{manage(false);select(i);}}><Icon/>{name}{i!==2&&<small>{i===0?cachedChapters.length:unavailable||isLoading?"–":queue.length}</small>}</button>;
     })}</div>
     {tab===2?<StoragePanel savedBytes={savedBytes} onReview={()=>select(0)}/>:<>
-      {tab===0&&<>{saved}<button className="dq-status" onClick={()=>select(1)}>{status}</button></>}
+      {((tab===0 && cachedChapters.length>0) || (tab===1 && !mockMode)) && <div className="my-3">
+        <button className="yomi-text-link" aria-expanded={managing} onClick={()=>manage(!managing)}>{tab===0 ? "Manage device copies" : "Manage server downloads"}</button>
+        {managing && <Suspense fallback={<p>Loading…</p>}><ManageCopies key={JSON.stringify([target,activeProfileId,tab])} backend={target} server={tab===1}/></Suspense>}
+      </div>}
+      {tab===0&&<>{saved}<button className="dq-status" onClick={()=>{manage(false);select(1);}}>{status}</button></>}
       {isError&&<div role="alert"><h2>{t("queue_unavailable")}</h2>{getErrorMessage(error)}<button className="yomi-button" onClick={()=>refetch()}><RefreshCw/> Retry</button></div>}
       {tab===1&&<>
         {unavailable||isLoading?<p>Saved chapters remain accessible under {desktop?"Downloaded":"This device"}.</p>:<>

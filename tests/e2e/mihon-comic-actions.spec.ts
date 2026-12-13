@@ -46,7 +46,8 @@ test("book details expose source actions, refresh, synopsis and Resume while cha
   await chapters.focus();
   await chapters.press("End");
   await expect(chapters.getByRole("button", { name: "Actions for Chapter 80", exact: true })).toBeInViewport();
-  const resume = page.locator(".yomi-book-overview").getByRole("link", { name: "Resume", exact: true });
+  const resume = page.locator(".yomi-book-overview .folio-card");
+  await expect(resume).toContainText("Resume · Ch. 51");
   await expect(resume).toBeInViewport();
   await expect(resume).toHaveAttribute("href", "/reader/51");
 });
@@ -54,7 +55,7 @@ test("book details expose source actions, refresh, synopsis and Resume while cha
 test("compact Book Details scrolls from the overview into the chapter list", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 640 });
   await fixture(page); await page.goto("/manga/10002");
-  const action = page.locator(".yomi-book-overview").getByRole("link", { name: "Resume", exact: true });
+  const action = page.getByRole("link", { name: "Resume", exact: true });
   await expect(action).toHaveAttribute("href", "/reader/51");
   const chapters = page.getByRole("region", { name: "80 Chapters" });
   const last = chapters.getByRole("button", { name: "Actions for Chapter 80", exact: true });

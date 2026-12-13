@@ -1,0 +1,16 @@
+query GetSavedChapters($after: Cursor) {
+  chapters(filter: { isDownloaded: { equalTo: true } }, first: 100, after: $after, order: [{ by: ID, byType: ASC }]) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      id name chapterNumber sourceOrder pageCount scanlator isDownloaded mangaId
+      manga { title sourceId }
+    }
+  }
+}
+
+query GetRemovalChapter($id: Int!) {
+  chapter(id: $id) {
+    id name chapterNumber sourceOrder pageCount scanlator isDownloaded mangaId
+    manga { title sourceId }
+  }
+}

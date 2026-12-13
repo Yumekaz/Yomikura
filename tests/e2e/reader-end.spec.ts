@@ -9,10 +9,11 @@ const backend = "http://127.0.0.1:45676";
 const title = "Chapter ending fixture";
 const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="700"><rect width="600" height="700" fill="#264653"/></svg>';
 
-async function fixture(page: Page, options: { failLastPage?: boolean; failMiddlePage?: boolean; filteredNext?: boolean; lightPalette?: string; autoAdvance?: boolean; gap?: boolean; paged?: boolean; infinite?: boolean; skipIntermediate?: boolean } = {}) {
+async function fixture(page: Page, options: { failLastPage?: boolean; failMiddlePage?: boolean; filteredNext?: boolean; lightPalette?: string; autoAdvance?: boolean; gap?: boolean; paged?: boolean; infinite?: boolean; skipIntermediate?: boolean; filteredPrevious?: boolean; firstOnly?: boolean } = {}) {
   let includeNext = options.filteredNext || options.autoAdvance || options.gap || options.skipIntermediate;
   const next = options.gap || options.skipIntermediate ? 62 : 60;
   const listedChapters = () => [
+    ...(options.filteredPrevious ? [{ id: 11, chapterNumber: 58, name: "Chapter 58", sourceOrder: 58, isRead: true }] : []),
     { id: 12, chapterNumber: 59, name: "Chapter 59", sourceOrder: 59, isRead: read },
     ...(includeNext ? [{ id: 13, chapterNumber: next, name: `Chapter ${next}`, sourceOrder: options.skipIntermediate ? 61 : 60, isRead: !!options.filteredNext }] : []),
     ...(options.skipIntermediate ? [{ id: 14, chapterNumber: 60, name: "Chapter 60", sourceOrder: 60, isRead: true }] : []),
@@ -29,13 +30,18 @@ async function fixture(page: Page, options: { failLastPage?: boolean; failMiddle
       themeMode: lightPalette ? "light" : "dark", colorPalette: lightPalette || "ember",
       experience: { reader: { pauseBetweenChapters: !autoAdvance, skipRead: filteredNext } },
     }, version: 0 }));
-  }, { backend, filteredNext: !!(options.filteredNext || options.skipIntermediate), lightPalette: options.lightPalette, autoAdvance: options.autoAdvance, paged: !!options.paged, infinite: !!options.infinite });
+  }, { backend, filteredNext: !!(options.filteredNext || options.skipIntermediate || options.filteredPrevious), lightPalette: options.lightPalette, autoAdvance: options.autoAdvance, paged: !!options.paged, infinite: !!options.infinite });
   await page.route(`${backend}/api/graphql`, async (route) => {
     const { query, variables = {}, operationName } = route.request().postDataJSON();
     const operation = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1] || "ConnectionTest";
     const id = variables.id ?? variables.input?.chapterId ?? variables.input?.id;
     let data: unknown;
-    if (operation === "GetChapter") data = { chapter: {
+    if (operation === "GetHistory" && options.firstOnly) data = { chapters: { nodes: [], pageInfo: { hasNextPage: false }, totalCount: 0 } };
+    else if (operation === "GetMangaDetails" && options.firstOnly) {
+      const base = await mockSdk.GetMangaDetails({ id });
+      data = { manga: { ...base.manga, title, inLibrary: false, categories: { nodes: [] } } };
+    }
+    else if (operation === "GetChapter") data = { chapter: {
       ...listedChapters().find((chapter) => chapter.id === id),
       mangaId: 42, pageCount,
       isBookmarked: false, isDownloaded: false, lastPageRead: id === 12 ? currentPage : 0,
@@ -63,14 +69,14 @@ async function fixture(page: Page, options: { failLastPage?: boolean; failMiddle
   });
   await page.route(`${backend}/api/v1/manga/42/chapter/*/page/*`, (route) => {
     if (failSecondPage && /\/page\/1(?:\?|$)/.test(route.request().url())) return route.abort("failed");
-    return route.fulfill({ contentType: "image/svg+xml", body: picture });
+    return route.fulfill({ contentType: "image/svg+xml", body: options.firstOnly ? picture.replace('height="700"', 'height="2600"') : picture });
   });
   await page.goto("/reader/12");
   await expect(page.getByText("Chapter 59", { exact: true }).first()).toBeVisible();
-  await goToReaderPage(page, 2);
+  if (!options.firstOnly) await goToReaderPage(page, 2);
   if (!failSecondPage) {
     await expect(page.getByRole("region", { name: "Reading surface", exact: true })).toHaveAttribute("aria-busy", "false");
-    await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 2", exact: true })).toHaveCSS("opacity", "1");
+    await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: options.firstOnly ? "Page 1" : "Page 2", exact: true })).toHaveCSS("opacity", "1");
   }
   return { addNext: () => { includeNext = true; }, restoreSecondPage: () => { failSecondPage = false; }, patches, pageRequests };
 }
@@ -220,4 +226,37 @@ test("a chapter hidden by the read filter does not trigger a numeric gap warning
   await next.click();
   await expect(page).toHaveURL(/\/reader\/13$/);
   await expect(page.getByRole("alertdialog", { name: gapWarning })).toHaveCount(0);
+});
+
+for (const paged of [true, false]) {
+  test(`the chapter start keeps page one and its History heart in ${paged ? "paged" : "long-strip"} mode`, async ({ page }) => {
+    const data = await fixture(page, { firstOnly: true, paged });
+    await expect.poll(() => data.patches.some((patch) => patch.lastPageRead === 0 && patch.isRead === false)).toBe(true);
+    const patchCount = data.patches.length;
+    const start = page.getByRole("region", { name: "Chapter start", exact: true });
+    if (paged) {
+      await page.getByRole("region", { name: "Reading surface", exact: true }).press("ArrowLeft");
+    } else {
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    }
+    await expect(start.getByText("Chapter 59", { exact: true })).toBeInViewport();
+    await expect(start.getByText("There’s no previous chapter.", { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/reader\/12$/);
+    await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 1", exact: true })).toBeInViewport();
+    await page.goto("/history");
+    await page.getByRole("button", { name: `Add ${title} to library`, exact: true }).click();
+    const categories = page.getByRole("dialog", { name: "Add to library", exact: true });
+    await expect(categories.getByRole("button", { name: "Save to library", exact: true })).toBeEnabled();
+    await categories.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(data.patches).toHaveLength(patchCount);
+    expect(data.patches.every((patch) => patch.lastPageRead === 0 && patch.isRead === false)).toBe(true);
+  });
+}
+
+test("an earlier filtered chapter does not make the current chapter the first source chapter", async ({ page }) => {
+  await fixture(page, { firstOnly: true, paged: true, filteredPrevious: true });
+  await page.getByRole("region", { name: "Reading surface", exact: true }).press("ArrowLeft");
+  const start = page.getByRole("region", { name: "Chapter start", exact: true });
+  await expect(start.getByText("No previous chapter in this reading list.", { exact: true })).toBeVisible();
+  await expect(start.getByText("There’s no previous chapter.", { exact: true })).toHaveCount(0);
 });

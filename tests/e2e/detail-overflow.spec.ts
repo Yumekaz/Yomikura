@@ -229,8 +229,8 @@ test("a verified browser shows one download control per chapter and can still sa
   await fixture(page, 2, true);
   const rows = page.getByRole("region", { name: "2 Chapters" });
   const [saved, unread] = await rows.locator(".yomi-chapter-row").all();
-  await expect(saved.getByRole("img", { name: "Downloaded on server" })).toBeVisible();
-  await expect(saved.getByRole("button")).toHaveCount(1);
+  await expect(saved.getByRole("button", { name: "Remove server download of Chapter 1" })).toBeVisible();
+  await expect(saved.getByRole("button")).toHaveCount(2);
   await expect(unread.getByRole("button")).toHaveCount(2);
   await expect.poll(() => rows.evaluate((list) => list.scrollHeight === list.clientHeight)).toBe(true);
 

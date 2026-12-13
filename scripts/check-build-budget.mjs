@@ -28,19 +28,19 @@ const limits = {
   identityBytes: 768 * 1024 + themedArtworkAllowance,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
   // Allow 1 KiB each for shared contextual navigation and progress storage. The aggregate and largest chunk caps stay fixed.
-  // Charge chapter policy to its lazy route instead of the shared entry.
-  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - searchRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance - updatesRouteAllowance,
+  // Reserve 1 KiB for scoped copy checks and the generated saved-chapter queries.
+  javascriptBytes: 1024 * 1024 + 83 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - searchRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance - updatesRouteAllowance,
   // Device-only tall-page anchors, including validation, gesture handling and the gap prompt.
-  readerPageBytes: 93 * 1024,
+  readerPageBytes: 95 * 1024,
   readerChromeBytes: 12 * 1024,
   tooltipBytes: 4 * 1024,
   // Shared Settings navigation and the lazy personalization panel, including palette illustrations.
   settingsPageBytes: 145 * 1024,
   // Includes the source queue and saved chapter manager. Shared storage UI stays under Settings.
-  historyAndDownloadsBytes: 36 * 1024,
+  historyAndDownloadsBytes: 40 * 1024,
   downloadsVisualBytes: 52 * 1024,
   // Includes the shared continuation policy and 6 KiB for Library facets, query parsing and bulk presets.
-  libraryRoutesBytes: 108 * 1024,
+  libraryRoutesBytes: 115 * 1024,
   bookDetailsCssBytes: 20 * 1024,
   bookOrganizationBytes: 9 * 1024,
   trackerPanelBytes: 16 * 1024,
@@ -145,12 +145,17 @@ try {
   const commandCss = sizes.filter(({file}) => /^QuickOpen-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const searchRoutes = javascript.filter(({file}) => /^(GlobalSearchPage|SourcesPage|SourceBrowsePage|SourceVisibility|CatalogReview)-[\w-]+\.js$/.test(path.basename(file)));
   const searchBytes = searchRoutes.reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = searchBytes + commandBytes + deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + readerImageFiltersBytes + insightsPageBytes + readerPageBytes + readerPickerBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + roomBytes + shelfBytes + bookShortcutBytes;
+  // Reviewed copy removal and book suggestions are loaded independently of the shell.
+  const chapterTools = javascript.filter(({file}) => /^(BookExtras|ManageCopies|RemoveCopies|manualRemoval)-[\w-]+\.js$/.test(path.basename(file)));
+  const chapterBytes = chapterTools.reduce((sum, item) => sum + item.bytes, 0);
+  const lazyToolsBytes = chapterBytes + searchBytes + commandBytes + deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + readerImageFiltersBytes + insightsPageBytes + readerPageBytes + readerPickerBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + roomBytes + shelfBytes + bookShortcutBytes;
   // The tooltip renderer loads on the first eligible hover or keyboard focus.
   const tooltipBytes = javascript.filter(({ file }) => /^Tooltip-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
+  if (chapterTools.length !== 4 || chapterBytes > 15 * 1024) failures.push("Book and download tools must be separate and stay under 15 KiB");
+  console.log("Book and download tools: " + chapterBytes + " bytes");
   if (searchRoutes.length !== 5 || searchBytes > 62 * 1024) failures.push("Discover search routes must be separate and stay under 62 KiB");
   console.log("Discover search routes: " + searchBytes + " bytes");
   if (commandBytes > 9 * 1024 || commandCss > 3 * 1024) failures.push("Quick Open and shortcut help exceed the dialog budget");

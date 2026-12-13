@@ -35,6 +35,7 @@ import { chapterProgressLabel } from "./chapterProgressLabel";
 import "./bookDetails.css";
 
 const TrackerPanel = lazy(() => import("./TrackerPanel").then(({ TrackerPanel }) => ({ default: TrackerPanel })));
+const BookExtras = lazy(() => import("./BookExtras"));
 const CoverActions = lazy(() => import("./CoverActions"));
 const MangaCategoryModal = lazy(() => import("./MangaCategoryModal"));
 const BookTags = lazy(() => import("./BookTags"));
@@ -44,7 +45,7 @@ const BookShortcutAction = lazy(() => import("./BookShortcutAction"));
 export default function MangaDetailPage() {
   const { t } = useTranslation();
   const { mangaId } = useParams<{ mangaId: string }>();
-  const { serverBaseUrl, mockMode, chapterPolicies, experience, connectionStatus, colorPalette, coverDynamicTheme: coverAccentEnabled } = useSettingsStore();
+  const { serverBaseUrl, mockMode, activeProfileId, chapterPolicies, experience, connectionStatus, colorPalette, coverDynamicTheme: coverAccentEnabled } = useSettingsStore();
   const { notify } = useFeedback();
   const [synopsisOpen, setSynopsisOpen] = useState(false), [refreshing, setRefreshing] = useState(false);
   const [fullTitle, setFullTitle] = useState(false);
@@ -295,6 +296,8 @@ export default function MangaDetailPage() {
   const reading = firstUnreadChapter ?? continuation.first;
   const position = reading ? chapterProgressLabel(reading, t) : "";
   const canOrganize = manga.inLibrary && !isOfflineMode;
+  const displayKey = policyBackend.libraryId || mockMode
+    ? JSON.stringify([activeProfileId, policyBackend.key, policyBackend.libraryId, manga.id]) : undefined;
   const showTags = canOrganize && (mockMode || !!policyBackend.libraryId);
 
   return (
@@ -387,6 +390,11 @@ export default function MangaDetailPage() {
                         try { await navigator.clipboard.writeText(sourceUrl); notify(t("book_link_copied"), "success"); }
                         catch { notify("The link couldn’t be copied. Open the source website to share its address.", "error"); }
                       }}><Copy aria-hidden="true" />{t("copy_book_link")}</button>
+                      {typeof navigator.share === "function" && <button type="button" className="yomi-button yomi-button-secondary" onClick={async () => {
+                        setMoreOpen(false);
+                        try { await navigator.share({title: manga.title, url: sourceUrl}); }
+                        catch (error) { if (!(error instanceof Error && error.name === "AbortError")) notify("Sharing is unavailable. Copy the source link instead.", "error"); }
+                      }}>Share book link</button>}
                     </>}
                     {!isOfflineMode && !!policyBackend.libraryId && <Suspense fallback={null}>
                       <BookShortcutAction key={`${policyBackend.key}:${manga.id}`} id={manga.id} title={manga.title} />
@@ -426,6 +434,7 @@ export default function MangaDetailPage() {
                   backend={policyBackend} mangaId={manga.id} title={manga.title} />
               </Suspense>}
             </div>}
+            {displayKey && <Suspense fallback={null}><BookExtras key={displayKey} displayKey={displayKey} backend={policyBackend} book={manga} /></Suspense>}
             <div className="yomi-book-shortcuts">
               <button type="button" aria-label="My notes" aria-haspopup="dialog" onClick={() => setPanel("notes")}>
                 <BookNotesIcon /><strong>My notes</strong><span>Thoughts, reminders and little details</span>
@@ -456,7 +465,8 @@ export default function MangaDetailPage() {
                 />
               </div>
             ) : (
-              <ChapterList key={parsedMangaId} chapters={projectedChapters} mangaTitle={manga.title} mangaId={parsedMangaId} offline={isOfflineMode} />
+              <ChapterList key={displayKey ?? parsedMangaId} displayKey={displayKey} sourceId={manga.sourceId == null ? undefined : String(manga.sourceId)}
+                onAdd={!isOfflineMode && manga.inLibrary === false ? () => setPanel("add") : undefined} chapters={projectedChapters} mangaTitle={manga.title} mangaId={parsedMangaId} offline={isOfflineMode} />
             )}
           </div>
 

@@ -502,15 +502,35 @@ export async function patchCachedChapterProgress(
   });
 }
 
-export async function deleteCachedChapter(serverBaseUrl: string, chapterId: number, isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker): Promise<void> {
-  const urls = await offlineTransaction([STORE_NAME], "readwrite", async (tx) => {
+export async function deleteCachedChapter(serverBaseUrl: string, chapterId: number, isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker, review?: { expected: CachedChapter; check: () => void; checkOnly?: boolean }): Promise<void> {
+  const urls = await offlineTransaction([STORE_NAME, DOWNLOAD_JOB_STORE_NAME], "readwrite", async (tx) => {
     if (!isDemo) assertDeviceDataAddress(normalizeCacheServerUrl(serverBaseUrl), libraryId);
     const store = tx.objectStore(STORE_NAME); const removed: string[] = [];
+    if (review) {
+      const { expected } = review;
+      const [chapters, jobs] = await Promise.all([
+        offlineRead<CachedChapter[]>(store.index("id").getAll(chapterId)),
+        offlineRead<DownloadJob[]>(tx.objectStore(DOWNLOAD_JOB_STORE_NAME).getAll()),
+      ]);
+      review.check();
+      const owned = (copy: CachedChapter | DownloadJob) => isDemoCacheRecord(copy) === isDemo &&
+        (copy.libraryId ?? "") === (libraryId ?? "") && normalizeCacheServerUrl(copy.serverBaseUrl) === normalizeCacheServerUrl(serverBaseUrl);
+      const rows = chapters.filter(owned);
+      const row = rows[0];
+      const job = jobs.some(j => j.chapterId === chapterId && owned(j));
+      const fingerprint = (copy: CachedChapter) => JSON.stringify([copy.id, copy.mangaId, copy.mangaTitle, copy.chapterNumber,
+        copy.name, copy.scanlator, copy.sourceOrder, copy.localPath, copy.cachedAt, copy.pages, cachedPageUrls(copy)]);
+      if (job || rows.length !== 1 || row.cacheKey !== expected.cacheKey || fingerprint(row) !== fingerprint(expected)) throw new Error("The saved copy changed. Review Downloads again.");
+      if (review.checkOnly) return [];
+      store.delete(row.cacheKey);
+      return cachedPageUrls(row);
+    }
     for (const chapter of await offlineRead<CachedChapter[]>(store.getAll())) {
       if (chapter.id === chapterId && normalizeCacheServerUrl(chapter.serverBaseUrl) === normalizeCacheServerUrl(serverBaseUrl) && isDemoCacheRecord(chapter) === isDemo && (chapter.libraryId ?? "") === (libraryId ?? "")) { removed.push(...cachedPageUrls(chapter)); store.delete(chapter.cacheKey); }
     }
     return removed;
   });
+  if (review?.checkOnly) return;
   invalidatePageIndexes(serverBaseUrl);
   await cleanupUnreferencedCachedPages(urls);
 }

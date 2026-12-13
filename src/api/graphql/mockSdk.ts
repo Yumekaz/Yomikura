@@ -135,7 +135,7 @@ const mockImpl: any = {
         id,
         name: demoChapter.name,
         isBookmarked: false,
-        scanlator: null,
+        scanlator: "Yomikura",
         uploadDate: recentDemoTimestamp(),
         chapterNumber: 1,
         isRead: false,

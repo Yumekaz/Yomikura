@@ -1191,6 +1191,20 @@ export type RuntimeVersionQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type RuntimeVersionQuery = { aboutServer: { version: string } };
 
+export type GetSavedChaptersQueryVariables = Exact<{
+  after?: unknown;
+}>;
+
+
+export type GetSavedChaptersQuery = { chapters: { pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, scanlator: string | null, isDownloaded: boolean, mangaId: number, manga: { title: string, sourceId: unknown } }> } };
+
+export type GetRemovalChapterQueryVariables = Exact<{
+  id: number;
+}>;
+
+
+export type GetRemovalChapterQuery = { chapter: { id: number, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, scanlator: string | null, isDownloaded: boolean, mangaId: number, manga: { title: string, sourceId: unknown } } };
+
 export type GetServerSettingsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -2436,6 +2450,53 @@ export const RuntimeVersionDocument = gql`
   }
 }
     `;
+export const GetSavedChaptersDocument = gql`
+    query GetSavedChapters($after: Cursor) {
+  chapters(
+    filter: {isDownloaded: {equalTo: true}}
+    first: 100
+    after: $after
+    order: [{by: ID, byType: ASC}]
+  ) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      id
+      name
+      chapterNumber
+      sourceOrder
+      pageCount
+      scanlator
+      isDownloaded
+      mangaId
+      manga {
+        title
+        sourceId
+      }
+    }
+  }
+}
+    `;
+export const GetRemovalChapterDocument = gql`
+    query GetRemovalChapter($id: Int!) {
+  chapter(id: $id) {
+    id
+    name
+    chapterNumber
+    sourceOrder
+    pageCount
+    scanlator
+    isDownloaded
+    mangaId
+    manga {
+      title
+      sourceId
+    }
+  }
+}
+    `;
 export const GetServerSettingsDocument = gql`
     query GetServerSettings {
   settings {
@@ -3009,6 +3070,12 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     RuntimeVersion(variables?: RuntimeVersionQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<RuntimeVersionQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<RuntimeVersionQuery>({ document: RuntimeVersionDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'RuntimeVersion', 'query', variables);
+    },
+    GetSavedChapters(variables?: GetSavedChaptersQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetSavedChaptersQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<GetSavedChaptersQuery>({ document: GetSavedChaptersDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetSavedChapters', 'query', variables);
+    },
+    GetRemovalChapter(variables: GetRemovalChapterQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetRemovalChapterQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<GetRemovalChapterQuery>({ document: GetRemovalChapterDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetRemovalChapter', 'query', variables);
     },
     GetServerSettings(variables?: GetServerSettingsQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetServerSettingsQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetServerSettingsQuery>({ document: GetServerSettingsDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetServerSettings', 'query', variables);

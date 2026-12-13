@@ -305,6 +305,8 @@ html:has(.yomi-book-dialog-backdrop) { overflow: hidden; }
   isolation:isolate;position:relative;padding:20px clamp(16px,3vw,52px) 30px;
   background:#13171c;color:#fff1de;border-bottom:1px solid var(--line)
 }
+/* Keep the open menu above the sticky chapter controls. */
+.folio-banner:has(.yomi-book-more:not([hidden])){z-index:20}
 .folio-banner .yomi-book-back,.folio-banner .yomi-book-actions{grid-area:auto}
 .folio-art,.folio-banner::before{position:absolute;inset:0;width:100%;height:100%;z-index:-2;object-fit:cover;object-position:50% 38%;pointer-events:none}
 .folio-banner::before{content:"";background:linear-gradient(95deg,#11151afc 8%,#13171cec 29%,#13171cd1 60%,#14171b11 91%),linear-gradient(#05071044,transparent 40%,#0507107d);z-index:-1}

@@ -17,6 +17,7 @@ export interface ExperiencePreferences {
   duplicateReadLibraries: Record<string, boolean>;
   trackingPolicies: Record<string, { automaticProgress: boolean }>;
   searchConcurrency: 1 | 3 | 6;
+  bookDisplay: Record<string, { stars?: number; grid?: boolean }>;
   sourceVisibility: Record<string, string[]>;
   sourceCollections: Record<string, { id: number; name: string }>;
   sourcePins: Record<string, string[]>;
@@ -29,7 +30,7 @@ export interface ExperiencePreferences {
   perCategorySort: boolean;
   categorySorts: Record<string, { mode: string; descending: boolean }>;
 }
-export const DEFAULT_EXPERIENCE: ExperiencePreferences = { reader: DEFAULT_READER_EXPERIENCE, downloads: DEFAULT_DOWNLOAD_EXPERIENCE, chapterNotices: DEFAULT_CHAPTER_NOTICES, incognito: false, downloadedOnly: false, privacyCurtain: false, pureBlack: false, chapterDateFormat: "locale", duplicateReadLibraries: {}, trackingPolicies: {}, searchConcurrency: 6, sourceVisibility: {}, sourceCollections: {}, sourcePins: {}, recentSources: {}, hideLibraryEntries: false, applyContentFilterToInstalled: false, libraryFilters: {}, perCategoryFilters: false, hideUnreadBadge: false, perCategorySort: false, categorySorts: {} };
+export const DEFAULT_EXPERIENCE: ExperiencePreferences = { reader: DEFAULT_READER_EXPERIENCE, downloads: DEFAULT_DOWNLOAD_EXPERIENCE, chapterNotices: DEFAULT_CHAPTER_NOTICES, incognito: false, downloadedOnly: false, privacyCurtain: false, pureBlack: false, chapterDateFormat: "locale", duplicateReadLibraries: {}, trackingPolicies: {}, searchConcurrency: 6, bookDisplay: {}, sourceVisibility: {}, sourceCollections: {}, sourcePins: {}, recentSources: {}, hideLibraryEntries: false, applyContentFilterToInstalled: false, libraryFilters: {}, perCategoryFilters: false, hideUnreadBadge: false, perCategorySort: false, categorySorts: {} };
 
 export function normalizeLibraryFilters(value?: Partial<LibraryFilterSet>): LibraryFilterSet {
   return Object.fromEntries(Object.keys(EMPTY_LIBRARY_FILTERS).map((key) => {
@@ -53,6 +54,8 @@ export function normalizeExperience(value: unknown): ExperiencePreferences {
     duplicateReadLibraries: input.duplicateReadLibraries && typeof input.duplicateReadLibraries === "object" ? Object.fromEntries(Object.entries(input.duplicateReadLibraries).filter(([, value]) => typeof value === "boolean")) : {},
     trackingPolicies: input.trackingPolicies && typeof input.trackingPolicies === "object" ? Object.fromEntries(Object.entries(input.trackingPolicies).filter(([, value]) => value && typeof value === "object").map(([key, value]) => [key, { automaticProgress: value.automaticProgress !== false }])) : {},
     searchConcurrency: input.searchConcurrency === 1 || input.searchConcurrency === 3 ? input.searchConcurrency : 6,
+    bookDisplay: Object.fromEntries(Object.entries(input.bookDisplay ?? {}).filter(([, item]) => item && typeof item === "object")
+      .map(([k,item]) => [k, {grid:item.grid === true, stars: Number.isInteger(item.stars) && item.stars! > 0 && item.stars! <= 5 ? item.stars : undefined}])),
     sourceVisibility: ids(input.sourceVisibility),
     sourceCollections: Object.fromEntries(Object.entries(input.sourceCollections ?? {}).filter(([, c]) =>
       c && Number.isSafeInteger(c.id) && c.id >= 0 && typeof c.name === "string")),
