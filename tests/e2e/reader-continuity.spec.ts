@@ -51,7 +51,16 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
         isBookmarked: record.bookmarked, realUrl: options.chapterSource ? "https://reader-origin.example/chapter/" + id : null,
         manga: { title, chapters: { edges: [...records].map(([id, value]) => ({ node: { id, chapterNumber: value.number } })) } } } };
     } else if (name === "GetReadingChapters") {
-      data = chapterConnection(42, [...records].map(([id, record]) => ({ id, chapterNumber: record.number, name: record.name, isRead: record.read })));
+      const offset = Number(variables.after ?? 0);
+      const size = variables.first ?? 200;
+      const nodes = [...records].slice(offset, offset + size).map(([id, record]) =>
+        ({ id, chapterNumber: record.number, name: record.name, isRead: record.read }));
+      const end = offset + nodes.length;
+      data = { chapters: {
+        ...chapterConnection(42, nodes).chapters,
+        totalCount: records.size,
+        pageInfo: { hasNextPage: end < records.size, endCursor: String(end) },
+      } };
     } else if (name === "FetchChapterPages") {
       pageFetches.push(id);
       data = { fetchChapterPages: { pages: record!.heights.map((_height, index) => `${backend}/api/v1/manga/42/chapter/${record!.number}/page/${index}`) } };
@@ -293,6 +302,7 @@ test("Fit Width starts tall pages at the top and resets the scroll offset when t
 test("vertical pages turn with arrow keys, one wheel gesture and the matching touch zones", async ({ page }, info) => {
   await fixture(page, { saved: 1, paged: true });
   await page.setViewportSize({ width: 420, height: 820 });
+  await page.getByRole("button", { name: "Reader controls", exact: true }).click();
   await layout(page).click();
   await chooseMode(page, "Vertical pages");
   await expect(page.getByRole("combobox", { name: "Reading mode", exact: true })).toHaveAttribute("data-value", "VERTICAL");
@@ -318,6 +328,7 @@ test.describe("vertical page touch input", () => {
 
   test("one vertical swipe turns one page while a horizontal swipe leaves it in place", async ({ page, context }) => {
     await fixture(page, { paged: true });
+    await page.getByRole("button", { name: "Reader controls", exact: true }).click();
     await layout(page).click();
     await chooseMode(page, "Vertical pages");
     await layout(page).click();
@@ -410,6 +421,11 @@ test("floating tools and a chapter search keep the reading position until a chap
   await expect(page.getByText("2 of 4 pages", { exact: true })).toBeVisible();
   const position = () => fullPage(page, 12, 1).evaluate((image) => ({ top: image.getBoundingClientRect().top, scroll: window.scrollY }));
   const before = await position();
+  const seek = page.locator(".folio-slider input");
+  await seek.hover({position:{x:8,y:14}});
+  await expect(page.locator(".folio-peek")).toContainText("Page 1");
+  await expect(seek).toHaveValue("1");
+  expect(await position()).toEqual(before);
   const chapters = page.getByRole("button", { name: "Chapters", exact: true });
   const picker = page.getByRole("region", { name: "Chapters", exact: true });
   await chapters.click();
@@ -545,4 +561,25 @@ test("a saved middle page survives leaving, reopening and a cold reader reload",
   await expect.poll(() => data.records.get(12)!.page).toBe(1);
   await page.reload();
   await expect(page.getByText("2 of 4 pages", { exact: true })).toBeVisible();
+});
+
+test("Reader finds and opens chapter 10037 without mounting the entire series", async ({page}) => {
+  const cursors = new Set<string>();
+  page.on("request", request => {
+    if (!request.url().endsWith("/api/graphql") || request.method() !== "POST") return;
+    const body = request.postDataJSON();
+    if (body.query?.includes("GetReadingChapters")) cursors.add(String(body.variables?.after ?? 0));
+  });
+  await fixture(page, {chapterCount:10037});
+  const chapters = page.getByRole("button",{name:"Chapters",exact:true});
+  await chapters.click();
+  const picker = page.getByRole("region",{name:"Chapters",exact:true});
+  await expect(picker.locator(".yomi-reader-chapter-option")).toHaveCount(200);
+  expect(cursors.size).toBe(51);
+  await picker.getByRole("searchbox").fill("10037");
+  await picker.getByRole("link",{name:"Chapter 10037",exact:true}).click();
+  await expect(page).toHaveURL(/\/reader\/10048$/);
+  await expect(fullPage(page,10048,0)).toHaveCSS("opacity","1");
+  await chapters.click();
+  await expect(picker.locator("[aria-current= true]")).toContainText("Chapter 10037");
 });

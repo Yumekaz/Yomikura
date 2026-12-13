@@ -42,6 +42,9 @@ async function fixture(offline = false) {
     await act(async () => control!.click());
   };
   const search = async (query: string) => {
+    if (!container.querySelector('input[type="search"]')) {
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Chapter search and filters"]')!.click());
+    }
     const field = container.querySelector<HTMLInputElement>('input[type="search"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, query);

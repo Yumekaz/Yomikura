@@ -1,3 +1,4 @@
+import { useChapterGroups } from "./useChapterGroups";
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -43,13 +44,14 @@ interface ChapterListProps {
 
 export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: ChapterListProps) {
   // Locale and display format can change while this list stays mounted.
-  const { language, t } = useTranslation();
+  const { t } = useTranslation();
   useSettingsStore((state) => state.experience.chapterDateFormat);
   const { confirm, notify } = useFeedback();
   const queryClient = useQueryClient();
   const { serverBaseUrl, mockMode, chapterPolicies, setChapterPolicy, experience, updateExperience } = useSettingsStore();
   const keepsLocalCopy = isTauri() || mockMode;
   const { activeDownloads, cachedChapterIds, downloadChapter, saveChapterToDevice, retryDownload, cancelDownload, deleteChapter } = useDownloadStore();
+  const [advanced, setAdvanced] = useState(false);
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"list" | "grid">("list");
   const [selecting, setSelecting] = useState(false);
@@ -63,25 +65,49 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
   const { filter, scanlator } = policy;
   const headingId = useId();
   const chapterRows = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (chapterRows.current) chapterRows.current.scrollTop = 0;
-  }, [query, filter, scanlator, policy.sort, policy.descending, layout]);
   const changePolicy = (patch: Partial<typeof policy>) => { if (patch.filter !== undefined && experience.downloadedOnly) updateExperience({ downloadedOnly: false }); if (backend && mangaId !== undefined) setChapterPolicy(mangaId, { ...policy, ...patch }, backend); };
   const scanlators = useMemo(() => [...new Set(chapters.map((chapter) => chapter.scanlator).filter((value): value is string => !!value))].sort(), [chapters]);
   // Device-only and retained listings may cover only part of the source list.
   const missingCount = useMemo(() => offline ? 0 : countPossibleMissingChapters(chapters), [chapters, offline]);
-  const visibleChapters = useMemo(() => {
+  const matches = useMemo(() => {
     const normalized = query.trim().toLowerCase();
+    const range = /^(\d+)\s*[-–]\s*(\d+)$/.exec(normalized);
     return selectChapters(chapters, policy, cachedChapterIds).filter((chapter) => {
+      if (range) return chapter.chapterNumber >= +range[1] && chapter.chapterNumber <= +range[2];
       if (normalized && !`${chapter.name} ${chapter.chapterNumber} ${chapter.scanlator || ""}`.toLowerCase().includes(normalized)) return false;
       return true;
     });
   }, [cachedChapterIds, policy.sort, policy.descending, filter, query, scanlator, chapters]);
-  const unreadCount = chapters.filter((chapter) => !chapter.isRead).length;
+  const scope = JSON.stringify([query, filter, scanlator, policy.sort, policy.descending]);
+  const { rows: visibleChapters, pager, index } = useChapterGroups(matches, scope, undefined, bulkBusy);
+  useLayoutEffect(() => {
+    const rows = chapterRows.current;
+    if (!rows) return;
+    rows.scrollTop = 0;
+    const root = rows.closest(".yomi-manga-detail");
+    const panel = rows.parentElement;
+    if (!root || !panel) return;
+    const delta = panel.getBoundingClientRect().top - (root.scrollTop ? root.getBoundingClientRect().top : 0);
+    if (delta < -1) {
+      if (root.scrollTop) root.scrollTop += delta;
+      else window.scrollBy(0, delta);
+    }
+  }, [query, filter, scanlator, policy.sort, policy.descending, layout, index]);
+  const counts = useMemo(() => {
+    const totals = { all: 0, unread: 0, bookmarked: 0, downloaded: 0 };
+    for (const chapter of chapters) {
+      if (scanlator !== "all" && chapter.scanlator !== scanlator) continue;
+      totals.all++;
+      if (!chapter.isRead) totals.unread++;
+      if (chapter.isBookmarked) totals.bookmarked++;
+      if (chapter.isDownloaded || cachedChapterIds.has(Number(chapter.id))) totals.downloaded++;
+    }
+    return totals;
+  }, [chapters, scanlator, cachedChapterIds]);
   const visibleById = useMemo(() => new Map(visibleChapters.map((chapter) => [Number(chapter.id), chapter])), [visibleChapters]);
   const visibleIds = useMemo(() => [...visibleById.keys()], [visibleById]);
   const { selected, visible: visibleSelection, allVisible, toggle, toggleVisible, remove, clear } = useRangeSelection(visibleIds,
-    JSON.stringify([query, filter, scanlator, policy.sort, policy.descending]));
+    scope + index);
   const hiddenSelectionCount = selected.size - visibleSelection.length;
   const unsavedSelection = browserDeviceCopies ? visibleSelection.filter((id) => !cachedChapterIds.has(id)) : [];
 
@@ -146,7 +172,7 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="yomi-chapter-toolbar-heading">
             <h3 id={headingId} className="font-semibold text-slate-100">{t(chapters.length === 1 ? "chapter_list_one" : "chapter_list_many", { count: chapters.length })}</h3>
-            {unreadCount > 0 && <span className="yomi-chapter-unread">{unreadCount} {t("unread").toLocaleLowerCase(language)}</span>}
+
             {missingCount > 0 && <p className="text-xs text-amber-300">{t(missingCount === 1 ? "chapter_missing_one" : "chapter_missing_many", { count: missingCount })}</p>}
           </div>
           {selecting ? <div className="flex items-center gap-2" role="group" aria-label={t("chapter_selection")}>
@@ -160,8 +186,21 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
             {visibleChapters.length > 0 && <button type="button" disabled={bulkBusy} className="yomi-button yomi-button-secondary" onClick={() => setSelecting(true)}>{t("select_chapters")}</button>}
           </div>}
         </div>
+        {pager}
         {selecting && <p className="text-xs text-slate-400">{t("chapter_range_hint")}</p>}
-        <div className="yomi-chapter-filter-row">
+        <div className="folio-tabs">
+          {(["all", "unread", "bookmarked", "downloaded"] as const).map((key, i) =>
+            <button type="button" key={key} disabled={bulkBusy} aria-pressed={filter === key}
+              onClick={() => changePolicy({ filter: key })}>
+              {t((["all_chapters","unread","chapter_bookmarked","downloaded"] as const)[i])} <small>{counts[key]}</small>
+            </button>)}
+          <button type="button" aria-label="Chapter search and filters" data-tooltip="" aria-expanded={advanced}
+            aria-pressed={advanced || !!query || scanlator !== "all"} onClick={() => setAdvanced(!advanced)}>
+            <Search aria-hidden="true"/>
+          </button>
+        </div>
+        {!advanced && (query || scanlator !== "all") && <button type="button" className="yomi-text-link text-xs" onClick={() => setAdvanced(true)}>{[query, scanlator !== "all" && scanlator].filter(Boolean).join(" · ")}</button>}
+        {advanced && <><div className="yomi-chapter-filter-row">
           <label className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><span className="sr-only">{t("search_chapters")}</span><input className="yomi-field w-full !pl-10" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("search_chapters") + "…"} /></label>
           <ThemedSelect disabled={bulkBusy} className="yomi-field" aria-label={t("chapter_filter_status")} value={filter} onValueChange={(value) => changePolicy({ filter: value as ChapterFilter })}><option value="all">{t("all_chapters")}</option><option value="unread">{t("unread")}</option><option value="bookmarked">{t("chapter_bookmarked")}</option><option value="downloaded">{t("downloaded")}</option></ThemedSelect>
           <button type="button" disabled={bulkBusy} className="yomi-button yomi-button-secondary" aria-pressed={policy.descending} onClick={() => changePolicy({ descending: !policy.descending })}>{t(policy.descending ? "chapter_descending" : "chapter_ascending")}</button>
@@ -169,6 +208,7 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
         <div className="yomi-chapter-advanced"><ThemedSelect disabled={bulkBusy} className="yomi-field !w-auto" aria-label={t("chapter_reading_order")} value={policy.sort} onValueChange={(value) => changePolicy({ sort: value as typeof policy.sort })}><option value="number">{t("chapter_number")}</option><option value="source">{t("chapter_source_order")}</option><option value="date">{t("publication_date")}</option></ThemedSelect>
           <ThemedSelect disabled={bulkBusy} className="!w-auto" aria-label={t("chapter_filter_scanlator")} value={scanlator} onValueChange={(value) => changePolicy({ scanlator: value })}><option value="all">{t("all_scanlators")}</option>{scanlators.map((name) => <option key={name} value={name}>{name}</option>)}</ThemedSelect>
         </div>
+        </>}
         {selected.size > 0 && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-ink-950/50 p-3">
           <span role="status" className="mr-2 text-xs font-semibold text-slate-300">{t(hiddenSelectionCount ? "chapter_selected_hidden" : "chapter_selected", { count: visibleSelection.length, hidden: hiddenSelectionCount })}</span>
           <button type="button" disabled={bulkBusy || !visibleSelection.length} className="yomi-button yomi-button-secondary" onClick={() => void updateSelected({ isRead: true })}>{t("mark_read")}</button>

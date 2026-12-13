@@ -148,14 +148,25 @@ export function ReaderOverlay({
   const { t } = useTranslation();
   const [activeSubTab, setActiveSubTab] = useState<ReaderPanel>();
   const [seekPreview, setSeekPreview] = useState<number | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [hover, setHover] = useState<number>();
+  const [thumbnail, setThumbnail] = useState<number>();
   const seeking = useRef(false);
+  const peek = show && !activeSubTab ? seekPreview ?? hover : undefined;
+  useLayoutEffect(() => {
+    setThumbnail(undefined);
+    if (peek === undefined) return;
+    const timer = window.setTimeout(() => setThumbnail(peek), 140);
+    return () => window.clearTimeout(timer);
+  }, [peek, chapterName, totalPages]);
+  useLayoutEffect(() => { setHover(undefined); }, [show, activeSubTab, chapterName, totalPages]);
   const panelId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const controls = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (controls.current) controls.current.inert = !show;
     if (show && activeSubTab) panel.current?.focus({ preventScroll: true });
-    if (!show) { setActiveSubTab(undefined); seeking.current = false; setSeekPreview(null); }
+    if (!show) { setToolsOpen(false); setActiveSubTab(undefined); seeking.current = false; setSeekPreview(null); }
   }, [show, activeSubTab]);
   const panelTrigger = useRef<HTMLButtonElement | null>(null);
   const togglePanel = (tab: ReaderPanel, trigger: HTMLButtonElement) => {
@@ -211,7 +222,9 @@ export function ReaderOverlay({
             <span><span>{mangaTitle}</span><strong>{chapterName}</strong></span><ChevronDown aria-hidden="true" />
           </button>
         </div>
-        <div className="yomi-reader-header-tools">{chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label={t("reader_shortcuts")} data-tooltip="" onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={t(fullscreen ? "reader_leave_fullscreen" : "reader_enter_fullscreen")} data-tooltip="" onClick={onToggleFullscreen}>{fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}</button>}</div>
+        <div className="yomi-reader-header-tools">
+          <button className="yomi-icon-button folio-tools" type="button" aria-label={t("reader_controls")} aria-expanded={toolsOpen} onClick={() => { setToolsOpen(!toolsOpen); setActiveSubTab(undefined); }}><Sliders aria-hidden="true"/></button>
+          {chapterActions}{pageTools}<button type="button" className="yomi-icon-button" aria-label={t("reader_shortcuts")} data-tooltip="" onClick={onOpenShortcuts}><Keyboard aria-hidden="true" /></button>{onToggleFullscreen && <button type="button" className="yomi-icon-button" aria-label={t(fullscreen ? "reader_leave_fullscreen" : "reader_enter_fullscreen")} data-tooltip="" onClick={onToggleFullscreen}>{fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}</button>}</div>
         </div>
         <ProgressSyncStatus />
       </div>
@@ -219,11 +232,23 @@ export function ReaderOverlay({
       <div ref={onFooterRef} className="yomi-reader-bottom yomi-reader-dock">
         <div className="yomi-reader-seek">
           <ChapterLink id={prevChapterId} previous />
-          {totalPages > 1 && <input type="range" aria-label={t("reader_position")}
+          {totalPages > 1 && <div className="folio-slider">
+            {peek !== undefined && peek < totalPages && <div aria-hidden="true" className="folio-peek" style={{ left: (readerMode === "RTL" ? 1 - peek / (totalPages - 1) : peek / (totalPages - 1)) * 100 + "%" }}>
+              {thumbnail === peek && Math.abs(peek - currentPage) <= previewRadius && <ReaderThumbnail key={peek} url={buildPageUrl(peek)} number={peek + 1} />}
+              <span>{t("page_number", { page: peek + 1 })}</span>
+            </div>}
+          <input type="range"
+            onPointerMove={event => {
+              if (event.pointerType !== "mouse" || seeking.current) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left - 7.5) / Math.max(1, rect.width - 15)));
+              setHover(Math.round((readerMode === "RTL" ? 1 - ratio : ratio) * (totalPages - 1)));
+            }}
+            onPointerLeave={() => setHover(undefined)} aria-label={t("reader_position")}
             aria-valuetext={t("page_position", { page: shownPage + 1, total: totalPages })}
             min={0} max={totalPages - 1} value={shownPage} dir={readerMode === "RTL" ? "rtl" : "ltr"}
             style={{ "--reader-progress": `${100 * shownPage / (totalPages - 1)}%`, "--reader-progress-side": readerMode === "RTL" ? "left" : "right" } as CSSProperties}
-            onPointerDown={() => { seeking.current = true; }}
+            onPointerDown={() => { setHover(undefined); seeking.current = true; }}
             onPointerUp={(event) => settleSeek(event.currentTarget.valueAsNumber)}
             onPointerCancel={() => settleSeek()}
             onBlur={() => settleSeek()}
@@ -231,7 +256,7 @@ export function ReaderOverlay({
               const page = event.currentTarget.valueAsNumber;
               if (seeking.current) setSeekPreview(page);
               else onJumpToPage(page);
-            }} />}
+            }} /></div>}
           <button type="button" className="yomi-reader-control yomi-reader-page-count" data-reader-page-previews={currentPage + 1} aria-expanded={activeSubTab === "pages"}
             aria-controls={activeSubTab === "pages" ? panelId : undefined} data-tooltip={t("reader_page_previews")}
             onClick={(event) => togglePanel("pages", event.currentTarget)}>
@@ -241,7 +266,7 @@ export function ReaderOverlay({
           </button>
           <ChapterLink id={nextChapterId} />
         </div>
-        <div className="yomi-reader-rail" role="group" aria-label={t("reader_controls")}>
+        <div className="yomi-reader-rail" data-open={toolsOpen || undefined} role="group" aria-label={t("reader_controls")}>
           {readerTools.map(([tab, Icon]) => <button key={tab} type="button" className="yomi-reader-control" aria-expanded={activeSubTab === tab}
             aria-label={t(panelLabels[tab])} data-tooltip="" aria-controls={activeSubTab === tab ? panelId : undefined}
             onClick={(event) => togglePanel(tab, event.currentTarget)}><Icon aria-hidden="true" /></button>)}

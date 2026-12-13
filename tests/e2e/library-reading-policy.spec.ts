@@ -83,10 +83,11 @@ test("library download views cover all four combinations with correct title coun
 });
 test("scanlator/unread policy is shared by Continue and next/previous and persists on reload", async ({ page }) => {
   const state = await fixture(page); await page.goto("/manga/42");
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await chooseOption(page.getByLabel("Filter chapter status"), "unread"); await chooseOption(page.getByLabel("Filter scanlator"), "A");
   await expect(page.getByRole("link", { name: /^Duplicate chapter B/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/reader/14");
-  await page.reload(); await expect(page.getByLabel("Filter scanlator")).toHaveAttribute("data-value", "A");
+  await page.reload(); await page.getByRole("button", { name: "Chapter search and filters" }).click(); await expect(page.getByLabel("Filter scanlator")).toHaveAttribute("data-value", "A");
   await page.getByRole("link", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveAttribute("href", "/reader/15");
   await page.keyboard.press("ArrowRight");
@@ -97,6 +98,7 @@ test("scanlator/unread policy is shared by Continue and next/previous and persis
 });
 test("newest-first chapter display keeps Continue and reader navigation moving forwards", async ({ page }) => {
   await fixture(page); await page.goto("/manga/42");
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await page.getByRole("button", { name: "Ascending chapters", exact: true }).click();
   await expect(page.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/reader/13");
   await page.getByRole("link", { name: "Continue", exact: true }).click();
@@ -165,6 +167,7 @@ test("chapter ranges follow the filter and omit hidden chapters from bulk action
   await page.getByRole("checkbox", { name: "Select Read chapter A", exact: true }).check();
   await page.getByRole("checkbox", { name: "Select Selected chapter A", exact: true }).press("Shift+Space");
   await expect(page.getByRole("checkbox", { name: "Select Duplicate chapter B", exact: true })).toBeChecked();
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await chooseOption(page.getByLabel("Filter scanlator"), "A");
   await expect(page.getByRole("status").filter({ hasText: "1 hidden and excluded from actions" })).toBeVisible();
   await page.getByRole("button", { name: "Mark read", exact: true }).click();
@@ -173,6 +176,7 @@ test("chapter ranges follow the filter and omit hidden chapters from bulk action
 });
 test("history presents one latest entry from the complete chapter collection", async ({ page }) => {
   await fixture(page); await page.goto("/manga/42");
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await chooseOption(page.getByLabel("Filter chapter status"), "unread"); await chooseOption(page.getByLabel("Filter scanlator"), "A");
   await page.goto("/history"); await expect(page.getByRole("button", { name: /^Open next chapter after / })).toHaveCount(1);
   await expect(page.locator("article.yomi-history-row")).toHaveCount(1);

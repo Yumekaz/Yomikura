@@ -71,6 +71,7 @@ test("Resume advances from 50 completed chapters to chapter 51 in either display
   await page.goto("/manga/10002");
   const resume = page.getByRole("link", { name: "Resume", exact: true });
   await expect(resume).toHaveAttribute("href", "/reader/51");
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await page.getByRole("button", { name: "Ascending chapters", exact: true }).click();
   await expect(resume).toHaveAttribute("href", "/reader/51");
   await expect(page.locator(".yomi-chapter-row").first()).toContainText("Chapter 100");

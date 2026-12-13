@@ -213,6 +213,7 @@ test("mark-unread updates the filter while its server write is still pending", a
   await page.getByRole("button", { name: "Select chapters", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select Progress chapter", exact: true }).check();
   await page.getByRole("button", { name: "Mark unread", exact: true }).click();
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await chooseOption(page.getByLabel("Filter chapter status"), "unread");
   await expect(page.getByRole("link", { name: /^Progress chapter/ })).toBeVisible();
   await expect.poll(async () => (await storedProgress(page))?.patch.isRead).toBe(false);

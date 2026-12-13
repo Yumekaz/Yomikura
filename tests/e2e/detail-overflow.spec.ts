@@ -1,3 +1,4 @@
+import { chooseOption } from "./fixtures/themedSelect";
 import { expect, test, type Page } from "@playwright/test";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 
@@ -118,7 +119,7 @@ for (const width of [1100, 390]) {
   });
 }
 
-test("Book Details locks both desktop panes and returns to one page scrollbar on mobile", async ({ page }) => {
+test("Book Details pins the overview and chapter toolbar after the banner and returns to one page scrollbar on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 680 });
   await fixture(page, 600);
   const summary = page.locator(".yomi-book-overview");
@@ -128,7 +129,7 @@ test("Book Details locks both desktop panes and returns to one page scrollbar on
   const [bookRect, chaptersRect] = await Promise.all([summary.boundingBox(), chapters.boundingBox()]);
   expect(chaptersRect!.x).toBeGreaterThanOrEqual(bookRect!.x + bookRect!.width);
   expect(chaptersRect!.y).toBeCloseTo(bookRect!.y, 0);
-  expect(chaptersRect!.height).toBeCloseTo(bookRect!.height, 0);
+  expect(chaptersRect!.height).toBeGreaterThan(bookRect!.height);
   expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(true);
 
   const back = page.getByRole("link", { name: "Back to library", exact: true });
@@ -158,15 +159,25 @@ test("Book Details locks both desktop panes and returns to one page scrollbar on
 
   const rows = page.getByRole("region", { name: "600 Chapters" });
   const toolbar = chapters.locator(".yomi-chapter-controls");
-  const readScroll = () => rows.evaluate((list) => list.scrollTop);
+  const scroller = page.locator(".yomi-manga-detail");
+  const readScroll = () => scroller.evaluate(element => element.scrollTop);
+  const pinned = summary.locator(".folio-card");
+  await expect(pinned).toBeHidden();
+  await scroller.hover();
+  await page.mouse.wheel(0, 1800);
+  await expect(pinned).toBeVisible();
+  await expect(pinned).toHaveAttribute("href", await page.locator(".yomi-book-read").getAttribute("href") as string);
+  await expect(pinned.locator("small")).toContainText("Page 2");
+  await expect(summary.locator(".folio-anchor")).toHaveCSS("opacity","1");
+  const y = (await summary.boundingBox())!.y;
   const toolbarTop = (await toolbar.boundingBox())!.y;
-  expect(await rows.evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true);
-  await rows.hover();
+  await page.mouse.move(1080,420);
   await page.mouse.wheel(0, 850);
-  await expect.poll(readScroll).toBeGreaterThan(0);
+  await expect.poll(readScroll).toBeGreaterThan(1800);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  expect((await summary.boundingBox())!.y).toBeCloseTo(bookRect!.y, 0);
+  expect((await summary.boundingBox())!.y).toBeCloseTo(y, 0);
   expect((await toolbar.boundingBox())!.y).toBeCloseTo(toolbarTop, 0);
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await expect(search).toBeInViewport();
 
   const overviewScroll = () => summary.evaluate(element => element.scrollTop);
@@ -176,18 +187,17 @@ test("Book Details locks both desktop panes and returns to one page scrollbar on
   await summary.press("End");
   await expect.poll(overviewScroll).toBeGreaterThan(0);
   await expect(summary.getByRole("button", { name: "Book tracking", exact: true })).toBeInViewport();
-  await expect(back).toBeInViewport();
-  await expect(actions).toBeInViewport();
+  await expect(toolbar).toBeInViewport();
   await expect(search).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   const leftOffset = await overviewScroll();
-  await rows.focus();
+  await rows.evaluate(element => element.focus({preventScroll:true}));
   await rows.press("End");
   await expect(chapters.getByRole("button", { name: "Actions for Chapter 600", exact: true })).toBeInViewport();
   expect(await overviewScroll()).toBe(leftOffset);
   await search.fill("Chapter 6");
-  await expect.poll(readScroll).toBe(0);
+  await expect(chapters.locator(".yomi-chapter-row").first()).toBeInViewport();
 
   await chapters.getByRole("button", { name: "Chapter grid view", exact: true }).click();
   await expect(rows).toHaveAttribute("data-layout", "grid");
@@ -196,6 +206,10 @@ test("Book Details locks both desktop panes and returns to one page scrollbar on
   await chapters.getByRole("button", { name: "Chapter list view", exact: true }).click();
   await expect(rows).toHaveAttribute("data-layout", "list");
 
+  await scroller.evaluate(element => { element.scrollTop = 0; });
+  await expect(pinned).toBeHidden();
+  await expect(back).toBeInViewport();
+  await expect(actions).toBeInViewport();
   await page.setViewportSize({ width: 390, height: 780 });
   await search.fill("");
   const last = chapters.getByRole("button", { name: "Actions for Chapter 600", exact: true });
@@ -366,3 +380,36 @@ for (const pureBlack of [false, true]) {
     await expect(page.locator(".yomi-manga-detail")).not.toHaveAttribute("data-cover-sampled", "true");
   });
 }
+
+test("the compact book link respects reduced motion and keeps its destination at tablet width", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 780});
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await fixture(page, 60);
+  const card = page.locator(".folio-card");
+  await expect(card).toBeHidden();
+  const destination = await page.locator(".yomi-book-read").getAttribute("href");
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  await expect(card).toBeInViewport();
+  await expect(card).toHaveAttribute("href", destination!);
+  await expect(page.locator(".folio-anchor")).toHaveCSS("transition-property","none");
+  await page.evaluate(() => window.scrollTo(0,0));
+  await expect(card).toBeHidden();
+});
+
+test("Book Details reaches every range of a 10037 chapter series", async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  await fixture(page, 10037);
+  const rows = page.locator(".yomi-chapter-row");
+  await expect(rows).toHaveCount(200);
+  const ranges = page.getByRole("combobox", {name:"Chapter range",exact:true});
+  await chooseOption(ranges,"50");
+  await expect(rows).toHaveCount(37);
+  await expect(rows.last()).toContainText("Chapter 10037");
+  await page.getByRole("button",{name:"Previous range"}).click();
+  await expect(rows.last()).toContainText("Chapter 10000");
+  await page.getByRole("button",{name:"Chapter search and filters"}).click();
+  await page.getByRole("searchbox",{name:"Search chapters"}).fill("4999-5001");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("Chapter 4999");
+  await expect(rows.last()).toContainText("Chapter 5001");
+});

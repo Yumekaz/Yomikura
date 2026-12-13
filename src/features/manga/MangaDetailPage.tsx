@@ -3,7 +3,7 @@ import { PullRefresh } from "../../components/library/RefreshActions";
 import { lazy, Suspense, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRightLeft, Check, Copy, ExternalLink, Link2, Loader2, MoreHorizontal, Play, RefreshCw, Tag } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowRightLeft, Check, Copy, ExternalLink, Link2, Loader2, MoreHorizontal, Play, RefreshCw, Tag } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { useCoverAccent } from "../../hooks/useCoverAccent";
 import { createGraphqlClient } from "../../api/graphql/client";
@@ -31,6 +31,7 @@ import { useCustomCover } from "../../hooks/useCustomCover";
 import { useTranslation } from "../../hooks/useTranslation";
 
 import { LibraryToolbarPanel } from "../library/LibraryToolbarPanel";
+import { chapterProgressLabel } from "./chapterProgressLabel";
 import "./bookDetails.css";
 
 const TrackerPanel = lazy(() => import("./TrackerPanel").then(({ TrackerPanel }) => ({ default: TrackerPanel })));
@@ -46,6 +47,7 @@ export default function MangaDetailPage() {
   const { serverBaseUrl, mockMode, chapterPolicies, experience, connectionStatus, colorPalette, coverDynamicTheme: coverAccentEnabled } = useSettingsStore();
   const { notify } = useFeedback();
   const [synopsisOpen, setSynopsisOpen] = useState(false), [refreshing, setRefreshing] = useState(false);
+  const [fullTitle, setFullTitle] = useState(false);
   const overview = useRef<HTMLElement>(null);
   const [panel, setPanel] = useState<"cover" | "notes" | "tracking" | "categories" | "membership" | "add" | "migration" | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -237,9 +239,18 @@ export default function MangaDetailPage() {
   const { color, sampleCover, sampleCoverBlob } = useCoverAccent(accentKey);
   const coverAccent = coverAccentEnabled ? color : undefined;
   useEffect(() => {
-    setSynopsisOpen(false); setPanel(null); setMoreOpen(false);
+    setFullTitle(false); setSynopsisOpen(false); setPanel(null); setMoreOpen(false);
     if (overview.current) overview.current.scrollTop = 0;
-  }, [mangaId, policyBackend.key, policyBackend.libraryId]);
+    const root = overview.current?.closest<HTMLElement>(".yomi-manga-detail");
+    const hero = root?.querySelector(".folio-banner");
+    if (!root || !hero) return;
+    root.scrollTop = 0;
+    const observer = new IntersectionObserver(([entry]) => {
+      root.toggleAttribute("data-pinned", !entry.isIntersecting && entry.boundingClientRect.top < 0);
+    });
+    observer.observe(hero);
+    return () => observer.disconnect();
+  }, [mangaId, policyBackend.key, policyBackend.libraryId, !!manga, isLoading]);
   const sourceUrl = safeSourceUrl(data?.manga?.realUrl);
   const refreshBook = async () => {
     if (refreshing || isOfflineMode) return;
@@ -274,6 +285,8 @@ export default function MangaDetailPage() {
     );
   }
 
+  const reading = firstUnreadChapter ?? continuation.first;
+  const position = reading ? chapterProgressLabel(reading, t) : "";
   const canOrganize = manga.inLibrary && !isOfflineMode;
   const showTags = canOrganize && (mockMode || !!policyBackend.libraryId);
 
@@ -283,7 +296,8 @@ export default function MangaDetailPage() {
       style={coverAccent ? { "--book-cover-color": coverAccent } as CSSProperties : undefined}>
       {!panel && !moreOpen && <PullRefresh label={t("refresh_book")} scope={mangaId} blocked={refreshing || isOfflineMode ? "Book refresh unavailable." : undefined} action={refreshBook} />}
       {coverAccentEnabled && <div key={accentKey} className="yomi-book-wash" aria-hidden="true" />}
-      <div className="yomi-book-layout">
+      <div className="folio-banner">
+        {displayedCover && !experience.pureBlack && <img className="folio-art" alt="" aria-hidden="true" src={mockMode && !customCover && Number(manga.id) === 10002 ? "demo/moonlit-courier-page.webp" : coverArt} />}
         <BookBackLink className="yomi-button yomi-button-secondary yomi-book-back">
           {destination => <><ArrowLeft aria-hidden="true" /><span>{destination[0].toUpperCase() + destination.slice(1)}</span></>}
         </BookBackLink>
@@ -298,8 +312,6 @@ export default function MangaDetailPage() {
           </>}
           <button type="button" className="yomi-icon-button" aria-label={t("refresh_book")} data-tooltip={isOfflineMode ? "Reconnect to refresh this book and its chapters" : t("refresh_book")} disabled={refreshing || isOfflineMode} onClick={() => void refreshBook()}><RefreshCw aria-hidden="true" className={refreshing ? "animate-spin" : ""} /></button>
         </div>
-        <section ref={overview} className="yomi-book-overview yomi-book-scroll" aria-labelledby="book-title" tabIndex={0}>
-          <div className="yomi-detail-summary">
             <div className="yomi-book-intro">
               <div className="yomi-book-intro-cover">
                 <button type="button" className="yomi-manga-cover relative block w-full aspect-[2/3] overflow-hidden" data-tooltip=""
@@ -312,10 +324,13 @@ export default function MangaDetailPage() {
                     }} />
                 </button>
               </div>
+              <div className="folio-copy">
               <div className="yomi-book-identity">
-                <h1 id="book-title" className="max-w-3xl [overflow-wrap:anywhere] text-3xl font-semibold tracking-[-0.035em] text-white lg:text-4xl">
+                {mockMode && <div className="folio-credit">Yomikura Original</div>}
+                <h1 id="book-title" data-short={manga.title.length > 60 && !fullTitle || undefined} className="max-w-3xl [overflow-wrap:anywhere] text-3xl font-semibold tracking-[-0.035em] lg:text-4xl">
                   {manga.title}
                 </h1>
+                {manga.title.length > 60 && <button type="button" className="folio-title-toggle" aria-expanded={fullTitle} aria-controls="book-title" onClick={() => setFullTitle(!fullTitle)}>{fullTitle ? t("show_less") : "Show full title"}</button>}
 
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-medium text-slate-300">
                   {manga.author && <Link className="yomi-text-link" to={metadataSearchLink("creator", manga.author)}>{manga.author}</Link>}
@@ -332,7 +347,6 @@ export default function MangaDetailPage() {
                 </div>
 
               </div>
-            </div>
 
             <div className="yomi-book-primary-actions">
               {isChaptersLoading ? (
@@ -374,11 +388,26 @@ export default function MangaDetailPage() {
                 </LibraryToolbarPanel>}
             </div>
 
+            {firstUnreadChapter && position && <small className="folio-position">{position}</small>}
+              </div>
+          </div>
+      </div>
+      <div className="yomi-book-layout">
+        <section ref={overview} className="yomi-book-overview yomi-book-scroll" aria-label="Book information" tabIndex={0}>
+          <div className="yomi-detail-summary">
+            {reading && !isChaptersLoading && <div className="folio-anchor">
+              <div><Link to={`/reader/${reading.id}`} className="folio-card">
+                <img src={coverArt} alt="" />
+                <span><strong>{manga.title}</strong><small>{firstUnreadChapter ? t(continuation.action) : t("read_again")} · {reading.chapterNumber > 0 ? "Ch. " + reading.chapterNumber : reading.name}{firstUnreadChapter && position ? " · " + position : ""}</small></span>
+                <ArrowRight aria-hidden="true" />
+              </Link></div>
+            </div>}
             {loadingDetails && <p className="mt-4 text-sm text-slate-400" role="status">Getting book details…</p>}
             {detailsFailed && <div className="mt-4 text-sm text-slate-400" role="status">Book details couldn’t be loaded. You can still read the available chapters. <button type="button" onClick={() => void retryDetails()} className="ml-1 text-yomi-jade underline underline-offset-4">Retry book details</button></div>}
             {(manga.description || !!manga.genre?.length || showTags) && <div className="yomi-book-synopsis">
               {manga.description && <>
-                <p id="book-synopsis" className={`whitespace-pre-line ${synopsisOpen ? "" : "line-clamp-3"}`}>{manga.description}</p>
+                <h2>About the story</h2>
+                <p id="book-synopsis" className={`whitespace-pre-line ${synopsisOpen || manga.description.length <= 280 ? "" : "line-clamp-3"}`}>{manga.description}</p>
                 {manga.description.length > 280 && <button className="yomi-text-link mt-2 text-xs" aria-controls="book-synopsis" aria-expanded={synopsisOpen}
                   onClick={() => setSynopsisOpen(!synopsisOpen)}>{t(synopsisOpen ? "show_less" : "read_synopsis")}</button>}
               </>}
@@ -394,6 +423,7 @@ export default function MangaDetailPage() {
               <button type="button" aria-label="My notes" aria-haspopup="dialog" onClick={() => setPanel("notes")}>
                 <BookNotesIcon /><strong>My notes</strong><span>Thoughts, reminders and little details</span>
               </button>
+              {canOrganize && <button type="button" aria-haspopup="dialog" onClick={() => setPanel("categories")}><Tag aria-hidden="true" /><strong>Collections</strong></button>}
               <button type="button" aria-label="Book tracking" aria-haspopup="dialog" onClick={() => setPanel("tracking")}>
                 <Link2 aria-hidden="true" /><strong>Tracking</strong><span>Link trackers and sync progress</span>
               </button>

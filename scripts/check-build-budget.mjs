@@ -33,8 +33,8 @@ const limits = {
   // Includes the source queue and saved chapter manager. Shared storage UI stays under Settings.
   historyAndDownloadsBytes: 36 * 1024,
   downloadsVisualBytes: 52 * 1024,
-  libraryRoutesBytes: 92 * 1024,
-  bookDetailsCssBytes: 12 * 1024,
+  libraryRoutesBytes: 96 * 1024,
+  bookDetailsCssBytes: 19 * 1024,
   bookOrganizationBytes: 9 * 1024,
   trackerPanelBytes: 16 * 1024,
   startupAttemptsBytes: 3 * 1024,

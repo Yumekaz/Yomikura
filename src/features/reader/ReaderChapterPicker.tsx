@@ -1,3 +1,4 @@
+import { useChapterGroups } from "../manga/useChapterGroups";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
@@ -19,11 +20,14 @@ export default function ReaderChapterPicker({ chapters, activeChapterId, current
   const list = useRef<HTMLDivElement>(null);
   const activeRow = useRef<HTMLButtonElement>(null);
   const normalized = query.trim().toLowerCase();
-  const visible = chapters?.filter((chapter) => !normalized || `${chapter.name ?? ""} ${chapter.chapterNumber} ${chapter.scanlator ?? ""}`.toLowerCase().includes(normalized));
+  const matches = chapters?.filter((chapter) => !normalized || `${chapter.name ?? ""} ${chapter.chapterNumber} ${chapter.scanlator ?? ""}`.toLowerCase().includes(normalized));
+
+  const { rows: visible, pager, index } = useChapterGroups(matches ?? [], JSON.stringify([activeChapterId, normalized]), normalized ? undefined : activeChapterId);
 
   useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
     if (!normalized && list.current && activeRow.current) list.current.scrollTop = Math.max(0, activeRow.current.offsetTop - 54);
-  }, [activeChapterId, chapters, normalized]);
+  }, [activeChapterId, chapters, normalized, index]);
 
   if (!chapters && failed) return <div role="alert" className="space-y-2">
     <p>{t("reader_continuation_failed")}</p><button type="button" className="yomi-text-link" onClick={onRetry}>{t("reader_retry_chapter_list")}</button>
@@ -34,7 +38,8 @@ export default function ReaderChapterPicker({ chapters, activeChapterId, current
   return <>
     <input type="search" className="yomi-field w-full" aria-label={t("search_chapters")} placeholder={t("search_chapters")}
       value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
-    {visible?.length ? <div className="yomi-reader-chapter-list" ref={list}>
+    {pager}
+    {visible.length ? <div className="yomi-reader-chapter-list" ref={list}>
       {visible.map((chapter) => {
         const current = chapter.id === activeChapterId;
         const page = current ? currentPage : chapter.lastPageRead ?? 0;

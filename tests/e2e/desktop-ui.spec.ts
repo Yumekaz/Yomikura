@@ -259,13 +259,14 @@ test("the automatic device backup schedule persists", async ({ page }) => {
 test("chapter filtering and bulk actions are discoverable", async ({ page }) => {
   await enterDemo(page);
   await page.goto("/manga/10002");
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await expect(page.getByLabel("Filter chapter status")).toBeVisible();
   await expect(page.getByLabel("Filter scanlator")).toBeVisible();
   await page.getByRole("button", { name: "Select chapters", exact: true }).click();
   await page.getByRole("button", { name: "Select visible" }).click();
   await expect(page.getByText("1 selected", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Mark read" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Bookmark" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Bookmark", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Download", exact: true })).toBeVisible();
 });
 
