@@ -442,7 +442,7 @@ test("floating tools and a chapter search keep the reading position until a chap
   const chapters = page.getByRole("button", { name: "Chapters", exact: true });
   const picker = page.getByRole("region", { name: "Chapters", exact: true });
   await chapters.click();
-  await expect(picker.getByRole("button", { name: /First chapter/ })).toHaveAttribute("aria-current", "true");
+  await expect(picker.getByRole("button", { name: /^First chapter/ })).toHaveAttribute("aria-current", "true");
   await picker.getByRole("searchbox", { name: "Search chapters" }).fill("600");
   await expect(picker.getByRole("link")).toHaveCount(1);
   await page.keyboard.press("Escape");
@@ -467,7 +467,7 @@ test("reconnecting restores uncached chapter continuation without resetting the 
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Chapters", exact: true }).click();
   const picker = page.getByRole("region", { name: "Chapters", exact: true });
-  await expect(picker.getByRole("button", { name: /First chapter/ })).toBeVisible();
+  await expect(picker.getByRole("button", { name: /^First chapter/ })).toBeVisible();
   await expect(picker.getByRole("link")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await goToReaderPage(page, 2);
@@ -750,4 +750,44 @@ test("Reader finds and opens chapter 10037 without mounting the entire series", 
   await expect(fullPage(page,10048,0)).toHaveCSS("opacity","1");
   await chapters.click();
   await expect(picker.locator("[aria-current= true]")).toContainText("Chapter 10037");
+});
+
+test("picker requests one verified chapter without opening it or repeating the queue request",async ({page})=>{
+  const state=await fixture(page,{paged:true});
+  const requests:number[]=[];
+  await page.route("**/api/graphql",async route=>{
+    const {operationName,variables}=route.request().postDataJSON();
+    if(operationName==="GetRemovalChapter")return route.fulfill({json:{data:{chapter:{
+      id:13,name:"Second chapter",chapterNumber:2,mangaId:42,sourceOrder:2,scanlator:null,isDownloaded:false,manga:{title,sourceId:"123"}
+    }}}});
+    if(operationName==="EnqueueChapterDownload"){
+      requests.push(variables.input.id);
+      return route.fulfill({json:{data:{enqueueChapterDownload:{downloadStatus:{state:"STARTED",queue:[]}}}}});
+    }
+    return route.fallback();
+  });
+  const open = page.getByRole("button",{name:"Chapters",exact:true});
+  await open.click();
+  const queue = page.getByRole("button",{name:"Download on server · Second chapter",exact:true});
+  await queue.click();
+  await expect(page.getByText("Requested",{exact:true})).toBeVisible();
+  await expect(queue).toHaveCount(0);
+  expect(requests).toEqual([13]);
+  await expect(page).toHaveURL(/reader\/12$/);
+  expect(state.writes.some(w=>w.id===13)).toBe(false);
+});
+
+test("chapter shortcuts follow the filtered list and leave editable search to the picker",async({page})=>{
+  await fixture(page,{paged:true});
+  await page.getByRole("button",{name:"Chapters",exact:true}).click();
+  const field=page.getByRole("searchbox",{name:"Search chapters"});
+  await field.press("]");
+  await expect(field).toHaveValue("]");
+  await expect(page).toHaveURL(/reader\/12$/);
+  await field.press("Escape");
+  await readingSurface(page).press("]");
+  await expect(page).toHaveURL(/reader\/13$/);
+  await expect(page.locator(".yomi-reader-top").getByText("Second chapter",{exact:true})).toBeVisible();
+  await readingSurface(page).press("[");
+  await expect(page).toHaveURL(/reader\/12$/);
 });

@@ -260,3 +260,20 @@ test("an earlier filtered chapter does not make the current chapter the first so
   await expect(start.getByText("No previous chapter in this reading list.", { exact: true })).toBeVisible();
   await expect(start.getByText("There’s no previous chapter.", { exact: true })).toHaveCount(0);
 });
+
+test("Pause at the strip boundary survives another scroll event and resumes only on request",async({page})=>{
+  await fixture(page,{autoAdvance:true});
+  await page.clock.install();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button",{name:"Scroll",exact:true}).click();
+  await page.getByRole("button",{name:"Start Scroll",exact:true}).click();
+  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+  await page.clock.runFor(150);
+  await page.getByRole("button",{name:"Pause Scroll",exact:true}).click();
+  await page.evaluate(()=>window.dispatchEvent(new Event("scroll")));
+  await page.clock.runFor(1200);
+  await expect(page).toHaveURL(/reader\/12$/);
+  await page.getByRole("button",{name:"Start Scroll",exact:true}).click();
+  await page.clock.runFor(1100);
+  await expect(page).toHaveURL(/reader\/13$/);
+});

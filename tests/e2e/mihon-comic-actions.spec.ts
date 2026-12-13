@@ -125,3 +125,28 @@ test("touch swipes change read and bookmark state without opening the chapter", 
   await swipe(-95); await expect.poll(() => state.chapters[50].isBookmarked).toBe(true);
   await expect(page).toHaveURL(/\/manga\/10002$/); await session.detach();
 });
+
+test("disabled and selection-only chapter swipes never change read state", async ({page,context})=>{
+  await page.setViewportSize({width:520,height:900});
+  const state=await fixture(page);
+  await page.goto("/settings/reader");
+  for (const [label,value] of [["Swipe left","Disabled"],["Swipe right","Select chapter"]]) {
+    await page.getByRole("combobox",{name:label}).click();
+    await page.getByRole("option",{name:value,exact:true}).click();
+  }
+  await page.goto("/manga/10002");
+  const row=page.locator(".yomi-chapter-row").filter({has:page.getByRole("button",{name:"Actions for Chapter 51",exact:true})});
+  const session=await context.newCDPSession(page);
+  for(const delta of [-100,100]){
+    await row.evaluate(element=>element.scrollIntoView({block:"center"}));
+    const bounds=(await row.boundingBox())!;
+    const x=bounds.x+190,y=bounds.y+bounds.height/2;
+    await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
+    for(const f of [.25,.5,.75,1])await session.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+delta*f,y}]});
+    await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  }
+  await expect(page.getByRole("checkbox",{name:"Select Chapter 51",exact:true})).toBeChecked();
+  expect(state.chapters[50]).toMatchObject({isRead:false,isBookmarked:false});
+  await expect(page).toHaveURL(/manga\/10002$/);
+  await session.detach();
+});

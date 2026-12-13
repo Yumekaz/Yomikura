@@ -7,9 +7,9 @@ const expiredMessage = "This library connection has ended. Sign in again in Conn
 let session: Session | undefined;
 let generation = 0;
 const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export const subscribeDesktopAuth = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const notify = () => { generation++; listeners.forEach((listener) => listener()); };
-export const useDesktopAuthRevision = () => useSyncExternalStore(subscribe, () => generation, () => 0);
+export const useDesktopAuthRevision = () => useSyncExternalStore(subscribeDesktopAuth, () => generation, () => 0);
 
 const normalize = (value: string) => {
   const result = validateServerBaseUrl(value);

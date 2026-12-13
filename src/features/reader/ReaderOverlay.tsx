@@ -6,7 +6,7 @@ import { FitMode, PageSpread, ReaderMode, type ImageFilters, useSettingsStore } 
 import { useReaderImageSource } from "./useReaderImageSource";
 import { ProgressSyncStatus } from "../../components/ProgressSyncStatus";
 import { StripPageGap } from "../../components/settings/StripPageGap";
-import { FIT_MODES, READER_MODES } from "../../stores/readerExperience";
+import { FIT_MODES, READER_MODES, type ReaderExperience } from "../../stores/readerExperience";
 import { useTranslation } from "../../hooks/useTranslation";
 import type { ChapterPickerProps } from "./ReaderChapterPicker";
 import "./readerChrome.css";
@@ -81,6 +81,8 @@ interface ReaderOverlayProps {
   onFitModeChange: (mode: FitMode) => void;
   pageSpread: PageSpread;
   onPageSpreadChange: (spread: PageSpread) => void;
+  tapLayout: ReaderExperience["tapLayout"];
+  onTapLayoutChange: (value: ReaderExperience["tapLayout"]) => void;
   stripPageGap: number;
   onStripPageGapChange: (gap: number) => void;
   imageFilters: ImageFilters;
@@ -126,7 +128,7 @@ export function ReaderOverlay({
   onFitModeChange,
   pageSpread,
   onPageSpreadChange,
-  stripPageGap,
+  tapLayout, onTapLayoutChange, stripPageGap,
   onStripPageGapChange,
   imageFilters,
   onImageFiltersChange: setImageFilters,
@@ -197,9 +199,10 @@ export function ReaderOverlay({
 
   const {
     autoScrollSpeed,
-    setAutoScrollSpeed,
+    setAutoScrollSpeed, experience: {reader:{turnSeconds}}, updateExperience,
   } = useSettingsStore();
 
+  const strip = readerMode === "WEBTOON";
   const shownPage = seekPreview ?? currentPage;
   const panelLabel = activeSubTab ? t(panelLabels[activeSubTab]) : "";
 
@@ -289,6 +292,14 @@ export function ReaderOverlay({
                   </ThemedSelect>
                 </div>
 
+                {readerMode !== "VERTICAL" && <div className="yomi-reader-setting-row">
+                  <span>Tap zones</span>
+                  <ThemedSelect aria-label="Tap zones" className="yomi-select" value={tapLayout}
+                    onValueChange={v=>onTapLayoutChange(v as ReaderExperience["tapLayout"])}>
+                    <option value="horizontal">Horizontal</option><option value="vertical">Vertical</option>
+                    <option value="corner">L-shaped</option><option value="oneHand">One-handed</option>
+                  </ThemedSelect>
+                </div>}
                 {readerMode === "WEBTOON" && <StripPageGap value={stripPageGap} onChange={onStripPageGapChange} />}
 
                 {readerMode !== "WEBTOON" && <>
@@ -358,14 +369,11 @@ export function ReaderOverlay({
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col">
-                    <span className="text-xs font-semibold text-slate-300">{t("reader_auto_scroll")}</span>
-                    <span className="text-xs text-slate-500">{t("reader_auto_scroll_hint")}</span>
+                    <span className="text-xs font-semibold text-slate-300">{strip ? t("reader_auto_scroll") : "Timed page turns"}</span>
+                    <span className="text-xs text-slate-500">{strip ? t("reader_auto_scroll_hint") : "Stops at the end of this chapter"}</span>
                   </div>
                   <button
-                    onClick={() => {
-                      if (readerMode !== "WEBTOON") onModeChange("WEBTOON");
-                      onToggleAutoScroll();
-                    }}
+                    onClick={onToggleAutoScroll}
                     className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
                       isAutoScrolling
                         ? "bg-red-500/20 text-red-400 border border-red-500/30"
@@ -375,12 +383,12 @@ export function ReaderOverlay({
                     {isAutoScrolling ? (
                       <>
                         <Pause className="h-4 w-4 fill-current" />
-                        {t("reader_pause_scroll")}
+                        {strip ? t("reader_pause_scroll") : "Pause turns"}
                       </>
                     ) : (
                       <>
                         <Play className="h-4 w-4 fill-current" />
-                        {t("reader_start_scroll")}
+                        {strip ? t("reader_start_scroll") : "Start turns"}
                       </>
                     )}
                   </button>
@@ -388,17 +396,21 @@ export function ReaderOverlay({
 
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>{t("reader_scroll_speed")}</span>
-                    <span>{autoScrollSpeed}x</span>
+                    <span>{strip ? t("reader_scroll_speed") : "Page interval"}</span>
+                    <span>{strip ? autoScrollSpeed + "×" : turnSeconds + " s"}</span>
                   </div>
                   <input
                     type="range"
-                    aria-label={t("reader_scroll_speed")}
-                    min="1"
-                    max="10"
+                    aria-label={strip ? t("reader_scroll_speed") : "Page interval in seconds"} data-pace=""
+                    min={strip ? 1 : 2}
+                    max={strip ? 10 : 60}
                     step="1"
-                    value={autoScrollSpeed}
-                    onChange={(e) => setAutoScrollSpeed(parseInt(e.target.value))}
+                    value={strip ? autoScrollSpeed : turnSeconds}
+                    onChange={e => {
+                      const value = Number(e.currentTarget.value);
+                      if (strip) setAutoScrollSpeed(value);
+                      else updateExperience(current => ({reader:{...current.reader,turnSeconds:value}}));
+                    }}
                     className="w-full h-1 bg-ink-950 rounded-lg appearance-none cursor-pointer accent-yomi-jade"
                   />
                 </div>

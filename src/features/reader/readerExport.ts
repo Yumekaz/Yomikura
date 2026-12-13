@@ -1,4 +1,4 @@
-import { isTauri } from "../../stores/useSettingsStore";
+import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
 import { getOwnedCachedPage } from "../../api/suwayomi/offlineCache";
@@ -11,11 +11,12 @@ export function safeExportName(value: string, maxBytes = 100) {
   for (const character of clean) { if (encoder.encode(output + character).length > maxBytes) break; output += character; }
   return output.replace(/[. ]+$/, "") || "Yomikura";
 }
-export function assertExportBackend(backend: ProgressBackend, signal: AbortSignal) {
+export type ExportBackend = ProgressBackend & { exportProfile?: string };
+export function assertExportBackend(backend: ExportBackend, signal: AbortSignal) {
   if (signal.aborted) throw new DOMException("Export cancelled", "AbortError");
-  if (!isSelectedLibrary(backend)) throw new Error("Your selected library changed. Open page actions again.");
+  if ((backend.exportProfile !== undefined && useSettingsStore.getState().activeProfileId !== backend.exportProfile) || !isSelectedLibrary(backend)) throw new Error("Your selected library changed. Open page actions again.");
 }
-export async function readExportPage(source: string, backend: ProgressBackend, signal: AbortSignal): Promise<Blob> {
+export async function readExportPage(source: string, backend: ProgressBackend, signal: AbortSignal, maxBytes?: number): Promise<Blob> {
   assertExportBackend(backend, signal);
   const cached = await getOwnedCachedPage(source, backend.serverBaseUrl, backend.isDemo).catch(() => undefined);
   let blob: Blob;
@@ -24,7 +25,9 @@ export async function readExportPage(source: string, backend: ProgressBackend, s
     const image = await protectedImage(source, backend.serverBaseUrl, signal);
     if (image) blob = image;
     else {
-      const { invoke } = await import("@tauri-apps/api/core"), page = await invoke<{ bytes: number[]; contentType: string }>("fetch_local_page", { url: source, serverBaseUrl: backend.serverBaseUrl });
+      const { invoke } = await import("@tauri-apps/api/core");
+      assertExportBackend(backend,signal);
+      const page = await invoke<{ bytes: number[]; contentType: string }>("fetch_local_page", { url: source, serverBaseUrl: backend.serverBaseUrl });
       blob = new Blob([new Uint8Array(page.bytes)], { type: page.contentType });
     }
   } else {
@@ -32,6 +35,7 @@ export async function readExportPage(source: string, backend: ProgressBackend, s
     if (!response.ok) throw new Error("The page is unavailable. Nothing was exported.");
     blob = await response.blob();
   }
+  if (maxBytes && blob.size > maxBytes) throw new Error("This spread is too large. Save each page separately.");
   assertExportBackend(backend, signal); await validatePageBlob(blob, signal);
   const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer()), text = new TextDecoder("latin1").decode(head);
   const mime = head[0] === 0xff && head[1] === 0xd8 ? "image/jpeg" : head[0] === 0x89 && text.slice(1, 4) === "PNG" ? "image/png" : text.startsWith("GIF8") ? "image/gif" : text.startsWith("RIFF") && text.slice(8, 12) === "WEBP" ? "image/webp" : text.slice(4, 8) === "ftyp" && /avi[fs]/.test(text.slice(8, 12)) ? "image/avif" : blob.type;
@@ -40,6 +44,7 @@ export async function readExportPage(source: string, backend: ProgressBackend, s
 export async function nativeExport(blob: Blob, name: string, title: string | null, archive: boolean, backend: ProgressBackend, signal: AbortSignal): Promise<boolean> {
   const { invoke } = await import("@tauri-apps/api/core");
   let directory = await invoke<string | null>("get_reader_export_directory").catch(() => null);
+  assertExportBackend(backend,signal);
   if (!directory) directory = await invoke<string | null>("select_reader_export_directory");
   if (!directory) return false;
   assertExportBackend(backend, signal);

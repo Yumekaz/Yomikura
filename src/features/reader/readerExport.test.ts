@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nativeExport, safeExportName } from "./readerExport";
 import { progressBackend } from "../../api/suwayomi/backendIdentity";
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), settings: { serverBaseUrl: "http://library.example", mockMode: false } }));
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), settings: { activeProfileId:"original", serverBaseUrl: "http://library.example", mockMode: false } }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => mocks.invoke(...args) }));
 vi.mock("../../stores/useSettingsStore", () => ({ isTauri: () => true, useSettingsStore: { getState: () => mocks.settings } }));
 const backend = progressBackend("http://library.example");
@@ -25,4 +25,13 @@ describe("reader export safety", () => {
     mocks.invoke.mockImplementation(async () => { mocks.settings.serverBaseUrl = "http://other.example"; return "Chosen folder"; });
     await expect(nativeExport(new Blob(["page"]), "page.png", null, false, backend, new AbortController().signal)).rejects.toThrow("library changed");
   });
+});
+
+it("does not show the native picker or save after a same-server profile switch", async () => {
+  const scoped = {...backend,exportProfile:"original"};
+  mocks.invoke.mockImplementationOnce(async () => {mocks.settings.activeProfileId="other";return null;});
+  await expect(nativeExport(new Blob(["page"]), "spread.png", null, false, scoped, new AbortController().signal))
+    .rejects.toThrow("library changed");
+  expect(mocks.invoke.mock.calls.map(([name])=>name)).toEqual(["get_reader_export_directory"]);
+  mocks.settings.activeProfileId="original";
 });

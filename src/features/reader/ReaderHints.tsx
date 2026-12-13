@@ -16,7 +16,10 @@ export function ReaderHints({ mode, preferences, zones, top, bottom }: { mode: R
   return <>
     {preferences.showReadingMode && <p className="yomi-reader-mode-hint" style={{ top: Math.max(84, top + 8) }} role="status">{label}</p>}
     {preferences.showTapZones && <div className="yomi-tap-hints" style={{ top, bottom, ...(zones.vertical ? { gridTemplateRows: tracks } : { gridTemplateColumns: tracks }) }} aria-hidden="true">
-      {actions.map((action) => <span key={action}>{action === "controls" ? t("reader_toggle_controls") : names[action as keyof typeof names]}</span>)}
+      {zones.cells ? zones.cells.map(({left,top,width,height,action},index) =>
+        <span key={index} style={{position:"absolute",left:left+"%",top:top+"%",width:width+"%",height:height+"%"}}>
+          {action === "controls" ? t("reader_toggle_controls") : names[action]}
+        </span>) : actions.map((action) => <span key={action}>{action === "controls" ? t("reader_toggle_controls") : names[action as keyof typeof names]}</span>)}
     </div>}
   </>;
 }

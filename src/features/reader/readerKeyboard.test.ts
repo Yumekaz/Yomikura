@@ -26,3 +26,12 @@ it("resolves previous conflicting settings in dispatch order and preserves built
   expect(vertical.get("arrowdown")).toBe("nextPage");
   expect(effectiveReaderKeys({}, "WEBTOON").has("arrowdown")).toBe(false);
 });
+
+it("keeps volume keys reserved and protects a dialog even when focus falls back to the page", () => {
+  const keys=effectiveReaderKeys({autoplay:["AudioVolumeUp","AudioVolumeDown","AudioVolumeMute","P"]});
+  expect([...keys.keys()]).toEqual(["escape","p"]);
+  const modal=document.createElement("div");
+  modal.setAttribute("aria-modal","true");
+  document.body.appendChild(modal);
+  try { expect(allowed("<span/>")).toBe(false); } finally { modal.remove(); }
+});

@@ -183,3 +183,11 @@
   translate: -50% 0;
   pointer-events: none;
 }
+
+.yomi-auto-stop {
+  position:fixed; z-index:42; top:max(82px,calc(env(safe-area-inset-top) + 64px)); left:50%;
+  transform:translateX(-50%); padding:8px 16px; border-radius:20px; background:#161414ed;
+  color:white; font-size:13px; border:1px solid #ffffff42; white-space:nowrap;
+}
+.yomi-reader-page-tools .yomi-context-menu { max-height:calc(100dvh - 108px); overflow:auto; overscroll-behavior:contain }
+.yomi-reader-top { padding-top:max(12px,env(safe-area-inset-top)) }

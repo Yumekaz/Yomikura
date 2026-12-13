@@ -28,3 +28,19 @@ it("inverts only the selected axis and keeps disabled navigation in the controls
   expect(at(readerTapZones("VERTICAL", "edge", base), 50, 95)).toBe("next");
   expect(at(readerTapZones("VERTICAL", "edge", { ...base, invertTapZones: "vertical" }), 50, 95)).toBe("previous");
 });
+
+it("hit-tests the center of every displayed one-handed and L-shaped region, including inverted RTL", () => {
+  for (const tapLayout of ["oneHand","corner"] as const) for (const mode of ["LTR","RTL","WEBTOON"] as const) {
+    for (const invertTapZones of ["none","horizontal","vertical","both"] as const) {
+      const zones = readerTapZones(mode, "edge", {tapLayout,invertTapZones,webtoonTapNavigation:true});
+      expect(zones.cells).toHaveLength(tapLayout==="corner" ? 5 : 3);
+      for (const cell of zones.cells!) expect(at(zones,cell.left+cell.width/2,cell.top+cell.height/2)).toEqual(cell.action);
+      expect(zones.cells!.reduce((sum,c)=>sum+c.width*c.height,0)).toBe(10000);
+    }
+  }
+  const left = readerTapZones("RTL","edge",{...base,tapLayout:"oneHand"});
+  expect(at(left,10,80)).toBe("next");
+  expect(at(left,90,80)).toBe("previous");
+  expect(at(left,50,5)).toBe("controls");
+  expect(at(readerTapZones("LTR","disabled",{...base,tapLayout:"corner"}),90,90)).toBe("controls");
+});

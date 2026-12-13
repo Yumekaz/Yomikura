@@ -96,7 +96,8 @@
 @media(max-width:760px){
  .yomi-settings-backdrop{padding:0}
  .yomi-settings-window{border:0;border-radius:0}
- .prefs-direct{width:100%;height:calc(100dvh - 76px);margin:0}
+ .prefs-direct{width:100%;height:calc(100dvh - 76px - env(safe-area-inset-bottom));margin:0}
+ .prefs-direct .yomi-settings-content{padding-bottom:96px;scroll-padding-bottom:80px}
 }
 
 @media(min-width:761px) and (max-height:860px){

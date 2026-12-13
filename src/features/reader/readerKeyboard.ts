@@ -1,5 +1,11 @@
 import type { ReaderMode } from "../../stores/readerExperience";
 
+// Upgrade only the new actions. Missing legacy actions may have been deliberately unbound.
+export const ADDITIONAL_READER_KEYBINDS = {
+  firstPage: ["home"], lastPage: ["end"], previousChapter: ["["], nextChapter: ["]"],
+  autoplay: ["p"], slower: [","], faster: ["."],
+};
+
 // Keep the order used to resolve overlapping bindings from earlier versions.
 export const DEFAULT_READER_KEYBINDS = {
   nextPage: ["arrowright", "d", " ", "enter"],
@@ -7,6 +13,7 @@ export const DEFAULT_READER_KEYBINDS = {
   toggleOverlay: ["escape"],
   cycleFit: ["w"],
   cycleSpread: ["s"],
+  ...ADDITIONAL_READER_KEYBINDS,
 };
 export type ReaderKeyAction = keyof typeof DEFAULT_READER_KEYBINDS;
 export const readerKeyActions = Object.keys(DEFAULT_READER_KEYBINDS) as ReaderKeyAction[];
@@ -16,6 +23,8 @@ export const readerActionLabels: Record<ReaderKeyAction, string> = {
   toggleOverlay: "Show controls or exit",
   cycleFit: "Cycle fit mode",
   cycleSpread: "Cycle page spread",
+  firstPage: "First page", lastPage: "Last page", previousChapter: "Previous chapter", nextChapter: "Next chapter",
+  autoplay: "Start or pause automatic reading", slower: "Slower", faster: "Faster",
 };
 
 export function readerKeyName(key: string) {
@@ -23,7 +32,7 @@ export function readerKeyName(key: string) {
 }
 
 export function isReservedReaderKey(key: string) {
-  return !key || /^[?+=\-0]$|^f\d+$|^(escape|tab|control|shift|alt|altgraph|meta|capslock|numlock|scrolllock|contextmenu|unidentified|dead|process)$/i.test(key);
+  return !key || /^[?+=\-0]$|^f\d+$|^(escape|tab|control|shift|alt|altgraph|meta|capslock|numlock|scrolllock|audiovolumeup|audiovolumedown|audiovolumemute|contextmenu|unidentified|dead|process)$/i.test(key);
 }
 
 export function savedReaderKeys(bindings: Record<string, string[]>, action: ReaderKeyAction) {
@@ -45,8 +54,8 @@ export function effectiveReaderKeys(bindings: Record<string, string[]>, mode?: R
 
 export function readerShortcutAllowed(event: KeyboardEvent, focusScope?: HTMLElement | null) {
   if (focusScope !== undefined && (!focusScope || event.target !== focusScope)) return false;
-  if (event.defaultPrevented || event.isComposing || event.key === "Process" || event.ctrlKey || event.altKey || event.metaKey) return false;
-  if (typeof document !== "undefined" && document.querySelector("dialog[open]")) return false;
+  if (event.defaultPrevented || event.keyCode === 229 || event.isComposing || event.key === "Process" || event.ctrlKey || event.altKey || event.metaKey) return false;
+  if (typeof document !== "undefined" && document.querySelector('dialog[open], [aria-modal="true"], .yomi-privacy-curtain')) return false;
   const target = event.target;
   if (!(target instanceof Element)) return true;
   if (target.closest('input, textarea, select, button, a, [role="button"], [role="slider"], [role="switch"], [role="combobox"], [role="textbox"], [role="listbox"], [role="option"], [role="tab"], [role="dialog"], [role="alertdialog"]')) return false;

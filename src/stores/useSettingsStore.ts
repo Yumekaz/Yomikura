@@ -9,7 +9,7 @@ import { createSettingsStorage } from "./settingsStorage";
 import { legacyPalette, paletteFor, type PaletteId } from "../theme/palettes";
 import { DEFAULT_EXPERIENCE, normalizeExperience, type ExperiencePreferences } from "./experiencePreferences";
 import type { LibrarySort } from "../features/library/libraryPreferences";
-import { DEFAULT_READER_KEYBINDS } from "../features/reader/readerKeyboard";
+import { ADDITIONAL_READER_KEYBINDS, DEFAULT_READER_KEYBINDS } from "../features/reader/readerKeyboard";
 import type { FitMode, ReaderMode } from "./readerExperience";
 
 export type { FitMode, ReaderMode } from "./readerExperience";
@@ -41,6 +41,7 @@ export interface ServerProfile {
 }
 
 export interface MangaOverride {
+  tapLayout?: import("./readerExperience").ReaderExperience["tapLayout"];
   readerMode?: ReaderMode;
   fitMode?: FitMode;
   pageSpread?: PageSpread;
@@ -649,7 +650,9 @@ export const useSettingsStore = create<SettingsState>()(
           libraryViewMode: persisted?.libraryViewMode ?? currentState.libraryViewMode,
           librarySortMode: persisted?.librarySortMode ?? currentState.librarySortMode,
           librarySortDescending: persisted?.librarySortDescending ?? currentState.librarySortDescending,
-          customKeybinds: persisted?.customKeybinds ?? currentState.customKeybinds,
+          customKeybinds: persisted?.customKeybinds ? {
+            ...ADDITIONAL_READER_KEYBINDS, ...persisted.customKeybinds,
+          } : currentState.customKeybinds,
           savedSearches: persisted?.savedSearches ?? currentState.savedSearches,
           language: persisted?.language ?? currentState.language,
           autoDeleteReadChapters: persisted?.autoDeleteReadChapters ?? currentState.autoDeleteReadChapters,
