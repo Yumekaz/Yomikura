@@ -1,3 +1,4 @@
+import { directoryKey, sourceVisible } from "./sourcePolicy";
 import { useQuickDraft } from "../../app/quickDraft";
 import { SettingsLink } from "../../components/SettingsLink";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -16,7 +17,6 @@ import { useBookListView } from "../../app/BookNavigation";
 import { useSharedSearchDraft } from "../../app/sharedSearchDraft";
 import { MangaCard, SearchSourcePreferences, updateSearchMembership } from "./SearchResultActions";
 
-const GLOBAL_SEARCH_CONCURRENCY = 6;
 const SOURCE_SEARCH_TIMEOUT_MS = 20_000;
 const SEARCH_CACHE_MS = 5 * 60 * 1000;
 
@@ -46,12 +46,14 @@ type SourceSearchOutcome = {
 
 async function searchSourcesWithLimit({
   query,
+  concurrency,
   sdk,
   sources,
   signal,
   onResult,
 }: {
   query: string;
+  concurrency: number;
   sdk: ReturnType<typeof createGraphqlClient>;
   sources: SearchSource[];
   signal: AbortSignal;
@@ -84,7 +86,7 @@ async function searchSourcesWithLimit({
   }
 
   await Promise.all(
-    Array.from({ length: Math.min(GLOBAL_SEARCH_CONCURRENCY, sources.length) }, () => worker())
+    Array.from({ length: Math.min(concurrency, sources.length) }, () => worker())
   );
 }
 
@@ -163,7 +165,8 @@ export default function GlobalSearchPage() {
     },
     enabled: !!sdk && canSearch,
   });
-  const sources = useMemo(() => sourceList.data?.sources.nodes.filter((source) => source.extension?.isInstalled !== false && (!experience.applyContentFilterToInstalled || showNsfw || !source.isNsfw)).map((source) => ({ ...source, id: String(source.id) })), [sourceList.data, experience.applyContentFilterToInstalled, showNsfw]);
+  const visibility = backend && experience.sourceVisibility[directoryKey(backend, activeProfileId)];
+  const sources = useMemo(() => sourceList.data?.sources.nodes.filter((source) => sourceVisible(source, visibility ?? []) && source.extension?.isInstalled !== false && (!experience.applyContentFilterToInstalled || showNsfw || !source.isNsfw)).map((source) => ({ ...source, id: String(source.id) })), [sourceList.data, experience.applyContentFilterToInstalled, showNsfw, visibility]);
 
   useEffect(() => {
     if (sameLibrary) {
@@ -200,13 +203,13 @@ export default function GlobalSearchPage() {
     const controller = new AbortController();
     setSearch({ key: searchKey, outcomes: [] });
     void searchSourcesWithLimit({
-      query: activeQuery, sdk, sources: scopedSources, signal: controller.signal,
+      query: activeQuery, concurrency: experience.searchConcurrency, sdk, sources: scopedSources, signal: controller.signal,
       onResult: (outcome) => {
         setSearch((current) => current?.key === searchKey ? { key: searchKey, outcomes: [...current.outcomes, outcome] } : current);
       },
     });
     return () => controller.abort();
-  }, [activeQuery, canSearch, queryClient, scopedSources, sdk, searchKey, retry]);
+  }, [activeQuery, canSearch, queryClient, scopedSources, sdk, searchKey, retry, experience.searchConcurrency]);
 
   useEffect(() => {
     if (search?.key === searchKey && search.outcomes.length && search.outcomes.length === scopedSources.length) {
@@ -480,9 +483,9 @@ export default function GlobalSearchPage() {
         {activeQuery && canSearch && sources?.length === 0 && (
           <div className="flex flex-col items-center justify-center py-20 text-slate-500 text-center">
             <Globe className="h-12 w-12 text-slate-600 mb-4 opacity-50" />
-            <p className="font-semibold">No Sources Installed</p>
+            <p className="font-semibold">{sourceList.data?.sources.nodes.length ? "No visible sources" : "No Sources Installed"}</p>
             <p className="text-sm text-slate-600 mt-1 max-w-xs">
-              Go to the <Link to="/extensions" className="text-yomi-jade hover:underline">Extensions</Link> tab to install source extensions first.
+              {sourceList.data?.sources.nodes.length ? <Link to="/browse/sources" className="yomi-text-link">Review visibility in Discover</Link> : <Link to="/extensions" className="yomi-text-link">Open Extensions to install sources</Link>}
             </p>
           </div>
         )}

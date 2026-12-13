@@ -1,7 +1,9 @@
+import { directoryKey, sourceScope, sourceVisible } from "./sourcePolicy";
+import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { useQuickDraft } from "../../app/quickDraft";
 import { SettingsLink } from "../../components/SettingsLink";
 import { PullRefresh } from "../../components/library/RefreshActions";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Pin, Search, SlidersHorizontal } from "lucide-react";
@@ -21,10 +23,13 @@ import { savedSearchLibraryKey, verifySavedSearchLibrary } from "./savedSourceSe
 import { MangaCard, SearchSourcePreferences, catalogMembership } from "./SearchResultActions";
 import { useTranslation } from "../../hooks/useTranslation";
 
+const CatalogReview = lazy(() => import("./CatalogReview"));
+
 export default function SourceBrowsePage() {
   const backend = useProgressBackend();
+  const profile = useSettingsStore(state => state.activeProfileId);
   if (!backend) return <SettingsLink to="/settings/connection">Open connection settings</SettingsLink>;
-  return <SourceCatalog key={JSON.stringify([backend.key, backend.libraryId])} backend={backend} />;
+  return <SourceCatalog key={sourceScope(backend, profile)} backend={backend} />;
 }
 
 function SourceCatalog({ backend }: { backend: ProgressBackend }) {
@@ -32,7 +37,7 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
   const { sourceId = "" } = useParams<{ sourceId: string }>();
   const [params, setParams] = useSearchParams(); const navigate = useNavigate();
   const query = readSourceBrowseQuery(params); const rawFilters = params.get("filters");
-  const { savedSearches, addSavedSearch, experience, updateExperience, recordSourceVisit, connectionStatus } = useSettingsStore();
+  const { savedSearches, addSavedSearch, experience, updateExperience, recordSourceVisit, activeProfileId, showNsfw, connectionStatus } = useSettingsStore();
   const connected = backend.isDemo || connectionStatus === "connected";
   const libraryKey = savedSearchLibraryKey(backend);
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
@@ -58,7 +63,13 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
     return data;
   }, enabled: !!sourceId, retry: false, refetchOnWindowFocus: false });
   const source = sources.data?.sources.nodes.find((item) => String(item.id) === sourceId);
-  useEffect(() => { if (source) recordSourceVisit(backend.key, sourceId); }, [backend.key, sourceId, source?.id, recordSourceVisit]);
+  const directory = directoryKey(backend, activeProfileId);
+  const alternatives = sources.data?.sources.nodes.filter(s => s.extension?.isInstalled !== false &&
+    String(s.id) !== sourceId && sourceVisible(s, experience.sourceVisibility[directory] ?? []) &&
+    (!experience.applyContentFilterToInstalled || showNsfw || !s.isNsfw)) ?? [];
+  useEffect(() => {
+    if (source && !experience.incognito) recordSourceVisit(directory, sourceId);
+  }, [directory, sourceId, source?.id, recordSourceVisit, experience.incognito]);
   const sourceName = source?.name ?? metadata.data?.source.name ?? "Browse Source";
   const model = useMemo(() => metadata.data && String(metadata.data.source.id) === sourceId ? buildCatalogFilterModel(sourceId, normalizeCatalogFilters(metadata.data.source.filters), metadata.data.aboutServer?.version) : undefined, [metadata.data, sourceId]);
   const hasEnvelope = !!rawFilters && rawFilters !== "{}";
@@ -119,6 +130,18 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
   const onlyLibraryMatches = experience.hideLibraryEntries && !!payload?.mangas.length && !mangas.length;
   const problem = catalog.isError ? classifySourceProblem(catalog.error) : null;
   const savedFromResults = catalogMembership(client, catalogKey);
+  const eligible = [...new Map(mangas.filter(m => m.inLibrary === false).map(m => [m.id, { id: m.id, title: m.title, sourceId }])).values()];
+  const view = JSON.stringify([scope, page, experience.hideLibraryEntries]);
+
+  const [review, setReview] = useState<{ view: string; defaults: boolean; books: typeof eligible; done?: boolean }>();
+  const valid = review?.view === view && (review.done || (review.defaults && connected) ||
+    (!review.defaults && ready && !catalog.isError && !filterError && JSON.stringify(review.books) === JSON.stringify(eligible)));
+  useEffect(() => {
+    if (review && !valid) {
+      setReview(undefined);
+      notify("The catalog changed. Check your library before continuing.", "info");
+    }
+  }, [valid, review, notify]);
   const changePage = (pageNumber: number) => {
     const next = new URLSearchParams(params);
     if (pageNumber > 1) next.set("page", String(pageNumber)); else next.delete("page");
@@ -139,9 +162,19 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
           navigate(buildSourceBrowsePath(sourceId, input, nextFilters));
         }}><label className="relative min-w-0 flex-1"><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input aria-label="Search manga in source" placeholder="Search manga in source..." className="yomi-field w-full !pl-10" value={input} onChange={(event) => setInput(event.target.value)} /></label><button type="submit" className="yomi-button yomi-button-secondary">Search</button></form>
         <div className="flex flex-wrap items-center gap-2">
+          {!!alternatives.length && <ThemedSelect aria-label="Switch source" className="yomi-field max-w-48" value={sourceId}
+            onValueChange={id => { if (id !== sourceId) navigate("/browse/" + encodeURIComponent(id)); }}>
+            <option value={sourceId}>Switch source</option>
+            {alternatives.map(s => <option key={String(s.id)} value={String(s.id)}>{s.name} · {s.lang === "localsourcelang" ? "Local" : s.lang.toUpperCase()}</option>)}
+          </ThemedSelect>}
+          {source?.lang === "localsourcelang" && <SettingsLink className="yomi-button yomi-button-secondary" to="/settings/advanced">{t("import_options")}</SettingsLink>}
           <PullRefresh label="Reload this catalog" button scope={scope + page}
             blocked={!ready || catalog.isFetching || editor ? "Catalog refresh unavailable." : undefined}
             action={async () => { await catalog.refetch({ throwOnError: true }); notify("Catalog refreshed.", "success"); }} />
+          {libraryKey && connected && <button className="yomi-button yomi-button-secondary"
+            onClick={() => setReview({view, defaults:true, books:[]})}>Default collection</button>}
+          {libraryKey && ready && !catalog.isError && eligible.length > 0 && <button className="yomi-button yomi-button-secondary"
+            disabled={catalog.isFetching} onClick={() => setReview({view, defaults:false, books:eligible})}>Add books</button>}
           {source?.isConfigurable && <SearchSourcePreferences source={source} />}
           <button type="button" disabled={metadata.isLoading || !!model && !model.nodes.length} aria-expanded={!!editor} onClick={() => editor ? setEditor(undefined) : openFilters()} className="yomi-button yomi-button-secondary"><SlidersHorizontal />{metadata.isError ? "Retry filters" : hasEnvelope ? `Filters applied${activeCount ? ` (${activeCount})` : ""}` : "Filters"}</button>
           {hasEnvelope && <button type="button" onClick={clear} className="text-xs text-yomi-jade underline">Clear filters</button>}
@@ -151,6 +184,11 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
         {editor && model && <>{editor.signature !== model.signature && <p role="status" className="text-xs text-amber-200">The available filters changed. Review the provided defaults before applying.</p>}<CatalogFilterForm key={`${sourceId}:${model.signature}`} model={model} initialValues={editor.signature === model.signature ? editor.values : model.defaults} onApply={apply} onCancel={() => setEditor(undefined)} /></>}
       </div>
     </div>
+    {review && valid && <Suspense fallback={<p role="status">Opening collections…</p>}>
+      <CatalogReview catalogKey={catalogKey} backend={backend} sourceId={sourceId} sourceName={sourceName} books={review.books}
+        defaults={review.defaults} close={() => setReview(undefined)}
+        saved={ids => { setReview({...review, done:true}); ids.forEach(id => savedFromResults(id)); }} />
+    </Suspense>}
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
       {!connected ? connectionStatus === "error"
         ? <p role="alert" className="yomi-route-empty">Reconnect your library to browse this source. <SettingsLink to="/settings/connection">Connection settings</SettingsLink></p>

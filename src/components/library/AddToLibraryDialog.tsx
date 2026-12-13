@@ -1,7 +1,8 @@
+import { collectionKey, sourceScope, suggestedCategories } from "../../features/browse/sourcePolicy";
 import { isMetadataSnapshot } from "../../api/suwayomi/libraryMetadata";
 import { CategoryDialog } from "../../features/library/CategoryDialog";
 import { LibraryCover } from "./LibraryCover";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRightLeft, BookOpen, Copy, Heart, Loader2, Plus, X } from "lucide-react";
@@ -19,7 +20,7 @@ import { addLibraryEntry, assertLibraryEntryBackend, duplicateFingerprint, libra
 export function AddToLibraryDialog({ mangaId, mangaTitle, onClose, onSaved }: {
   mangaId: number; mangaTitle: string; onClose: () => void; onSaved?: (added: number, removed?: number) => void;
 }) {
-  const { mockMode, connectionStatus } = useSettingsStore();
+  const { mockMode, connectionStatus, activeProfileId, experience } = useSettingsStore();
   const backend = useProgressBackend()!;
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
   const client = useQueryClient();
@@ -31,7 +32,7 @@ export function AddToLibraryDialog({ mangaId, mangaTitle, onClose, onSaved }: {
   const [error, setError] = useState("");
   const connected = mockMode || connectionStatus === "connected";
   const titleId = useId();
-  const reviewKey = ["library-entry-review", backend.key, backend.libraryId, mangaId];
+  const reviewKey = ["library-entry-review", backend.key, backend.libraryId, activeProfileId, mangaId];
   const query = useQuery({ queryKey: reviewKey, enabled: connected, retry: false, refetchOnWindowFocus: false, staleTime: Infinity,
     queryFn: async ({ signal }) => {
       assertLibraryEntryBackend(backend);
@@ -39,7 +40,7 @@ export function AddToLibraryDialog({ mangaId, mangaTitle, onClose, onSaved }: {
         sdk.GetMangaDetails({ id: mangaId }, undefined, signal), loadLibraryInventory(backend, signal), fetchAllSources(sdk, signal),
       ]);
       assertLibraryEntryBackend(backend);
-      if (details.manga.id !== mangaId || details.manga.title !== mangaTitle) throw new Error("This comic changed. Reopen its details before adding it.");
+      if (isMetadataSnapshot(details) || details.manga.id !== mangaId || details.manga.title !== mangaTitle) throw new Error("This comic changed. Reopen its details before adding it.");
       return { manga: details.manga, inventory, sources: sources.sources.nodes };
     },
   });
@@ -55,13 +56,19 @@ export function AddToLibraryDialog({ mangaId, mangaTitle, onClose, onSaved }: {
   });
   const categories = (choices.data?.categories.nodes ?? []).filter(c => c.id > 0).sort((a, b) => a.order - b.order);
   const existing = query.data?.manga.categories.nodes.map(c => c.id).filter(id => id > 0) ?? [];
-  const initial = existing.length ? existing : categories.filter(c => c.default).map(c => c.id);
-  const selected = (draft ?? initial).filter(id => categories.some(c => c.id === id));
+  const suggestion = experience.sourceCollections[collectionKey(sourceScope(backend, activeProfileId), query.data?.manga.sourceId)];
+  const initial = existing.length ? existing : suggestedCategories(categories, suggestion);
+  const selected = (draft ?? initial ?? []).filter(id => categories.some(c => c.id === id));
   const duplicates = possibleLibraryDuplicates(query.data?.inventory ?? [], { id: mangaId, title: mangaTitle });
   const showDuplicates = duplicates.length > 0 && approvedDuplicates !== duplicateFingerprint(duplicates);
+  const operation = useRef<AbortController>();
+  useLayoutEffect(() => () => operation.current?.abort(), []);
   const saving = useMutation({ mutationFn: async () => {
     assertLibraryEntryBackend(backend);
-    const fresh = await loadLibraryInventory(backend);
+    operation.current = new AbortController();
+    const { signal } = operation.current;
+    const fresh = await loadLibraryInventory(backend, signal);
+    signal.throwIfAborted();
     const latest = await choices.refetch({ throwOnError: true });
     if (isMetadataSnapshot(latest.data) || selected.some(id => !latest.data?.categories.nodes.some(c => c.id === id && c.name === categories.find(old => old.id === id)?.name)))
       throw new Error("Collections changed. Review your choices and try again.");
@@ -71,7 +78,9 @@ export function AddToLibraryDialog({ mangaId, mangaTitle, onClose, onSaved }: {
       client.setQueryData(reviewKey, (previous: typeof query.data) => previous && { ...previous, inventory: fresh });
       throw new Error("A similar comic is in your library. Review it before adding another copy.");
     }
-    return addLibraryEntry(backend, { id: mangaId, title: mangaTitle }, selected);
+    return addLibraryEntry(backend, { id: mangaId, title: mangaTitle }, selected, {
+      profile: activeProfileId, sourceId: String(query.data?.manga.sourceId), signal,
+    });
   }, onSuccess: () => {
     void client.invalidateQueries({ queryKey: ["library"] }); void client.invalidateQueries({ queryKey: ["manga"] });
     void client.invalidateQueries({ queryKey: ["library-duplicates"] }); void client.invalidateQueries({ queryKey: libraryInventoryKey(backend) });
@@ -101,6 +110,7 @@ export function AddToLibraryDialog({ mangaId, mangaTitle, onClose, onSaved }: {
       </> : <fieldset className="collection-picker">
         <legend>Choose categories</legend>
         <p>{selected.length ? "Select one or more collections." : "Without a category, this comic stays in your default collection."}</p>
+        {suggestion && !existing.length && <p>{initial === null ? "The source default changed. Review the collections below." : "Suggested by your source preference."}</p>}
         {categories.map(category => <label key={category.id}>
           <input type="checkbox" checked={selected.includes(category.id)} disabled={saving.isPending || choices.isFetching}
             onChange={event => setDraft(event.target.checked ? [...selected, category.id] : selected.filter(id => id !== category.id))} />

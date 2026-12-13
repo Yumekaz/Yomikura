@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Copy, ExternalLink } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { validateServerBaseUrl } from "../../config/server";
 
 export function OpdsPanel() {
+  const [copy, setCopy] = useState<{ url: string; ok: boolean }>();
   const server = validateServerBaseUrl(useSettingsStore((state) => state.serverBaseUrl));
 
   if (!server.valid) {
@@ -21,7 +23,10 @@ export function OpdsPanel() {
       <div className="flex gap-2">
         <button
           type="button"
-          onClick={() => navigator.clipboard.writeText(opdsUrl)}
+          onClick={async () => {
+            try { await navigator.clipboard.writeText(opdsUrl); setCopy({ url: opdsUrl, ok: true }); }
+            catch { setCopy({ url: opdsUrl, ok: false }); }
+          }}
           className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/5"
         >
           <Copy className="h-3.5 w-3.5" />
@@ -37,6 +42,7 @@ export function OpdsPanel() {
           Open feed
         </a>
       </div>
+      {copy?.url === opdsUrl && <p role="status" className="text-sm text-slate-300">{copy.ok ? "Feed address copied." : "Clipboard unavailable. Select the address above and copy it manually."}</p>}
     </div>
   );
 }

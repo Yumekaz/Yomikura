@@ -78,7 +78,7 @@ export interface SettingsProfile {
 interface SettingsState {
   experience: ExperiencePreferences;
   updateExperience: (patch: Partial<ExperiencePreferences> | ((current: ExperiencePreferences) => Partial<ExperiencePreferences>)) => void;
-  toggleSourcePin: (backendKey: string, sourceId: string) => void;
+  toggleSourcePin: (backendKey: string, sourceId: string, previous?: string[]) => void;
   recordSourceVisit: (backendKey: string, sourceId: string) => void;
   hasHydrated: boolean;
   serverBaseUrl: string;
@@ -196,10 +196,10 @@ export const useSettingsStore = create<SettingsState>()(
     (set, get) => ({
       experience: { ...DEFAULT_EXPERIENCE },
       updateExperience: (patch) => set((state) => ({ experience: normalizeExperience({ ...state.experience, ...(typeof patch === "function" ? patch(state.experience) : patch) }) })),
-      toggleSourcePin: (backendKey, sourceId) => {
+      toggleSourcePin: (backendKey, sourceId, previous) => {
         if (!backendKey || !sourceId) return;
         get().updateExperience((current) => {
-          const ids = current.sourcePins[backendKey] ?? [];
+          const ids = current.sourcePins[backendKey] ?? previous ?? [];
           return { sourcePins: { ...current.sourcePins, [backendKey]: ids.includes(sourceId) ? ids.filter((id) => id !== sourceId) : [...ids, sourceId] } };
         });
       },

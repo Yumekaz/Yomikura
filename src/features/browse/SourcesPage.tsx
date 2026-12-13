@@ -1,10 +1,11 @@
+import { directoryKey, sourceVisible } from "./sourcePolicy";
 import { useQuickDraft } from "../../app/quickDraft";
 import { SettingsLink } from "../../components/SettingsLink";
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { FetchSourceMangaType } from "../../api/graphql/generated/graphql";
 import { MangaCard, catalogMembership } from "./SearchResultActions";
 import { LibraryCover } from "../../components/library/LibraryCover";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Loader2, Globe, Settings, Pin, PinOff, X, Compass, Puzzle, RadioTower, Search, ArrowRight } from "lucide-react";
@@ -19,6 +20,8 @@ import { buildSourceBrowsePath } from "./sourceBrowseRoute";
 import { groupReadingSources, type SourceSummary } from "./sourceGroups";
 import { savedSearchLibraryKey, verifySavedSearchLibrary } from "./savedSourceSearch";
 
+const SourceVisibility = lazy(() => import("./SourceVisibility"));
+
 export default function SourcesPage() {
   const backend = useProgressBackend();
   const profile = useSettingsStore(s => s.activeProfileId);
@@ -28,7 +31,7 @@ export default function SourcesPage() {
 
 function Sources({ backend }: { backend: ProgressBackend }) {
   const { t } = useTranslation();
-  const { savedSearches, deleteSavedSearch, assignSavedSearch, experience, toggleSourcePin, showNsfw } = useSettingsStore();
+  const { savedSearches, deleteSavedSearch, assignSavedSearch, experience, toggleSourcePin, updateExperience, activeProfileId, showNsfw } = useSettingsStore();
   const { notify } = useFeedback();
   const navigate = useNavigate();
   const [quickTitle, setQuickTitle] = useState("");
@@ -39,8 +42,12 @@ function Sources({ backend }: { backend: ProgressBackend }) {
   const libraryKey = savedSearchLibraryKey(backend);
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
   const sourcesQuery = useQuery({ queryKey: ["sources", backend.key, backend.libraryId], queryFn: ({ signal }) => fetchAllSources(sdk, signal) });
-  const sources = (sourcesQuery.data?.sources.nodes ?? []).filter((source) => source.extension?.isInstalled !== false && (!experience.applyContentFilterToInstalled || showNsfw || !source.isNsfw));
-  const sourceById = new Map(sources.map((source) => [String(source.id), source]));
+  const [organizing, setOrganizing] = useState(false);
+  const key = directoryKey(backend, activeProfileId);
+  const visibility = experience.sourceVisibility[key] ?? [];
+  const installed = (sourcesQuery.data?.sources.nodes ?? []).filter((source) => source.extension?.isInstalled !== false && (!experience.applyContentFilterToInstalled || showNsfw || !source.isNsfw));
+  const sources = installed.filter(source => sourceVisible(source, visibility));
+  const sourceById = new Map(installed.map((source) => [String(source.id), source]));
   const currentSearches = libraryKey ? savedSearches.filter((search) => search.libraryKey === libraryKey) : [];
   const olderSearches = savedSearches.filter((search) => !search.libraryKey);
   const assign = async (id: string) => {
@@ -71,12 +78,13 @@ function Sources({ backend }: { backend: ProgressBackend }) {
       </div>;
     })}
   </div>;
-  const pins = experience.sourcePins[backend.key] ?? [];
+  const pins = experience.sourcePins[key] ?? experience.sourcePins[backend.key] ?? [];
   const matches = sources.filter(source => (source.name + " " + source.lang).toLowerCase().includes(filter.trim().toLowerCase()));
-  const groups = groupReadingSources(matches, pins, experience.recentSources[backend.key] ?? []);
+  const groups = groupReadingSources(matches, pins, experience.recentSources[key] ?? experience.recentSources[backend.key] ?? []);
   const featured = filter ? undefined : groups.lastUsed[0] ?? (backend.isDemo ? sources[0] : groups.pinned[0]);
-  const pinnedIds = pins.filter(id => sourceById.has(id));
-  const unavailable = scope === "pins" ? !pinnedIds.length : !!scope && !sourceById.has(scope);
+  const visibleIds = new Set(sources.map(source => String(source.id)));
+  const pinnedIds = pins.filter(id => visibleIds.has(id));
+  const unavailable = scope === "pins" ? !pinnedIds.length : !!scope && !visibleIds.has(scope);
   const search = (value: string) => {
     const query = value.trim();
     if (!query || unavailable) return;
@@ -98,17 +106,25 @@ function Sources({ backend }: { backend: ProgressBackend }) {
       </Link>
       {source.supportsLatest && <Link className="yomi-utility-button yomi-source-latest" to={`/browse/${id}?listing=latest`} aria-label={`Latest from ${source.name}`}>Latest</Link>}
       {source.isConfigurable && <Link to={`/browse/source/${id}/settings`} className="yomi-utility-button" aria-label={`Preferences for ${source.name}`}><Settings aria-hidden="true" /></Link>}
-      <button type="button" className={`yomi-utility-button ${pinned ? "is-pinned" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${source.name}`} onClick={() => toggleSourcePin(backend.key, id)}>{pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}</button>
+      <button type="button" className={`yomi-utility-button ${pinned ? "is-pinned" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${source.name}`} onClick={() => toggleSourcePin(key, id, pins)}>{pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}</button>
     </div>;
   })}</div>;
   if (sourcesQuery.isPending) return <div className="yomi-workspace flex min-h-[50vh] items-center justify-center" role="status" aria-label={t("loading_sources")}><Loader2 className="h-8 w-8 animate-spin text-yomi-jade" /></div>;
   if (sourcesQuery.isError) return <div className="yomi-workspace"><div className="yomi-route-empty"><Globe aria-hidden="true" /><h2>{t("sources_unavailable")}</h2><p>{t("discover_search_hint")}</p><button className="yomi-button yomi-button-primary" onClick={() => void sourcesQuery.refetch()}>{t("retry")}</button><SettingsLink className="yomi-button yomi-button-secondary" to="/settings/connection">{t("connection_settings")}</SettingsLink></div></div>;
   return <div className="yomi-workspace discover">
     <header className="yomi-workspace-head"><div><h1>{t("discover")}</h1></div><div className="flex flex-wrap items-center justify-end gap-2">
+      {installed.length > 0 && <button className="yomi-button yomi-button-secondary" aria-haspopup="dialog"
+        onClick={() => setOrganizing(true)}>Source visibility{visibility.length ? " · " + sources.length + "/" + installed.length : ""}</button>}
       <Link to="/browse/extensions" className="yomi-button yomi-button-secondary"><Puzzle aria-hidden="true" />Add sources</Link>
       <Link to="/browse/extension-repos" className="yomi-icon-button" aria-label={t("manage_stores")}><RadioTower aria-hidden="true" /></Link>
       <SettingsLink to="/settings/browse" className="yomi-icon-button" aria-label={t("browsing_preferences")}><Settings aria-hidden="true" /></SettingsLink>
     </div></header>
+    {organizing && <Suspense fallback={<p role="status">Loading source preferences…</p>}>
+      <SourceVisibility sources={installed} value={visibility} close={() => setOrganizing(false)} save={next => {
+        updateExperience(current => ({ sourceVisibility: { ...current.sourceVisibility, [key]: next } }));
+        setOrganizing(false);
+      }} />
+    </Suspense>}
     {!!sources.length && <form className="bookstreet" onSubmit={event => {
       event.preventDefault();
       search(String(new FormData(event.currentTarget).get("title")));
@@ -120,7 +136,7 @@ function Sources({ backend }: { backend: ProgressBackend }) {
       <div className="discover-scope">
         <Globe aria-hidden="true" />
         <ThemedSelect aria-label="Search in" value={scope} onValueChange={setScope}>
-          <option value="">All sources</option>
+          <option value="">{visibility.length ? "All visible sources" : "All sources"}</option>
           <option value="pins" disabled={!pinnedIds.length}>Pinned sources</option>
           {unavailable && scope !== "pins" && <option value={scope} disabled>Unavailable</option>}
           {sources.map(source => <option key={String(source.id)} value={String(source.id)}>{source.name} · {source.lang === "localsourcelang" ? "Local" : source.lang.toUpperCase()}</option>)}
@@ -128,7 +144,7 @@ function Sources({ backend }: { backend: ProgressBackend }) {
       </div>
       {unavailable && <p role="status">Choose another source to search.</p>}
     </form>}
-    {sources.length > 0 && sources.every((source) => source.lang === "localsourcelang") && <div className="yomi-discover-guide"><BookOpen aria-hidden="true" /><div><h2>{t("discover_local_title")}</h2><p>{t("discover_local_hint")}</p></div><SettingsLink className="yomi-button yomi-button-secondary" to="/settings/advanced">{t("import_options")}</SettingsLink></div>}
+    {sources.some(source => source.lang === "localsourcelang") && <div className="yomi-discover-guide"><BookOpen aria-hidden="true" /><div><h2>{t("discover_local_title")}</h2><p>{t("discover_local_hint")}</p></div><SettingsLink className="yomi-button yomi-button-secondary" to="/settings/advanced">{t("import_options")}</SettingsLink></div>}
     {sources.length > 1 && <div className="discover-filter">
       <input className="yomi-field" type="search" placeholder="Filter sources by name or code" aria-label="Filter sources" value={filter} onChange={event => setFilter(event.target.value)} />
       {!matches.length && <p role="status">No matching sources.</p>}
@@ -145,7 +161,10 @@ function Sources({ backend }: { backend: ProgressBackend }) {
       {savedRows(olderSearches, true)}
     </details>}
     {groups.languages.map(({ language, items }) => <section key={language} aria-label={`${language} sources`}><h2 className="yomi-section-label mb-4">{language === "localsourcelang" ? "Local" : language === "all" ? "Multiple languages" : language.toUpperCase()}</h2>{sourceRows(items)}</section>)}
-    {sources.length === 0 && <div className="yomi-route-empty"><Compass aria-hidden="true" /><h2>{t("no_sources")}</h2><p>{t(experience.applyContentFilterToInstalled ? "discover_preferences_hint" : "add_reading_source")}</p><Link className="yomi-button yomi-button-primary" to="/browse/extensions">{t("open_extensions")}</Link></div>}
+    {!sources.length && installed.length > 0 && <div className="yomi-route-empty">
+      <h2>All sources are hidden</h2><button className="yomi-button yomi-button-secondary" onClick={() => setOrganizing(true)}>Review visibility</button>
+    </div>}
+    {installed.length === 0 && <div className="yomi-route-empty"><Compass aria-hidden="true" /><h2>{t("no_sources")}</h2><p>{t(experience.applyContentFilterToInstalled ? "discover_preferences_hint" : "add_reading_source")}</p><Link className="yomi-button yomi-button-primary" to="/browse/extensions">{t("open_extensions")}</Link></div>}
   </div>;
 }
 

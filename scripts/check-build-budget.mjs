@@ -9,8 +9,8 @@ const historyAndDownloadsAllowance = 23 * 1024;
 const updatesRouteAllowance = 12 * 1024;
 const startupLifecycleAllowance = 3 * 1024;
 const libraryRoutesAllowance = 88 * 1024;
-// Move 22 KiB of the existing Discover JS out of the base alongside its own two-route check.
-const searchRoutesAllowance = 22 * 1024;
+// Move another 17 KiB of existing catalog code to the bounded Discover routes.
+const searchRoutesAllowance = 39 * 1024;
 const extensionRoutesAllowance = 27 * 1024;
 // Writes must check the address-change journal even before Connection settings opens.
 const remoteLibraryJournalAllowance = 3 * 1024;
@@ -143,7 +143,7 @@ try {
   // Both dialogs load on demand. Shared search code stays in its original route budget.
   const commandBytes = javascript.filter(({file}) => /^(QuickOpen|ReaderShortcutHelp)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const commandCss = sizes.filter(({file}) => /^QuickOpen-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const searchRoutes = javascript.filter(({file}) => /^(GlobalSearchPage|SourcesPage)-[\w-]+\.js$/.test(path.basename(file)));
+  const searchRoutes = javascript.filter(({file}) => /^(GlobalSearchPage|SourcesPage|SourceBrowsePage|SourceVisibility|CatalogReview)-[\w-]+\.js$/.test(path.basename(file)));
   const searchBytes = searchRoutes.reduce((sum, item) => sum + item.bytes, 0);
   const lazyToolsBytes = searchBytes + commandBytes + deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + readerImageFiltersBytes + insightsPageBytes + readerPageBytes + readerPickerBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + roomBytes + shelfBytes + bookShortcutBytes;
   // The tooltip renderer loads on the first eligible hover or keyboard focus.
@@ -151,7 +151,7 @@ try {
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
-  if (searchRoutes.length !== 2 || searchBytes > 26 * 1024) failures.push("Discover search routes must be separate and stay under 26 KiB");
+  if (searchRoutes.length !== 5 || searchBytes > 62 * 1024) failures.push("Discover search routes must be separate and stay under 62 KiB");
   console.log("Discover search routes: " + searchBytes + " bytes");
   if (commandBytes > 9 * 1024 || commandCss > 3 * 1024) failures.push("Quick Open and shortcut help exceed the dialog budget");
   console.log("Quick Open and shortcut help: " + commandBytes + " JS bytes, " + commandCss + " CSS bytes");
