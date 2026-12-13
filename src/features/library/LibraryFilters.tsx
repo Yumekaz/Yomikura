@@ -1,6 +1,7 @@
+import { CollectionBar, CollectionPicker, type Shelf } from "./CollectionBar";
 import { LibraryRefresh, PullPreference } from "../../components/library/RefreshActions";
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { ArrowUp, ChevronDown, FolderEdit, Grid2X2, List, ListChecks, MoreHorizontal, Shuffle, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUp, FolderEdit, Grid2X2, List, ListChecks, MoreHorizontal, Shuffle, SlidersHorizontal, X } from "lucide-react";
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { LibraryUpdateButton } from "../../components/library/LibraryUpdateButton";
 import { useSettingsStore, type LibrarySortMode, type LibraryViewMode } from "../../stores/useSettingsStore";
@@ -13,6 +14,7 @@ import { LibraryToolbarPanel } from "./LibraryToolbarPanel";
 export interface Category { id: string | number; name: string }
 interface LibraryFiltersProps {
   search: ReactNode;
+  count: number;
   bookDetails: ReactNode;
   detailFilters: number;
   onClearDetails: () => void;
@@ -54,19 +56,14 @@ export function LibraryFilters(props: LibraryFiltersProps) {
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
     if (!toolbar) return;
-    const updateScrollState = () => toolbar.toggleAttribute("data-scrolled", window.scrollY > 0);
+    const updateScrollState = () => {
+      toolbar.toggleAttribute("data-scrolled", window.scrollY > 0);
+      toolbar.toggleAttribute("data-deep", window.scrollY > 190);
+    };
     updateScrollState();
     window.addEventListener("scroll", updateScrollState, { passive: true });
     return () => window.removeEventListener("scroll", updateScrollState);
   }, [props.isSelectMode]);
-  useLayoutEffect(() => {
-    const strip = toolbarRef.current?.querySelector(".collection-strip");
-    const tab = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (strip && tab) {
-      const box = tab.getBoundingClientRect(), parent = strip.getBoundingClientRect();
-      if (box.left < parent.left || box.right > parent.right) strip.scrollLeft += box.left - parent.left - (parent.width - box.width) / 2;
-    }
-  }, [props.activeCategoryId, props.categories, props.isSelectMode]);
   const setOpen = (name: Panel) => (open: boolean) => setPanel(current => open ? name : current === name ? null : current);
   const runAction = (action?: () => void) => (event: MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.closest(".yomi-toolbar-anchor")?.querySelector("button")?.focus({ preventScroll: true });
@@ -84,16 +81,29 @@ export function LibraryFilters(props: LibraryFiltersProps) {
     <div className="ml-auto flex gap-2"><button className="yomi-button yomi-button-secondary" onClick={props.onSelectAll} disabled={!props.hasVisibleBooks}>{props.allVisibleSelected ? "Deselect visible" : "Select visible"}</button><button className="yomi-button yomi-button-primary" onClick={props.onCancelSelect}>Done</button></div>
   </div>;
 
-  const shortcuts = [["", "All"], ["smart:reading", t("reading")], ["smart:plan_to_read", t("plan_to_read")]];
-  const savedViews = [
-    ["smart:downloaded", t("downloaded")],
-    ["smart:on_device", "On this device"],
-    ["smart:on_server", "On server"],
+  const reading = t("reading_status");
+  const smart = [
+    {id:"smart:reading",name:t("reading"),group:reading},
+    {id:"smart:plan_to_read",name:t("plan_to_read"),group:reading},
+    {id:"smart:completed",name:t("completed"),group:reading},
   ];
-
+  const saved = [
+    {id:"smart:downloaded",name:t("downloaded"),group:"Saved books"},
+    {id:"smart:on_device",name:"On this device",group:"Saved books"},
+    {id:"smart:on_server",name:"On server",group:"Saved books",disabled:!props.serverAvailable},
+  ];
+  const custom = props.categories.map(c => ({id:String(c.id),name:c.name,group:"Collections"}));
+  const all = {id:"",name:"All books"};
+  const views: Shelf[] = [{id:"",name:"All"},...custom.map(c => smart.some(v => v.name===c.name) || c.name==="All" ? {...c,name:c.name+" · Collection"} : c),
+    ...smart,...saved.filter(v=>!v.disabled)];
+  const shared = {active:String(props.activeCategoryId ?? ""),select:props.onCategorySelect,counts:props.downloadCounts ?? {}};
   return <div ref={toolbarRef} className="yomi-library-tools">
+    <CollectionBar {...shared} views={views} />
     <div className="yomi-shelf-controls">
-      {props.search}
+      <CollectionPicker {...shared} views={[all,...smart,...saved,...custom]} manage={props.serverAvailable ? props.onManageCategories : undefined} />
+      <small className="shelf-total">{props.count} {props.count === 1 ? "title" : "titles"}</small>
+      <div className="shelf-find">{props.search}</div>
+      <LibraryRefresh active={props.activeCategoryId} categories={props.categories} filtered={props.filtered} button />
       <div className="yomi-shelf-sort">
         <ThemedSelect className="yomi-shelf-sort-select" aria-label="Sort library" value={props.sortMode}
           onValueChange={(value) => props.onSortModeChange(value as LibrarySortMode)}>
@@ -109,14 +119,14 @@ export function LibraryFilters(props: LibraryFiltersProps) {
 
       <LibraryToolbarPanel label="Filters" open={panel === "filters"} onOpenChange={setOpen("filters")} panelClass="yomi-toolbar-filter-panel"
         tooltip={filterCount ? "Filters · " + filterCount + " active" : "Filters"}
-        trigger={<><SlidersHorizontal aria-hidden="true" /><span className="yomi-toolbar-label">Filters</span>{filterCount > 0 && <span className="yomi-toolbar-filter-count" aria-hidden="true">{filterCount}</span>}<ChevronDown className="yomi-toolbar-caret" aria-hidden="true" /></>}>
+        trigger={<><SlidersHorizontal aria-hidden="true" /><span className="yomi-toolbar-label">Filters</span>{filterCount > 0 && <span className="yomi-toolbar-filter-count" aria-hidden="true">{filterCount}</span>}</>}>
         <LibraryFilterChoices value={props.filterChoices} onChange={props.onFilterChoicesChange}
           perCategorySort={props.perCategorySort} onPerCategorySortChange={props.onPerCategorySortChange}
           detailFilters={props.detailFilters} onClearDetails={props.onClearDetails}>{props.bookDetails}</LibraryFilterChoices>
       </LibraryToolbarPanel>
 
       <LibraryToolbarPanel label="Display" open={panel === "display"} onOpenChange={setOpen("display")}
-        trigger={<>{props.viewMode === "grid" ? <Grid2X2 aria-hidden="true" /> : <List aria-hidden="true" />}<span className="yomi-toolbar-label">Display</span><ChevronDown className="yomi-toolbar-caret" aria-hidden="true" /></>}>
+        trigger={<>{props.viewMode === "grid" ? <Grid2X2 aria-hidden="true" /> : <List aria-hidden="true" />}</>}>
         <header className="yomi-toolbar-panel-heading"><strong>Display</strong></header>
         <div className="yomi-display-choices">
           <fieldset><legend>Layout</legend><div className="yomi-toolbar-segment">
@@ -141,27 +151,6 @@ export function LibraryFilters(props: LibraryFiltersProps) {
           <PullPreference />
         </div>
       </LibraryToolbarPanel>
-    </div>
-    <div className="yomi-shelf-collection">
-      {props.serverAvailable && <div className="collection-strip" role="group" aria-label="Library views">
-        {[shortcuts[0], ...props.categories.map(c => [String(c.id), shortcuts.some(([, label]) => label === c.name) ? c.name + " · Collection" : c.name]), ...shortcuts.slice(1)].map(([id, label]) => (
-          <button type="button" key={id} aria-pressed={String(props.activeCategoryId ?? "") === id} data-tooltip={label}
-            onClick={() => props.onCategorySelect(id || null)}>{label}</button>
-        ))}
-      </div>}
-      <LibraryRefresh active={props.activeCategoryId} categories={props.categories} filtered={props.filtered} button />
-      <ThemedSelect aria-label="Collection" id="library-collection" className="yomi-collection-select" value={props.activeCategoryId ?? ""}
-        onValueChange={(value) => props.onCategorySelect(value || null)}>
-        <option value="">All books</option>
-        <optgroup label={t("reading_status")}>
-          {shortcuts.slice(1).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          <option value="smart:completed">{t("completed")}</option>
-        </optgroup>
-        <optgroup label="Saved books">{savedViews.map(([id, name]) => <option key={id} value={id} disabled={id === "smart:on_server" && props.serverAvailable === false}>
-          {name}{props.downloadCounts?.[id] !== undefined && <span aria-hidden="true" className="yomi-collection-count"> {props.downloadCounts[id]}</span>}
-        </option>)}</optgroup>
-        {props.categories.length > 0 && <optgroup label="Collections">{props.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</optgroup>}
-      </ThemedSelect>
     </div>
   </div>;
 }

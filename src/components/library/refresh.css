@@ -29,12 +29,3 @@
 .pull-setting { display: flex; align-items: center; gap: 10px; font-size: 13px; padding: 10px; cursor: pointer; }
 .pull-setting input { accent-color: rgb(var(--yomi-signature)); }
 .scope-refresh { flex: none; }
-.collection-strip { display: flex; align-items: center; flex: 1; min-width: 0; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding-block: 3px; }
-.collection-strip button { flex: none; padding: 0 14px; min-height: 40px; border-radius: 10px; color: var(--text-muted); font-size: 13px; font-weight: 540; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.collection-strip button:focus-visible { outline-offset: -2px; }
-.collection-strip button:is(:hover,[aria-pressed=true]) { color: var(--text-strong); background: var(--ink-800); }
-.collection-strip button[aria-pressed=true] { color: var(--text-strong); background: rgba(var(--yomi-signature),.13); box-shadow: inset 0 -2px rgb(var(--yomi-signature)); }
-@media(max-width: 600px) {
-  .yomi-shelf-collection .yomi-collection-select { min-width: 0; max-width: 36%; padding: 0 5px; gap: 4px; }
-  .collection-strip button { padding-inline: 11px; }
-}

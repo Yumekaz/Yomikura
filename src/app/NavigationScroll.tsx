@@ -46,7 +46,7 @@ export function NavigationScroll() {
     const align = () => {
       if (cancelled) return;
       window.scrollTo({ left: wanted.x, top: wanted.y, behavior: "instant" });
-      const book = wanted.book ? document.querySelector<HTMLAnchorElement>(`a[data-book-link="${CSS.escape(wanted.book)}"]`) : null;
+      const book = wanted.book ? document.querySelector<HTMLAnchorElement>(`a[data-book-link="${CSS.escape(wanted.book)}"]:not(.yomi-history-cover)`) : null;
       stable = Math.abs(window.scrollY - wanted.y) < 2 && (!wanted.book || book) ? stable + 1 : 0;
       if (stable >= 2 || performance.now() - started > 3000) { book?.focus({ preventScroll: true }); stop(); return; }
       frame = requestAnimationFrame(align);

@@ -179,9 +179,22 @@ export default function LibraryPage() {
     ? new Set(demoProgress.data?.filter((head) => head.patch.isBookmarked).map((head) => head.chapter.mangaId))
     : serverBookmarks.data, [mockMode, demoProgress.data, serverBookmarks.data]);
   const localDownloadCounts = useMemo(() => deviceChapterCounts(cachedChapters), [cachedChapters]);
-  const downloadCounts = useMemo(() => ({ ...availabilityCounts(downloadedFallback
+  const downloadCounts = useMemo(() => {
+    const totals: Record<string,number> = {"":0,"smart:reading":0,"smart:completed":0,"smart:plan_to_read":0};
+    for (const c of categories) totals[c.id] = 0;
+    for (const book of libData?.mangas.nodes ?? []) {
+      if (!book) continue;
+      totals[""]++;
+      if (inReadingCollection(book)) totals["smart:reading"]++;
+      if (!book.lastReadChapter) totals["smart:plan_to_read"]++;
+      if (inCompletedCollection(book)) totals["smart:completed"]++;
+      const ids = book.categories?.nodes?.map(c => c.id) ?? [];
+      for (const id of ids.length ? ids : [0]) totals[id] = (totals[id] ?? 0) + 1;
+    }
+    return { ...(downloadedFallback ? {} : totals), ...availabilityCounts(downloadedFallback
     ? [...new Set(cachedChapters.map((chapter) => chapter.mangaId))].map((id) => ({ id, downloadCount: 0 }))
-    : (libData?.mangas.nodes ?? []).filter((manga): manga is NonNullable<typeof manga> => !!manga), localDownloadCounts), ...(isOfflineMode ? { "smart:on_server": undefined } : {}) }), [isOfflineMode, downloadedFallback, cachedChapters, libData, localDownloadCounts]);
+    : (libData?.mangas.nodes ?? []).filter((manga): manga is NonNullable<typeof manga> => !!manga), localDownloadCounts), ...(isOfflineMode ? { "smart:on_server": undefined } : {}) };
+  }, [categories,isOfflineMode, downloadedFallback, cachedChapters, libData, localDownloadCounts]);
 
   // Extract and filter mangas
   const mangas: LibraryManga[] = useMemo(() => {
@@ -410,6 +423,7 @@ export default function LibraryPage() {
       <FirstShelf key={shelfKey} book={book} reading={book && cardReading?.get(book.id)} tools={() => setView({ toolsFor: shelfKey })} />
     </Suspense>;
   }
+  const search = <label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={isOfflineMode ? "Search titles…" : "Search title or creator…"} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label>;
   const countLabel = filtersApplied ? count === 1 ? "library_shown_one" : "library_shown_many"
     : downloadedFallback ? count === 1 ? "library_saved_one" : "library_saved_many"
     : count === 1 ? "library_collection_one" : "library_collection_many";
@@ -419,13 +433,14 @@ export default function LibraryPage() {
       <header className="yomi-library-header">
         <div>
           <h1>{t("library")}</h1>
-          <p>{isOfflineMode && activeCategoryId === "smart:on_server" ? t("library_server_offline") : t(countLabel, { count })}</p>
+          <p className="sr-only">{isOfflineMode && activeCategoryId === "smart:on_server" ? t("library_server_offline") : t(countLabel, { count })}</p>
         </div>
-        <Link className="yomi-button yomi-button-primary" to="/browse/sources"><Plus aria-hidden="true" />{t("add_books")}</Link>
+        {!isSelectMode && search}
+        <Link className="yomi-button yomi-button-primary" to="/browse/sources" aria-label={t("add_books")}><Plus aria-hidden="true" /><span>{t("add_books")}</span></Link>
       </header>
-      {!isSelectMode && !filtersApplied && !experience.incognito && <ContinueReading key={shelfKey} compact={compact} toggle={() => setView({ compact: !compact })} offline={isOfflineMode} cachedChapterIds={cachedChapterIds} books={mangas} />}
+      {!isSelectMode && !String(activeCategoryId).startsWith("smart:") && !searchQuery && !metadataActive && !activeFilterCount && !experience.incognito && <ContinueReading key={shelfKey} compact={compact} toggle={() => setView({ compact: !compact })} offline={isOfflineMode} cachedChapterIds={cachedChapterIds} books={downloadedFallback ? mangas : libData?.mangas.nodes ?? []} />}
       <LibraryFilters
-        search={<label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={isOfflineMode ? "Search titles…" : "Search title or creator…"} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label>}
+        search={search} count={count}
         bookDetails={<LibraryMetadataFilters value={metadata} books={libData?.mangas.nodes} onChange={changeMetadata} offline={isOfflineMode} />}
         detailFilters={detailFilters}
         onClearDetails={() => changeMetadata({ creator: "", genre: "", source: "", tracking: "" })}
@@ -487,33 +502,33 @@ export default function LibraryPage() {
 
       {/* Floating Batch Actions Bar */}
       {isSelectMode && (
-        <div className="fixed bottom-20 inset-x-4 lg:left-72 lg:right-8 z-40 bg-ink-950/95 border border-yomi-jade/30 rounded-xl px-5 py-3.5 shadow-glow flex items-center justify-between gap-4 animate-fade-in-up backdrop-blur-md">
-          <div className="ml-auto flex items-center gap-2 w-full sm:w-auto justify-around sm:justify-end [&_button:disabled]:opacity-50">
+        <div className="shelf-bulk">
+          <div className="shelf-bulk-actions">
             <button
               onClick={bulkDownloadSelected}
               disabled={!visibleSelection.length}
-              className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
+              className="yomi-button yomi-button-secondary"
             >
               Download
             </button>
             <button
               onClick={openBulkCategories}
               disabled={!visibleSelection.length}
-              className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
+              className="yomi-button yomi-button-secondary"
             >
               Categories
             </button>
             <button
               onClick={() => bulkMarkReadStatus(true)}
               disabled={!visibleSelection.length}
-              className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
+              className="yomi-button yomi-button-secondary"
             >
               Mark Read
             </button>
             <button
               onClick={() => bulkMarkReadStatus(false)}
               disabled={!visibleSelection.length}
-              className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
+              className="yomi-button yomi-button-secondary"
             >
               Mark Unread
             </button>

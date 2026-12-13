@@ -514,3 +514,43 @@ test("Library glass spans ultrawide and phone viewports while controls align wit
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await expect(glass).not.toHaveAttribute("data-scrolled", "");
 });
+
+test("collection arrows, direct selection and finder keep the active shelf centered",async ({page,baseURL})=>{
+  await libraryFixture(page,512,baseURL!);
+  const rail=page.getByRole("group",{name:"Library views"});
+  const centered=async(name:string)=>{
+    const tab=rail.getByRole("button",{name,exact:true});
+    await expect(tab).toHaveAttribute("aria-pressed","true");
+    await expect.poll(()=>tab.evaluate(el=>{
+      const r=el.getBoundingClientRect(), box=el.closest(".collection-strip")!.getBoundingClientRect();
+      return Math.abs(r.left+r.width/2-box.left-box.width/2);
+    })).toBeLessThan(1.5);
+  };
+  await centered("All");
+  await page.getByRole("button",{name:"Next collection",exact:true}).click();
+  await centered("Collection 0");
+  await expect(page.locator(".yomi-book")).toHaveCount(0);
+  await page.getByRole("button",{name:"Previous collection",exact:true}).click();
+  await centered("All");
+  await rail.getByRole("button",{name:"Collection 1",exact:true}).click();
+  await centered("Collection 1");
+  await page.getByRole("combobox",{name:"Collection",exact:true}).click();
+  const find=page.getByRole("searchbox",{name:"Find a collection"});
+  await find.fill("weekend");
+  await expect(page.getByRole("option",{name:longCollection})).toContainText("512");
+  await find.press("Enter");
+  await expect(page.getByRole("dialog", {name:"Collections"})).toHaveCount(0);
+  await expect(page.getByRole("combobox",{name:"Collection",exact:true})).toBeFocused();
+  await centered(longCollection);
+  await expect(page.locator(".yomi-book").first()).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await centered(longCollection);
+  await expect(rail).toHaveCSS("scrollbar-width","none");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await rail.getByRole("button",{name:longCollection}).press("ArrowLeft");
+  await centered("Collection 54");
+  await page.getByRole("combobox", {name:"Collection", exact:true}).click();
+  await expect(page.getByRole("option",{name:"Collection 54",exact:true})).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog",{name:"Collections"})).toHaveCount(0);
+});

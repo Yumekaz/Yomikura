@@ -1,0 +1,102 @@
+.yomi-library-header .yomi-search { margin-inline-start:auto; width:clamp(245px,26vw,395px); background:var(--ink-900); min-height:42px; border-radius:12px; }
+.yomi-shelf-collection { display:grid; grid-template-columns:42px minmax(0,1fr) 42px; gap:10px; align-items:center; border-bottom:1px solid var(--line); }
+.yomi-shelf-collection>button { display:grid;place-items:center;justify-self:center;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--ink-900);color:var(--text-strong) }
+.yomi-shelf-collection>button:hover { background:var(--ink-800); color:rgb(var(--yomi-signature)) }
+.yomi-shelf-collection svg { width:18px }
+.collection-strip { overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;display:flex;user-select:none;mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent) }
+.collection-strip::-webkit-scrollbar { display:none }
+.collection-strip>div { display:flex;flex:none;min-width:55%;justify-content:center }
+.collection-strip[data-short] [aria-hidden=true] { pointer-events:none;opacity:0 }
+.collection-strip button { flex:none;display:flex;align-items:center;justify-content:center;min-width:96px;max-width:min(250px,46vw);height:60px;gap:8px;position:relative;padding-inline:20px;font-size:14px;font-weight:520;color:var(--text-muted) }
+.collection-strip button span { white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
+.collection-strip button small {font-size:11px;opacity:.84}
+.collection-strip button[data-current],.collection-strip button:hover {color:rgb(var(--yomi-signature))}
+.collection-strip button:focus-visible {outline-offset:-5px}
+.collection-strip button[data-current]::after {content:"";position:absolute;width:40px;height:3px;background:currentColor;border-radius:5px;bottom:0}
+.yomi-shelf-controls {display:flex;align-items:center;gap:4px;min-height:60px}
+.shelf-picker,.shelf-create,.collection-menu header {display:flex;align-items:center;gap:8px}
+.shelf-picker,.shelf-create {color:var(--text-strong);font-size:14px;font-weight:600;min-height:40px}
+.shelf-picker svg,.shelf-create svg {color:rgb(var(--yomi-signature));width:17px}
+.shelf-total {font-size:12px;color:var(--text-muted);margin-left:8px}
+.shelf-find {margin-left:auto}
+.shelf-find .yomi-search {display:none}
+@media(min-width:1170px){
+.yomi-library-tools[data-deep] .shelf-find .yomi-search {display:flex;width:40px;gap:0;padding:0 10px;border-color:transparent;cursor:text}
+.yomi-library-tools[data-deep] .shelf-find .yomi-search:is(:focus-within,:has(input:not(:placeholder-shown))) {width:clamp(145px,17vw,285px);gap:8px;border-color:var(--line-strong)}
+.shelf-find input{min-width:0}
+.yomi-library-page:has([data-deep]) .yomi-library-header .yomi-search {visibility:hidden}
+}
+.yomi-shelf-controls :is(.yomi-toolbar-button,.yomi-shelf-sort,.scope-refresh) {background:transparent;border-color:transparent;color:var(--text-muted)}
+.yomi-shelf-controls .yomi-shelf-sort {flex:0 1 172px}
+.yomi-shelf-controls .yomi-shelf-sort-select {font-size:13px}
+.yomi-shelf-controls .yomi-toolbar-button:hover,.yomi-shelf-controls .scope-refresh:hover {background:var(--ink-800);color:rgb(var(--yomi-signature))}
+.yomi-shelf-controls .scope-refresh {margin-inline:4px}
+.yomi-shelf-controls .yomi-toolbar-caret {display:none}
+.collection-shade {position:fixed;inset:0;display:grid;place-items:center;z-index:120;background:#100e0a80;backdrop-filter:blur(7px);padding:14px}
+.collection-menu {background:var(--ink-900);border:1px solid var(--line-strong);width:min(412px,100%);min-width:0;border-radius:22px;padding:22px;box-shadow:0 18px 70px #0005;display:flex;flex-direction:column;max-height:85dvh;color:var(--text)}
+.collection-menu header {justify-content:space-between;margin-bottom:14px}
+.collection-menu h2 {font:580 27px var(--font-display);letter-spacing:-.04em;color:var(--text-strong)}
+.collection-menu header button {width:36px;height:36px;display:grid;place-items:center}
+.collection-menu header svg {width:18px}
+.collection-menu input {flex:none;margin-bottom:12px}
+.collection-menu [role=listbox] {max-height:45dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.collection-menu h3 {font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);padding:12px 10px 5px}
+.collection-menu [role=option] {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;font-size:14px;text-align:left;overflow-wrap:anywhere;min-height:43px;border-radius:10px;padding:9px 12px}
+.collection-menu [role=option] span {font-size:12px;color:var(--text-muted)}
+.collection-menu [role=option]:is(:hover,[aria-selected=true]) {background:rgba(var(--yomi-signature),.13);color:rgb(var(--yomi-signature))}
+.collection-menu [role=option]:focus-visible {outline-offset:-2px}
+.collection-menu [role=option]:disabled {opacity:.5}
+.shelf-create {border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+@media(max-width:900px){
+.yomi-shelf-controls .yomi-toolbar-label {display:none}
+.yomi-shelf-controls .yomi-toolbar-button {padding:0;min-width:34px}
+}
+@media(max-width:740px){
+.yomi-library-header {flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}
+.yomi-library-header .yomi-search {order:3;width:100%;min-height:38px}
+.yomi-library-header .yomi-button span {display:none}
+.yomi-shelf-controls .yomi-shelf-sort {flex:0 0 auto}
+.yomi-shelf-controls .yomi-shelf-sort-select {padding:0;width:24px;min-width:24px;justify-content:center}
+.yomi-shelf-controls {gap:1px;min-height:48px}
+.yomi-shelf-controls .scope-refresh {margin:0;width:32px}
+.shelf-total {display:none}
+.shelf-picker {font-size:13px;gap:4px}
+.yomi-shelf-collection {grid-template-columns:34px minmax(0,1fr) 34px;gap:0}
+.yomi-shelf-collection>button {background:none;border:0;width:34px;height:42px}
+.collection-strip button {padding-inline:12px;min-width:78px;gap:5px;height:50px;font-size:13px}
+.collection-strip button small {font-size:10px}
+.yomi-book-caption h2 {font-size:13px}
+.yomi-book-caption small {font-size:11px}
+}
+@media(max-width:390px){
+.yomi-shelf-controls .yomi-toolbar-button {min-width:30px}
+.shelf-picker svg:first-child {display:none}
+.yomi-shelf-controls .yomi-shelf-sort .yomi-sort-direction {min-width:24px}
+}
+
+.yomi-shelf-collection>button:first-child svg{transform:rotate(90deg)}
+.yomi-shelf-collection>button:last-child svg{transform:rotate(-90deg)}
+.shelf-picker i{display:block;width:14px;height:14px;border-inline:2px solid rgb(var(--yomi-signature));background:linear-gradient(75deg,transparent 52%,rgb(var(--yomi-signature)) 53% 65%,transparent 66%);box-shadow:inset 2px 0 var(--ink-950),inset 4px 0 rgb(var(--yomi-signature))}
+.shelf-bulk{position:fixed;bottom:80px;left:16px;right:16px;z-index:40;border:1px solid var(--line-strong);border-radius:14px;background:var(--ink-950);padding:12px;display:flex;justify-content:end}
+.shelf-bulk-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+@media(min-width:1024px){.shelf-bulk{left:288px}}
+.shelf-bulk-actions button{font-size:12px;padding:6px 12px}
+.yomi-library-page .yomi-continue:not(:has([data-compact])) .yomi-continue-card{grid-template-columns:106px minmax(0,1fr);padding:22px 54px 22px 28px}
+.yomi-library-page .yomi-continue{margin-bottom:6px}
+@media(max-width:740px){
+ .yomi-library-page .yomi-library-header .yomi-search{flex-basis:100%;width:100%;max-width:none;margin-top:4px}
+ .yomi-library-page .yomi-continue:not(:has([data-compact])) .yomi-continue-card{grid-template-columns:23% minmax(0,1fr);padding:16px}
+ .yomi-library-page .yomi-library-header{align-items:center}
+ .yomi-shelf-controls .yomi-shelf-sort .yomi-shelf-sort-select{width:38px;min-width:0;display:flex}
+ .yomi-shelf-controls .yomi-shelf-sort .yomi-shelf-sort-select>span:first-child{position:static;width:auto;height:auto;clip-path:none}
+ .yomi-shelf-controls .yomi-shelf-sort .yomi-shelf-sort-select>span:last-child{display:none}
+}
+
+.yomi-library-page .yomi-bookshelf,.yomi-library-page .yomi-surface {touch-action:pan-y pinch-zoom}
+.yomi-library-page .yomi-library-header .yomi-search input{min-width:0}
+@media(prefers-reduced-motion:reduce){.collection-strip{scroll-behavior:auto}}
+@media(max-width:740px){
+ .yomi-shelf-controls .yomi-shelf-sort .yomi-shelf-sort-select{width:46px}
+ .yomi-shelf-controls .yomi-shelf-sort .yomi-shelf-sort-select>span:first-child{font-size:11px}
+ .yomi-shelf-controls .yomi-toolbar-button{min-width:30px}
+}

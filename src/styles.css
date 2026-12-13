@@ -810,7 +810,7 @@ button:disabled { cursor: not-allowed; }
 @media (forced-colors: active) { .yomi-backdrop { display: none; } }
 
 .yomi-library-page > .yomi-library-tools {
-  --library-glass-opacity: 86%;
+  --library-glass-opacity: 90%;
   --library-toolbar-shadow: 0 8px 18px -12px rgb(0 0 0 / .6);
   position: sticky;
   top: var(--incognito-top, 0px);
@@ -823,7 +823,7 @@ button:disabled { cursor: not-allowed; }
   padding: 8px var(--library-inset) 3px;
 }
 .light-theme .yomi-library-tools {
-  --library-glass-opacity: 88%;
+  --library-glass-opacity: 91%;
   --library-toolbar-shadow: 0 8px 18px -12px rgb(0 0 0 / .28);
 }
 /* Keep the backdrop filter off the toolbar itself so its fixed popovers still use the viewport. */
@@ -858,8 +858,6 @@ button:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   .yomi-library-tools::before { transition: none; }
 }
-.yomi-shelf-controls { display: grid; align-items: center; grid-template-columns: minmax(120px, 1fr) minmax(146px, 184px) repeat(3, auto); gap: 8px; }
-.yomi-shelf-controls .yomi-search { width: 100%; min-width: 0; min-height: 40px; background: var(--ink-900); }
 .yomi-shelf-sort { display: flex; align-items: center; min-width: 0; min-height: 40px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--ink-900); }
 .yomi-shelf-sort .yomi-shelf-sort-select { flex: 1; min-width: 0; min-height: 38px; border: 0; background: transparent; }
 .yomi-toolbar-button { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 40px; height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--ink-900); color: var(--text); font-size: 12px; font-weight: 560; transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms var(--ease-out); }
@@ -871,9 +869,6 @@ button:disabled { cursor: not-allowed; }
 .yomi-sort-direction svg, .yomi-toolbar-caret { transition: transform 180ms var(--ease-out); }
 .yomi-sort-direction [data-descending], .yomi-toolbar-button[aria-expanded="true"] .yomi-toolbar-caret { transform: rotate(180deg); }
 .yomi-toolbar-filter-count { min-width: 17px; padding: 1px 4px; border-radius: 5px; background: rgba(var(--yomi-signature), .18); color: var(--text-strong); text-align: center; }
-.yomi-shelf-collection { padding: 3px 0 6px; display: flex; align-items: center; gap: 5px; border-bottom: 1px solid var(--line); }
-.yomi-collection-select { min-width: 128px; max-width: min(100%, 242px); width: auto; min-height: 33px; height: 33px; border-color: transparent; background: transparent; font-size: 12px; font-weight: 600; }
-.yomi-collection-count { color: var(--text-muted); font-size: 11px; }
 .yomi-toolbar-anchor { position: relative; }
 .yomi-toolbar-panel { position: absolute; z-index: 40; top: calc(100% + 8px); right: 0; width: min(292px, calc(100vw - 32px)); max-height: min(540px, 65dvh); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--ink-900); box-shadow: 0 14px 40px #0005; color: var(--text); transform-origin: top right; transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
 .yomi-toolbar-filter-panel { width: min(530px, calc(100vw - 32px)); }
@@ -899,8 +894,6 @@ button:disabled { cursor: not-allowed; }
 .yomi-toolbar-actions button:hover:not(:disabled) { background: var(--ink-850); color: var(--text-strong); }
 .yomi-toolbar-actions button:disabled { opacity: .45; }
 @media (max-width: 820px) {
-  .yomi-shelf-controls { grid-template-columns: minmax(104px,1fr) repeat(3,auto); gap: 6px; }
-  .yomi-shelf-controls .yomi-search { grid-column: 1 / -1; }
   .yomi-toolbar-label { display: none; }
   .yomi-toolbar-panel { position: fixed; top: clamp(64px,15dvh,130px); right: 12px; left: auto; width: min(292px,calc(100vw - 24px)); }
   .yomi-toolbar-filter-panel { width: min(530px,calc(100vw - 24px)); }

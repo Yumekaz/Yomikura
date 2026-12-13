@@ -34,8 +34,8 @@ export interface LibraryManga {
 
 /** The visible tracks and virtual rows must use the same container measurement. */
 export function libraryGridLayout(width: number, density: "compact" | "normal" | "spacious") {
-  const gap = density === "compact" ? 16 : 24;
-  const minimum = density === "compact" ? 116 : density === "spacious" ? 212 : width < 520 ? 128 : 154;
+  const gap = width < 520 ? 12 : density === "compact" ? 16 : 24;
+  const minimum = density === "compact" ? 116 : density === "spacious" ? 212 : width < 520 ? 101 : 154;
   const columns = Math.max(1, Math.floor((width + gap) / (minimum + gap)));
   const coverWidth = Math.max(1, (width - (columns - 1) * gap) / columns);
   return { columns, gap, rowHeight: coverWidth * 1.5 + 52 + gap };
