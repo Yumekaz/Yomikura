@@ -67,10 +67,11 @@ function App() {
   useLayoutEffect(() => {
     const element = workspace.current;
     if (!windowed || !element) return;
+    const trigger = element.querySelector<HTMLElement>(":focus");
     element.inert = true;
     return () => {
       element.inert = false;
-      requestAnimationFrame(() => workspace.current?.querySelector<HTMLElement>("[data-settings-launch]")?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => (trigger?.isConnected ? trigger : element.querySelector<HTMLElement>("[data-prefs]"))?.focus({ preventScroll: true }));
     };
   }, [windowed]);
   const storageWaiting = useBlockedStorageUpgrades((count) => count > 0);

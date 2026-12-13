@@ -1,0 +1,122 @@
+.yomi-settings-backdrop{backdrop-filter:blur(7px);padding:clamp(10px,3vw,40px)}
+.yomi-settings-window{
+  width:min(100%,1100px);height:min(100%,824px);min-height:0;min-width:0;
+  background:var(--ink-950);border:1px solid var(--line-strong);border-radius:24px;
+  box-shadow:0 28px 100px #0006;color:var(--text-strong);animation:yomi-dialog-enter 180ms var(--ease-out);
+  container-type:inline-size;
+}
+.prefs-direct{width:min(calc(100% - 32px),1100px);height:min(824px,calc(100dvh - 88px));margin:24px auto;box-shadow:0 10px 32px #0001}
+.yomi-settings{
+  display:grid;grid-template-columns:clamp(204px,23cqw,248px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
+  height:100%;min-height:0;--accent:rgb(var(--yomi-signature));--wash:rgba(var(--yomi-signature),.12);
+}
+.prefs-side{grid-row:1/3;display:flex;flex-direction:column;min-height:0;background:var(--ink-900);border-right:1px solid var(--line);border-radius:24px 0 0 24px}
+.prefs-side header,.prefs-head,.prefs-platform,.yomi-settings-tabs button,.prefs-colors{display:flex;align-items:center;gap:12px}
+.prefs-side header,.prefs-head{min-height:78px;flex:none}
+.prefs-side header{padding:0 23px}
+.prefs-side header img{width:36px;height:36px;border-radius:10px}
+.prefs-side h1,.prefs-head h2{font:570 27px/1.15 var(--font-display);letter-spacing:-.04em;flex:1;overflow-wrap:anywhere}
+.prefs-head{padding:0 28px 0 34px;border-bottom:1px solid var(--line)}
+.prefs-head h2{font-size:32px;outline:0}
+.prefs-head .yomi-icon-button{border-radius:50%}
+.prefs-side>.relative{margin:0 15px 10px;width:auto;flex:none;z-index:5}
+.prefs-side input.yomi-field{background:var(--ink-950);font-size:13px;border-radius:11px;min-height:42px}
+.prefs-caption{color:var(--text-muted);font:670 10px/1.5 var(--font-sans, sans-serif);text-transform:uppercase;letter-spacing:.16em;margin:16px 12px 6px}
+.yomi-settings-tabs{min-height:0;flex:1;overflow:auto;padding:0 14px 14px}
+.yomi-settings-tabs,.yomi-settings-content{scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent;overscroll-behavior:contain}
+.yomi-settings-tabs button{position:relative;width:100%;text-align:start;min-height:40px;padding:6px 13px;border-radius:10px;font-size:13.5px;color:var(--text);font-weight:510;margin:2px 0;overflow-wrap:anywhere}
+.yomi-settings-tabs button:hover{background:var(--ink-850)}
+.yomi-settings-tabs button[aria-current]{color:var(--accent);background:var(--wash);font-weight:650}
+.yomi-settings-tabs button[aria-current]:before{content:"";position:absolute;left:0;width:3px;height:20px;border-radius:4px;background:currentColor}
+.yomi-settings-tabs svg,.prefs-platform svg{width:18px;height:18px;flex:none}
+.prefs-platform{border-top:1px solid var(--line);padding:18px 26px;font-size:13px;color:var(--text-muted)}
+.yomi-settings-content{min-height:0;min-width:0;overflow:auto;padding:24px 34px 36px;scroll-padding-block:14px;border-bottom-right-radius:24px}
+.yomi-settings .yomi-appearance{padding:0;background:transparent;border:0}
+.prefs-scene{position:relative;isolation:isolate;min-height:clamp(146px,16cqw,184px);border-radius:18px;overflow:hidden;display:flex;flex-direction:column;justify-content:center;padding:22px 28px;color:#ffe0c3}
+.prefs-scene img{position:absolute;inset:0 0 0 auto;width:64%;height:100%;object-fit:cover;object-position:50% 51%;mask-image:linear-gradient(90deg,transparent,black 53%);z-index:-1}
+.prefs-scene .prefs-caption{margin:0;color:#ffd19f;display:flex;align-items:center;gap:9px}
+.prefs-scene .prefs-caption:before{content:"";width:20px;height:1px;background:currentColor}
+.prefs-scene h2{font:570 clamp(32px,4.4cqw,46px)/1.18 var(--font-display);letter-spacing:-.045em;margin:6px 0 8px;color:#fff4df!important}
+.prefs-scene p{color:#f3e1cf;font-size:13px;max-width:49%}
+.prefs-colors{margin:20px 0 14px;justify-content:space-between;flex-wrap:wrap}
+.prefs-colors strong{font:570 22px/1.3 var(--font-display);letter-spacing:-.03em}
+.prefs-colors .yomi-appearance-modes{background:var(--ink-900)}
+.prefs-colors .yomi-appearance-modes button{min-width:0;padding:0 13px;min-height:32px}
+.prefs-colors button[aria-pressed=true],.yomi-appearance .yomi-density-options button[aria-pressed=true]{color:var(--accent);background:var(--wash)}
+.yomi-appearance .yomi-palette-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.yomi-appearance .yomi-palette-card{container-type:normal;position:relative;border-radius:14px;background:var(--ink-900)}
+.prefs-landscape{width:100%;height:62px;display:block}
+.yomi-palette-selection{background:var(--action-bg);color:var(--action-text);border-radius:50%;border:1px solid #fff6;position:absolute;right:8px;top:8px;padding:4px}
+.yomi-palette-selection svg{width:13px;height:13px;stroke-width:3}
+.yomi-appearance .yomi-palette-copy{padding:9px 12px 12px}
+.yomi-appearance .yomi-palette-swatches{margin-top:7px}
+.yomi-appearance .yomi-palette-swatches i{width:11px;height:11px}
+.yomi-appearance .yomi-companion-setting{margin:20px 0 0;padding:12px 0;gap:14px;border-bottom:1px solid var(--line)}
+.yomi-companion-setting>div{flex:1}
+.yomi-companion-setting .yomi-palette-spirit{width:52px;height:49px;object-fit:contain}
+.yomi-appearance .yomi-companion-setting h3{margin-bottom:6px;font-size:14px}
+.prefs-mobile{display:none!important}
+@media(max-height:790px){
+ .prefs-head,.prefs-side header{min-height:63px}
+ .yomi-settings-tabs button{min-height:34px}
+ .prefs-caption{margin-top:9px}
+ .prefs-platform{padding-block:12px}
+}
+@container(max-width:920px){
+ .yomi-settings-content{padding:19px 20px}
+ .yomi-appearance .yomi-palette-grid{gap:8px}
+ .yomi-appearance .yomi-palette-copy{padding-inline:8px}
+ .prefs-colors .yomi-appearance-modes button{padding:0 9px}
+}
+@container(max-width:740px){
+ .yomi-settings{grid-template-columns:minmax(0,1fr)}
+ .yomi-settings:not([data-index]) .prefs-side,.yomi-settings[data-index]>.prefs-head,.yomi-settings[data-index]>.yomi-settings-content{display:none}
+ .prefs-mobile{display:inline-flex!important}
+ .prefs-side{border-radius:inherit;border:none}
+ .prefs-side>.relative{max-width:none}
+ .prefs-head{min-height:62px;padding-inline:10px;gap:6px}
+ .prefs-head h2{font-size:24px}
+ .yomi-settings-content{padding:16px}
+ .prefs-scene{padding:16px}
+ .prefs-scene h2{font-size:clamp(23px,7.2cqw,32px)}
+ .prefs-scene p{font-size:12px}
+ .prefs-scene img{width:70%}
+ .prefs-colors .yomi-appearance-modes{width:100%}
+ .prefs-colors .yomi-appearance-modes button{flex:1}
+ .yomi-appearance .yomi-palette-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .prefs-landscape{height:50px}
+ .yomi-appearance .yomi-palette-copy{display:flex;width:100%;justify-content:space-between;align-items:center;padding:10px;gap:4px}
+ .yomi-appearance .yomi-palette-copy strong{font-size:12px}
+ .yomi-appearance .yomi-palette-swatches{margin:0;gap:2px}
+ .yomi-appearance .yomi-palette-swatches i{width:8px;height:8px}
+ .yomi-settings .yomi-density-options button{min-width:0;padding:0 8px;flex:1}
+ .yomi-settings .yomi-density-options{width:100%}
+}
+@container(max-width:360px){.yomi-appearance .yomi-palette-swatches{display:none}}
+@media(max-width:760px){
+ .yomi-settings-backdrop{padding:0}
+ .yomi-settings-window{border:0;border-radius:0}
+ .prefs-direct{width:100%;height:calc(100dvh - 76px);margin:0}
+}
+
+@media(min-width:761px) and (max-height:860px){
+  .yomi-settings-tabs button{min-height:35px;margin:1px 0}
+  .prefs-caption{margin-top:12px}
+}
+.yomi-settings-content :is(.yomi-reader-preferences,.yomi-content-surface){max-width:100%}
+.prefs-side header .prefs-mobile{order:2}
+.prefs-side .relative [role=listbox] button{overflow-wrap:anywhere}
+.prefs-side>.relative:has(input[aria-expanded=true]){z-index:12}
+
+.prefs-density-sample{display:none}
+@container(min-width:920px){
+ .yomi-appearance .prefs-density{display:flex;align-items:center;gap:18px;margin:0;border-bottom:1px solid var(--line);padding-block:12px}
+ .yomi-appearance .prefs-density legend{float:left;flex:1;align-self:center;margin:0;font-size:14px}
+ .prefs-density-sample{display:flex;align-items:center;width:94px;gap:4px}
+ .prefs-density-sample i{flex:1;aspect-ratio:2/3;max-width:24px;border-radius:2px 4px 4px 2px;background:var(--ink-800);border:1px solid var(--line)}
+ .prefs-density-sample i:nth-child(2n){background:var(--accent);opacity:.7}
+ .prefs-density-sample i:nth-child(3){background:var(--text-muted);opacity:.65}
+}
+.prefs-side .yomi-field:focus-visible{outline-offset:2px}
+.yomi-settings-content .yomi-reader-preferences{border-radius:15px}
+.yomi-settings[data-index] .prefs-side{overflow:visible}

@@ -1,3 +1,4 @@
+import { SettingsLink } from "../../components/SettingsLink";
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { FetchSourceMangaType } from "../../api/graphql/generated/graphql";
 import { MangaCard, catalogMembership } from "./SearchResultActions";
@@ -19,7 +20,7 @@ import { savedSearchLibraryKey, verifySavedSearchLibrary } from "./savedSourceSe
 
 export default function SourcesPage() {
   const backend = useProgressBackend();
-  if (!backend) return <Link className="yomi-text-link" to="/settings/connection">Open connection settings</Link>;
+  if (!backend) return <SettingsLink to="/settings/connection">Open connection settings</SettingsLink>;
   return <Sources key={JSON.stringify([backend.key, backend.libraryId])} backend={backend} />;
 }
 
@@ -97,12 +98,12 @@ function Sources({ backend }: { backend: ProgressBackend }) {
     </div>;
   })}</div>;
   if (sourcesQuery.isPending) return <div className="yomi-workspace flex min-h-[50vh] items-center justify-center" role="status" aria-label={t("loading_sources")}><Loader2 className="h-8 w-8 animate-spin text-yomi-jade" /></div>;
-  if (sourcesQuery.isError) return <div className="yomi-workspace"><div className="yomi-route-empty"><Globe aria-hidden="true" /><h2>{t("sources_unavailable")}</h2><p>{t("discover_search_hint")}</p><button className="yomi-button yomi-button-primary" onClick={() => void sourcesQuery.refetch()}>{t("retry")}</button><Link className="yomi-button yomi-button-secondary" to="/settings/connection">{t("connection_settings")}</Link></div></div>;
+  if (sourcesQuery.isError) return <div className="yomi-workspace"><div className="yomi-route-empty"><Globe aria-hidden="true" /><h2>{t("sources_unavailable")}</h2><p>{t("discover_search_hint")}</p><button className="yomi-button yomi-button-primary" onClick={() => void sourcesQuery.refetch()}>{t("retry")}</button><SettingsLink className="yomi-button yomi-button-secondary" to="/settings/connection">{t("connection_settings")}</SettingsLink></div></div>;
   return <div className="yomi-workspace discover">
     <header className="yomi-workspace-head"><div><h1>{t("discover")}</h1></div><div className="flex flex-wrap items-center justify-end gap-2">
       <Link to="/browse/extensions" className="yomi-button yomi-button-secondary"><Puzzle aria-hidden="true" />Add sources</Link>
       <Link to="/browse/extension-repos" className="yomi-icon-button" aria-label={t("manage_stores")}><RadioTower aria-hidden="true" /></Link>
-      <Link to="/settings/browse" className="yomi-icon-button" aria-label={t("browsing_preferences")}><Settings aria-hidden="true" /></Link>
+      <SettingsLink to="/settings/browse" className="yomi-icon-button" aria-label={t("browsing_preferences")}><Settings aria-hidden="true" /></SettingsLink>
     </div></header>
     {!!sources.length && <form className="bookstreet" onSubmit={event => {
       event.preventDefault();
@@ -123,7 +124,7 @@ function Sources({ backend }: { backend: ProgressBackend }) {
       </div>
       {unavailable && <p role="status">Choose another source to search.</p>}
     </form>}
-    {sources.length > 0 && sources.every((source) => source.lang === "localsourcelang") && <div className="yomi-discover-guide"><BookOpen aria-hidden="true" /><div><h2>{t("discover_local_title")}</h2><p>{t("discover_local_hint")}</p></div><Link className="yomi-button yomi-button-secondary" to="/settings/advanced">{t("import_options")}</Link></div>}
+    {sources.length > 0 && sources.every((source) => source.lang === "localsourcelang") && <div className="yomi-discover-guide"><BookOpen aria-hidden="true" /><div><h2>{t("discover_local_title")}</h2><p>{t("discover_local_hint")}</p></div><SettingsLink className="yomi-button yomi-button-secondary" to="/settings/advanced">{t("import_options")}</SettingsLink></div>}
     {sources.length > 1 && <div className="discover-filter">
       <input className="yomi-field" type="search" placeholder="Filter sources by name or code" aria-label="Filter sources" value={filter} onChange={event => setFilter(event.target.value)} />
       {!matches.length && <p role="status">No matching sources.</p>}

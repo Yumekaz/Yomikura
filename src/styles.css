@@ -420,27 +420,8 @@ html.reduce-motion .yomi-sidebar * { transition-delay: 0s !important; }
 .yomi-empty-state p { max-width: 430px; margin-bottom: 22px; }
 .yomi-empty-icon { display: grid; width: 64px; height: 64px; place-items: center; margin-bottom: 22px; border: 1px solid var(--line); border-radius: 20px; color: rgb(var(--yomi-accent)); background: var(--ink-900); box-shadow: 0 18px 50px -35px rgba(var(--yomi-accent), .8); }
 .yomi-empty-icon svg { width: 27px; height: 27px; }
-.yomi-settings-tabs { display: flex; gap: 4px; margin-top: 26px; padding: 4px; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--ink-900); }
-.yomi-settings-tabs button { min-height: 34px; border-radius: 8px; padding: 0 12px; color: var(--text-muted); font-size: 12px; font-weight: 620; text-transform: capitalize; transition: color 140ms ease, background-color 140ms ease, transform 120ms var(--ease-out); }
-.yomi-settings-tabs button.is-active { color: var(--text-strong); background: var(--ink-800); box-shadow: 0 1px 0 rgba(255,255,255,.04); }
-.yomi-settings-tabs button:active { transform: scale(.97); }
-.yomi-settings-content { margin-top: 24px; }
 html:has(.yomi-settings-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
 .yomi-settings-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: clamp(8px, 3vw, 38px); background: #0c0908b8; }
-.yomi-settings-window { width: min(100%, 1080px); min-height: 0; height: min(100%, 790px); border: 1px solid var(--line-strong); border-radius: 16px; background: var(--ink-950); box-shadow: 0 24px 85px #0008; animation: yomi-dialog-enter 180ms var(--ease-out); }
-.yomi-settings-window > .yomi-settings { display: grid; width: 100%; height: 100%; grid-template-columns: 184px minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); padding: 0; }
-.yomi-settings-window .yomi-page-header { grid-column: 1 / -1; padding: 18px 22px; gap: 14px; border-bottom: 1px solid var(--line); }
-.yomi-settings-window .yomi-page-header h1 { margin-right: auto; }
-.yomi-settings-window .yomi-settings-tabs { flex-direction: column; align-items: stretch; margin: 0; padding: 12px; border: 0; border-inline-end: 1px solid var(--line); overflow-y: auto; }
-.yomi-settings-window .yomi-settings-tabs button { flex: 0 0 auto; text-align: start; }
-.yomi-settings-window .yomi-settings-content { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; margin: 0; padding: clamp(14px, 2vw, 26px); scrollbar-gutter: stable; }
-@media (max-width: 680px) {
-  .yomi-settings-window > .yomi-settings { display: flex; flex-direction: column; }
-  .yomi-settings-window .yomi-page-header { flex-direction: row; flex-wrap: wrap; padding: 11px; }
-  .yomi-settings-window .yomi-page-header > .relative { order: 1; max-width: none; }
-  .yomi-settings-window .yomi-settings-tabs { flex-direction: row; flex: none; padding: 6px; border-bottom: 1px solid var(--line); }
-}
-.yomi-settings > .grid > div > div > div.rounded-md { border-color: var(--line); border-radius: 16px; background: var(--ink-900); box-shadow: 0 20px 60px -48px rgba(0,0,0,.9); }
 .yomi-settings-status { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); align-items: center; gap: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; color: var(--text); background: rgba(var(--surface-rgb), .72); }
 .yomi-settings-status-title, .yomi-settings-status-item { min-width: 0; padding: 11px 14px; }
 .yomi-settings-status-title { display: flex; align-items: center; gap: 8px; color: var(--text-strong); font-size: 12px; font-weight: 700; }
@@ -1001,9 +982,6 @@ button:disabled { cursor: not-allowed; }
 .yomi-route-empty h2 { font-size: 19px; font-weight: 600; }
 .yomi-route-empty > svg, .yomi-route-empty > div > svg { width: 29px; height: 29px; }
 .yomi-route-empty p { font-size: 13px; line-height: 1.7; }
-.yomi-settings-tabs { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; padding: 0 0 12px; gap: 6px; margin-top: 24px; }
-.yomi-settings-tabs button { padding: 0 13px; font-weight: 500; }
-.yomi-settings-tabs button.is-active { background: var(--ink-800); }
 .yomi-catalog-item { border-radius: 10px; min-height: 82px; padding: 16px; }
 .yomi-catalog { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
 .yomi-source-catalog { grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); }
@@ -1407,28 +1385,11 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .yomi-palette-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
 .yomi-palette-card { container-type: inline-size; display: flex; min-width: 0; flex-direction: column; overflow: hidden; text-align: left; border: 1px solid var(--line-strong); border-radius: 9px; color: var(--text); background: var(--ink-950); transition: border-color 150ms ease, box-shadow 150ms ease; }
 .yomi-palette-card[aria-pressed="true"] { border-color: rgb(var(--yomi-signature)); box-shadow: 0 0 0 1px rgb(var(--yomi-signature)); }
-.yomi-palette-art {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) min(28%, 52px);
-  min-height: 96px;
-  align-items: center;
-  gap: 6px;
-  padding: 12px 10px;
-}
-.yomi-palette-art > img:first-child { width: 100%; height: auto; }
-.yomi-palette-art > span { font-family: var(--font-display); font-size: 16px; font-size: clamp(14px, 9cqi, 19px); font-weight: 550; letter-spacing: -.04em; }
-.yomi-palette-art .yomi-palette-spirit { width: 100%; max-width: 52px; min-width: 0; height: auto; justify-self: end; }
-@container (max-width: 174px) {
-  .yomi-palette-art { grid-template-columns: 24px auto; justify-content: center; }
-  .yomi-palette-art .yomi-palette-spirit { grid-column: 1 / -1; width: 44px; justify-self: center; }
-}
 .yomi-palette-copy { padding: 13px; flex: 1; }
 .yomi-palette-copy strong { color: var(--text-strong); font-size: 13px; font-weight: 550; }
 .yomi-palette-copy > span { display: block; margin-top: 5px; color: var(--text-muted); font-size: 11px; line-height: 1.6; }
 .yomi-palette-swatches { display: flex; gap: 5px; margin-top: 12px; }
 .yomi-palette-swatches i { width: 15px; height: 15px; border-radius: 50%; border: 1px solid #ffffff24; }
-.yomi-palette-selection { display: block; width: 100%; padding: 8px 13px; border-top: 1px solid var(--line); color: var(--text-muted); font-size: 10px; }
-.yomi-palette-card[aria-pressed="true"] .yomi-palette-selection { color: rgb(var(--yomi-signature)); }
 .yomi-companion-setting { display: flex; align-items: center; justify-content: space-between; gap: 24px; border-top: 1px solid var(--line); padding-top: 25px; }
 .yomi-companion-setting h3 { margin-bottom: 9px; }
 .yomi-companion-setting p { margin-bottom: 0; }

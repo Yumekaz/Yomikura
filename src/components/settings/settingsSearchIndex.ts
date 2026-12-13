@@ -1,7 +1,7 @@
 import { translations, type TranslationKey } from "../../locales/translations";
 
 export const SETTINGS_TAB_TRANSLATIONS = {
-  appearance: "appearance", reader: "reader", library: "library", statistics: "statistics", privacy: "privacy", browse: "browse",
+  appearance: "appearance", reader: "reader", library: "library", browse: "browse", statistics: "statistics", privacy: "privacy",
   offline: "storage", backup: "backups", connection: "connection", advanced: "advanced", about: "about",
 } as const;
 export type SettingsSection = keyof typeof SETTINGS_TAB_TRANSLATIONS;
@@ -9,6 +9,9 @@ export const SETTINGS_TABS = Object.keys(SETTINGS_TAB_TRANSLATIONS) as SettingsS
 
 type SearchEntry = { section: SettingsSection; id: string; label: string; keywords?: string; translation?: TranslationKey; desktop?: boolean };
 export const settingsControls: SearchEntry[] = [
+  { section: "appearance", id: "appearance-spirit", label: "Reading spirit", keywords: "companion mascot" },
+  { section: "appearance", id: "appearance-palette", label: "Color palette", keywords: "theme ink ember forest sakura moonstone dark light system" },
+  { section: "appearance", id: "appearance-cover-atmosphere", label: "Atmosphere from book cover" },
   { section: "appearance", id: "appearance-language", label: "Language", translation: "language", keywords: "locale translation" },
   { section: "appearance", id: "appearance-high-contrast", label: "High contrast mode", translation: "high_contrast" },
   { section: "appearance", id: "appearance-reduce-motion", label: "Reduce motion", keywords: "animation", translation: "reduce_motion" },

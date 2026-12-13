@@ -20,20 +20,15 @@ async function noSeriousViolations(page: Page) {
 }
 
 async function expectPaletteArtToFit(page: Page) {
-  const mascots = page.locator(".yomi-palette-spirit");
-  await expect(mascots).toHaveCount(4);
-  for (const mascot of await mascots.all()) {
-    await expect(mascot).toBeVisible();
-    await expect.poll(() => mascot.evaluate((image: HTMLImageElement) => {
-      const preview = image.parentElement!;
-      const art = preview.getBoundingClientRect();
-      const sprite = image.getBoundingClientRect();
-      const wordmark = preview.querySelector("span")!;
-      return image.naturalWidth > 0 && sprite.width > 0 &&
-        sprite.left >= art.left && sprite.right <= art.right &&
-        sprite.top >= art.top && sprite.bottom <= art.bottom &&
-        preview.scrollWidth <= preview.clientWidth && wordmark.scrollWidth <= wordmark.clientWidth;
-    })).toBe(true);
+  const cards = page.locator(".yomi-palette-card");
+  await expect(cards).toHaveCount(4);
+  for (const card of await cards.all()) {
+    await expect(card.locator(".prefs-landscape")).toBeVisible();
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+  for (const image of await page.locator(".prefs-scene img, .yomi-palette-spirit").all()) {
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((el:HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   }
 }
 

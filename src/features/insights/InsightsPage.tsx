@@ -18,11 +18,9 @@ type Backend = NonNullable<ReturnType<typeof useProgressBackend>>;
 export default function InsightsPage({ embedded = false }: { embedded?: boolean }) {
   const backend = useProgressBackend();
   const { pathname } = useLocation();
-  const { t } = useTranslation();
   const calendar = pathname === "/upcoming" && !embedded;
-  const Heading = embedded ? "h2" : "h1";
   if (!backend) return <div className={embedded ? undefined : "yomi-workspace"}>
-    <Heading className={embedded ? "font-display text-2xl" : undefined}>{embedded ? t("statistics") : calendar ? "Upcoming" : "Reading statistics"}</Heading>
+    {!embedded && <h1>{calendar ? "Upcoming" : "Reading statistics"}</h1>}
     <p>Connect your library to see its reading activity.</p>
   </div>;
   return <LibraryInsights key={`${backend.key}:${backend.libraryId}:${calendar}`} backend={backend} calendar={calendar} embedded={embedded} />;
@@ -42,8 +40,8 @@ function LibraryInsights({ backend, calendar, embedded }: { backend: Backend; ca
     retry: false,
   });
   return <div className={embedded ? "yomi-settings-insights" : "yomi-workspace"}>
-    <header className={embedded ? "mb-5 flex items-center justify-between gap-4" : "yomi-workspace-head"}>
-      {embedded ? <h2 className="font-display text-2xl">{t("statistics")}</h2> : <div>
+    <header className={embedded ? "mb-3 flex justify-end" : "yomi-workspace-head"}>
+      {!embedded && <div>
         <h1>{calendar ? "Upcoming" : "Your reading, in perspective."}</h1>
         <p>{calendar ? "A little something to look forward to." : "A quiet look at the stories in your library."}</p>
       </div>}

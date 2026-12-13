@@ -1,10 +1,10 @@
+import { SettingsLink } from "../SettingsLink";
 import { ThemedSelect } from "../ui/ThemedSelect";
 import { lazy, Suspense, useState, type ChangeEvent } from "react";
 import { Download, Layout, Loader2, Upload } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { SavedBackupsPanel } from "./SavedBackupsPanel";
 import { NotePortabilityPanel } from "./NotePortabilityPanel";
-import { Link } from "react-router-dom";
 import type { ManualBackupScope } from "../../api/suwayomi/backupStorage";
 import { discardExternalOpen, useExternalOpen } from "../../app/externalOpen";
 import { useTranslation } from "../../hooks/useTranslation";
@@ -83,7 +83,7 @@ export function BackupSettingsPanel({
       </section>}
       {openError && <p role="alert" className="text-sm text-red-400">{openError}</p>}
 
-      <p className="text-sm text-slate-400">For automatic chapter checks, open <Link className="yomi-text-link" to="/settings/library">Library update preferences</Link>.</p>
+      <p className="text-sm text-slate-400">For automatic chapter checks, open <SettingsLink to="/settings/library">Library update preferences</SettingsLink>.</p>
 
       {backupMessage && (
         <div role={backupMessage.kind === "error" ? "alert" : "status"} className={`flex items-start gap-3 rounded-md border p-4 text-sm ${

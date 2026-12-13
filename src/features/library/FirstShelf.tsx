@@ -1,3 +1,4 @@
+import { SettingsLink } from "../../components/SettingsLink";
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowRight, Bookmark, Plus, Search, X } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -156,9 +157,9 @@ export default function FirstShelf({ book, reading, tools }: {
           </svg>
         </button>
         <button type="button" className="yomi-icon-button" data-tooltip="" aria-label="Search and organize library" onClick={tools}><Search aria-hidden="true" /></button>
-        <Link className="shelf-location" to="/settings/connection" data-tooltip="Connection settings">
+        <SettingsLink className="shelf-location" to="/settings/connection" data-tooltip="Connection settings">
           <i />{managed ? "On this PC" : "Server"}<ArrowRight className="shelf-up" aria-hidden="true" />
-        </Link>
+        </SettingsLink>
       </div>
     </header>
     {book ? <div className="shelf-single">

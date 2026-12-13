@@ -1,6 +1,7 @@
 import { FormEvent, lazy, Suspense, useEffect, useState, useMemo, useRef, useLayoutEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  Palette, BookOpen, Library, Compass, ChartNoAxesColumn, LockKeyhole, HardDrive, Archive, SlidersHorizontal, Info, ArrowLeft, Monitor, Globe, Search,
   CheckCircle2,
   Loader2,
   ServerCrash,
@@ -66,11 +67,25 @@ function describeMissing(kind: string, entries: { name: string }[]) {
   return `Missing ${kind} include ${names}${entries.length > 5 ? ` and ${entries.length - 5} more` : ""}.`;
 }
 
+import "./settings.css";
+
+const icons = { appearance: Palette, reader: BookOpen, library: Library, statistics: ChartNoAxesColumn, browse: Compass,
+  privacy: LockKeyhole, offline: HardDrive, backup: Archive, connection: Server, advanced: SlidersHorizontal, about: Info };
+const groups: Partial<Record<SettingsSection, string>> = { appearance: "Personalize", library: "Your collection", offline: "Data & system" };
+
 function SettingsPage({ windowed = false }: { windowed?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const close = () => navigate(-1);
+  const close = () => windowed ? navigate(-1) : navigate("/library", { replace: true });
+  const [indexOpen, showIndex] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const palette = useSettingsStore(state => state.colorPalette);
+  function openIndex(find: boolean) {
+    showIndex(true);
+    requestAnimationFrame(() => (find ? search.current : document.getElementById("settings-tab-" + activeTab))?.focus());
+  }
   const modal = useModalFocus(windowed, close);
   const content = useRef<HTMLDivElement>(null);
   const { section } = useParams<{ section?: string }>();
@@ -103,7 +118,8 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
   useEffect(() => setBackupMessage(null), [serverBaseUrl]);
 
   useLayoutEffect(() => {
-    if (windowed && content.current && !location.hash) content.current.scrollTop = 0;
+    showIndex(false);
+    if (content.current && !location.hash) content.current.scrollTop = 0;
   }, [activeTab, location.hash, windowed]);
 
   useEffect(() => {
@@ -112,11 +128,13 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
     if (id !== tabId && !settingsControls.some((entry) => entry.id === id && entry.section === activeTab)) return;
     const target = document.getElementById(id);
     const focus = target && !target.matches(":disabled,[aria-disabled='true']") ? target : document.getElementById(tabId);
-    focus?.focus({ preventScroll: true });
+    if (focus?.getClientRects().length) focus.focus({ preventScroll: true });
+    else heading.current?.focus();
     (target ?? focus)?.scrollIntoView({ block: "center", behavior: "instant" });
   }, [activeTab, location.hash, location.key, location.state]);
 
   const openSetting = (result: SettingResult) => {
+    showIndex(false);
     navigate({ pathname: "/settings/" + result.section, hash: result.id ? "#" + result.id : "" },
       { replace: windowed, state: { ...location.state, settingsSectionFocus: result.id ? undefined : result.section } });
   };
@@ -436,31 +454,39 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
   };
 
   const preferences = (
-    <section className="yomi-page yomi-settings">
-      <header className="yomi-page-header !items-start !mb-0">
-        <h1>{t("settings")}</h1>
-        <SettingsSearch onSelect={openSetting} />
-        {windowed && <button type="button" className="yomi-icon-button" aria-label={t("close")} onClick={close}><X aria-hidden="true" /></button>}
+    <section className="yomi-settings" data-index={indexOpen || undefined}
+      onKeyDown={event => {
+        if (!event.defaultPrevented && event.key === "Escape" && indexOpen) { event.preventDefault(); showIndex(false); heading.current?.focus(); return; }
+        if (event.defaultPrevented || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+        if (event.key === "/" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k")) {
+          event.preventDefault(); openIndex(true);
+        }
+      }}>
+      <aside className="prefs-side">
+        <header><img src={`identity/logo-${palette}.webp`} alt="" /><h1>{t("settings")}</h1>
+          <button type="button" className="prefs-mobile yomi-icon-button" aria-label={t("close")} onClick={close}><X /></button>
+        </header>
+        <SettingsSearch inputRef={search} onSelect={openSetting} />
+        <nav className="yomi-settings-tabs" aria-label={t("settings")}>
+          {SETTINGS_TABS.map(tab => {
+            const Icon = icons[tab];
+            return <div key={tab}>
+              {groups[tab] && <div className="prefs-caption">{groups[tab]}</div>}
+              <button type="button" id={"settings-tab-" + tab} aria-current={activeTab === tab ? "page" : undefined}
+                onClick={() => openSetting({ section: tab, label: t(SETTINGS_TAB_TRANSLATIONS[tab]) })}>
+                <Icon aria-hidden="true" />{t(SETTINGS_TAB_TRANSLATIONS[tab])}
+              </button>
+            </div>;
+          })}
+        </nav>
+        <div className="prefs-platform">{isTauri() ? <Monitor /> : <Globe />} Yomikura · {isTauri() ? "Desktop" : "Web"}</div>
+      </aside>
+      <header className="prefs-head">
+        <button className="prefs-mobile yomi-icon-button" aria-label={t("settings")} onClick={() => openIndex(false)}><ArrowLeft /></button>
+        <h2 ref={heading} tabIndex={-1}>{t(SETTINGS_TAB_TRANSLATIONS[activeTab])}</h2>
+        <button className="prefs-mobile yomi-icon-button" aria-label="Find a setting" onClick={() => openIndex(true)}><Search /></button>
+        <button type="button" className="yomi-icon-button" aria-label={t("close")} onClick={close}><X aria-hidden="true" /></button>
       </header>
-
-        <div className="yomi-settings-tabs">
-          {SETTINGS_TABS.map((tab) => (
-            <button
-              key={tab}
-              id={"settings-tab-" + tab}
-              aria-current={activeTab === tab ? "page" : undefined}
-              onClick={() => navigate("/settings/" + tab, { replace: windowed, state: windowed ? { settingsBackdrop: location.state?.settingsBackdrop } : undefined })}
-              className={` ${
-                activeTab === tab
-                  ? "is-active"
-                  : ""
-              }`}
-            >
-              {t(SETTINGS_TAB_TRANSLATIONS[tab])}
-            </button>
-          ))}
-        </div>
-
       <div ref={content} className="yomi-settings-content">
         {activeTab === "connection" && <div className="mb-4"><SettingsStatusPanel connectionStatus={connectionStatus} mockMode={mockMode} /></div>}
         <div className="space-y-6">
@@ -769,7 +795,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
   );
   return windowed ? <div className="yomi-settings-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
     <div {...modal} className="yomi-settings-window" role="dialog" aria-modal="true" aria-label={t("settings")}>{preferences}</div>
-  </div> : preferences;
+  </div> : <div className="yomi-settings-window prefs-direct">{preferences}</div>;
 }
 
 export default SettingsPage;

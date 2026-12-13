@@ -25,11 +25,13 @@ const limits = {
   licenseNoticeBytes: 128 * 1024,
   identityBytes: 768 * 1024 + themedArtworkAllowance,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
-  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance - updatesRouteAllowance,
+  // Allow 1 KiB for shared contextual navigation. The aggregate and largest chunk caps stay fixed.
+  javascriptBytes: 1024 * 1024 + 83 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance - updatesRouteAllowance,
   readerPageBytes: 88 * 1024,
   readerChromeBytes: 12 * 1024,
   tooltipBytes: 4 * 1024,
-  settingsPageBytes: 140 * 1024,
+  // Shared Settings navigation and the lazy personalization panel, including palette illustrations.
+  settingsPageBytes: 145 * 1024,
   // Includes the source queue and saved chapter manager. Shared storage UI stays under Settings.
   historyAndDownloadsBytes: 36 * 1024,
   downloadsVisualBytes: 52 * 1024,

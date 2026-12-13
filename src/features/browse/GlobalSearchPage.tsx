@@ -1,3 +1,4 @@
+import { SettingsLink } from "../../components/SettingsLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -451,7 +452,7 @@ export default function GlobalSearchPage() {
         )}
 
         {activeQuery && backend && !canSearch && (connectionStatus === "error"
-          ? <p role="alert" className="yomi-route-empty">Reconnect your library to search sources. <Link className="yomi-text-link" to="/settings/connection">Connection settings</Link></p>
+          ? <p role="alert" className="yomi-route-empty">Reconnect your library to search sources. <SettingsLink to="/settings/connection">Connection settings</SettingsLink></p>
           : <p role="status" className="yomi-route-empty">Waiting for your library to connect…</p>)}
 
         {activeQuery && canSearch && sources?.length === 0 && (

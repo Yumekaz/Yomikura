@@ -1,3 +1,4 @@
+import { SettingsLink } from "../../components/SettingsLink";
 import { LibraryRefresh } from "../../components/library/RefreshActions";
 import { useBookListView } from "../../app/BookNavigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -54,7 +55,7 @@ function useUpdateClock() {
 export default function UpdatesPage() {
   const { t } = useTranslation();
   const backend = useProgressBackend();
-  if (!backend) return <Link className="yomi-text-link" to="/settings/connection">{t("connection_settings")}</Link>;
+  if (!backend) return <SettingsLink to="/settings/connection">{t("connection_settings")}</SettingsLink>;
   return <UpdateFeed key={JSON.stringify([backend.key, backend.libraryId])} backend={backend} />;
 }
 

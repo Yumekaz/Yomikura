@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { SettingsLink } from "./SettingsLink";
 import { useSettingsStore } from "../stores/useSettingsStore";
 
 export function ReadingModeNotice() {
@@ -10,7 +10,7 @@ export function ReadingModeNotice() {
       <p role="status">Downloaded books only.</p>
       <div>
         <button type="button" className="yomi-text-link" onClick={() => updateExperience({ downloadedOnly: false })}>Show all books</button>
-        <Link className="yomi-text-link" to="/settings/privacy">Reading preferences</Link>
+        <SettingsLink to="/settings/privacy">Reading preferences</SettingsLink>
       </div>
     </div>
   );

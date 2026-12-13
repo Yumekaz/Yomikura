@@ -981,7 +981,7 @@ function SidebarNavIcon({ icon: Icon, selected }: { icon: NavItem["icon"]; selec
 function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
   const location = useLocation();
   const { pathname } = location;
-  const settingsBackdrop = item.path === "/settings" && !onNavigate && !pathname.startsWith("/settings") ? location : undefined;
+  const settingsBackdrop = item.path === "/settings" && !pathname.startsWith("/settings") ? location : undefined;
   const isDiscovery = item.path === "/browse/sources" && (/^\/browse(?:\/|$)/.test(pathname) || /^\/extensions(?:\/|$)/.test(pathname));
   const Icon = item.icon;
   const { t } = useTranslation();
@@ -993,7 +993,7 @@ function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => 
       }
       to={item.path}
       state={settingsBackdrop ? { settingsBackdrop } : undefined}
-      data-settings-launch={settingsBackdrop ? "" : undefined}
+      data-prefs={settingsBackdrop ? "" : undefined}
       aria-label={label}
       data-tooltip=""
       data-tooltip-side="right"
@@ -1033,7 +1033,7 @@ function MobileNav() {
 
   return <>
     <nav
-      className="yomi-compact-navigation fixed inset-x-0 bottom-0 z-20 border-t px-2 pt-2 lg:hidden"
+      className="yomi-compact-navigation fixed inset-x-0 bottom-0 z-30 border-t px-2 pt-2 lg:hidden"
       aria-label="Mobile navigation"
     >
       <div className="grid grid-cols-5 gap-1">

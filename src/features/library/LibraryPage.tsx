@@ -1,3 +1,4 @@
+import { SettingsLink } from "../../components/SettingsLink";
 import { LibraryRefresh } from "../../components/library/RefreshActions";
 import { lazy, Suspense, useState, useMemo, useEffect } from "react";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
@@ -370,13 +371,13 @@ export default function LibraryPage() {
         <p className="mt-2 max-w-md text-sm text-slate-500">
           Set up a connection in Settings to bring your books into Yomikura.
         </p>
-        <Link
+        <SettingsLink
           to="/settings/connection"
           className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-yomi-jade px-4 text-sm font-semibold text-ink-950 transition hover:bg-yomi-jade/90"
         >
           <Settings className="h-4 w-4" />
           Open settings
-        </Link>
+        </SettingsLink>
       </div>
     );
   }
@@ -397,13 +398,13 @@ export default function LibraryPage() {
             <RotateCcw className="h-4 w-4" />
             {t("retry")}
           </button>
-          <Link
+          <SettingsLink
             to="/settings/connection"
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-white/10 px-4 text-sm font-semibold text-red-200 transition hover:bg-white/5"
           >
             <Settings className="h-4 w-4" />
             Server settings
-          </Link>
+          </SettingsLink>
         </div>
       </div>
     );

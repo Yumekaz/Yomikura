@@ -1,3 +1,4 @@
+import { SettingsLink } from "../../components/SettingsLink";
 import { PullRefresh } from "../../components/library/RefreshActions";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -21,7 +22,7 @@ import { useTranslation } from "../../hooks/useTranslation";
 
 export default function SourceBrowsePage() {
   const backend = useProgressBackend();
-  if (!backend) return <Link className="yomi-text-link" to="/settings/connection">Open connection settings</Link>;
+  if (!backend) return <SettingsLink to="/settings/connection">Open connection settings</SettingsLink>;
   return <SourceCatalog key={JSON.stringify([backend.key, backend.libraryId])} backend={backend} />;
 }
 
@@ -127,7 +128,7 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
         <div className="flex items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><Link to="/browse" aria-label="Back to sources" className="rounded-full p-2 text-slate-300 hover:bg-white/10"><ArrowLeft className="h-5 w-5" /></Link><h1 className="truncate text-xl font-bold text-white">{sourceName}</h1></div>
           {(query.trim() || hasEnvelope) && (libraryKey
             ? <button type="button" disabled={isPinned || !ready} onClick={() => void pin()} className="yomi-button yomi-button-secondary shrink-0"><Pin />{isPinned ? "Pinned" : "Pin Search"}</button>
-            : <Link to="/settings/connection" className="yomi-text-link shrink-0 text-sm">Connect to pin searches</Link>)}
+            : <SettingsLink to="/settings/connection" className="yomi-text-link shrink-0 text-sm">Connect to pin searches</SettingsLink>)}
         </div>
         <form className="flex gap-2" onSubmit={(event) => {
           event.preventDefault();
@@ -150,7 +151,7 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
     </div>
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
       {!connected ? connectionStatus === "error"
-        ? <p role="alert" className="yomi-route-empty">Reconnect your library to browse this source. <Link className="yomi-text-link" to="/settings/connection">Connection settings</Link></p>
+        ? <p role="alert" className="yomi-route-empty">Reconnect your library to browse this source. <SettingsLink to="/settings/connection">Connection settings</SettingsLink></p>
         : <p role="status" className="yomi-route-empty">Waiting for your library to connect…</p>
         : filterError ? <div role="alert" className="space-y-3 rounded-xl border border-amber-200/20 bg-ink-900 p-5"><h2 className="font-semibold text-slate-200">Saved filters need review</h2><p className="text-sm text-slate-400">{filterError}</p><div className="flex flex-wrap gap-3"><button type="button" onClick={openFilters} className="yomi-button yomi-button-secondary">{model ? "Review filters" : "Retry filters"}</button><button type="button" onClick={clear} className="yomi-button yomi-button-secondary">Reset filters</button></div></div>
         : !ready || catalog.isPending ? <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-yomi-jade" /></div>

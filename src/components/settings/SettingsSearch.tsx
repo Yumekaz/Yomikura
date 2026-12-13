@@ -1,17 +1,16 @@
 import { useId, useState, type KeyboardEvent } from "react";
 import { Search } from "lucide-react";
 import { useTranslation } from "../../hooks/useTranslation";
-import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
+import { isTauri } from "../../stores/useSettingsStore";
 import { findSettings, SETTINGS_TAB_TRANSLATIONS, settingsSearchCopy, type SettingResult } from "./settingsSearchIndex";
 
-export function SettingsSearch({ onSelect }: { onSelect: (result: SettingResult) => void }) {
+export function SettingsSearch({ onSelect, inputRef }: { inputRef?: React.Ref<HTMLInputElement>; onSelect: (result: SettingResult) => void }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(-1);
   const listId = useId();
   const { t, language } = useTranslation();
-  const mockMode = useSettingsStore((state) => state.mockMode);
   const [label, listLabel, empty] = settingsSearchCopy[language] ?? settingsSearchCopy.en;
-  const results = findSettings(query, t, isTauri() || mockMode);
+  const results = findSettings(query, t, isTauri());
   const expanded = !!query.trim();
   const optionId = (index: number) => listId + "-" + index;
 
@@ -37,7 +36,7 @@ export function SettingsSearch({ onSelect }: { onSelect: (result: SettingResult)
   return (
     <div className="relative w-full max-w-sm" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}>
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-      <input type="search" role="combobox" aria-autocomplete="list" aria-expanded={expanded}
+      <input ref={inputRef} type="search" role="combobox" aria-autocomplete="list" aria-expanded={expanded}
         aria-controls={expanded ? listId : undefined} aria-activedescendant={results[active] ? optionId(active) : undefined}
         value={query} onChange={(event) => { setQuery(event.target.value); setActive(-1); }} onKeyDown={keyboard}
         placeholder={label + "…"} aria-label={label} className="yomi-field w-full !pl-10" />

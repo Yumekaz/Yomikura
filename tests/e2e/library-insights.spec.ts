@@ -110,6 +110,7 @@ for (const light of [false, true]) test(`insights remain accessible in ${light ?
   const more = page.getByRole("dialog", { name: "More destinations", exact: true });
   expect((await new AxeBuilder({ page }).include("#compact-destinations").analyze()).violations).toEqual([]);
   await more.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Statistics", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Statistics", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Active reading time", exact: true })).toBeVisible();

@@ -1,6 +1,6 @@
+import { SettingsLink } from "../SettingsLink";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
@@ -15,7 +15,7 @@ type Collection = GetLibraryPolicyQuery["categories"]["nodes"][number];
 const ChapterNoticeSettings = lazy(() => import("./ChapterNoticeSettings"));
 export function LibrarySettingsPanel() {
   const backend = useProgressBackend();
-  return backend ? <LibraryPolicyEditor key={JSON.stringify([backend.key, backend.libraryId])} backend={backend} /> : <p className="text-sm text-slate-400">Connect a library in <Link className="yomi-text-link" to="/settings/connection">Connection settings</Link> to manage its collections and updates.</p>;
+  return backend ? <LibraryPolicyEditor key={JSON.stringify([backend.key, backend.libraryId])} backend={backend} /> : <p className="text-sm text-slate-400">Connect a library in <SettingsLink to="/settings/connection">Connection settings</SettingsLink> to manage its collections and updates.</p>;
 }
 function LibraryPolicyEditor({ backend }: { backend: ProgressBackend }) {
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
