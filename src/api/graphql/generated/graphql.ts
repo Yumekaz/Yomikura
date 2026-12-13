@@ -105,10 +105,6 @@ export type ClearCachedImagesInput = {
   downloadedThumbnails?: boolean | null | undefined;
 };
 
-export type ClearDownloaderInput = {
-  clientMutationId?: string | null | undefined;
-};
-
 export enum ContentWarning {
   Mixed = 'MIXED',
   Nsfw = 'NSFW',
@@ -144,9 +140,9 @@ export type DeleteDownloadedChapterInput = {
   id: number;
 };
 
-export type DequeueChapterDownloadInput = {
+export type DequeueChapterDownloadsInput = {
   clientMutationId?: string | null | undefined;
-  id: number;
+  ids: Array<number>;
 };
 
 export type DoubleFilterInput = {
@@ -956,7 +952,7 @@ export type SetServerDownloadPreferencesMutation = { setSettings: { settings: { 
 export type GetDownloadStatusQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetDownloadStatusQuery = { downloadStatus: { state: DownloaderState, queue: Array<{ position: number, progress: number, state: DownloadState, tries: number, chapter: { id: number, name: string, chapterNumber: number }, manga: { id: number, title: string, thumbnailUrl: string | null } }> } };
+export type GetDownloadStatusQuery = { downloadStatus: { state: DownloaderState, queue: Array<{ position: number, progress: number, state: DownloadState, tries: number, chapter: { id: number, name: string, chapterNumber: number, uploadDate: unknown }, manga: { id: number, title: string, thumbnailUrl: string | null, sourceId: unknown, source: { name: string } | null } }> } };
 
 export type StartDownloaderMutationVariables = Exact<{
   input: StartDownloaderInput;
@@ -972,26 +968,19 @@ export type StopDownloaderMutationVariables = Exact<{
 
 export type StopDownloaderMutation = { stopDownloader: { downloadStatus: { state: DownloaderState } } | null };
 
-export type ClearDownloaderMutationVariables = Exact<{
-  input: ClearDownloaderInput;
-}>;
-
-
-export type ClearDownloaderMutation = { clearDownloader: { downloadStatus: { state: DownloaderState } } | null };
-
-export type DequeueChapterDownloadMutationVariables = Exact<{
-  input: DequeueChapterDownloadInput;
-}>;
-
-
-export type DequeueChapterDownloadMutation = { dequeueChapterDownload: { downloadStatus: { state: DownloaderState } } | null };
-
 export type MoveServerDownloadMutationVariables = Exact<{
   input: ReorderChapterDownloadInput;
 }>;
 
 
 export type MoveServerDownloadMutation = { reorderChapterDownload: { downloadStatus: { queue: Array<{ state: DownloadState, position: number, chapter: { id: number } }> } } | null };
+
+export type CancelServerSeriesMutationVariables = Exact<{
+  input: DequeueChapterDownloadsInput;
+}>;
+
+
+export type CancelServerSeriesMutation = { dequeueChapterDownloads: { downloadStatus: { queue: Array<{ chapter: { id: number } }> } } | null };
 
 export type GetExtensionStoresQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1837,11 +1826,16 @@ export const GetDownloadStatusDocument = gql`
         id
         name
         chapterNumber
+        uploadDate
       }
       manga {
         id
         title
         thumbnailUrl
+        sourceId
+        source {
+          name
+        }
       }
     }
   }
@@ -1865,24 +1859,6 @@ export const StopDownloaderDocument = gql`
   }
 }
     `;
-export const ClearDownloaderDocument = gql`
-    mutation ClearDownloader($input: ClearDownloaderInput!) {
-  clearDownloader(input: $input) {
-    downloadStatus {
-      state
-    }
-  }
-}
-    `;
-export const DequeueChapterDownloadDocument = gql`
-    mutation DequeueChapterDownload($input: DequeueChapterDownloadInput!) {
-  dequeueChapterDownload(input: $input) {
-    downloadStatus {
-      state
-    }
-  }
-}
-    `;
 export const MoveServerDownloadDocument = gql`
     mutation MoveServerDownload($input: ReorderChapterDownloadInput!) {
   reorderChapterDownload(input: $input) {
@@ -1890,6 +1866,19 @@ export const MoveServerDownloadDocument = gql`
       queue {
         state
         position
+        chapter {
+          id
+        }
+      }
+    }
+  }
+}
+    `;
+export const CancelServerSeriesDocument = gql`
+    mutation CancelServerSeries($input: DequeueChapterDownloadsInput!) {
+  dequeueChapterDownloads(input: $input) {
+    downloadStatus {
+      queue {
         chapter {
           id
         }
@@ -2922,14 +2911,11 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     StopDownloader(variables: StopDownloaderMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<StopDownloaderMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<StopDownloaderMutation>({ document: StopDownloaderDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'StopDownloader', 'mutation', variables);
     },
-    ClearDownloader(variables: ClearDownloaderMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<ClearDownloaderMutation> {
-      return withWrapper((wrappedRequestHeaders) => client.request<ClearDownloaderMutation>({ document: ClearDownloaderDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'ClearDownloader', 'mutation', variables);
-    },
-    DequeueChapterDownload(variables: DequeueChapterDownloadMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<DequeueChapterDownloadMutation> {
-      return withWrapper((wrappedRequestHeaders) => client.request<DequeueChapterDownloadMutation>({ document: DequeueChapterDownloadDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'DequeueChapterDownload', 'mutation', variables);
-    },
     MoveServerDownload(variables: MoveServerDownloadMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<MoveServerDownloadMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<MoveServerDownloadMutation>({ document: MoveServerDownloadDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'MoveServerDownload', 'mutation', variables);
+    },
+    CancelServerSeries(variables: CancelServerSeriesMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<CancelServerSeriesMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<CancelServerSeriesMutation>({ document: CancelServerSeriesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'CancelServerSeries', 'mutation', variables);
     },
     GetExtensionStores(variables?: GetExtensionStoresQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetExtensionStoresQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetExtensionStoresQuery>({ document: GetExtensionStoresDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetExtensionStores', 'query', variables);

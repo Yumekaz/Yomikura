@@ -130,6 +130,6 @@ test("leaving demo mode never presents its cached queue as a pending live respon
     await expect.poll(() => requested).toBe(true);
     await expect(page.getByText("Loading the server queue…", { exact: true })).toBeVisible();
     await expect(page.getByText("Server queue is clear", { exact: true })).toHaveCount(0);
-    release(); await expect(page.getByText("Live queue title", { exact: true })).toBeVisible();
+    release(); await page.getByRole("button", {name:/^On server/}).click(); await expect(page.getByText("Live queue title", { exact: true })).toBeVisible();
   } finally { release(); }
 });

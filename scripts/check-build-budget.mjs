@@ -30,7 +30,9 @@ const limits = {
   readerChromeBytes: 12 * 1024,
   tooltipBytes: 4 * 1024,
   settingsPageBytes: 140 * 1024,
-  historyAndDownloadsBytes: 29 * 1024,
+  // Includes the source queue and saved chapter manager. Shared storage UI stays under Settings.
+  historyAndDownloadsBytes: 36 * 1024,
+  downloadsVisualBytes: 52 * 1024,
   libraryRoutesBytes: 92 * 1024,
   bookDetailsCssBytes: 12 * 1024,
   bookOrganizationBytes: 9 * 1024,
@@ -106,7 +108,7 @@ try {
   const readerPageBytes = javascript.filter(({ file }) => /^ReaderPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerPickerBytes = javascript.filter(({ file }) => /^ReaderChapterPicker-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerChromeBytes = sizes.filter(({ file }) => /^ReaderPage-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const settingsPageBytes = javascript.filter(({ file }) => /^SettingsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const settingsPageBytes = javascript.filter(({ file }) => /^(SettingsPage|StorageLocations)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const historyAndDownloadsBytes = javascript.filter(({ file }) => /^(HistoryPage|DownloadsPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const libraryRoutesBytes = javascript.filter(({ file }) => /^(LibraryPage|MangaDetailPage|LibraryControls|useCoverAccent)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const bookDetailsCssBytes = sizes.filter(({ file }) => /^MangaDetailPage-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
@@ -150,7 +152,9 @@ try {
     failures.push("Collection dialogs must be lazy and fit unused tool capacity (" + dialogBytes + " bytes)");
   console.log("Collection dialogs: " + dialogBytes + " bytes, available " + spare);
   const optionalBytes = dialogBytes + lazyToolsBytes + setupGuideBytes + externalOpenAndBadgingBytes + trackerLoginBytes + tooltipBytes + updatesJsBytes + trackerPanelBytes + bookOrganizationBytes;
-  const sharedBytes = totalBytes - licenseNoticeBytes - optionalBytes - readerChromeBytes - updatesCssBytes - bookDetailsCssBytes;
+  const downloadsVisualBytes = sizes.filter(({file}) => /^(dusk-[\w-]+\.svg|DownloadsPage-[\w-]+\.css)$/.test(path.basename(file))).reduce((sum,item) => sum + item.bytes, 0);
+  const sharedBytes = totalBytes - licenseNoticeBytes - optionalBytes - readerChromeBytes - updatesCssBytes - bookDetailsCssBytes - downloadsVisualBytes;
+  if (downloadsVisualBytes > limits.downloadsVisualBytes) failures.push(`Downloads illustration and styles are ${downloadsVisualBytes} bytes`);
   if (sharedBytes > limits.totalBytes) failures.push(`application output excluding lazy tools is ${sharedBytes} bytes`);
   if (tooltipBytes > limits.tooltipBytes) failures.push("Tooltip renderer is " + tooltipBytes + " bytes");
   if (readerChromeBytes + readerPickerBytes > limits.readerChromeBytes) failures.push(`Reader controls and chapter picker are ${readerChromeBytes + readerPickerBytes} bytes`);

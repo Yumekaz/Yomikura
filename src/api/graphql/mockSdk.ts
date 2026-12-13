@@ -459,12 +459,6 @@ const mockImpl: any = {
   async StopDownloader() {
     return { stopDownloader: { downloadStatus: { state: "STOPPED" } } };
   },
-  async ClearDownloader() {
-    return { clearDownloader: { downloadStatus: { state: "STOPPED" } } };
-  },
-  async DequeueChapterDownload() {
-    return { dequeueChapterDownload: { downloadStatus: { state: "STOPPED" } } };
-  },
   async EnqueueChapterDownload() {
     return { enqueueChapterDownload: { downloadStatus: { state: "STARTED", queue: [] } } };
   },

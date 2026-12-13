@@ -10,11 +10,14 @@ query GetDownloadStatus {
         id
         name
         chapterNumber
+        uploadDate
       }
       manga {
         id
         title
         thumbnailUrl
+        sourceId
+        source { name }
       }
     }
   }
@@ -36,26 +39,16 @@ mutation StopDownloader($input: StopDownloaderInput!) {
   }
 }
 
-mutation ClearDownloader($input: ClearDownloaderInput!) {
-  clearDownloader(input: $input) {
-    downloadStatus {
-      state
-    }
-  }
-}
-
-mutation DequeueChapterDownload($input: DequeueChapterDownloadInput!) {
-  dequeueChapterDownload(input: $input) {
-    downloadStatus {
-      state
-    }
-  }
-}
-
 mutation MoveServerDownload($input: ReorderChapterDownloadInput!) {
   reorderChapterDownload(input: $input) {
     downloadStatus {
       queue { state position chapter { id } }
     }
+  }
+}
+
+mutation CancelServerSeries($input: DequeueChapterDownloadsInput!) {
+  dequeueChapterDownloads(input: $input) {
+    downloadStatus { queue { chapter { id } } }
   }
 }

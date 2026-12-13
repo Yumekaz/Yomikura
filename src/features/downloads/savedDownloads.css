@@ -1,0 +1,26 @@
+.saved-copies h2 { font:570 25px/1.2 var(--font-display);letter-spacing:-.03em;color:var(--text-strong) }
+.saved-copies small,.saved-space p { font-size:13px;color:var(--text-muted) }
+.saved-space { display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,30%);gap:24px;align-items:start }
+.saved-space aside { display:grid;gap:16px }
+.saved-space progress,.saved-copies progress { display:block;width:100%;height:6px;accent-color:rgb(var(--yomi-signature)) }
+.saved-copies progress { margin-top:8px }
+.saved-book { position:relative;border-bottom:1px solid var(--line);padding:6px 0 15px }
+.saved-book-head,.saved-book summary,.saved-chapter { display:flex;align-items:center;gap:14px }
+.saved-book-head { padding-right:124px }
+.saved-book-head img { width:48px;height:72px;object-fit:cover;border-radius:4px 9px 9px 4px }
+.saved-book summary { position:absolute;top:20px;right:0;cursor:pointer;min-height:44px;gap:6px;color:rgb(var(--yomi-signature));font-size:13px }
+.saved-book summary::-webkit-details-marker { display:none }
+.saved-book summary svg { width:17px }
+.saved-book details[open] summary svg { transform:rotate(180deg) }
+.saved-chapter { gap:5px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere }
+.saved-chapter div { flex:1;min-width:0 }
+.saved-chapter small { display:block }
+.saved-chapter a { color:rgb(var(--yomi-signature));font-weight:600;padding:10px }
+@media(max-width:900px){.saved-space{grid-template-columns:minmax(0,1fr);gap:0}}
+@media(max-width:520px){
+  .saved-book-head { padding-right:0;align-items:flex-start }
+  .saved-book-head a { max-width:calc(100% - 62px) }
+  .saved-book summary { top:34px;left:62px;right:auto }
+  .saved-chapter {gap:1px;font-size:13px}
+  .saved-chapter small {font-size:11px}
+}
