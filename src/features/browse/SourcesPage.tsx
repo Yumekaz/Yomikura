@@ -1,3 +1,4 @@
+import { useQuickDraft } from "../../app/quickDraft";
 import { SettingsLink } from "../../components/SettingsLink";
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
 import { FetchSourceMangaType } from "../../api/graphql/generated/graphql";
@@ -20,8 +21,9 @@ import { savedSearchLibraryKey, verifySavedSearchLibrary } from "./savedSourceSe
 
 export default function SourcesPage() {
   const backend = useProgressBackend();
+  const profile = useSettingsStore(s => s.activeProfileId);
   if (!backend) return <SettingsLink to="/settings/connection">Open connection settings</SettingsLink>;
-  return <Sources key={JSON.stringify([backend.key, backend.libraryId])} backend={backend} />;
+  return <Sources key={JSON.stringify([backend.key, backend.libraryId, profile])} backend={backend} />;
 }
 
 function Sources({ backend }: { backend: ProgressBackend }) {
@@ -29,6 +31,8 @@ function Sources({ backend }: { backend: ProgressBackend }) {
   const { savedSearches, deleteSavedSearch, assignSavedSearch, experience, toggleSourcePin, showNsfw } = useSettingsStore();
   const { notify } = useFeedback();
   const navigate = useNavigate();
+  const [quickTitle, setQuickTitle] = useState("");
+  useQuickDraft(setQuickTitle);
   const [scope, setScope] = useState("");
   const [filter, setFilter] = useState("");
   const [assigning, setAssigning] = useState(false);
@@ -110,7 +114,7 @@ function Sources({ backend }: { backend: ProgressBackend }) {
       search(String(new FormData(event.currentTarget).get("title")));
     }}>
       <h2>Find your next <em>story.</em></h2>
-      <div><Search aria-hidden="true" /><input type="search" name="title" required aria-label="Search titles" placeholder="Search by title…" />
+      <div><Search aria-hidden="true" /><input value={quickTitle} onChange={e => setQuickTitle(e.target.value)} autoFocus={!!quickTitle} type="search" name="title" required aria-label="Search titles" placeholder="Search by title…" />
         <button className="yomi-button yomi-button-primary" aria-label="Search" disabled={unavailable}><ArrowRight /></button>
       </div>
       <div className="discover-scope">

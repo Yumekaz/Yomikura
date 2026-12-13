@@ -9,6 +9,8 @@ const historyAndDownloadsAllowance = 23 * 1024;
 const updatesRouteAllowance = 12 * 1024;
 const startupLifecycleAllowance = 3 * 1024;
 const libraryRoutesAllowance = 88 * 1024;
+// Move 22 KiB of the existing Discover JS out of the base alongside its own two-route check.
+const searchRoutesAllowance = 22 * 1024;
 const extensionRoutesAllowance = 27 * 1024;
 // Writes must check the address-change journal even before Connection settings opens.
 const remoteLibraryJournalAllowance = 3 * 1024;
@@ -21,13 +23,13 @@ const limits = {
   // Original palette-aware branding and self-hosted display type ship offline.
   // Preserve beta.5's measured application allowance, plus bounded legal text.
   // Keep the workspace chrome and offline fallback cover within a bounded allowance.
-  totalBytes: 3 * 1024 * 1024 + 80 * 1024 + 22 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + themedArtworkAllowance + onboardingAndIncognitoAllowance + fallbackCoverAllowance - updatesRouteAllowance,
+  totalBytes: 3 * 1024 * 1024 + 80 * 1024 + 22 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - searchRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + themedArtworkAllowance + onboardingAndIncognitoAllowance + fallbackCoverAllowance - updatesRouteAllowance,
   licenseNoticeBytes: 128 * 1024,
   identityBytes: 768 * 1024 + themedArtworkAllowance,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
   // Allow 1 KiB each for shared contextual navigation and progress storage. The aggregate and largest chunk caps stay fixed.
   // Charge chapter policy to its lazy route instead of the shared entry.
-  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance - updatesRouteAllowance,
+  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - searchRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance - updatesRouteAllowance,
   // Device-only tall-page anchors, including validation, gesture handling and the gap prompt.
   readerPageBytes: 93 * 1024,
   readerChromeBytes: 12 * 1024,
@@ -113,9 +115,9 @@ try {
   const readerPageBytes = javascript.filter(({ file }) => /^ReaderPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerPickerBytes = javascript.filter(({ file }) => /^ReaderChapterPicker-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerChromeBytes = sizes.filter(({ file }) => /^ReaderPage-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const settingsPageBytes = javascript.filter(({ file }) => /^(SettingsPage|StorageLocations)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const settingsPageBytes = javascript.filter(({ file }) => /^(SettingsPage|StorageLocations|settingsSearchIndex)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const historyAndDownloadsBytes = javascript.filter(({ file }) => /^(HistoryPage|DownloadsPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const libraryRoutesBytes = javascript.filter(({ file }) => /^(LibraryPage|MangaDetailPage|LibraryControls|useCoverAccent)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const libraryRoutesBytes = javascript.filter(({ file }) => /^(LibraryPage|MangaDetailPage|LibraryControls|useCoverAccent|libraryFacets)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const bookDetailsCssBytes = sizes.filter(({ file }) => /^MangaDetailPage-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const bookOrganizationBytes = javascript.filter(({ file }) => /^(MangaCategoryModal|BookTags|BookDetailDialog)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const trackerPanelBytes = javascript.filter(({ file }) => /^TrackerPanel-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
@@ -138,12 +140,21 @@ try {
   const externalOpenAndBadgingBytes = javascript.filter(({ file }) => /^(AmbientUnreadUpdates|BrowserExternalOpen|externalOpen)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const updatesJsBytes = javascript.filter(({ file }) => /^UpdatesPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const updatesCssBytes = sizes.filter(({ file }) => /^UpdatesPage-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const lazyToolsBytes = deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + readerImageFiltersBytes + insightsPageBytes + readerPageBytes + readerPickerBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + roomBytes + shelfBytes + bookShortcutBytes;
+  // Both dialogs load on demand. Shared search code stays in its original route budget.
+  const commandBytes = javascript.filter(({file}) => /^(QuickOpen|ReaderShortcutHelp)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const commandCss = sizes.filter(({file}) => /^QuickOpen-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const searchRoutes = javascript.filter(({file}) => /^(GlobalSearchPage|SourcesPage)-[\w-]+\.js$/.test(path.basename(file)));
+  const searchBytes = searchRoutes.reduce((sum, item) => sum + item.bytes, 0);
+  const lazyToolsBytes = searchBytes + commandBytes + deviceRecoveryBytes + restoreToolsBytes + pageArchiveBytes + coverActionsBytes + libraryIdentityBytes + remoteRelinkBytes + supportReportBytes + notesToolsBytes + migrationToolsBytes + extensionRoutesBytes + readerChapterActionsBytes + readerImagePreviewBytes + readerImageFiltersBytes + insightsPageBytes + readerPageBytes + readerPickerBytes + settingsPageBytes + historyAndDownloadsBytes + startupAttemptsBytes + portableStorageBytes + conditionalProgressBytes + libraryRoutesBytes + localImportBytes + chapterNoticeBytes + readerWakeBytes + readingTranslationsBytes + desktopLaunchBytes + browserSetupPageBytes + roomBytes + shelfBytes + bookShortcutBytes;
   // The tooltip renderer loads on the first eligible hover or keyboard focus.
   const tooltipBytes = javascript.filter(({ file }) => /^Tooltip-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const largestJavaScript = javascript.sort((a, b) => b.bytes - a.bytes)[0];
 
   const failures = [];
+  if (searchRoutes.length !== 2 || searchBytes > 26 * 1024) failures.push("Discover search routes must be separate and stay under 26 KiB");
+  console.log("Discover search routes: " + searchBytes + " bytes");
+  if (commandBytes > 9 * 1024 || commandCss > 3 * 1024) failures.push("Quick Open and shortcut help exceed the dialog budget");
+  console.log("Quick Open and shortcut help: " + commandBytes + " JS bytes, " + commandCss + " CSS bytes");
   // Collection editing is now loaded only on demand. Charge both dialogs
   // against existing unused tool capacity while preserving every individual cap.
   const dialogs = javascript.filter(({ file }) => /^(AddToLibraryDialog|CategoryDialog)-[\w-]+\.js$/.test(path.basename(file)));
@@ -158,7 +169,7 @@ try {
   console.log("Collection dialogs: " + dialogBytes + " bytes, available " + spare);
   const optionalBytes = dialogBytes + lazyToolsBytes + setupGuideBytes + externalOpenAndBadgingBytes + trackerLoginBytes + tooltipBytes + updatesJsBytes + trackerPanelBytes + bookOrganizationBytes;
   const downloadsVisualBytes = sizes.filter(({file}) => /^(dusk-[\w-]+\.svg|DownloadsPage-[\w-]+\.css)$/.test(path.basename(file))).reduce((sum,item) => sum + item.bytes, 0);
-  const sharedBytes = totalBytes - licenseNoticeBytes - optionalBytes - readerChromeBytes - updatesCssBytes - bookDetailsCssBytes - downloadsVisualBytes;
+  const sharedBytes = totalBytes - commandCss - licenseNoticeBytes - optionalBytes - readerChromeBytes - updatesCssBytes - bookDetailsCssBytes - downloadsVisualBytes;
   if (downloadsVisualBytes > limits.downloadsVisualBytes) failures.push(`Downloads illustration and styles are ${downloadsVisualBytes} bytes`);
   if (sharedBytes > limits.totalBytes) failures.push(`application output excluding lazy tools is ${sharedBytes} bytes`);
   if (tooltipBytes > limits.tooltipBytes) failures.push("Tooltip renderer is " + tooltipBytes + " bytes");

@@ -1,3 +1,4 @@
+import { useQuickDraft } from "../../app/quickDraft";
 import { bookPolicy } from "../manga/chapterPolicy";
 import { bookSequence } from "../reader/readerSequencePolicy";
 import { ThemedSelect } from "../../components/ui/ThemedSelect";
@@ -59,8 +60,11 @@ export default function LibraryPage() {
 
   const backend = useProgressBackend();
   const shelfKey = JSON.stringify([activeProfileId, backendKey, backend?.libraryId]);
-  const [{ searchQuery, activeCategoryId, grouping, shuffleSeed, toolsFor, compact }, setView] = useBookListView({
-    shuffleSeed: Date.now(), grouping: "collections" as Grouping, compact: false, toolsFor: "", searchQuery: "", activeCategoryId: null as string | number | null });
+  const searchScope = JSON.stringify([activeProfileId, backendKey]);
+  const [{ searchQuery, searchProfile, activeCategoryId, grouping, shuffleSeed, toolsFor, compact }, setView] = useBookListView({
+    searchProfile: searchScope, shuffleSeed: Date.now(), grouping: "collections" as Grouping, compact: false, toolsFor: "", searchQuery: "", activeCategoryId: null as string | number | null });
+  if (searchProfile !== searchScope) setView({ searchQuery: "", activeCategoryId: null, searchProfile: searchScope });
+  useQuickDraft(searchQuery => setView({ searchQuery }));
   const [searchParams, setSearchParams] = useSearchParams();
   const metadata = useMemo(() => metadataFilters(searchParams), [searchParams]);
   const detailFilters = Object.values(metadata).filter(Boolean).length;

@@ -1,0 +1,34 @@
+.quick-shade {
+  position: fixed; inset: 0; z-index: 100; display: grid; justify-items: center; align-items: start;
+  padding: min(14dvh, 130px) 12px 12px; background: rgb(0 0 0 / .46); backdrop-filter: blur(7px);
+}
+.quick-open {
+  width: min(100%, 570px); max-height: 76dvh; display: flex; flex-direction: column;
+  border: 1px solid var(--line-strong); background: var(--ink-950); color: var(--text-strong);
+  border-radius: 21px; box-shadow: 0 25px 80px rgb(0 0 0 / .32); overflow: hidden;
+}
+.quick-open header, .quick-open [role=option], .quick-open footer { display: flex; align-items: center; gap: 14px }
+.quick-open header { padding: 12px 14px 12px 22px; border-bottom: 1px solid var(--line) }
+.quick-open header:focus-within { border-color: rgb(var(--yomi-signature)) }
+.quick-open header input:focus-visible { outline: none; box-shadow: none }
+.quick-open header:has(input:focus-visible) { box-shadow: inset 0 -1px rgb(var(--yomi-signature)) }
+.quick-open input { min-width: 0; flex: 1; background: transparent; font-size: 17px; outline: none }
+.quick-open svg { width: 18px; height: 18px; flex: none }
+.quick-open header > svg { color: rgb(var(--yomi-signature)); width: 22px; height: 22px }
+.quick-open .quick-summary { padding: 15px 22px 8px; font-size: 13px; font-weight: 600; color: var(--text-muted) }
+.quick-open [role=listbox] { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; scrollbar-width: thin }
+.quick-open [role=option] { min-height: 47px; padding: 10px 14px; border-radius: 12px; cursor: pointer; font-size: 15px }
+.quick-open [role=option] > span { min-width: 0; flex: 1; overflow-wrap: anywhere }
+.quick-open [role=option]:hover { background: var(--ink-800) }
+.quick-open [aria-selected=true] { background: rgba(var(--yomi-signature), .13) }
+.quick-open [aria-selected=true] > svg { color: rgb(var(--yomi-signature)) }
+.quick-open small, .quick-open kbd, .quick-open footer { display: block; font-size: 12px; color: var(--text-muted) }
+.quick-open kbd { font-family: inherit; font-variant-numeric: tabular-nums }
+.quick-open footer { display: flex; border-top: 1px solid var(--line); padding: 12px 22px; gap: 22px }
+@media (max-width: 640px), (max-height: 540px) {
+  .quick-shade { padding-top: max(12px, env(safe-area-inset-top)) }
+  .quick-open { max-height: calc(100dvh - 36px) }
+  .quick-open footer, .quick-open kbd { display: none }
+  .quick-open header { padding: 8px 10px 8px 16px; gap: 8px }
+  .quick-open input { font-size: 16px }
+}

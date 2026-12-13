@@ -25,6 +25,7 @@ export function ReaderShortcutHelp({ mode, onClose }: { mode?: ReaderMode; onClo
         <h2 id="reader-keyboard-dialog-title" className="text-lg font-semibold">{t("reader_shortcuts")}</h2>
         <button type="button" className="yomi-button yomi-button-secondary" onClick={onClose}>{t("close")}</button>
       </div>
+      {!mode && <p className="mt-3 text-sm text-slate-300">Outside the reader, press Alt + K for Quick Open or Alt + 1 through 5 for the main destinations in sidebar order.</p>}
       <p className="my-3 text-sm text-slate-400">{focused ? "Shortcuts are active when the reading surface has focus." : "Reader shortcuts are active throughout the reader. Focus the reading surface for zoom and page actions."} Press Tab to reach controls.</p>
       <dl className="divide-y divide-white/10 text-sm">
         {rows.map(([label, keys]) => (

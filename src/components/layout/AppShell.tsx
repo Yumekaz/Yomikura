@@ -1,7 +1,8 @@
+import { quickOwner } from "../../app/quickDraft";
 import { flushSync } from "react-dom";
 import { ThemedSelect } from "../ui/ThemedSelect";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, Server, Globe, Check, CircleCheck, ArrowUpRight, ArrowLeft, ArrowRight, Loader2, Sparkles, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Search, BookOpen, Server, Globe, Check, CircleCheck, ArrowUpRight, ArrowLeft, ArrowRight, Loader2, Sparkles, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Link, NavLink, Outlet, useHref, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { desktopNav, primaryNav, settingsNav, utilityNav, type NavItem } from "../../app/navigation";
@@ -18,7 +19,6 @@ import { getCachedChapters, normalizeCacheServerUrl } from "../../api/suwayomi/o
 import { useProgressSynchronization } from "../../hooks/useProgressSynchronization";
 import { useDownloadCleanup } from "../../hooks/useDownloadCleanup";
 import { ProgressSyncStatus } from "../ProgressSyncStatus";
-import { ReaderShortcutHelp } from "../../features/reader/ReaderShortcutHelp";
 import { readerShortcutAllowed } from "../../features/reader/readerKeyboard";
 import { LibraryUpdateNotice } from "../library/LibraryUpdateNotice";
 import { IncognitoBanner, IncognitoSwitch } from "../IncognitoReading";
@@ -45,9 +45,13 @@ const RoomChoices = lazy(() => loadRoom().then(room => ({ default: room.RoomChoi
 const DesktopChoices = lazy(() => loadRoom().then(room => ({ default: room.DesktopChoices })));
 const SetupSteps = lazy(() => loadRoom().then(room => ({ default: room.SetupSteps })));
 const RoomSummary = lazy(() => loadRoom().then(room => ({ default: room.RoomSummary })));
+const ReaderShortcutHelp = lazy(async () => ({ default: (await import("../../features/reader/ReaderShortcutHelp")).ReaderShortcutHelp }));
+const QuickOpen = lazy(() => import("../../app/QuickOpen"));
 const StartupAttempts = lazy(() => import("../settings/StartupAttempts"));
 
 function ProfileSwitcher({ onSwitch }: { onSwitch?: () => void }) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const { profiles, activeProfileId, setActiveProfileId } = useSettingsStore();
   const queryClient = useQueryClient();
 
@@ -60,6 +64,7 @@ function ProfileSwitcher({ onSwitch }: { onSwitch?: () => void }) {
         aria-label="Server profile"
         value={activeProfileId}
         onValueChange={(value) => {
+          if (value !== activeProfileId && pathname.startsWith("/browse/")) navigate("/browse/sources", { replace: true });
           setActiveProfileId(value);
           queryClient.clear();
           onSwitch?.();
@@ -131,6 +136,9 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const [quick, setQuick] = useState<{ key: string; owner: string }>();
+  const openQuick = useCallback(() => setQuick({ key: location.key, owner: quickOwner() }), [location.key]);
+  useEffect(() => { setQuick(undefined); }, [location.key, activeProfileId, serverBaseUrl, mockMode, libraryRevision]);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try { return localStorage.getItem("yomikura-compact-rail") === "true"; } catch { return false; }
@@ -175,7 +183,18 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   useEffect(() => {
     if (location.pathname.startsWith("/reader/") || showShortcuts) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "?" && !e.repeat && readerShortcutAllowed(e)) {
+      if (e.repeat || e.isComposing || e.keyCode === 229 || e.defaultPrevented ||
+        !document.querySelector(".yomi-app-shell") || document.querySelector(
+          '.yomi-privacy-curtain, [aria-modal="true"], dialog[open], .yomi-app-shell [role="combobox"][aria-expanded="true"], .yomi-toolbar-button[aria-expanded="true"], .source-picker, .yomi-selection-bar, .yomi-settings-backdrop'
+        )) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.getModifierState("AltGraph")) {
+        if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],[role="textbox"],[role="combobox"],[role="menu"],[role="listbox"],[role="slider"]')) return;
+        const destination = desktopNav[Number(e.key) - 1];
+        if (!destination && e.key.toLowerCase() !== "k") return;
+        e.preventDefault();
+        if (destination) navigate(destination.path);
+        else openQuick();
+      } else if (e.key === "?" && readerShortcutAllowed(e)) {
         e.preventDefault();
         setShowShortcuts(true);
       }
@@ -183,7 +202,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [location.pathname, showShortcuts]);
+  }, [openQuick, location.pathname, showShortcuts, navigate]);
 
   const setupWasActive = useRef(false);
   useEffect(() => {
@@ -297,6 +316,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
             <ShellNavLink key={item.path} item={item} />
           ))}
         </nav>
+        <QuickButton open={openQuick} />
         <div className="yomi-sidebar-footer">
           <SidebarCompanion />
           <IncognitoSwitch />
@@ -332,8 +352,11 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
           <Outlet />
         </ErrorBoundary>
       </main>
-      <MobileNav />
-      {showShortcuts && <ReaderShortcutHelp onClose={() => setShowShortcuts(false)} />}
+      <MobileNav openQuick={openQuick} />
+      {quick?.key === location.key && <Suspense fallback={null}>
+        <QuickOpen owner={quick.owner} close={() => setQuick(undefined)} />
+      </Suspense>}
+      {showShortcuts && <Suspense fallback={null}><ReaderShortcutHelp onClose={() => setShowShortcuts(false)} /></Suspense>}
     </div></>
   );
 }
@@ -1013,7 +1036,14 @@ function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => 
   );
 }
 
-function MobileNav() {
+function QuickButton({ open }: { open: () => void }) {
+  return <button type="button" className="yomi-nav-link w-full" aria-label="Quick Open" aria-haspopup="dialog"
+    aria-keyshortcuts="Alt+K" data-tooltip="Quick Open · Alt+K" data-tooltip-side="right" onClick={open}>
+    <Search aria-hidden="true" /><span>Quick Open</span><span className="ml-auto text-xs opacity-70">Alt K</span>
+  </button>;
+}
+
+function MobileNav({ openQuick }: { openQuick: () => void }) {
   const { t } = useTranslation();
   const { pathname, key } = useLocation();
   const [menuRoute, setMenuRoute] = useState<string>();
@@ -1072,6 +1102,7 @@ function MobileNav() {
         </div>
         <ProfileSwitcher onSwitch={close} />
         <IncognitoSwitch />
+        <QuickButton open={() => { close(); openQuick(); }} />
         <div>{utilityNav.map((item) => <ShellNavLink key={item.path} item={item} onNavigate={close} />)}</div>
       </div>
     </div>}

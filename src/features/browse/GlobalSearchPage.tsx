@@ -1,3 +1,4 @@
+import { useQuickDraft } from "../../app/quickDraft";
 import { SettingsLink } from "../../components/SettingsLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -134,11 +135,17 @@ export default function GlobalSearchPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { serverBaseUrl, experience, showNsfw, mockMode, connectionStatus } = useSettingsStore();
+  const { serverBaseUrl, activeProfileId, experience, showNsfw, mockMode, connectionStatus } = useSettingsStore();
   const canSearch = mockMode || connectionStatus === "connected";
   const backend = useProgressBackend();
   const queryClient = useQueryClient();
-  const activeQuery = searchParams.get("q")?.trim() ?? "";
+  const owner = JSON.stringify([activeProfileId, backend?.key]);
+  const [{ selectedSourceIds, selectedLanguage, hideNsfw, searchOwner, marker }, setView] = useBookListView({
+    selectedSourceIds: searchParams.getAll("source"), selectedLanguage: "all", hideNsfw: true, searchOwner: owner, marker: backend?.libraryId,
+  });
+  // Never automatically resubmit the last profile's URL or scope on another server.
+  const sameLibrary = searchOwner === owner && (!marker || marker === backend?.libraryId);
+  const activeQuery = sameLibrary ? searchParams.get("q")?.trim() ?? "" : "";
 
   const [searchInput, setSearchInput] = useState(activeQuery);
   const [incomingTitle, setIncomingTitle] = useState<"ready" | "empty">();
@@ -158,7 +165,16 @@ export default function GlobalSearchPage() {
   });
   const sources = useMemo(() => sourceList.data?.sources.nodes.filter((source) => source.extension?.isInstalled !== false && (!experience.applyContentFilterToInstalled || showNsfw || !source.isNsfw)).map((source) => ({ ...source, id: String(source.id) })), [sourceList.data, experience.applyContentFilterToInstalled, showNsfw]);
 
-  const [{ selectedSourceIds, selectedLanguage, hideNsfw }, setView] = useBookListView({ selectedSourceIds: searchParams.getAll("source"), selectedLanguage: "all", hideNsfw: true });
+  useEffect(() => {
+    if (sameLibrary) {
+      // The first successful connection supplies a marker after the route mounts.
+      if (!marker && backend?.libraryId) setView({ marker: backend.libraryId });
+      return;
+    }
+    setSearchInput("");
+    setView({ selectedSourceIds: [], selectedLanguage: "all", hideNsfw: true, searchOwner: owner, marker: backend?.libraryId });
+    setSearchParams({}, { replace: true });
+  }, [owner, sameLibrary, marker, backend?.libraryId, setView, setSearchParams]);
   const [showSourceDropdown, setShowSourceDropdown] = useState(false);
   const [sourceSearchInput, setSourceSearchInput] = useState("");
 
@@ -170,7 +186,7 @@ export default function GlobalSearchPage() {
     );
   }, [sources, selectedSourceIds, selectedLanguage, hideNsfw]);
 
-  const searchKey = JSON.stringify([backend?.key, backend?.libraryId, activeQuery, scopedSources.map((source) => source.id)]);
+  const searchKey = JSON.stringify([owner, backend?.libraryId, activeQuery, scopedSources.map((source) => source.id)]);
   const [retry, setRetry] = useState(0);
   const [search, setSearch] = useState<{ key: string; outcomes: SourceSearchOutcome[] }>();
   useEffect(() => {
@@ -269,6 +285,12 @@ export default function GlobalSearchPage() {
     input.current?.focus();
     useSharedSearchDraft.setState(null, true);
   }, [draft, activeQuery]);
+
+  useQuickDraft(text => {
+    setSearchInput(text);
+    setIncomingTitle("ready");
+    input.current?.focus();
+  });
 
   return (
     <div className="search-results pb-24">

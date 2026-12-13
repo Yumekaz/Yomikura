@@ -1,3 +1,4 @@
+import { useQuickDraft } from "../../app/quickDraft";
 import { SettingsLink } from "../../components/SettingsLink";
 import { PullRefresh } from "../../components/library/RefreshActions";
 import { useEffect, useMemo, useState } from "react";
@@ -47,6 +48,7 @@ function SourceCatalog({ backend }: { backend: ProgressBackend }) {
   const [editor, setEditor] = useState<{ signature: string; values: FilterValues }>();
   const client = useQueryClient();
   useEffect(() => { setInput(query); }, [query, sourceId]);
+  useQuickDraft(setInput);
   useEffect(() => { setEditor(undefined); }, [sourceId, rawFilters]);
   const sources = useQuery({ queryKey: ["sources", backend.key, backend.libraryId], queryFn: ({ signal }) => fetchAllSources(sdk, signal), enabled: !!sourceId });
   const metadataKey = ["source-filters", backend.key, sourceId, backend.libraryId];
