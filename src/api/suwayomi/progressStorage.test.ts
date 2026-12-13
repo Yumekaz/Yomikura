@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { chapterIdentityMatches, progressBackend } from "./backendIdentity";
-import { acknowledgeProgress, acquireProgressLease, AlreadyRecoveredProgress, bindLegacyLocalProgress, enqueueProgress, getProgressHead, getProgressOperations, markProgressOperation, releaseProgressLease, type ProgressIntent } from "./progressStorage";
+import { observeChapterProgress, writeStripHint, acknowledgeProgress, acquireProgressLease, AlreadyRecoveredProgress, bindLegacyLocalProgress, enqueueProgress, getProgressHead, getProgressOperations, markProgressOperation, releaseProgressLease, type ProgressIntent } from "./progressStorage";
 
 const server = progressBackend("http://localhost:4567");
 const second = progressBackend("http://localhost:4568");
@@ -203,5 +203,46 @@ describe("durable ordered progress", () => {
   it("surfaces unavailable storage instead of confirming a local save", async () => {
     vi.stubGlobal("indexedDB", { open: () => { throw new DOMException("full", "QuotaExceededError"); } });
     await expect(enqueueProgress(server, reading(2))).rejects.toThrow("full");
+  });
+});
+
+describe("device-only long-strip position", () => {
+  async function setup() {
+    const backend = progressBackend("http://localhost:4567", true);
+    await acquireProgressLease(backend, "owner");
+    const { head } = await enqueueProgress(backend, reading(1));
+    const hint = { epoch: 0, sequence: head.sequence, revision: 0, hash: "fixture", page: 1, fraction: .7, stamp: 100 };
+    const [job] = await getProgressOperations(backend);
+    return { backend, job, hint };
+  }
+
+  it("survives its own ACK and rejects stale samples without creating progress work", async () => {
+    const { backend, job, hint } = await setup();
+    await writeStripHint(backend, 12, hint, () => true);
+    expect(await acknowledgeProgress(job, "owner", job.patch, 100)).toBe(true);
+    await writeStripHint(backend, 12, { ...hint, stamp: 90, fraction: .2 }, () => true);
+    await writeStripHint(backend, 12, { ...hint, stamp: 120, fraction: .8 }, () => false);
+    expect((await getProgressHead(backend, 12))?.stripHint).toEqual(hint);
+    expect(await getProgressOperations(backend)).toEqual([]);
+  });
+
+  it("retires stale fractions on newer same-page server observations before offline reuse", async () => {
+    const { backend, job, hint } = await setup();
+    await acknowledgeProgress(job, "owner", job.patch, 100);
+    await writeStripHint(backend, 12, hint, () => true);
+    await observeChapterProgress(backend, chapter, { ...job.patch, lastReadAt: 101 });
+    await writeStripHint(backend, 12, { ...hint, stamp: 150 }, () => true);
+    const head = await getProgressHead(backend, 12);
+    expect(head?.stripHint).toBeUndefined();
+    expect(head?.lastAcknowledged?.lastReadAt).toBe(100);
+    expect(head?.patch).toEqual(job.patch);
+  });
+
+  it("rejects old tabs after unread reset and an identical subsequent page number", async () => {
+    const { backend, hint } = await setup();
+    await enqueueProgress(backend, { ...reading(0), kind: "explicit" });
+    await enqueueProgress(backend, reading(1, 1));
+    await writeStripHint(backend, 12, hint, () => true);
+    expect((await getProgressHead(backend, 12))?.stripHint).toBeUndefined();
   });
 });

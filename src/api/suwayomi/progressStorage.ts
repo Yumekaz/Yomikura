@@ -25,7 +25,12 @@ export type ProgressIntent = {
   duplicateOf?: { chapterId: number; epoch: number; sequence: number };
   coalescedReading?: boolean;
 };
+type StripHint = { epoch: number; page: number; fraction: number; sequence: number; revision: number; hash: string; stamp: number };
 export interface ProgressHead {
+  // Advances on external changes, never on acknowledgement of our own write.
+  stripRevision?: number;
+  stripInvalidatedAt?: number;
+  stripHint?: StripHint;
   libraryId?: string | null;
   entityKey: string;
   backend: ProgressBackend;
@@ -108,6 +113,20 @@ export async function getProgressHead(backend: ProgressBackend, chapterId: numbe
   return transaction(["heads"], "readonly", (tx) => read<ProgressHead | undefined>(tx.objectStore("heads").get(entityKey(backend, chapterId))));
 }
 
+// A presentation-only update. Never queue, acknowledge, or mark a chapter read.
+export async function writeStripHint(backend: ProgressBackend, chapterId: number, hint: StripHint, permitted: () => boolean) {
+  await transaction(["heads"], "readwrite", async tx => {
+    const store = tx.objectStore("heads");
+    const head = await read<ProgressHead | undefined>(store.get(entityKey(backend, chapterId)));
+    if (!head || !permitted() || (!backend.isDemo && !backend.libraryId) ||
+        (head.libraryId ?? undefined) !== backend.libraryId || head.sequence !== hint.sequence || head.epoch !== hint.epoch ||
+        (head.stripRevision ?? 0) !== hint.revision || head.patch.lastPageRead !== hint.page ||
+        head.hideHistory || head.patch.isRead || (head.stripHint?.stamp ?? 0) >= hint.stamp) return;
+    if (!backend.isDemo) assertDeviceDataAddress(backend.serverBaseUrl, backend.libraryId);
+    store.put({ ...head, stripHint: hint });
+  });
+}
+
 export async function getProgressHeads(backend: ProgressBackend, includeEarlier = false) {
   const marker = backend.isDemo ? undefined : Object.prototype.hasOwnProperty.call(backend, "libraryId") ? backend.libraryId : rememberedLibrary(backend.serverBaseUrl)?.marker;
   const heads = await transaction(["heads"], "readonly", (tx) => read<ProgressHead[]>(tx.objectStore("heads").index("backend").getAll(backend.key)));
@@ -149,11 +168,22 @@ export async function observeChapterProgress(backend: ProgressBackend, chapter: 
       return { head, stale: true };
     }
     const changed = identityChanged || head.patch.isRead !== state.isRead || head.patch.lastPageRead !== state.lastPageRead;
-    if (!changed) return { head, stale: false };
+    if (!changed) {
+      // Retire only the device hint on a newer same-page observation. Fence
+      // queued samples from the old session without changing progress or sync.
+      if (acknowledgedReadAt !== undefined && state.lastReadAt !== undefined && state.lastReadAt > Math.max(acknowledgedReadAt, head.stripInvalidatedAt ?? 0)) {
+        const next = { ...head, stripRevision: (head.stripRevision ?? 0) + 1, stripHint: undefined,
+          stripInvalidatedAt: state.lastReadAt };
+        store.put(next);
+        return { head: next, stale: false };
+      }
+      return { head, stale: false };
+    }
     const baseline = { isRead: state.isRead, lastPageRead: state.lastPageRead };
     const next: ProgressHead = { ...head, chapter, patch: { ...head.patch, ...baseline }, baseline, lastAcknowledged: state,
       epoch: head.epoch + (identityChanged || head.patch.isRead && !state.isRead ? 1 : 0),
       serverRevision: (head.serverRevision ?? 0) + 1,
+      stripRevision: (head.stripRevision ?? 0) + 1, stripHint: undefined,
       ...(identityChanged ? { hasActivity: false, activityAt: undefined, hideHistory: true, dirtyFields: [] } : {}),
       ...(identityChanged || !state.isRead ? { trackingAcknowledgedSequence: head.trackingDueSequence ?? 0, trackingError: undefined } : {}),
     };

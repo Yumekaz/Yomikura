@@ -1,3 +1,4 @@
+import { stripRecorder, withStripHint } from "./stripHint";
 import { lazy, Suspense, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, type CSSProperties } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -272,8 +273,11 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   ]);
 
   const { data: pagesData, isLoading: pagesLoading, isError: pagesError, error: pagesErrorObject } = useQuery({
-    queryKey: ["reader-pages", chapterId, progressTarget.key, sessionToken],
-    queryFn: ({ signal }) => loadReaderChapterPages(progressTarget, Number(chapterId), chapter!, signal),
+    queryKey: ["reader-pages", chapterId, progressTarget.key, sessionToken, incognitoAtEntry],
+    queryFn: async ({ signal }) => {
+      const loaded = await loadReaderChapterPages(progressTarget, Number(chapterId), chapter!, signal);
+      return incognitoAtEntry || readerMode !== "WEBTOON" ? loaded : withStripHint(progressTarget, loaded);
+    },
     enabled: !!chapter, staleTime: Infinity, refetchOnWindowFocus: false,
   });
 
@@ -294,6 +298,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       }
       failedProgressRef.current = null;
       setProgressSaveError("");
+      return result.head;
     } catch {
       failedProgressRef.current = { backend, progress };
       lastSavedPagesRef.current.delete(progress.chapterId);
@@ -422,6 +427,13 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     return { ready, failed };
   }, [pageIdentity]);
 
+  const recorder = useRef<ReturnType<typeof stripRecorder>>();
+  const restored = useRef<ReaderCursor>();
+  useEffect(() => {
+    const flush = () => recorder.current?.finish();
+    window.addEventListener("pagehide", flush);
+    return () => { window.removeEventListener("pagehide", flush); flush(); };
+  }, []);
   // Commit immediately. Only network synchronization is debounced by the app shell.
   const saveProgress = useCallback((streamChapter: StreamChapter, pageIndex: number, canComplete = true) => {
     const gesture = zoomProgressFence.current;
@@ -439,10 +451,12 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     lastSavedPagesRef.current.set(streamChapter.id, savedKey);
 
     const progress = createProgressSnapshot(streamChapter, streamChapter.mangaTitle, pageIndex);
-    void updateProgress(progressTarget, { ...progress, canComplete: complete });
-  }, [updateProgress, pageIdentity, progressTarget, chapterEndAvailability]);
+    const version = updateProgress(progressTarget, { ...progress, canComplete: complete });
+    recorder.current?.finish();
+    recorder.current = incognitoAtEntry || complete ? undefined : stripRecorder(progressTarget, streamChapter, pageIndex, version);
+  }, [updateProgress, pageIdentity, progressTarget, chapterEndAvailability, incognitoAtEntry]);
 
-  const publishCursor = useCallback((cursor: ReaderCursor, ready: boolean, endVisible = true) => {
+  const publishCursor = useCallback((cursor: ReaderCursor, ready: boolean, endVisible = true, offset?: number, deliberate = false) => {
     const owner = streamRef.current.find((item) => item.id === cursor.chapterId);
     if (!owner) return;
     const previous = cursorRef.current;
@@ -455,8 +469,15 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       navigate(`/reader/${cursor.chapterId}`, { replace: true, preventScrollReset: true, state: { readerSession: sessionToken, readerPage: cursor.pageIndex } });
     }
     const gesture = zoomProgressFence.current;
-    if (ready && !gesture?.pinching.current && Date.now() >= (gesture?.suppressUntil.current ?? 0)) saveProgress(owner, cursor.pageIndex, endVisible);
-  }, [navigate, saveProgress, sessionToken]);
+    if (ready && !gesture?.pinching.current && Date.now() >= (gesture?.suppressUntil.current ?? 0)) {
+      if (restored.current?.chapterId !== cursor.chapterId || restored.current.pageIndex !== cursor.pageIndex ||
+          (deliberate && endVisible)) {
+        restored.current = undefined;
+        saveProgress(owner, cursor.pageIndex, endVisible);
+      }
+      if (offset !== undefined && !incognitoAtEntry) recorder.current?.sample(offset);
+    }
+  }, [navigate, saveProgress, sessionToken, incognitoAtEntry]);
   // Keep artwork and the chapter-end threshold at the same position when the controls hide.
   const visibleFooterInset = footerHeight + 16;
   const webtoon = useWebtoonNavigation(readerMode === "WEBTOON", publishCursor, visibleFooterInset, canTapReadingSurface);
@@ -487,7 +508,13 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     setStreamChapters([root]);
     setActiveChapterId(root.id); setCurrentPage(root.lastPageRead);
     cursorRef.current = { chapterId: root.id, pageIndex: root.lastPageRead };
-    if (readerMode === "WEBTOON") webtoon.jump(root.id, root.lastPageRead);
+    if (readerMode === "WEBTOON") {
+      if (root.stripHint && !incognitoAtEntry) {
+        restored.current = cursorRef.current;
+        recorder.current = stripRecorder(progressTarget, root, root.lastPageRead, Promise.resolve({sequence: root.stripHint.sequence, stripRevision: root.stripHint.revision}));
+      }
+      webtoon.jump(root.id, root.lastPageRead, incognitoAtEntry ? undefined : root.stripHint?.fraction);
+    }
     else {
       if (root.lastPageRead > 0) pagedPosition.current = "layout";
       publishCursor(cursorRef.current, false);
@@ -505,6 +532,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     alignToPageEnd.current = false;
     clearTimeout(transitionTimer.current); setIsTransitioning(false);
     if (previous.readerMode === readerMode) return;
+    restored.current = undefined;
     const cursor = cursorRef.current;
     if (readerMode === "WEBTOON") webtoon.jump(cursor.chapterId, cursor.pageIndex);
     else {
@@ -554,7 +582,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
 
   // Page Transitions Engine
   const changePageWithTransition = useCallback((nextIndex: number, options: { fromEnd?: boolean; exactPage?: boolean; instant?: boolean } = {}) => {
-    if (readerMode === "WEBTOON" && activeChapter) { webtoon.jump(activeChapter.id, nextIndex); return; }
+    if (readerMode === "WEBTOON" && activeChapter) { restored.current = undefined; webtoon.jump(activeChapter.id, nextIndex); return; }
     clearTimeout(transitionTimer.current);
     const applyPage = () => {
       pagedPosition.current = options.exactPage ? "jump" : "turn";
@@ -647,7 +675,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       const { clientWidth, clientHeight } = document.documentElement;
       const action = readerTapAction(tapZones, x, y - tapTop, clientWidth, clientHeight - tapTop - tapBottom);
       if (action === "controls") setShowOverlay((value) => !value);
-      else if (readerMode === "WEBTOON") window.scrollBy({ top: window.innerHeight * .8 * (action === "next" ? 1 : -1), behavior: "instant" });
+      else if (readerMode === "WEBTOON") { webtoon.intent.current = true; window.scrollBy({ top: window.innerHeight * .8 * (action === "next" ? 1 : -1), behavior: "instant" }); }
       else navigatePage(action === "next" ? 1 : -1);
     };
     if (readerPreferences.doubleTapZoom) pointerClickTimer.current = setTimeout(run, 220); else run();
@@ -774,6 +802,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       lastTime = time;
       
       const step = (autoScrollSpeed * elapsed) / 16; // Adjust speed denominator for frame pacing
+      webtoon.intent.current = true;
       window.scrollBy(0, step);
 
       const scrolledToBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 5;

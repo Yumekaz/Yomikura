@@ -12,6 +12,8 @@ type ChapterDetails = Omit<LiveChapterDetails, "url" | "realUrl" | "manga"> & {
 export type ReaderChapterDetails = Awaited<ReturnType<typeof loadReaderChapterDetails>>;
 export type ReaderChapter = {
   progressLibraryId?: string | null;
+  stripHint?: NonNullable<import("../../api/suwayomi/progressStorage").ProgressHead["stripHint"]>;
+  remoteTime?: number;
   syncedPosition?: boolean;
   syncConflict?: { deviceName: string; pageIndex: number };
   id: number; name: string; chapterNumber: number; mangaId: number; mangaTitle: string;
@@ -83,7 +85,7 @@ export async function loadReaderChapterPages(backend: ProgressBackend, id: numbe
 
 function readerChapter(details: ReaderChapterDetails, pages: string[]): ReaderChapter {
   const uploadDate = typeof details.uploadDate === "string" || typeof details.uploadDate === "number" ? details.uploadDate : undefined;
-  return { id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId,
+  return { remoteTime: details.lastReadAt == null ? undefined : Number(details.lastReadAt), id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId,
     mangaTitle: details.manga?.title ?? "Unknown Manga", sourceOrder: details.sourceOrder, pages, uploadDate, localPath: progressChapterIdentity(details).localPath,
     isRead: details.isRead, isBookmarked: details.isBookmarked, sourceUrl: details.realUrl,
     lastPageRead: Math.max(0, Math.min(details.lastPageRead, pages.length - 1)),

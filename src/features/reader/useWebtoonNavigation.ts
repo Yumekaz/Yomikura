@@ -6,7 +6,7 @@ type Anchor = ReaderCursor & { element: HTMLDivElement };
 const key = (chapterId: number, pageIndex: number) => `${chapterId}:${pageIndex}`;
 
 /** Stable wrapper anchors survive image virtualization and retain the owning chapter. */
-export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: ReaderCursor, ready: boolean, endVisible?: boolean) => void, bottomInset: number, canNavigate: (target: EventTarget) => boolean) {
+export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: ReaderCursor, ready: boolean, endVisible?: boolean, offset?: number, deliberate?: boolean) => void, bottomInset: number, canNavigate: (target: EventTarget) => boolean) {
   const anchors = useRef(new Map<string, Anchor>());
   const visible = useRef(new Set<string>());
   const states = useRef(new Map<string, LoadState>());
@@ -27,6 +27,8 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
   const headerObserver = useRef<ResizeObserver>();
 
   const focusLine = () => Math.min(window.innerHeight - footer.current - 20, inset.current + Math.min(120, Math.max(20, (window.innerHeight - inset.current - footer.current) / 4)));
+  const intent = useRef(false);
+  const scrolled = useRef(false);
   const chooseVisible = useCallback(() => {
     if (!enabledRef.current || pending.current) return;
     const line = focusLine();
@@ -43,7 +45,11 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
     if (!selected) return;
     active.current = { chapterId: selected.chapterId, pageIndex: selected.pageIndex };
     fraction.current = Math.max(0, Math.min(1, (line - selected.rect.top) / Math.max(1, selected.rect.height)));
-    callback.current(active.current, states.current.get(key(selected.chapterId, selected.pageIndex)) === "ready", selected.rect.bottom <= window.innerHeight - footer.current + 2);
+    const moved = scrolled.current;
+    scrolled.current = false;
+    callback.current(active.current, states.current.get(key(selected.chapterId, selected.pageIndex)) === "ready", selected.rect.bottom <= window.innerHeight - footer.current + 2,
+      moved && selected.rect.height > window.innerHeight ? fraction.current : undefined, moved && intent.current);
+    if (moved) intent.current = false;
   }, []);
   const onLayout = useCallback(() => {
     layoutVersion.current += 1;
@@ -69,6 +75,7 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
   const jump = useCallback((chapterId: number, pageIndex: number, offset?: number) => {
     if (!enabledRef.current) return;
     cancelAnimationFrame(jumpFrame.current ?? 0);
+    intent.current = false;
     const request = { chapterId, pageIndex, fraction: offset, started: performance.now(), version: layoutVersion.current, stable: 0 };
     pending.current = request; setTarget({ chapterId, pageIndex });
     active.current = { chapterId, pageIndex };
@@ -132,30 +139,37 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
     }, { threshold: 0 });
     for (const anchor of anchors.current.values()) observer.current.observe(anchor.element);
     const cancel = (event: Event) => {
-      if (!pending.current || !event.target || !canNavigate(event.target)) return;
+      if (!event.target || !canNavigate(event.target)) return;
       if (event instanceof KeyboardEvent && !/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(event.key)) return;
-      finish();
+      if (event instanceof KeyboardEvent || event.type === "touchmove") intent.current = true;
+      if (pending.current) finish();
     };
     const wheel = (event: WheelEvent) => {
       // Fixed bars outside the scrollable settings panel still pass vertical
       // wheel movement to the document.
-      if (pending.current && event.deltaY && !event.ctrlKey && event.target instanceof Element
-        && !event.target.closest(".yomi-reader-panel,[role=listbox],[role=dialog]")) finish();
+      if (event.deltaY && !event.ctrlKey && event.target instanceof Element
+        && !event.target.closest(".yomi-reader-panel,[role=listbox],[role=dialog]")) {
+        intent.current = true;
+        if (pending.current) finish();
+      }
     };
-    window.addEventListener("scroll", onLayout, { passive: true });
+    const onScroll = () => { scrolled.current = !pending.current; onLayout(); };
+    window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", realign);
     window.addEventListener("wheel", wheel, { passive: true });
+    window.addEventListener("touchmove", cancel, { passive: true });
     window.addEventListener("touchstart", cancel, { passive: true });
     window.addEventListener("pointerdown", cancel, true);
     window.addEventListener("keydown", cancel, true);
     return () => {
       observer.current?.disconnect(); visible.current.clear();
       cancelAnimationFrame(frame.current ?? 0); cancelAnimationFrame(jumpFrame.current ?? 0);
-      window.removeEventListener("scroll", onLayout); window.removeEventListener("resize", realign);
+      window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", realign);
+      window.removeEventListener("touchmove", cancel);
       window.removeEventListener("wheel", wheel); window.removeEventListener("touchstart", cancel);
       window.removeEventListener("pointerdown", cancel, true); window.removeEventListener("keydown", cancel, true);
     };
   }, [enabled, finish, realign, onLayout, canNavigate]);
   useEffect(() => () => headerObserver.current?.disconnect(), []);
-  return { jump, realign, cancel: finish, target, onAnchor, onLayout, onImageState, onHeaderRef, headerInset, headerHeight };
+  return { jump, intent, realign, cancel: finish, target, onAnchor, onLayout, onImageState, onHeaderRef, headerInset, headerHeight };
 }

@@ -5,6 +5,7 @@ import { chapterConnection } from "./fixtures/chapterConnection";
 
 const backend = "http://127.0.0.1:45677";
 const title = "Reader continuity fixture";
+const libraryMarker = "11111111-1111-4111-8111-111111111111";
 const fullPage = (page: Page, chapter: number, index: number) => page.locator(`[data-reader-chapter="${chapter}"][data-reader-page="${index}"]`).getByRole("img", { name: `Page ${index + 1}`, exact: true });
 const layout = (page: Page) => page.getByRole("button", { name: "Layout", exact: true });
 const readingSurface = (page: Page) => page.getByRole("region", { name: "Reading surface", exact: true });
@@ -17,9 +18,9 @@ async function chooseMode(page: Page, mode: string) {
 }
 const picture = (chapter: number, index: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="${height}"><rect width="600" height="${height}" fill="${chapter === 12 ? "#264653" : "#563d55"}"/><text x="35" y="100" font-size="30" fill="white">Chapter ${chapter} / Page ${index + 1}</text></svg>`;
 
-async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; nextGate?: Promise<void>; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean; chapterSource?: boolean; chapterCount?: number } = {}) {
+async function fixture(page: Page, options: { saved?: number; single?: boolean; failNext?: boolean; nextGate?: Promise<void>; offline?: boolean; delayed?: boolean; cachedCount?: number; paged?: boolean; fitWidth?: boolean; chapterSource?: boolean; chapterCount?: number; tallPages?: boolean } = {}) {
   const records = new Map([
-    [12, { name: "First chapter", number: 1, heights: options.single ? [400] : [400, 900, 700, 500], page: options.saved ?? 0, read: false, bookmarked: false }],
+    [12, { name: "First chapter", number: 1, heights: options.single ? [400] : options.tallPages ? [400, 3200, 2400, 3000] : [400, 900, 700, 500], page: options.saved ?? 0, read: false, bookmarked: false }],
     [13, { name: "Second chapter", number: 2, heights: [500, 1000], page: 0, read: false, bookmarked: false }],
     [14, { name: "Third chapter", number: 3, heights: [650, 550, 800], page: 0, read: false, bookmarked: false }],
   ]);
@@ -27,14 +28,15 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
     records.set(number + 11, { name: `Chapter ${number}`, number, heights: [650, 550, 800], page: 0, read: false, bookmarked: false });
   }
   const writes: { id: number; patch: { lastPageRead: number; isRead: boolean; isBookmarked?: boolean } }[] = [];
+  const lastReadAt = new Map<number, number>();
   const pageFetches: number[] = [];
   const metadataFetches: number[] = [];
   let allowNext = !options.failNext;
   let online = !options.offline;
-  await page.addInitScript(({ backend, paged, fitWidth }) => { localStorage.setItem("yomikura-library-sessions-v1", JSON.stringify({ [backend]: { marker: "11111111-1111-4111-8111-111111111111" } })); if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ state: {
+  await page.addInitScript(({ backend, paged, fitWidth, libraryMarker }) => { localStorage.setItem("yomikura-library-sessions-v1", JSON.stringify({ [backend]: { marker: libraryMarker } })); if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ state: {
     serverBaseUrl: backend, mockMode: false, connectionStatus: "connected", readerMode: paged ? "LTR" : "WEBTOON", fitMode: fitWidth ? "FIT_WIDTH" : "FIT_SCREEN", autoDownloadCount: 0,
     autoDeleteReadChapters: false, infiniteChapterReading: true, pageTransition: "none",
-  }, version: 0 })); }, { backend, paged: options.paged ?? false, fitWidth: options.fitWidth ?? false });
+  }, version: 0 })); }, { backend, paged: options.paged ?? false, fitWidth: options.fitWidth ?? false, libraryMarker });
   await page.route("**/api/graphql", async (route) => {
     if (new URL(route.request().url()).origin !== backend || !online) return route.abort("connectionrefused");
     const { query, variables = {}, operationName } = route.request().postDataJSON();
@@ -42,13 +44,15 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
     const id = variables.id ?? variables.input?.chapterId ?? variables.input?.id;
     const record = records.get(id);
     let data: unknown;
-    if (name === "GetChapter") {
+    if (name === "YomikuraLibraryIdentity") {
+      data = { metas: { nodes: [{ key: "yomikura.library.identity.v1", value: libraryMarker }] } };
+    } else if (name === "GetChapter") {
       metadataFetches.push(id);
       if (id === 13 && metadataFetches.filter((item) => item === 13).length === 1) await options.nextGate;
       if (id === 13 && !allowNext) return route.fulfill({ status: 503, json: { errors: [{ message: "Fixture next chapter is temporarily unavailable" }] } });
       if (!record) throw new Error(`Unknown continuity fixture chapter ${id}`);
       data = { chapter: { id, name: record.name, chapterNumber: record.number, mangaId: 42, sourceOrder: record.number, pageCount: record.heights.length, isRead: record.read, lastPageRead: record.page,
-        isBookmarked: record.bookmarked, realUrl: options.chapterSource ? "https://reader-origin.example/chapter/" + id : null,
+        isBookmarked: record.bookmarked, lastReadAt: lastReadAt.get(id), realUrl: options.chapterSource ? "https://reader-origin.example/chapter/" + id : null,
         manga: { title, chapters: { edges: [...records].map(([id, value]) => ({ node: { id, chapterNumber: value.number } })) } } } };
     } else if (name === "GetReadingChapters") {
       const offset = Number(variables.after ?? 0);
@@ -67,7 +71,8 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
     } else if (name === "UpdateChapterProgress") {
       writes.push(variables.input);
       Object.assign(record!, { read: variables.input.patch.isRead ?? record!.read, page: variables.input.patch.lastPageRead ?? record!.page, bookmarked: variables.input.patch.isBookmarked ?? record!.bookmarked });
-      data = { updateChapter: { chapter: { id, isRead: record!.read, lastPageRead: record!.page, isBookmarked: record!.bookmarked } } };
+      if (options.tallPages) lastReadAt.set(id, Date.now());
+      data = { updateChapter: { chapter: { id, isRead: record!.read, lastPageRead: record!.page, isBookmarked: record!.bookmarked, lastReadAt: lastReadAt.get(id) } } };
     } else {
       const method = (mockSdk as unknown as Record<string, (variables: unknown) => Promise<unknown>>)[name];
       if (!method) throw new Error(`Unhandled continuity fixture operation ${name}`);
@@ -85,8 +90,8 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
   });
   if (options.offline || options.cachedCount !== undefined) {
     await page.goto("/settings");
-    await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-    await page.evaluate(async ({ backend, title, chapters }) => {
+    await expect(page.getByRole("heading", { name: "Appearance and theme", exact: true })).toBeVisible();
+    await page.evaluate(async ({ backend, title, chapters, libraryMarker }) => {
       const cache = await caches.open("yomikura-page-cache");
       const open = indexedDB.open("yomikura-offline", 4);
       open.onupgradeneeded = () => {
@@ -104,17 +109,25 @@ async function fixture(page: Page, options: { saved?: number; single?: boolean; 
           for (let i = 0; i < chapter.pages.length; i += 1) await cache.put(chapter.pages[i], new Response(chapter.images[i], { headers: { "content-type": "image/svg+xml" } }));
           await new Promise<void>((resolve, reject) => {
             const tx = db.transaction("chapters", "readwrite"); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
-            tx.objectStore("chapters").put({ cacheKey: `${backend}::${chapter.id}`, libraryId: "11111111-1111-4111-8111-111111111111", serverBaseUrl: backend, id: chapter.id, name: chapter.name, chapterNumber: chapter.number, mangaId: 42, mangaTitle: title, sourceOrder: chapter.number, pages: chapter.pages, cachedUrls: chapter.pages, pageCount: chapter.pages.length, cachedAt: Date.now(), totalSizeBytes: 1, lastPageRead: chapter.page, isRead: false });
+            tx.objectStore("chapters").put({ cacheKey: `${backend}::${chapter.id}`, libraryId: libraryMarker, serverBaseUrl: backend, id: chapter.id, name: chapter.name, chapterNumber: chapter.number, mangaId: 42, mangaTitle: title, sourceOrder: chapter.number, pages: chapter.pages, cachedUrls: chapter.pages, pageCount: chapter.pages.length, cachedAt: Date.now(), totalSizeBytes: 1, lastPageRead: chapter.page, isRead: false });
           });
         }
       } finally { db.close(); }
-    }, { backend, title, chapters: [...records].slice(0, options.cachedCount ?? 2).map(([id, value]) => ({ id, ...value,
+    }, { backend, title, libraryMarker, chapters: [...records].slice(0, options.cachedCount ?? 2).map(([id, value]) => ({ id, ...value,
       pages: value.heights.map((_height, index) => `${backend}/api/v1/manga/42/chapter/${value.number}/page/${index}`), images: value.heights.map((height, index) => picture(id, index, height)),
     })) });
   }
   await page.goto("/reader/12");
   await expect(page.locator(".yomi-reader-top").getByText("First chapter", { exact: true })).toBeVisible({ timeout: 15_000 });
-  return { records, writes, pageFetches, metadataFetches, allowNext: () => { allowNext = true; }, setOnline: (value: boolean) => { online = value; } };
+  return {
+    records, writes, pageFetches, metadataFetches,
+    allowNext: () => { allowNext = true; },
+    setOnline: (value: boolean) => { online = value; },
+    setRemotePage: (id: number, index: number) => {
+      records.get(id)!.page = index;
+      lastReadAt.set(id, Math.max(Date.now(), (lastReadAt.get(id) ?? 0) + 1000));
+    },
+  };
 }
 
 test("cold webtoon restore and thumbnail jumps position real images with delayed, differing heights", async ({ page }, info) => {
@@ -561,6 +574,161 @@ test("a saved middle page survives leaving, reopening and a cold reader reload",
   await expect.poll(() => data.records.get(12)!.page).toBe(1);
   await page.reload();
   await expect(page.getByText("2 of 4 pages", { exact: true })).toBeVisible();
+});
+
+const stripOffset = (page: Page, index = 1) => fullPage(page, 12, index).evaluate((image) => {
+  const { top, height } = image.getBoundingClientRect();
+  return -top / height;
+});
+
+async function waitForStripPage(page: Page, index = 1) {
+  await expect(page.getByText(`${index + 1} of 4 pages`, { exact: true })).toBeVisible();
+  await expect(fullPage(page, 12, index)).toHaveCSS("opacity", "1");
+  await expect(readingSurface(page)).toHaveAttribute("aria-busy", "false");
+}
+
+async function scrollInsideStripPage(page: Page, fraction: number, index = 1) {
+  await fullPage(page, 12, index).evaluate((image, fraction) => {
+    const { top, height } = image.getBoundingClientRect();
+    window.scrollBy({ top: top + height * fraction, behavior: "instant" });
+  }, fraction);
+  await expect.poll(() => stripOffset(page, index)).toBeCloseTo(fraction, 1);
+  await waitForStripPage(page, index);
+}
+
+async function waitForSavedStripOffset(page: Page, fraction: number, index = 1) {
+  await expect.poll(async () => {
+    const offset = await page.evaluate(async (index) => {
+      const open = indexedDB.open("yomikura-progress");
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+      try {
+        return await new Promise<number>((resolve, reject) => {
+          const records = db.transaction("heads", "readonly").objectStore("heads").getAll();
+          records.onsuccess = () => {
+            const head = records.result.find(({ chapter }) => chapter.chapterId === 12);
+            const hint = head?.stripHint;
+            resolve(hint?.page === index && hint.sequence === head.sequence && hint.revision === (head.stripRevision ?? 0) ? hint.fraction : 0);
+          };
+          records.onerror = () => reject(records.error);
+        });
+      } finally {
+        db.close();
+      }
+    }, index);
+    // Persistence anchors a reading line inside the viewport, while the DOM
+    // measurement above uses the viewport edge.
+    return Math.abs(offset - fraction);
+  }).toBeLessThan(0.08);
+}
+
+test("a tall strip page resumes its artwork fraction after resize and offline reload, while a thumbnail jump opens its top", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 700 });
+  const data = await fixture(page, { cachedCount: 1, tallPages: true });
+  await goToReaderPage(page, 2);
+  await waitForStripPage(page);
+  await expect.poll(() => data.records.get(12)!.page).toBe(1);
+  const initialHeight = await fullPage(page, 12, 1).evaluate((image) => image.getBoundingClientRect().height);
+  await scrollInsideStripPage(page, 0.5);
+  await waitForSavedStripOffset(page, 0.5);
+
+  await page.setViewportSize({ width: 960, height: 820 });
+  await page.reload();
+  await waitForStripPage(page);
+  expect(await fullPage(page, 12, 1).evaluate((image) => image.getBoundingClientRect().height)).toBeGreaterThan(initialHeight * 1.25);
+  await expect.poll(() => stripOffset(page)).toBeCloseTo(0.5, 1);
+
+  data.setOnline(false);
+  await page.reload();
+  await waitForStripPage(page);
+  await expect(fullPage(page, 12, 1)).toHaveAttribute("src", /^blob:/);
+  await expect.poll(() => stripOffset(page)).toBeCloseTo(0.5, 1);
+
+  await goToReaderPage(page, 2);
+  await waitForStripPage(page);
+  await expect.poll(async () => Math.abs(await stripOffset(page))).toBeLessThan(0.1);
+});
+
+test("Incognito ignores and preserves the normal tall strip resume position", async ({ page }) => {
+  const data = await fixture(page, { tallPages: true });
+  await goToReaderPage(page, 2);
+  await waitForStripPage(page);
+  await expect.poll(() => data.records.get(12)!.page).toBe(1);
+  await scrollInsideStripPage(page, 0.5);
+  await waitForSavedStripOffset(page, 0.5);
+  await page.reload();
+  await waitForStripPage(page);
+  await expect.poll(() => stripOffset(page)).toBeCloseTo(0.5, 1);
+
+  await page.goto("/library");
+  await page.getByRole("switch", { name: "Incognito reading" }).click();
+  await page.goto("/reader/12");
+  await waitForStripPage(page);
+  await expect.poll(async () => Math.abs(await stripOffset(page))).toBeLessThan(0.1);
+  const before = data.writes.length;
+  await scrollInsideStripPage(page, 0.75);
+
+  await page.goto("/library");
+  await page.getByRole("button", { name: "Turn off Incognito" }).click();
+  expect(data.writes).toHaveLength(before);
+  await page.goto("/reader/12");
+  await waitForStripPage(page);
+  await expect.poll(() => stripOffset(page)).toBeCloseTo(0.5, 1);
+});
+
+test("a newer server page supersedes a saved tall strip fraction", async ({ page }) => {
+  const data = await fixture(page, { tallPages: true });
+  await goToReaderPage(page, 2);
+  await waitForStripPage(page);
+  await expect.poll(() => data.records.get(12)!.page).toBe(1);
+  await scrollInsideStripPage(page, 0.5);
+  await waitForSavedStripOffset(page, 0.5);
+  await page.reload();
+  await waitForStripPage(page);
+  await expect.poll(() => stripOffset(page)).toBeCloseTo(0.5, 1);
+
+  await page.goto("/library");
+  data.setRemotePage(12, 2);
+  await page.goto("/reader/12");
+  await waitForStripPage(page, 2);
+  await expect.poll(async () => Math.abs(await stripOffset(page, 2))).toBeLessThan(0.1);
+});
+
+test("a restored tall strip final page completes when the reader reaches its end", async ({ page }) => {
+  const data = await fixture(page, { tallPages: true });
+  await goToReaderPage(page, 4);
+  await waitForStripPage(page, 3);
+  await expect.poll(() => data.records.get(12)!.page).toBe(3);
+  await scrollInsideStripPage(page, 0.5, 3);
+  await waitForSavedStripOffset(page, 0.5, 3);
+  expect(data.records.get(12)!.read).toBe(false);
+
+  await page.reload();
+  await waitForStripPage(page, 3);
+  await expect.poll(() => stripOffset(page, 3)).toBeCloseTo(0.5, 1);
+  expect(data.records.get(12)!.read).toBe(false);
+
+  const distance = await fullPage(page, 12, 3).evaluate(image => image.getBoundingClientRect().bottom - window.innerHeight / 2);
+  await page.mouse.move(400, 320);
+  await page.mouse.wheel(0, distance);
+  await expect.poll(() => data.records.get(12)!.read).toBe(true);
+});
+
+test("a newer server timestamp on the same page invalidates a tall strip hint", async ({ page }) => {
+  const data = await fixture(page, { tallPages: true });
+  await goToReaderPage(page, 2);
+  await waitForStripPage(page);
+  await expect.poll(() => data.records.get(12)!.page).toBe(1);
+  await scrollInsideStripPage(page, 0.5);
+  await waitForSavedStripOffset(page, 0.5);
+
+  await page.goto("/library");
+  data.setRemotePage(12, 1);
+  await page.goto("/reader/12");
+  await waitForStripPage(page);
+  await expect.poll(async () => Math.abs(await stripOffset(page))).toBeLessThan(0.1);
 });
 
 test("Reader finds and opens chapter 10037 without mounting the entire series", async ({page}) => {
