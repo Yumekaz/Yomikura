@@ -13,8 +13,7 @@ import { getProgressHeads } from "../../api/suwayomi/progressStorage";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { historyCutoffs, historyTitleKey } from "../history/historyModel";
 import { loadReadingSequence } from "../reader/readingSequence";
-import { normalizeChapterPolicy } from "../manga/chapterPolicy";
-import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
+import { bookPolicy } from "../manga/chapterPolicy";
 
 export interface ReadingCandidate {
   chapterId: number; mangaId: number; title: string; chapterName: string;
@@ -56,9 +55,9 @@ export function ContinueReading({ compact, toggle, books, offline = false, cache
     return { latest: recentReading(remote, saved, ids, true), unfinished: recentReading(remote, saved, ids) };
   }, [books, local.data, heads.data, mockMode, server.data, server.isError]);
   const latest = candidates.latest;
-  const policy = normalizeChapterPolicy(latest ? chapterPolicies[mangaReaderSettingsKey(backend, latest.mangaId)] : undefined);
+  const policy = bookPolicy(chapterPolicies, backend, latest?.mangaId ?? "");
   const nextUnread = useQuery({
-    queryKey: ["history", "continue-target", backend.key, latest?.chapterId, latest?.readAt, policy.sort, policy.filter, policy.scanlator, experience.downloadedOnly],
+    queryKey: ["history", "continue-target", backend.key, latest?.chapterId, latest?.readAt, policy.sort, policy.filter, policy.scanlator, policy.preferred, backend.libraryId, experience.downloadedOnly],
     enabled: !!latest && (latest.isRead || experience.downloadedOnly), retry: false,
     queryFn: async ({ signal }) => {
       const result = await loadReadingSequence(backend, latest!.mangaId, latest!.title, latest!.chapterId, policy, signal);

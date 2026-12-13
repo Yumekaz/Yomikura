@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { DEFAULT_CHAPTER_POLICY } from "../manga/chapterPolicy";
-import { DEFAULT_SEQUENCE_CHOICES, selectReaderSequence } from "./readerSequencePolicy";
+import { bookSequence, DEFAULT_SEQUENCE_CHOICES, selectReaderSequence } from "./readerSequencePolicy";
 const chapters = [
   { id: 1, chapterNumber: 1, sourceOrder: 1, scanlator: "A", isRead: true },
   { id: 2, chapterNumber: 1, sourceOrder: 2, scanlator: "B", isRead: false },
@@ -54,4 +54,27 @@ it("preserves adjacent repeated chapter numbers when their volume labels differ"
   ];
   const selected = selectReaderSequence(volumes, DEFAULT_CHAPTER_POLICY, new Set(), 3, { ...DEFAULT_SEQUENCE_CHOICES, skipDuplicates: true });
   expect(selected.map((chapter) => chapter.id)).toEqual([2, 3]);
+});
+
+const ranked = { ...DEFAULT_CHAPTER_POLICY, preferred: ["B", "A"] };
+it("keeps manual and in-progress editions ahead of ranked alternatives", () => {
+  const items = chapters.map(c => ({ ...c, lastPageRead: c.id === 3 ? 4 : 0 }));
+  expect(bookSequence(items, ranked, new Set()).map(c => c.id)).toEqual([2,3,5,6]);
+  expect(bookSequence(chapters, ranked, new Set(), 1).map(c => c.id)).toEqual([1,4,5,6]);
+  expect(bookSequence(chapters, {...ranked,filter:"downloaded"},new Set([3]),4).map(c=>c.id)).toEqual([3]);
+});
+it("keeps chronology of the chosen release rather than the first alternative", () => {
+  const items = [1,2,1].map((n,i)=>({id:i+1,chapterNumber:n,sourceOrder:[1,3,2][i],scanlator:["A",null,"B"][i],uploadDate:1000+i}));
+  expect(bookSequence(items,{...ranked,sort:"date"},new Set()).map(c=>c.id)).toEqual([2,3]);
+});
+it("does not collapse extras, uncertain positions or interleave restarted seasons", () => {
+  const items = [1,2,1,1,2].map((n,i)=>({id:i+1,sourceOrder:i,chapterNumber:n,name:i===3?"Chapter 1 — Extra":"Chapter "+n}));
+  expect(bookSequence(items,ranked,new Set()).map(c=>c.id)).toEqual([1,2,3,4,5]);
+  expect(bookSequence(items.map(c=>({...c,sourceOrder:0})),ranked,new Set())).toHaveLength(5);
+  expect(bookSequence(items,DEFAULT_CHAPTER_POLICY,new Set()).map(c=>c.id)).toEqual([1,2,3,4,5]);
+});
+
+it("keeps the first-page artwork anchor on an unfinished release", () => {
+  const items = chapters.map(c => ({ ...c, lastPageRead: 0, hasPosition: c.id === 3 }));
+  expect(bookSequence(items, ranked, new Set()).map(c => c.id)).toEqual([2,3,5,6]);
 });

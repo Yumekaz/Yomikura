@@ -17,8 +17,7 @@ import { invalidateChapterState } from "../../api/suwayomi/chapterState";
 import { progressBackend } from "../../api/suwayomi/backendIdentity";
 import { isCurrentProgressBackend, readProgressHistory, writeChapterProgress } from "../../api/suwayomi/progressSync";
 import { loadReadingSequence } from "../reader/readingSequence";
-import { normalizeChapterPolicy } from "../manga/chapterPolicy";
-import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
+import { bookPolicy } from "../manga/chapterPolicy";
 import { ReadingSpirit } from "../../components/Brand";
 import { mergeReadingHistory, type HistoryItem } from "./historyModel";
 import { findHistoryBookIds, historyChapterFilter } from "./historySearch";
@@ -184,7 +183,7 @@ export default function HistoryPage() {
     const backend = progressBackend(serverBaseUrl, mockMode);
     setOpeningNextId(item.id);
     try {
-      const policy = normalizeChapterPolicy(chapterPolicies[mangaReaderSettingsKey(backend, item.mangaId)]);
+      const policy = bookPolicy(chapterPolicies, backend, item.mangaId);
       const { chapters } = await loadReadingSequence(backend, item.mangaId, item.manga.title, Number(item.id), policy);
       if (!isCurrentProgressBackend(backend)) return;
       const index = chapters.findIndex((chapter) => chapter.id === Number(item.id));

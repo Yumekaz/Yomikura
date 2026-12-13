@@ -26,9 +26,10 @@ const limits = {
   identityBytes: 768 * 1024 + themedArtworkAllowance,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
   // Allow 1 KiB each for shared contextual navigation and progress storage. The aggregate and largest chunk caps stay fixed.
-  javascriptBytes: 1024 * 1024 + 84 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance - updatesRouteAllowance,
-  // Device-only tall-page anchors, including validation and gesture handling.
-  readerPageBytes: 91 * 1024,
+  // Charge chapter policy to its lazy route instead of the shared entry.
+  javascriptBytes: 1024 * 1024 + 82 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance - updatesRouteAllowance,
+  // Device-only tall-page anchors, including validation, gesture handling and the gap prompt.
+  readerPageBytes: 93 * 1024,
   readerChromeBytes: 12 * 1024,
   tooltipBytes: 4 * 1024,
   // Shared Settings navigation and the lazy personalization panel, including palette illustrations.
@@ -36,8 +37,9 @@ const limits = {
   // Includes the source queue and saved chapter manager. Shared storage UI stays under Settings.
   historyAndDownloadsBytes: 36 * 1024,
   downloadsVisualBytes: 52 * 1024,
-  libraryRoutesBytes: 96 * 1024,
-  bookDetailsCssBytes: 19 * 1024,
+  // Includes the lazy continuation policy shared with Reader, First Shelf and History.
+  libraryRoutesBytes: 102 * 1024,
+  bookDetailsCssBytes: 20 * 1024,
   bookOrganizationBytes: 9 * 1024,
   trackerPanelBytes: 16 * 1024,
   startupAttemptsBytes: 3 * 1024,
@@ -56,14 +58,14 @@ const limits = {
   readerChapterActionsBytes: 4 * 1024,
   readerImagePreviewBytes: 3 * 1024,
   readerImageFiltersBytes: 3 * 1024,
-  updatesRouteBytes: 24 * 1024,
+  updatesRouteBytes: 24 * 1024 + 128,
   insightsPageBytes: 16 * 1024,
   localImportBytes: 14 * 1024,
   chapterNoticeBytes: 7 * 1024,
   readerWakeBytes: 2 * 1024,
   desktopLaunchBytes: 2 * 1024,
-  // First run, the first shelf and the browser guide share the existing 39 KiB setup allowance.
-  setupBytes: 39 * 1024,
+  // First run, the first shelf and the browser guide share the 40 KiB setup allowance.
+  setupBytes: 40 * 1024,
   bookShortcutBytes: 8 * 1024,
   trackerLoginBytes: 12 * 1024,
   readingTranslationPerLanguageBytes: 36 * 1024,

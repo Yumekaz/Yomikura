@@ -14,8 +14,7 @@ import { writeChapterProgress } from "../../api/suwayomi/progressSync";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { rangeKey, useRangeSelection } from "../../hooks/useRangeSelection";
-import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
-import { countPossibleMissingChapters, normalizeChapterPolicy, selectChapters, type ChapterFilter } from "./chapterPolicy";
+import { bookPolicy, countPossibleMissingChapters, selectChapters, type ChapterFilter } from "./chapterPolicy";
 import { LibraryToolbarPanel } from "../library/LibraryToolbarPanel";
 import { ChapterRowFrame } from "./ChapterRowFrame";
 import { chapterProgressLabel, unfinishedBarWidth } from "./chapterProgressLabel";
@@ -60,12 +59,12 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
 
   const backend = useProgressBackend();
   const browserDeviceCopies = !keepsLocalCopy && !!backend?.libraryId && canSaveBrowserChapters();
-  const policy = normalizeChapterPolicy(backend && mangaId !== undefined ? chapterPolicies[mangaReaderSettingsKey(backend, mangaId)] : undefined);
-  if (experience.downloadedOnly) policy.filter = "downloaded";
-  const { filter, scanlator } = policy;
+  const storedPolicy = bookPolicy(chapterPolicies, backend ?? undefined, mangaId ?? "");
+  const policy = experience.downloadedOnly ? { ...storedPolicy, filter: "downloaded" as const } : storedPolicy;
+  const { filter, scanlator, preferred = [] } = policy;
   const headingId = useId();
   const chapterRows = useRef<HTMLDivElement>(null);
-  const changePolicy = (patch: Partial<typeof policy>) => { if (patch.filter !== undefined && experience.downloadedOnly) updateExperience({ downloadedOnly: false }); if (backend && mangaId !== undefined) setChapterPolicy(mangaId, { ...policy, ...patch }, backend); };
+  const changePolicy = (patch: Partial<typeof policy>) => { if (patch.filter !== undefined && experience.downloadedOnly) updateExperience({ downloadedOnly: false }); if (backend && mangaId !== undefined) setChapterPolicy(mangaId, { ...storedPolicy, ...patch }, backend); };
   const scanlators = useMemo(() => [...new Set(chapters.map((chapter) => chapter.scanlator).filter((value): value is string => !!value))].sort(), [chapters]);
   // Device-only and retained listings may cover only part of the source list.
   const missingCount = useMemo(() => offline ? 0 : countPossibleMissingChapters(chapters), [chapters, offline]);
@@ -195,7 +194,7 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
               {t((["all_chapters","unread","chapter_bookmarked","downloaded"] as const)[i])} <small>{counts[key]}</small>
             </button>)}
           <button type="button" aria-label="Chapter search and filters" data-tooltip="" aria-expanded={advanced}
-            aria-pressed={advanced || !!query || scanlator !== "all"} onClick={() => setAdvanced(!advanced)}>
+            aria-pressed={advanced || !!query || scanlator !== "all" || !!preferred.length} onClick={() => setAdvanced(!advanced)}>
             <Search aria-hidden="true"/>
           </button>
         </div>
@@ -208,6 +207,20 @@ export function ChapterList({ chapters, mangaTitle, mangaId, offline = false }: 
         <div className="yomi-chapter-advanced"><ThemedSelect disabled={bulkBusy} className="yomi-field !w-auto" aria-label={t("chapter_reading_order")} value={policy.sort} onValueChange={(value) => changePolicy({ sort: value as typeof policy.sort })}><option value="number">{t("chapter_number")}</option><option value="source">{t("chapter_source_order")}</option><option value="date">{t("publication_date")}</option></ThemedSelect>
           <ThemedSelect disabled={bulkBusy} className="!w-auto" aria-label={t("chapter_filter_scanlator")} value={scanlator} onValueChange={(value) => changePolicy({ scanlator: value })}><option value="all">{t("all_scanlators")}</option>{scanlators.map((name) => <option key={name} value={name}>{name}</option>)}</ThemedSelect>
         </div>
+        {(backend?.isDemo || backend?.libraryId) && (scanlators.length > 1 || preferred.length > 0) && <details className="release-order">
+          <summary>Preferred scanlators{preferred.length ? " · " + preferred.join(" → ") : ""}</summary>
+          <p>Choose groups in priority order for this book. Reading uses one release per chapter where possible. Other groups fill gaps. The scanlator filter still limits eligible releases.</p>
+          <div>
+            {[...new Set([...preferred, ...scanlators])].map(name => {
+              const index = preferred.indexOf(name);
+              return <button key={name} type="button" disabled={bulkBusy || !backend} aria-pressed={index >= 0}
+                onClick={() => changePolicy({preferred: index < 0 ? [...preferred, name] : preferred.filter(v => v !== name)})}>
+                {index >= 0 && (index + 1) + " · "}{name}
+              </button>;
+            })}
+            {!!preferred.length && <button type="button" disabled={bulkBusy} onClick={() => changePolicy({preferred: []})}>Clear preferences</button>}
+          </div>
+        </details>}
         </>}
         {selected.size > 0 && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-ink-950/50 p-3">
           <span role="status" className="mr-2 text-xs font-semibold text-slate-300">{t(hiddenSelectionCount ? "chapter_selected_hidden" : "chapter_selected", { count: visibleSelection.length, hidden: hiddenSelectionCount })}</span>

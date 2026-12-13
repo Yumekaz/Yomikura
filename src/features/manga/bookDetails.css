@@ -383,3 +383,10 @@ html.reduce-motion .folio-anchor{transition:none!important;transform:none}
  .folio-banner::before{background:linear-gradient(0deg,#11151afa,#11151ca6 76%,#11151c44)}
  .yomi-manga-detail .yomi-chapter-controls{position:sticky;max-height:48dvh;overflow:auto}
 }
+
+.release-order { font-size:13px; color:var(--text); overflow-wrap:anywhere }
+.release-order summary { cursor:pointer; font-weight:600; padding-block:6px }
+.release-order p { font-size:12px; color:var(--text-muted); margin:4px 0 10px }
+.release-order div { display:flex; flex-wrap:wrap; gap:6px; max-height:116px; overflow:auto }
+.release-order button { border:1px solid var(--line-strong); border-radius:10px; padding:7px 11px }
+.release-order button[aria-pressed=true] { border-color:currentColor; color:rgb(var(--yomi-signature)); background:rgba(var(--yomi-signature),.1) }

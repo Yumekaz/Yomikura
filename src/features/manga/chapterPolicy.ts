@@ -1,9 +1,11 @@
+import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
+import { chapterPolicyKey, mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
 import { parseChapterTimestamp } from "./chapterDate";
 
 export type ChapterFilter = "all" | "unread" | "bookmarked" | "downloaded";
-export interface ChapterPolicy { sort: "number" | "source" | "date"; descending: boolean; filter: ChapterFilter; scanlator: string }
+export interface ChapterPolicy { sort: "number" | "source" | "date"; descending: boolean; filter: ChapterFilter; scanlator: string; preferred?: string[] }
 export const DEFAULT_CHAPTER_POLICY: ChapterPolicy = { sort: "number", descending: false, filter: "all", scanlator: "all" };
-export interface PolicyChapter { id: string | number; chapterNumber: number; sourceOrder?: number; uploadDate?: string | number; name?: string; isRead?: boolean; isBookmarked?: boolean; isDownloaded?: boolean; scanlator?: string | null; lastPageRead?: number; pageCount?: number }
+export interface PolicyChapter { id: string | number; chapterNumber: number; sourceOrder?: number; uploadDate?: string | number; name?: string; isRead?: boolean; isBookmarked?: boolean; isDownloaded?: boolean; scanlator?: string | null; lastPageRead?: number; pageCount?: number; hasPosition?: boolean }
 
 export function chapterSection(name?: string) {
   const section = name?.match(/\b(season|volume|vol\.?)\s*(\d+)\b/i);
@@ -43,7 +45,9 @@ export function countPossibleMissingChapters(chapters: ReadonlyArray<Pick<Policy
   return count + (uncertain ? 0 : sectionCount);
 }
 export function normalizeChapterPolicy(value?: Partial<ChapterPolicy>): ChapterPolicy {
-  return { sort: value?.sort === "source" || value?.sort === "date" ? value.sort : "number", descending: value?.descending === true,
+  const preferred = Array.isArray(value?.preferred)
+    ? [...new Set(value.preferred.filter(name => typeof name === "string" && name.trim()))] : [];
+  return { ...(preferred.length ? { preferred } : {}), sort: value?.sort === "source" || value?.sort === "date" ? value.sort : "number", descending: value?.descending === true,
     filter: value?.filter === "unread" || value?.filter === "bookmarked" || value?.filter === "downloaded" ? value.filter : "all", scanlator: typeof value?.scanlator === "string" ? value.scanlator : "all" };
 }
 /** Newest-first is a display preference; reading still proceeds forwards. */
@@ -64,4 +68,12 @@ export function selectChapters<T extends PolicyChapter>(chapters: T[], policy: C
       else if (av !== bv) return (av - bv) * direction;
       return ((a.sourceOrder ?? 0) - (b.sourceOrder ?? 0)) * direction || Number(a.id) - Number(b.id);
     });
+}
+
+export function bookPolicy(policies: Record<string, ChapterPolicy>, backend: ProgressBackend | undefined, id: number | string) {
+  if (!backend) return normalizeChapterPolicy();
+  const scoped = backend.libraryId || backend.isDemo ? policies[chapterPolicyKey(backend, id)] : undefined;
+  // Retain legacy display choices. Never import a ranked list across library identities.
+  const legacy = policies[mangaReaderSettingsKey(backend, id)];
+  return normalizeChapterPolicy(scoped ?? (legacy && { ...legacy, preferred: undefined }));
 }

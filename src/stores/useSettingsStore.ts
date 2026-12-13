@@ -3,8 +3,8 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { testServerConnection } from "../api/suwayomi/connection";
 import { DEFAULT_SERVER_BASE_URL } from "../config/server";
 import { progressBackend, type ProgressBackend } from "../api/suwayomi/backendIdentity";
-import { legacyMangaSettings, mangaReaderSettingsKey, mergeMangaSettings } from "./mangaReaderSettings";
-import { normalizeChapterPolicy, type ChapterPolicy } from "../features/manga/chapterPolicy";
+import { chapterPolicyKey, legacyMangaSettings, mangaReaderSettingsKey, mergeMangaSettings } from "./mangaReaderSettings";
+import type { ChapterPolicy } from "../features/manga/chapterPolicy";
 import { createSettingsStorage } from "./settingsStorage";
 import { legacyPalette, paletteFor, type PaletteId } from "../theme/palettes";
 import { DEFAULT_EXPERIENCE, normalizeExperience, type ExperiencePreferences } from "./experiencePreferences";
@@ -388,7 +388,7 @@ export const useSettingsStore = create<SettingsState>()(
       })),
       
       // Phase 2 actions implementation
-      setChapterPolicy: (mangaId, policy, backend) => set((state) => ({ chapterPolicies: { ...state.chapterPolicies, [mangaReaderSettingsKey(backend, mangaId)]: normalizeChapterPolicy(policy) } })),
+      setChapterPolicy: (mangaId, policy, backend) => set((state) => ({ chapterPolicies: { ...state.chapterPolicies, [chapterPolicyKey(backend, mangaId)]: policy } })),
       setMangaOverride: (mangaId, override, backend) => set((state) => {
         const key = mangaReaderSettingsKey(backend ?? progressBackend(state.serverBaseUrl, state.mockMode), mangaId);
         return { mangaSettingsOverrides: { ...state.mangaSettingsOverrides, [key]: mergeMangaSettings(state.mangaSettingsOverrides[key], override) } };

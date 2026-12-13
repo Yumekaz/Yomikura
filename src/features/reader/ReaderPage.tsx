@@ -21,7 +21,7 @@ import { useWebtoonNavigation, type ReaderCursor } from "./useWebtoonNavigation"
 import { isCurrentProgressBackend } from "../../api/suwayomi/progressSync";
 import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
 import type { ImageFilters, MangaOverride } from "../../stores/useSettingsStore";
-import { normalizeChapterPolicy } from "../manga/chapterPolicy";
+import { bookPolicy, type ChapterPolicy } from "../manga/chapterPolicy";
 import { loadReadingSequence } from "./readingSequence";
 import { effectiveReaderKeys, readerShortcutAllowed } from "./readerKeyboard";
 import { useReaderDisplay } from "./useReaderDisplay";
@@ -35,6 +35,8 @@ import { allowDeviceDownload, allowedPreloadPages } from "../../api/suwayomi/net
 import { useConnectionInformation } from "../../hooks/useConnectionInformation";
 import { ReaderZoomContext, useReaderZoom, type ReaderZoom } from "./useReaderZoom";
 import { ReaderEndStatus } from "./ReaderEndStatus";
+import { readerChapterGap } from "./readerChapterGap";
+import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { hasDesktopAuth, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
 import { deriveReaderEndState } from "./readerEndState";
 import { atPageEdge, useVerticalPager } from "./useVerticalPager";
@@ -59,6 +61,7 @@ export default function ReaderPage() {
 
 function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEntry }: { startChapterId: string; sessionToken: string; incognitoAtEntry: boolean }) {
   const { t, language } = useTranslation();
+  const { confirm } = useFeedback();
   const { chapterId: routeChapterId } = useParams<{ chapterId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -315,8 +318,8 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   }, [navigate, routeChapterId]);
 
   // Freeze the eligible sequence at entry: completing an unread chapter must not remove its anchor.
-  const sequencePolicy = useRef<ReturnType<typeof normalizeChapterPolicy>>();
-  if (chapter && !sequencePolicy.current) sequencePolicy.current = normalizeChapterPolicy(chapterPolicies[mangaReaderSettingsKey(progressTarget, chapter.mangaId)]);
+  const sequencePolicy = useRef<ChapterPolicy>();
+  if (chapter && !sequencePolicy.current) sequencePolicy.current = bookPolicy(chapterPolicies, progressTarget, chapter.mangaId);
   const readingSequence = useQuery({
     queryKey: ["reading-sequence", progressTarget.key, sessionToken],
     queryFn: async ({ signal }) => {
@@ -356,6 +359,32 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     };
   }, [activeChapter, siblingChapters]);
 
+  const onlineChapters = navigator.onLine !== false && connectionStatus === "connected" && !readingSequence.isError && !readingSequence.data?.offline
+    ? readingSequence.data?.knownChapters : undefined;
+  const getGap = useCallback((from?: number, to?: number) => onlineChapters && from !== undefined && to !== undefined
+    ? readerChapterGap(onlineChapters, from, to) : 0, [onlineChapters]);
+  const activeGap = useMemo(() => getGap(activeChapter?.id, nextChapterId), [getGap, activeChapter?.id, nextChapterId]);
+  const pendingGap = useRef(false);
+  const nextForConfirmation = useRef(nextChapterId);
+  nextForConfirmation.current = nextChapterId;
+  const confirmNextGap = useCallback(async () => {
+    if (!activeGap || !activeChapter || !nextChapterId || pendingGap.current) return;
+    pendingGap.current = true;
+    const signal = sessionController.current?.signal;
+    setIsAutoScrolling(false);
+    try {
+      if (await confirm({
+        title: t(activeGap === 1 ? "chapter_missing_one" : "chapter_missing_many", { count: activeGap }),
+        detail: t("reader_end_next_detail"),
+        confirmLabel: t("continue_reading"),
+        cancelLabel: t("reader_stay_here"),
+      }) && !signal?.aborted && cursorRef.current.chapterId === activeChapter.id && nextForConfirmation.current === nextChapterId &&
+        isCurrentProgressBackend(progressTarget)) navigate(`/reader/${nextChapterId}`);
+    } finally {
+      pendingGap.current = false;
+    }
+  }, [activeChapter, activeGap, nextChapterId, confirm, navigate, progressTarget, t]);
+
   // Auto-Download Queue effect
   useEffect(() => {
     const available = readingSequence.data?.downloadChapters ?? [];
@@ -393,11 +422,15 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     [siblingChapters]
   );
 
+  const tailId = streamChapters[streamChapters.length - 1]?.id;
+  const tailNextId = tailId === undefined ? undefined : getNextSiblingId(tailId);
+  const tailGap = useMemo(() => getGap(tailId, tailNextId), [getGap, tailId, tailNextId]);
+
   const appendNextBingeChapter = useCallback(async () => {
     const tail = streamChapters[streamChapters.length - 1];
     if (!tail || bingeLoadingRef.current) return;
     const nextId = getNextSiblingId(tail.id);
-    if (!nextId) return;
+    if (!nextId || getGap(tail.id, nextId)) return;
     const signal = sessionController.current?.signal;
 
     bingeLoadingRef.current = true;
@@ -417,7 +450,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       bingeLoadingRef.current = false;
       setAppending(false);
     }
-  }, [streamChapters, getNextSiblingId, progressTarget]);
+  }, [streamChapters, getNextSiblingId, getGap, progressTarget]);
 
   const chapterEndAvailability = useCallback((streamChapter: StreamChapter) => {
     const lastKey = pageIdentity(streamChapter.id, streamChapter.pages.length - 1);
@@ -649,13 +682,14 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
       if (dir < 0 && readerPreferences.widePages === "split" && pageSpread === "SINGLE" && wideImages[`${activeChapter?.id}:${next}`]) setSplitCursor({ key: `${activeChapter?.id}:${next}`, half: 1 });
       changePageWithTransition(next, { fromEnd: readerMode === "VERTICAL" && dir < 0 });
     } else if (next >= pages.length && nextChapterId) {
+      if (activeGap) { void confirmNextGap(); return true; }
       if (readerPreferences.pauseBetweenChapters && transitionTarget !== nextChapterId) { setTransitionTarget(nextChapterId); setShowOverlay(true); }
       else navigate(`/reader/${nextChapterId}`);
     } else if (next < 0 && prevChapterId) {
       navigate(`/reader/${prevChapterId}`);
     } else return false;
     return true;
-  }, [idxA, idxB, readerMode, pageSpread, pages.length, nextChapterId, prevChapterId, navigate, changePageWithTransition, readerPreferences.pauseBetweenChapters, transitionTarget, splitWide, splitHalf, splitKey, readerPreferences.widePages, wideImages, activeChapter?.id, isTransitioning]);
+  }, [idxA, idxB, readerMode, pageSpread, pages.length, nextChapterId, prevChapterId, activeGap, confirmNextGap, navigate, changePageWithTransition, readerPreferences.pauseBetweenChapters, transitionTarget, splitWide, splitHalf, splitKey, readerPreferences.widePages, wideImages, activeChapter?.id, isTransitioning]);
   useVerticalPager(readingSurface, readerMode === "VERTICAL" && !!pages.length && !showShortcuts, navigatePage, canTapReadingSurface, zoom.scale > 1);
 
   const { tapLayout, invertTapZones, webtoonTapNavigation } = readerPreferences;
@@ -733,7 +767,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     if (readerMode !== "WEBTOON") return;
     const tail = streamChapters[streamChapters.length - 1];
     const nextId = tail ? getNextSiblingId(tail.id) : undefined;
-    if (!tail || !nextId || webtoon.target) return;
+    if (!tail || !nextId || webtoon.target || getGap(tail.id, nextId)) return;
     if (readerPreferences.pauseBetweenChapters) return;
 
     if (infiniteChapterReading && !readerPreferences.pauseBetweenChapters) {
@@ -777,6 +811,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     appendNextBingeChapter,
     streamChapters,
     getNextSiblingId,
+    getGap,
     appendError,
     webtoon.target,
     progressTarget,
@@ -992,8 +1027,10 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   const endingChapter = readerMode === "WEBTOON" ? streamChapters[streamChapters.length - 1] : activeChapter;
   const endingIndex = endingChapter.pages.length - 1;
   const { ready: endingReady, failed: endingFailed } = chapterEndAvailability(endingChapter);
-  const endState = deriveReaderEndState({ chapterId: endingChapter.id, nextChapterId: getNextSiblingId(endingChapter.id), knownChapterIds: readingSequence.data?.knownChapterIds, listStatus: readingSequence.isError ? "error" : readingSequence.data ? "confirmed" : "loading", offline: readingSequence.data?.offline || connectionStatus === "error" });
-  const ending = <ReaderEndStatus chapterName={endingChapter.name} mangaId={endingChapter.mangaId} state={endState} finished={readerMode === "WEBTOON" ? reachedEnds.has(endingChapter.id) : pageIndices.includes(endingIndex)} pagesReady={endingReady} pagesFailed={endingFailed} checking={readingSequence.isFetching} onCheck={() => void readingSequence.refetch()} onNext={() => { const id = getNextSiblingId(endingChapter.id); if (id) navigate(`/reader/${id}`); }} />;
+  const endingNextId = getNextSiblingId(endingChapter.id);
+  const endingGap = readerMode === "WEBTOON" ? tailGap : activeGap;
+  const endState = deriveReaderEndState({ chapterId: endingChapter.id, nextChapterId: endingNextId, knownChapterIds: readingSequence.data?.knownChapterIds, listStatus: readingSequence.isError ? "error" : readingSequence.data ? "confirmed" : "loading", offline: readingSequence.data?.offline || connectionStatus === "error" });
+  const ending = <ReaderEndStatus chapterName={endingChapter.name} mangaId={endingChapter.mangaId} state={endState} finished={readerMode === "WEBTOON" ? reachedEnds.has(endingChapter.id) : pageIndices.includes(endingIndex)} pagesReady={endingReady} pagesFailed={endingFailed} checking={readingSequence.isFetching} gapCount={endingGap} onCheck={() => void readingSequence.refetch()} onNext={() => { if (endingNextId) navigate(`/reader/${endingNextId}`); }} />;
 
   let transitionClass = "transition-[opacity,transform] duration-150";
   if (isTransitioning) {
@@ -1029,7 +1066,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
           min={0} max={pages.length - 1} value={currentPage} onChange={(event) => handleJumpToPage(event.currentTarget.valueAsNumber, true)} />
         <span aria-hidden="true">{pages.length}</span>
       </div>}
-      {transitionTarget && <section className="yomi-chapter-transition" aria-label={t("reader_transition_region")}><h2>{t("reader_transition_ready")}</h2><p>{t("reader_transition_detail", { chapter: activeChapter.name })}</p><div><button className="yomi-button yomi-button-secondary" onClick={() => setTransitionTarget(undefined)}>{t("reader_stay_here")}</button><button className="yomi-button yomi-button-primary" onClick={() => navigate(`/reader/${transitionTarget}`)}>{t("continue_reading")}</button></div></section>}
+      {transitionTarget && <section className="yomi-chapter-transition" aria-label={t("reader_transition_region")}><h2>{t("reader_transition_ready")}</h2><p>{t("reader_transition_detail", { chapter: activeChapter.name })}</p><div><button className="yomi-button yomi-button-secondary" onClick={() => setTransitionTarget(undefined)}>{t("reader_stay_here")}</button><button className="yomi-button yomi-button-primary" onClick={() => { if (activeGap && transitionTarget === nextChapterId) void confirmNextGap(); else navigate(`/reader/${transitionTarget}`); }}>{t("continue_reading")}</button></div></section>}
       {readerPreferences.showPageNumber && !showOverlay && <output className="yomi-reader-page-number" aria-label={t("reader_position")}>{currentPage + 1} / {pages.length}{splitWide ? ` · ${splitHalf + 1}/2` : ""}</output>}
       {showOverlay && (display.fullscreenFailed || display.wakeState === "unavailable") && <p className="yomi-reader-capability-note" role="status">{t(display.fullscreenFailed ? "reader_fullscreen_unavailable" : "reader_awake_unavailable")}</p>}
       {readingSequence.isError && <div role="alert" className="fixed bottom-5 left-4 z-[60] max-w-md rounded-lg border border-amber-300/30 bg-ink-950 p-3 text-sm text-slate-200"><p>{t("reader_continuation_failed")}</p><button type="button" className="mt-2 text-yomi-jade underline" onClick={() => void readingSequence.refetch()}>{t("reader_retry_chapter_list")}</button></div>}
@@ -1080,6 +1117,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         autoDownloadCount={effectiveAutoDownloadCount}
         onAutoDownloadCountChange={(autoDownloadCount) => changeTitleSetting({ autoDownloadCount })}
         nextChapterId={nextChapterId}
+        onNext={activeGap ? () => void confirmNextGap() : undefined}
         prevChapterId={prevChapterId}
         hasOverride={hasOverride}
         onToggleOverride={handleToggleOverride}
@@ -1159,7 +1197,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
               <p>{language === "en" ? appendError : t("reader_next_unavailable")}</p><button type="button" className="yomi-button yomi-button-secondary" onClick={(event) => { event.stopPropagation(); void appendNextBingeChapter(); }}>{t("reader_retry_next")}</button>
             </div>}
 
-            {!appending && !appendError && (endState !== "next" || !infiniteChapterReading || readerPreferences.pauseBetweenChapters) && ending}
+            {!appending && !appendError && (endState !== "next" || !!endingGap || !infiniteChapterReading || readerPreferences.pauseBetweenChapters) && ending}
           </div>
         ) : (
           // Single/Double page mode

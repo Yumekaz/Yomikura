@@ -183,3 +183,22 @@ test("history presents one latest entry from the complete chapter collection", a
   await page.getByRole("button", { name: "Open next chapter after Selected chapter A", exact: true }).click();
   await expect(page).toHaveURL(/\/reader\/15$/);
 });
+
+test("ranked releases persist per title without hiding alternatives or retargeting an explicit open", async ({page}) => {
+  await page.addInitScript(server => localStorage.setItem("yomikura-library-sessions-v1",JSON.stringify({
+    [server]: { marker: "11111111-1111-4111-8111-111111111111" }
+  })),first);
+  await fixture(page);
+  await page.goto("/manga/42");
+  const filters = page.getByRole("button", {name:"Chapter search and filters"});
+  await filters.click();
+  await page.getByText("Preferred scanlators", {exact:true}).click();
+  await page.locator(".release-order").getByRole("button",{name:"A",exact:true}).click();
+  await page.locator(".release-order").getByRole("button",{name:"B",exact:true}).click();
+  await expect(page.getByRole("link",{name:"Continue",exact:true})).toHaveAttribute("href","/reader/14");
+  await page.reload();
+  await expect(page.getByRole("link",{name:"Continue",exact:true})).toHaveAttribute("href","/reader/14");
+  await page.getByRole("link",{name:/^Duplicate chapter B/}).click();
+  await expect(page).toHaveURL(/reader\/13$/);
+  await expect(page.getByRole("link",{name:"Next",exact:true})).toHaveAttribute("href","/reader/15");
+});

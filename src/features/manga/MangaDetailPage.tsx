@@ -13,9 +13,9 @@ import { ChapterList, Chapter } from "./ChapterList";
 import { BookDetailDialog } from "./BookDetailDialog";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { SourceMigrationModal } from "../../components/source/SourceMigrationModal";
-import { normalizeChapterPolicy, readingPolicy, selectChapters } from "./chapterPolicy";
+import { bookSequence } from "../reader/readerSequencePolicy";
 import { progressBackend } from "../../api/suwayomi/backendIdentity";
-import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
+import { bookPolicy } from "../manga/chapterPolicy";
 import { getProgressHeads } from "../../api/suwayomi/progressStorage";
 import { BookNotes } from "./BookNotes";
 import { refreshBookFromSource, safeSourceUrl } from "./bookActions";
@@ -193,7 +193,14 @@ export default function MangaDetailPage() {
     return chapters.map((chapter) => {
       const saved = heads.get(Number(chapter.id));
       if (!saved || saved.chapter.chapterName !== chapter.name || saved.chapter.chapterNumber !== chapter.chapterNumber) return chapter;
-      if (!isOfflineMode && !mockMode && saved.sequence <= saved.acknowledgedSequence) return chapter;
+      if (!isOfflineMode && !mockMode && saved.sequence <= saved.acknowledgedSequence) {
+        const hint = saved.stripHint;
+        if (!chapter.isRead && !saved.hideHistory && saved.hasActivity && hint && hint.fraction > 0 &&
+            hint.page === chapter.lastPageRead && hint.sequence === saved.sequence &&
+            saved.chapter.sourceOrder === chapter.sourceOrder && saved.chapter.pageCount === chapter.pageCount)
+          return { ...chapter, hasPosition: true };
+        return chapter;
+      }
       return {
         ...chapter,
         hasPosition: !!saved.hasActivity && !saved.hideHistory && (saved.lastKind === "reading" || !saved.dirtyFields?.includes("lastPageRead")),
@@ -206,9 +213,9 @@ export default function MangaDetailPage() {
 
   // Use the same chapter state for the main action, count, filters and rows.
   const continuation = useMemo(() => {
-    const policy = normalizeChapterPolicy(chapterPolicies[mangaReaderSettingsKey(progressBackend(serverBaseUrl, mockMode), mangaId!)]);
+    const policy = bookPolicy(chapterPolicies, policyBackend, mangaId!);
     if (experience.downloadedOnly) policy.filter = "downloaded";
-    const eligible = selectChapters(projectedChapters, readingPolicy(policy), cachedChapterIds);
+    const eligible = bookSequence(projectedChapters, policy, cachedChapterIds);
     const unread = eligible.find((chapter) => !chapter.isRead);
     const started = projectedChapters.some((chapter) => chapter.isRead &&
       (policy.scanlator === "all" || chapter.scanlator === policy.scanlator));

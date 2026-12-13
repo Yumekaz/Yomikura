@@ -9,40 +9,51 @@ const backend = "http://127.0.0.1:45676";
 const title = "Chapter ending fixture";
 const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="700"><rect width="600" height="700" fill="#264653"/></svg>';
 
-async function fixture(page: Page, options: { failLastPage?: boolean; failMiddlePage?: boolean; filteredNext?: boolean; lightPalette?: string; autoAdvance?: boolean } = {}) {
-  let includeNext = options.filteredNext === true || options.autoAdvance === true;
+async function fixture(page: Page, options: { failLastPage?: boolean; failMiddlePage?: boolean; filteredNext?: boolean; lightPalette?: string; autoAdvance?: boolean; gap?: boolean; paged?: boolean; infinite?: boolean; skipIntermediate?: boolean } = {}) {
+  let includeNext = options.filteredNext || options.autoAdvance || options.gap || options.skipIntermediate;
+  const next = options.gap || options.skipIntermediate ? 62 : 60;
+  const listedChapters = () => [
+    { id: 12, chapterNumber: 59, name: "Chapter 59", sourceOrder: 59, isRead: read },
+    ...(includeNext ? [{ id: 13, chapterNumber: next, name: `Chapter ${next}`, sourceOrder: options.skipIntermediate ? 61 : 60, isRead: !!options.filteredNext }] : []),
+    ...(options.skipIntermediate ? [{ id: 14, chapterNumber: 60, name: "Chapter 60", sourceOrder: 60, isRead: true }] : []),
+  ];
+  const pageRequests: number[] = [];
   const pageCount = options.failMiddlePage ? 3 : 2;
   let failSecondPage = options.failLastPage || options.failMiddlePage;
   let currentPage = 0, read = false;
   const patches: { isRead?: boolean; lastPageRead?: number }[] = [];
-  await page.addInitScript(({ backend, filteredNext, lightPalette, autoAdvance }) => {
+  await page.addInitScript(({ backend, filteredNext, lightPalette, autoAdvance, paged, infinite }) => {
     localStorage.setItem("yomikura-library-sessions-v1", JSON.stringify({ [backend]: { marker: "11111111-1111-4111-8111-111111111111" } }));
     localStorage.setItem("yomikura-settings", JSON.stringify({ state: {
-      serverBaseUrl: backend, mockMode: false, connectionStatus: "connected", readerMode: "WEBTOON", pageTransition: "none", infiniteChapterReading: false, autoDownloadCount: 0, autoDeleteReadChapters: false,
+      serverBaseUrl: backend, mockMode: false, connectionStatus: "connected", readerMode: paged ? "LTR" : "WEBTOON", pageTransition: "none", infiniteChapterReading: infinite, autoDownloadCount: 0, autoDeleteReadChapters: false,
       themeMode: lightPalette ? "light" : "dark", colorPalette: lightPalette || "ember",
       experience: { reader: { pauseBetweenChapters: !autoAdvance, skipRead: filteredNext } },
     }, version: 0 }));
-  }, { backend, filteredNext: !!options.filteredNext, lightPalette: options.lightPalette, autoAdvance: options.autoAdvance });
+  }, { backend, filteredNext: !!(options.filteredNext || options.skipIntermediate), lightPalette: options.lightPalette, autoAdvance: options.autoAdvance, paged: !!options.paged, infinite: !!options.infinite });
   await page.route(`${backend}/api/graphql`, async (route) => {
     const { query, variables = {}, operationName } = route.request().postDataJSON();
     const operation = operationName || /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1] || "ConnectionTest";
     const id = variables.id ?? variables.input?.chapterId ?? variables.input?.id;
     let data: unknown;
     if (operation === "GetChapter") data = { chapter: {
-      id, name: id === 13 ? "Chapter 60" : "Chapter 59", chapterNumber: id === 13 ? 60 : 59,
-      mangaId: 42, sourceOrder: id === 13 ? 60 : 59, pageCount, isRead: id === 13 ? !!options.filteredNext : read,
-      isBookmarked: false, isDownloaded: false, lastPageRead: id === 13 ? 0 : currentPage,
-      manga: { title, chapters: { edges: [{ node: { id: 12, chapterNumber: 59 } }, ...(includeNext ? [{ node: { id: 13, chapterNumber: 60 } }] : [])] } },
+      ...listedChapters().find((chapter) => chapter.id === id),
+      mangaId: 42, pageCount,
+      isBookmarked: false, isDownloaded: false, lastPageRead: id === 12 ? currentPage : 0,
+      manga: { title, chapters: { edges: listedChapters().map((node) => ({ node })) } },
     } };
-    else if (operation === "GetReadingChapters") data = chapterConnection(42, [
-      { id: 12, chapterNumber: 59, name: "Chapter 59", isRead: read },
-      ...(includeNext ? [{ id: 13, chapterNumber: 60, name: "Chapter 60", isRead: !!options.filteredNext }] : []),
-    ]);
-    else if (operation === "FetchChapterPages") data = { fetchChapterPages: { pages: Array.from({ length: pageCount }, (_, index) => `${backend}/api/v1/manga/42/chapter/${id === 13 ? 60 : 59}/page/${index}`) } };
+    else if (operation === "GetReadingChapters") data = chapterConnection(42, listedChapters());
+    else if (operation === "FetchChapterPages") {
+      pageRequests.push(id);
+      const sourceOrder = listedChapters().find((chapter) => chapter.id === id)?.sourceOrder;
+      data = { fetchChapterPages: { pages: Array.from({ length: pageCount }, (_, index) => `${backend}/api/v1/manga/42/chapter/${sourceOrder}/page/${index}`) } };
+    }
     else if (operation === "UpdateChapterProgress") {
-      const patch = variables.input.patch; patches.push(patch);
-      read = patch.isRead ?? read; currentPage = patch.lastPageRead ?? currentPage;
-      data = { updateChapter: { chapter: { id: 12, isRead: read, lastPageRead: currentPage } } };
+      const patch = variables.input.patch;
+      if (id === 12) {
+        patches.push(patch);
+        read = patch.isRead ?? read; currentPage = patch.lastPageRead ?? currentPage;
+      }
+      data = { updateChapter: { chapter: { id, isRead: id === 12 ? read : patch.isRead, lastPageRead: id === 12 ? currentPage : patch.lastPageRead } } };
     } else {
       const method = (mockSdk as unknown as Record<string, (input: unknown) => Promise<unknown>>)[operation];
       if (!method) throw new Error(`Unhandled reader-end fixture operation ${operation}`);
@@ -61,7 +72,7 @@ async function fixture(page: Page, options: { failLastPage?: boolean; failMiddle
     await expect(page.getByRole("region", { name: "Reading surface", exact: true })).toHaveAttribute("aria-busy", "false");
     await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 2", exact: true })).toHaveCSS("opacity", "1");
   }
-  return { addNext: () => { includeNext = true; }, restoreSecondPage: () => { failSecondPage = false; }, patches };
+  return { addNext: () => { includeNext = true; }, restoreSecondPage: () => { failSecondPage = false; }, patches, pageRequests };
 }
 
 test("the confirmed latest chapter has a meaningful ending and can discover a later chapter", async ({ page }) => {
@@ -162,4 +173,51 @@ test("leaving the bottom cancels the pending long-strip automatic transition", a
   await scroll(true);
   await page.clock.runFor(1000);
   await expect(page).toHaveURL(/\/reader\/13$/);
+});
+
+const gapWarning = "2 possible missing chapters detected";
+
+test("paged reader asks before crossing a numeric chapter gap with keyboard or Next", async ({ page }) => {
+  const data = await fixture(page, { paged: true, gap: true });
+  const next = page.getByRole("button", { name: "Next", exact: true });
+  await expect(next).toBeVisible();
+  await page.getByRole("region", { name: "Reading surface", exact: true }).press("ArrowRight");
+  const warning = page.getByRole("alertdialog", { name: gapWarning });
+  await expect(warning.getByRole("button", { name: "Stay here" })).toBeFocused();
+  await warning.getByRole("button", { name: "Stay here" }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(page).toHaveURL(/\/reader\/12$/);
+  expect(data.pageRequests).not.toContain(13);
+
+  await next.click();
+  await warning.getByRole("button", { name: "Continue reading" }).click();
+  await expect(page).toHaveURL(/\/reader\/13$/);
+  await expect(page.getByText("Chapter 62", { exact: true }).first()).toBeVisible();
+});
+
+for (const infinite of [true, false]) {
+  test(`a long-strip chapter gap blocks ${infinite ? "prefetch and append" : "timed transition"} until Continue`, async ({ page }) => {
+    const data = await fixture(page, { autoAdvance: true, gap: true, infinite });
+    const ending = page.getByRole("region", { name: "Chapter end", exact: true });
+    await page.clock.install();
+    await ending.scrollIntoViewIfNeeded();
+    await expect(ending.getByText(gapWarning)).toBeVisible();
+    await page.clock.runFor(1200);
+    await expect(page).toHaveURL(/\/reader\/12$/);
+    expect(data.pageRequests).not.toContain(13);
+
+    await ending.getByRole("button", { name: "Continue reading" }).click();
+    await expect(page).toHaveURL(/\/reader\/13$/);
+    await page.clock.runFor(500);
+    await expect(page.getByText("Chapter 62", { exact: true }).first()).toBeVisible();
+  });
+}
+
+test("a chapter hidden by the read filter does not trigger a numeric gap warning", async ({ page }) => {
+  await fixture(page, { skipIntermediate: true, paged: true });
+  const next = page.getByRole("link", { name: "Next", exact: true });
+  await expect(next).toHaveAttribute("href", "/reader/13");
+  await next.click();
+  await expect(page).toHaveURL(/\/reader\/13$/);
+  await expect(page.getByRole("alertdialog", { name: gapWarning })).toHaveCount(0);
 });

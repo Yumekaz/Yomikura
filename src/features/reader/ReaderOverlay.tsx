@@ -49,10 +49,11 @@ function LayoutChoices<T extends string>({ label, value, onChange, options }: {
   );
 }
 
-function ChapterLink({ id, previous }: { id?: number; previous?: boolean }) {
+function ChapterLink({ id, previous, onContinue }: { id?: number; previous?: boolean; onContinue?: () => void }) {
   const { t } = useTranslation();
   const contents = previous ? <ChevronLeft aria-hidden="true" /> : <ChevronRight aria-hidden="true" />;
   const title = t(previous ? "reader_previous_chapter" : "reader_end_next");
+  if (id && onContinue) return <button type="button" data-tooltip={title} aria-label={t("reader_next_short")} className="yomi-reader-control" onClick={onContinue}>{contents}</button>;
   return id
     ? <Link to={`/reader/${id}`} data-tooltip={title} aria-label={t(previous ? "reader_previous_short" : "reader_next_short")} className="yomi-reader-control">{contents}</Link>
     : <span className="yomi-reader-control" aria-hidden="true">{contents}</span>;
@@ -91,6 +92,7 @@ interface ReaderOverlayProps {
   autoDownloadCount: number;
   onAutoDownloadCountChange: (count: number) => void;
   nextChapterId?: number;
+  onNext?: () => void;
   prevChapterId?: number;
   hasOverride: boolean;
   onToggleOverride: () => void;
@@ -135,6 +137,7 @@ export function ReaderOverlay({
   autoDownloadCount,
   onAutoDownloadCountChange: setAutoDownloadCount,
   nextChapterId,
+  onNext,
   prevChapterId,
   hasOverride,
   onToggleOverride,
@@ -264,7 +267,7 @@ export function ReaderOverlay({
             <span className="sr-only">{t("reader_pages_total", { page: shownPage + 1, total: totalPages })}</span>
             <span aria-hidden="true">{shownPage + 1} <span>/ {totalPages}</span></span>
           </button>
-          <ChapterLink id={nextChapterId} />
+          <ChapterLink id={nextChapterId} onContinue={onNext} />
         </div>
         <div className="yomi-reader-rail" data-open={toolsOpen || undefined} role="group" aria-label={t("reader_controls")}>
           {readerTools.map(([tab, Icon]) => <button key={tab} type="button" className="yomi-reader-control" aria-expanded={activeSubTab === tab}

@@ -16,8 +16,8 @@ import { useCoverAccent } from "../../hooks/useCoverAccent";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
-import { mangaReaderSettingsKey } from "../../stores/mangaReaderSettings";
-import { normalizeChapterPolicy, readingPolicy, selectChapters } from "../manga/chapterPolicy";
+import { bookPolicy } from "../manga/chapterPolicy";
+import { bookSequence } from "../reader/readerSequencePolicy";
 import type { LibraryCardReading } from "./libraryCardReading";
 import "./firstShelf.css";
 
@@ -100,8 +100,8 @@ function FeaturedBook({ book, reading }: { book: Book; reading?: LibraryCardRead
       lastPageRead: head.dirtyFields?.includes("lastPageRead") ? head.patch.lastPageRead : c.lastPageRead,
       isBookmarked: head.patch.isBookmarked ?? c.isBookmarked };
   });
-  const policy = normalizeChapterPolicy(backend ? chapterPolicies[mangaReaderSettingsKey(backend, book.id)] : undefined);
-  const eligible = selectChapters(chapters.isError || !local.isSuccess ? [] : projected ?? [], readingPolicy(policy), cached);
+  const policy = bookPolicy(chapterPolicies, backend ?? undefined, book.id);
+  const eligible = bookSequence(chapters.isError || !local.isSuccess ? [] : projected ?? [], policy, cached, !experience.incognito && reading && !reading.isRead ? reading.chapterId : undefined);
   const saved = !experience.incognito && reading && !reading.isRead
     ? eligible.find(c => c.id === reading.chapterId && !c.isRead) : undefined;
   const unread = eligible.find(c => !c.isRead);
