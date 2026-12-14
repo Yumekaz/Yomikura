@@ -16,6 +16,14 @@ Tag-triggered builds repeat release verification and the browser interaction sui
 
 Pushes to `codex/reading-room` also run Verify and upload the Windows installer as the `yomikura-windows-installer` workflow artifact after the installer smoke test. This test build does not create a GitHub release. Verify can also be manually dispatched against the branch. Artifacts expire after seven days.
 
+## Local candidate checks
+
+Record the full source revision, channel, toolchain, artifact digests and test environment together. Verify each package's SPDX inventory with the corresponding installer or ZIP and include the detached updater signature whenever the inventory lists one. Matching digests establish byte identity. Verify the updater signature and Windows publisher separately on the final distribution.
+
+Run the browser suite against a fresh extraction of the ZIP. Set `YOMIKURA_TEST_WEB_ROOT` to that same directory for the offline test server. Exercise root and nested installations, including an offline sibling during cache replacement. Keep simulated worker changes and asset-only fixture builds separate from the unchanged package.
+
+On desktop, check that Settings and the banner retire the same stale offer. Verify that a failed installer handoff resumes eligible device jobs and leaves manually paused jobs alone. A managed server follows the application pin. Only independently managed servers receive upstream upgrade suggestions.
+
 ## Installed-app checks
 
 On a clean Windows runner, the verification workflow must prove:

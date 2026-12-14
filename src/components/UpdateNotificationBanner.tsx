@@ -1,22 +1,24 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Download, X, Server } from "lucide-react";
-import { isTauri, useSettingsStore } from "../stores/useSettingsStore";
+import { isTauri } from "../stores/useSettingsStore";
 import { APP_VERSION } from "../utils/appVersion";
-import { libraryFetch } from "../api/suwayomi/desktopAuth";
+import { useServerRelease } from "../hooks/useServerRelease";
 import { UPDATE_BLOCK_MESSAGES } from "../utils/desktopUpdate";
 import { useDesktopAppUpdate } from "../hooks/useDesktopAppUpdate";
 import { AppUpdateError } from "./AppUpdateError";
 
 export function UpdateNotificationBanner() {
-  const { serverBaseUrl, connectionStatus } = useSettingsStore();
+  const {scope,managed,latestVersion,hasUpdate} = useServerRelease();
   const { update: appUpdate, error, block, installing, refresh, install } = useDesktopAppUpdate();
-  const [serverUpdate, setServerUpdate] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState(false);
+  const [hiddenRelease, hideRelease] = useState("");
+  const serverUpdate = !managed && hasUpdate && hiddenRelease !== scope ? latestVersion : undefined;
+  const [hiddenOffer, setHiddenOffer] = useState<typeof appUpdate | typeof error>();
+  const dismissed = !!hiddenOffer && hiddenOffer === (error ?? appUpdate);
 
   useEffect(() => {
     const onUpdateCheck = () => {
-      setDismissed(false);
+      setHiddenOffer(undefined);
       if (isTauri()) void refresh();
     };
 
@@ -25,37 +27,7 @@ export function UpdateNotificationBanner() {
     return () => window.removeEventListener("yomikura-check-updates", onUpdateCheck);
   }, [refresh]);
 
-  useEffect(() => {
-    if (connectionStatus !== "connected" || !serverBaseUrl) return;
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const cleanUrl = serverBaseUrl.replace(/\/$/, "");
-        const [infoRes, latestRes] = await Promise.all([
-          libraryFetch(`${cleanUrl}/api/v1/info`),
-          fetch("https://api.github.com/repos/Suwayomi/Suwayomi-Server/releases/latest"),
-        ]);
-        if (!infoRes.ok || !latestRes.ok || cancelled) return;
-
-        const info = await infoRes.json();
-        const latest = await latestRes.json();
-        const running = String(info.version || "");
-        const tag = String(latest.tag_name || "").replace(/^v/, "");
-        if (tag && running && tag !== running && !running.includes("dev")) {
-          setServerUpdate(tag);
-        }
-      } catch {
-        // ignore
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [connectionStatus, serverBaseUrl]);
-
-  if (dismissed || (!appUpdate && !serverUpdate && !error)) return null;
+  if (!serverUpdate && (dismissed || (!appUpdate && !error))) return null;
 
   return (
     <div
@@ -63,7 +35,7 @@ export function UpdateNotificationBanner() {
       role="status"
       aria-live="polite"
     >
-      {(appUpdate || error) && (
+      {!dismissed && (appUpdate || error) && (
         <div className="flex items-center justify-between gap-3">
           {appUpdate ? <span>Yomikura v{APP_VERSION} → <strong>v{appUpdate.version}</strong> available</span> : <span>Application updates</span>}
           <div className="flex items-center gap-2">
@@ -76,19 +48,19 @@ export function UpdateNotificationBanner() {
               <Download className="h-3.5 w-3.5" />
               {installing ? "Installing…" : "Update"}
             </button> : <button type="button" className="underline" onClick={() => void refresh()}>Retry update check</button>}
-            <button type="button" onClick={() => setDismissed(true)} aria-label="Dismiss">
+            <button type="button" onClick={() => setHiddenOffer(error ?? appUpdate)} aria-label="Dismiss">
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
       )}
-      {block && <p>{UPDATE_BLOCK_MESSAGES[block]} {block === "restore" && <Link className="underline" to="/settings/backup">Open Backups</Link>}</p>}
-      {error && <AppUpdateError error={error} />}
+      {!dismissed && block && <p>{UPDATE_BLOCK_MESSAGES[block]} {block === "restore" && <Link className="underline" to="/settings/backup">Open Backups</Link>}</p>}
+      {!dismissed && error && <AppUpdateError error={error} />}
       {serverUpdate && (
         <div className="flex items-center justify-between gap-3 border-t border-yomi-jade/15 pt-2">
-          <span className="inline-flex items-center gap-1.5">
-            <Server className="h-3.5 w-3.5" />
-            Suwayomi Server <strong>v{serverUpdate}</strong> is available
+          <span className="min-w-0">
+            <Server aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />
+            Suwayomi Server <strong>v{serverUpdate}</strong> is available. Back up before upgrading.
           </span>
           <div className="flex items-center gap-2">
             <a
@@ -97,11 +69,11 @@ export function UpdateNotificationBanner() {
               rel="noreferrer"
               className="rounded-lg border border-yomi-jade/30 px-3 py-1 font-semibold hover:bg-yomi-jade/15"
             >
-              Download
+              View release
             </a>
-            <Link to="/settings" className="rounded-lg px-2 py-1 hover:underline">
-              Settings
-            </Link>
+            <button type="button" aria-label="Dismiss server release" className="p-2" onClick={()=>hideRelease(scope)}>
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </div>
       )}

@@ -1,3 +1,6 @@
+import { destinationTitle } from "./destinationTitle";
+import { useTranslation } from "../hooks/useTranslation";
+import { useSettingsStore } from "../stores/useSettingsStore";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { openStoreInvitation, useExternalOpen } from "./externalOpen";
@@ -7,6 +10,12 @@ type FileLaunchQueue = { setConsumer(consume: (params: { files?: FileSystemFileH
 export default function BrowserExternalOpen() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { pathname } = location;
+  const { t } = useTranslation();
+  const privateTitle = useSettingsStore(s => !s.hasHydrated || s.experience.incognito || s.experience.privacyCurtain);
+  const key = privateTitle ? undefined : destinationTitle(pathname);
+  const title = key ? t(key) + " · Yomikura" : "Yomikura";
+  useLayoutEffect(() => { document.title = title; }, [title]);
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
 

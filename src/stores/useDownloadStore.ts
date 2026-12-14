@@ -17,7 +17,7 @@ import { splitTallImage } from "../api/suwayomi/tallImageTiles";
 import { assertLibrarySession, rememberedLibrary, LIBRARY_SESSION_EVENT } from "../api/suwayomi/librarySession";
 import { downloadChecksum, readVerifiedDownloadPage } from "../api/suwayomi/downloadCheckpoint";
 import { protectedResponse } from "../api/suwayomi/desktopAuth";
-import { desktopUpdateInProgress, closingOrResetting } from "../api/suwayomi/restoreIdentity";
+import { desktopUpdateInProgress, closingOrResetting, pendingLibraryRestore } from "../api/suwayomi/restoreIdentity";
 
 export interface DownloadProgress { pausing?:boolean; userPaused?: boolean; progress: number; total: number; status: "queued" | "downloading" | "error" | "success"; mangaTitle?: string; chapterName?: string; attempts?: number; error?: string; waitingForNetwork?: boolean; repair?: boolean }
 interface DownloadState {
@@ -44,6 +44,14 @@ const targetFor = (target?: ProgressBackend) => {
   const settings = useSettingsStore.getState(); return progressBackend(settings.serverBaseUrl, settings.mockMode);
 };
 const backendScope = (target: ProgressBackend) => JSON.stringify([target.key, target.libraryId ?? null]);
+// Automatic recovery must not claim a job until its library is ready again.
+function canRestoreJobs(backend: ProgressBackend) {
+  if (desktopUpdateInProgress() || closingOrResetting()) return false;
+  if (backend.isDemo) return true;
+  try {
+    return useSettingsStore.getState().connectionStatus === "connected" && !pendingLibraryRestore(backend.serverBaseUrl);
+  } catch { return false; } // Keep the durable job intact if the restore journal is unreadable.
+}
 const currentKey = () => { try { return backendScope(targetFor()); } catch { return ""; } };
 const jobKey = (target: ProgressBackend, id: number) => JSON.stringify([backendScope(target), id]);
 let nativeCore: Promise<typeof import("@tauri-apps/api/core")> | undefined;
@@ -340,7 +348,7 @@ export function createDownloadStore() {
         }
         if (entries.has(key)) return;
       }
-      if (expectedLifecycle !== undefined && (expectedLifecycle !== lifecycleRevision || currentKey() !== backendScope(backend))) return;
+      if (expectedLifecycle !== undefined && ((restoredJob && !canRestoreJobs(backend)) || expectedLifecycle !== lifecycleRevision || currentKey() !== backendScope(backend))) return;
       if (closingOrResetting()) throw new Error("Device downloads are paused while closing or resetting Yomikura.");
       if (desktopUpdateInProgress()) throw new Error("Let the Yomikura update finish before starting a device download.");
       let settle!: () => void; const done = new Promise<void>((resolve) => { settle = resolve; });
@@ -376,8 +384,8 @@ export function createDownloadStore() {
         set({ cachedChapters: chapters, cachedChapterIds: new Set(chapters.map((chapter) => chapter.id)), storageUsage: estimate.usage, storageQuota: estimate.quota });
       },
       restoreDownloadJobs: async () => {
-        if (desktopUpdateInProgress() || closingOrResetting()) return;
         let backend: ProgressBackend; try { backend = targetFor(); } catch { return; }
+        if (!canRestoreJobs(backend)) return;
         const scope = backendScope(backend);
         paused = false; publish(); const lifecycle = lifecycleRevision;
         if (restoring.has(scope)) return restoring.get(scope)!;
@@ -386,11 +394,11 @@ export function createDownloadStore() {
           try {
             for (const job of await getDownloadJobs(backend.serverBaseUrl, backend.isDemo, backend.libraryId ?? "")) {
               if (!isTauri() && !backend.isDemo && (!canSaveBrowserChapters() || !backend.libraryId)) continue;
-              if (currentKey() !== scope || lifecycle !== lifecycleRevision) return;
+              if (!canRestoreJobs(backend) || currentKey() !== scope || lifecycle !== lifecycleRevision) return;
               if (entries.has(jobKey(backend, job.chapterId))) {
                 const existing = entries.get(jobKey(backend, job.chapterId))!;
                 if (existing.stopping) await existing.stopping; else continue;
-                if (currentKey() !== scope || lifecycle !== lifecycleRevision) return;
+                if (!canRestoreJobs(backend) || currentKey() !== scope || lifecycle !== lifecycleRevision) return;
               }
               if (job.status === "failed") {
                 let settle!: () => void; const done = new Promise<void>((resolve) => { settle = resolve; }); settle();
@@ -398,7 +406,7 @@ export function createDownloadStore() {
                   progress: { progress: job.progress, total: job.total, attempts: job.attempts, mangaTitle: job.mangaTitle, chapterName: job.chapterName, repair: job.repair, status: job.userPaused ? "queued" : "error", userPaused:job.userPaused, error: job.userPaused ? undefined : job.error || "Download was interrupted." }, running: false, persist: Promise.resolve(), done, settle }); publish();
               } else await enqueueDeviceCopy(job.chapterId, job.mangaTitle, backend, job, lifecycle);
             }
-            if (currentKey() === scope && lifecycle === lifecycleRevision && !paused) { restored.add(scope); set({ recoveryError: "" }); }
+            if (canRestoreJobs(backend) && currentKey() === scope && lifecycle === lifecycleRevision && !paused) { restored.add(scope); set({ recoveryError: "" }); }
           } catch { if (currentKey() === scope && lifecycle === lifecycleRevision) set({ recoveryError: "Saved download jobs could not be restored. Check device storage and retry." }); }
         })();
         restoring.set(scope, restore); try { await restore; } finally { if (restoring.get(scope) === restore) restoring.delete(scope); }
@@ -422,6 +430,7 @@ export function createDownloadStore() {
       resumeDownload: async (id,backend) => {
         const entry=entries.get(jobKey(backend,id));
         if (!entry?.progress.userPaused || entry.stopping || currentKey() !== backendScope(backend)) return;
+        if (!canRestoreJobs(backend)) throw new Error("Reconnect to your library and finish any restore before resuming downloads.");
         await enqueueDeviceCopy(id,entry.mangaTitle,backend,undefined,lifecycleRevision,!!entry.progress.repair,entry.token);
       },
       pauseForShutdown: async (options) => {

@@ -108,7 +108,7 @@ function BackendHealthBadge() {
   );
 }
 
-function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRevision?: number }) {
+function AppShell({ libraryRevision = 0, restoreRevision = 0 }: { libraryRevision?: number; restoreRevision?: number }) {
   useEffect(() => () => {
     useDownloadStore.getState().pauseForShutdown();
   }, []);
@@ -221,7 +221,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   useEffect(() => {
     if (!hasHydrated || (!mockMode && connectionStatus !== "connected")) return;
     void useDownloadStore.getState().restoreDownloadJobs();
-  }, [connectionStatus, hasHydrated, mockMode, serverBaseUrl, libraryRevision]);
+  }, [connectionStatus, hasHydrated, mockMode, serverBaseUrl, libraryRevision, restoreRevision]);
 
   // Effect to apply dynamic theme and accent color variables
   useEffect(() => {

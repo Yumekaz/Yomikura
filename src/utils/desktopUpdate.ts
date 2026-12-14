@@ -21,7 +21,7 @@ async function waitForDownloadCheckpoint(checkpoint: Promise<void>): Promise<voi
 
 export const UPDATE_BLOCK_MESSAGES = {
   restore: "Finish or review the library restore before updating.",
-  update: "An update is already running.",
+  update: "Another maintenance action is running. Wait for it to finish.",
 };
 export type UpdateBlock = keyof typeof UPDATE_BLOCK_MESSAGES;
 
@@ -47,6 +47,7 @@ export async function installDesktopUpdate(
 ): Promise<UpdateBlock | null> {
   const release = tryBeginDesktopMaintenance("update");
   if (!release) return "update";
+  let recover: (() => Promise<void>) | undefined;
   try {
     const { invoke } = await import("@tauri-apps/api/core");
     const hasPendingRestore = async () => {
@@ -62,19 +63,17 @@ export async function installDesktopUpdate(
     // Cache Storage writes cannot be aborted. If one hangs, leave the current
     // process and its verified checkpoint intact and refuse native handoff.
     await waitForDownloadCheckpoint(useDownloadStore.getState().pauseForShutdown({ requireCheckpoint: true }));
-    try {
-      if (await hasPendingRestore()) return "restore";
-      await update.install();
-      onPhase("restarting");
-      const { relaunch } = await import("@tauri-apps/plugin-process");
-      await relaunch();
-      return null;
-    } finally {
-      // On Windows a successful handoff exits this process. If it stays open,
-      // restore the paused queue from its verified checkpoints.
-      void useDownloadStore.getState().loadCachedChapters().catch(() => undefined);
-    }
+    if (await hasPendingRestore()) return "restore";
+    recover = () => useDownloadStore.getState().restoreDownloadJobs();
+    await update.install();
+    onPhase("restarting");
+    const { relaunch } = await import("@tauri-apps/plugin-process");
+    await relaunch();
+    return null;
   } finally {
+    // The queue refuses to start while the updater owns maintenance. A real
+    // handoff exits the app. Recover only after a settled, verified checkpoint.
     release();
+    if (recover) void recover().catch(() => console.warn("Reopen Downloads to resume the device queue."));
   }
 }

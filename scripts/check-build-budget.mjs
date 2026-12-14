@@ -24,7 +24,8 @@ const trackingAllowance = 8 * 1024;
 // Connection checks and profile ownership are shared. Login forms and renewal stay lazy.
 const connectionAllowance = 3 * 1024;
 // Startup routing, localized destinations, compact tabs and rail placement.
-const shellAllowance = 6 * 1024;
+// Shared release status, native update ownership and PWA generation isolation.
+const shellAllowance = 8 * 1024;
 // Shared restore guards and protected backup transport. The schedule editor stays under Settings.
 const backupAllowance = 7 * 1024;
 const limits = {

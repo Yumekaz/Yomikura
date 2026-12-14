@@ -92,6 +92,9 @@ describe("catalog filter contract", () => {
     const filters: FilterDescriptor[] = [{ __typename: "SortFilter", name: "Order by", values: ["Title", "Date"], default: { index: 0, ascending: true } }];
     const affected = buildCatalogFilterModel("0", filters, "v2.3.2243");
     expect(affected.controls[0].unavailableOptions).toEqual([1]);
+    for (const build of ["v2.3.2243+vendor", "2.3.2243-preview"]) {
+      expect(buildCatalogFilterModel("0", filters, build).controls[0].unavailableOptions).toEqual([1]);
+    }
     expect(() => catalogFilterChanges(affected, { 0: { index: 1, ascending: false } })).toThrow("no longer available");
     expect(catalogFilterChanges(affected, { 0: { index: 0, ascending: false } })).toEqual([{ position: 0, sortState: { index: 0, ascending: false } }]);
     expect(buildCatalogFilterModel("100", filters, "2.3.2243").controls[0].unavailableOptions).toBeUndefined();

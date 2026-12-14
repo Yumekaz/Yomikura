@@ -70,7 +70,10 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     for (const name of await caches.keys()) {
-      if (name !== CACHE_NAME && (name.startsWith(CACHE_PREFIX) || SCOPE === "/" && /^yomikura-v\d+$/.test(name))) await caches.delete(name);
+      // A nested scope such as /reader/-archive/ shares the parent prefix.
+      // Only remove complete generation names from this registration.
+      const owned = name.startsWith(CACHE_PREFIX) && /^[a-f0-9]{20}(?:-[a-z0-9]+)?$/.test(name.slice(CACHE_PREFIX.length));
+      if (name !== CACHE_NAME && (owned || SCOPE === "/" && /^yomikura-v\d+$/.test(name))) await caches.delete(name);
     }
     await self.clients.claim();
   })());

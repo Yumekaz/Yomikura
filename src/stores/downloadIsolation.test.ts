@@ -7,11 +7,11 @@ import * as cache from "../api/suwayomi/offlineCache";
 import * as progress from "../api/suwayomi/progressStorage";
 import { DEFAULT_DOWNLOAD_EXPERIENCE, type DownloadExperience } from "./downloadExperience";
 import { assertLibrarySession, rememberLibrary } from "../api/suwayomi/librarySession";
-import { tryBeginDesktopMaintenance } from "../api/suwayomi/restoreIdentity";
+import { tryBeginDesktopMaintenance, RESTORE_STORAGE_KEY } from "../api/suwayomi/restoreIdentity";
 vi.mock("../api/suwayomi/librarySession", async (original) => ({ ...await original<typeof import("../api/suwayomi/librarySession")>(), assertLibrarySession: vi.fn(async () => undefined) }));
 
 const mocks = vi.hoisted(() => ({
-  settings: { serverBaseUrl: "http://first.example", mockMode: false, downloadConcurrency: 2 } as { serverBaseUrl: string; mockMode: boolean; downloadConcurrency: number; experience?: { downloads: DownloadExperience } }, native: true,
+  settings: { serverBaseUrl: "http://first.example", mockMode: false, connectionStatus: "connected", downloadConcurrency: 2 } as { serverBaseUrl: string; mockMode: boolean; connectionStatus: string; downloadConcurrency: number; experience?: { downloads: DownloadExperience } }, native: true,
   listeners: new Set<(next: any, previous: any) => void>(), client: vi.fn(), invoke: vi.fn(), tiles: vi.fn(),
 }));
 vi.mock("./useSettingsStore", () => ({ isTauri: () => mocks.native, useSettingsStore: { getState: () => mocks.settings,
@@ -45,7 +45,7 @@ function holdNative(target = first) {
 
 beforeEach(() => {
   localStorage.clear();
-  vi.restoreAllMocks(); vi.resetAllMocks(); mocks.listeners.clear(); mocks.native = true; mocks.settings = { serverBaseUrl: first.serverBaseUrl, mockMode: false, downloadConcurrency: 2 };
+  vi.restoreAllMocks(); vi.resetAllMocks(); mocks.listeners.clear(); mocks.native = true; mocks.settings = { serverBaseUrl: first.serverBaseUrl, mockMode: false, connectionStatus: "connected", downloadConcurrency: 2 };
   vi.stubGlobal("indexedDB", new IDBFactory()); releases = []; objects = new Map();
   livePages = [0, 1].map((index) => new URL(liveUrl(first, index)).pathname);
   beforeCacheWrite = () => {};
@@ -353,6 +353,21 @@ describe("download persistence and cancellation", () => {
     held.release(); await vi.waitFor(async () => expect(await saved(first)).not.toBeNull());
     expect(await saved(first)).toMatchObject({ isRead: true, lastPageRead: 1 });
   });
+  it.each(["pending", "unreadable", "disconnected"])("preserves queued jobs until %s recovery clears", async reason => {
+    await cache.saveDownloadJob({ serverBaseUrl: first.serverBaseUrl, chapterId: 12, status: "queued", progress: 0, total: 2, attempts: 1, updatedAt: 1 });
+    const before = await cache.getDownloadJobs(first.serverBaseUrl);
+    if (reason === "disconnected") mocks.settings.connectionStatus = "disconnected";
+    else localStorage.setItem(RESTORE_STORAGE_KEY, reason === "pending" ? JSON.stringify({ [first.serverBaseUrl]: { token: marker } }) : "{");
+    await store.getState().restoreDownloadJobs();
+    expect(await cache.getDownloadJobs(first.serverBaseUrl)).toEqual(before);
+    expect(store.getState().activeDownloads).toEqual({});
+    expect(mocks.client).not.toHaveBeenCalled();
+    localStorage.removeItem(RESTORE_STORAGE_KEY);
+    mocks.settings.connectionStatus = "connected";
+    await store.getState().restoreDownloadJobs();
+    await vi.waitFor(async () => expect(await saved(first)).not.toBeNull());
+    expect(mocks.client).toHaveBeenCalledOnce();
+  });
   it("does not resume a stale restore after shutdown", async () => {
     let release!: (jobs: cache.DownloadJob[]) => void; const jobs = new Promise<cache.DownloadJob[]>((resolve) => { release = resolve; });
     vi.spyOn(cache, "getDownloadJobs").mockReturnValue(jobs);
@@ -539,6 +554,11 @@ it("commits Pause before a stalled worker exits and restores only on explicit Re
   expect(store.getState().activeDownloads[12].userPaused).toBe(true);
   await expect(store.getState().downloadChapter(12,undefined,owner)).rejects.toThrow("Paused");
   expect(mocks.invoke).not.toHaveBeenCalled();
+  mocks.settings.connectionStatus = "disconnected";
+  await expect(store.getState().resumeDownload(12,owner)).rejects.toThrow("Reconnect");
+  expect(store.getState().activeDownloads[12].userPaused).toBe(true);
+  expect(mocks.invoke).not.toHaveBeenCalled();
+  mocks.settings.connectionStatus = "connected";
   await store.getState().resumeDownload(12,owner);
   await vi.waitFor(async()=>expect(await saved(owner)).toMatchObject({id:12}));
   expect(await cache.getDownloadJobs(owner.serverBaseUrl)).toEqual([]);

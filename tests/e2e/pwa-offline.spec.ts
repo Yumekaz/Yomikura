@@ -7,17 +7,20 @@ const backend = "http://127.0.0.1:45679";
 let server: Server, origin: string, revision = "first", failNewAsset = false;
 let shellPackage: string | undefined;
 test.beforeAll(async () => {
-  const dist = resolve("dist");
+  const dist = resolve(process.env.YOMIKURA_TEST_WEB_ROOT || "dist");
   server = createServer(async (request, response) => {
     try {
-      const pathname = new URL(request.url!, "http://localhost").pathname;
+      const url = new URL(request.url!, "http://localhost");
+      const prefix = url.pathname.match(/^\/shelf\/(?:-archive\/)?/)?.[0];
+      const pathname = prefix ? "/" + url.pathname.slice(prefix.length) : url.pathname;
       if (pathname.startsWith("/api/")) { response.writeHead(503); response.end(); return; }
       if (failNewAsset && revision !== "first" && /ReaderPage.*\.js$/.test(pathname)) { response.writeHead(503); response.end(); return; }
       const root = shellPackage ?? dist;
       const file = resolve(root, `.${pathname}`); if (file !== root && !file.startsWith(`${root}${sep}`)) { response.writeHead(403); response.end(); return; }
       const target = pathname === "/" || !extname(pathname) ? resolve(root, "index.html") : file;
       let bytes = await readFile(target);
-      if (pathname === "/sw.js" && !shellPackage) bytes = Buffer.from(bytes.toString().replace(/(\bBUILD_ID\s*=\s*")([^"]+)"/, `$1$2-${revision}"`));
+      if (prefix && target === resolve(root,"index.html")) bytes = Buffer.from(bytes.toString().replace('<base href="/"', '<base href="'+prefix+'"'));
+      if (pathname === "/sw.js" && !prefix && !shellPackage) bytes = Buffer.from(bytes.toString().replace(/(\bBUILD_ID\s*=\s*")([^"]+)"/, `$1$2-${revision}"`));
       const type: Record<string, string> = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
       response.writeHead(200, { "content-type": type[extname(target)] ?? "application/octet-stream", "cache-control": "no-store" }); response.end(bytes);
     } catch { response.writeHead(404); response.end(); }
@@ -128,7 +131,7 @@ test("a fresh browser installation has no waiting-update notice", async ({ page 
 });
 
 if (process.env.YOMIKURA_TEST_WEB_SHELL_UPDATES === "1") {
-  const packages = resolve(".cache/web-shell-update/extracted");
+  const packages = resolve(process.env.YOMIKURA_TEST_WEB_VARIANTS || ".cache/web-shell-update/extracted");
   const versions = [
     { folder: "html", asset: "/index.html", marker: "html-updated" },
     { folder: "cover", asset: "/placeholder-cover.svg", marker: "cover-updated" },
@@ -180,3 +183,26 @@ if (process.env.YOMIKURA_TEST_WEB_SHELL_UPDATES === "1") {
     });
   }
 }
+
+test("activating a parent subpath preserves a nested deployment's lazy routes offline",async({page,context})=>{
+  test.setTimeout(90000);
+  await context.addInitScript(()=>localStorage.setItem("yomikura-settings",JSON.stringify({version:0,state:{mockMode:true}})));
+  const child="/shelf/-archive/", parent="/shelf/";
+  await page.goto(origin+child+"library");
+  await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+  const prefix="yomikura-subpath-"+encodeURIComponent(child)+"-";
+  const cache=await page.evaluate(async prefix=>(await caches.keys()).find(key=>key.startsWith(prefix)),prefix);
+  expect(cache).toBeTruthy();
+  const old="yomikura-subpath-"+encodeURIComponent(parent)+"-0123456789abcdef1234";
+  await page.evaluate(async name=>{await caches.open(name);},old);
+  const other=await context.newPage();
+  await other.goto(origin+parent+"library");
+  await other.evaluate(async()=>{await navigator.serviceWorker.ready;});
+  await expect.poll(()=>other.evaluate(async name=>(await caches.keys()).includes(name),old)).toBe(false);
+  expect(await page.evaluate(()=>caches.keys())).toContain(cache);
+  await context.setOffline(true);
+  await page.goto(origin+child+"settings/reader");
+  await expect(page.locator("#reader-reading-mode")).toBeVisible();
+  await other.goto(origin+parent+"settings/appearance");
+  await expect(other.locator("#nav-start")).toBeVisible();
+});

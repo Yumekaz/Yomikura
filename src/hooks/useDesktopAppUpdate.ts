@@ -1,9 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
-import { checkStableDesktopUpdate, installDesktopUpdate, type UpdateBlock } from "../utils/desktopUpdate";
-import { updateFailure, type UpdatePhase } from "../utils/updateFailure";
+import type { UpdateBlock } from "../utils/desktopUpdate";
+import type { updateFailure, UpdatePhase } from "../utils/updateFailure";
+
+async function describeFailure(failure: unknown, phase: UpdatePhase) {
+  try {
+    const { updateFailure } = await import("../utils/updateFailure");
+    return updateFailure(failure, phase);
+  } catch {
+    return { message: "Update tools unavailable. Reopen Yomikura to retry.", details: String(failure).slice(0, 4000) };
+  }
+}
+
+export const DesktopUpdates = createContext<ReturnType<typeof useUpdateOwner> | null>(null);
 
 export function useDesktopAppUpdate() {
+  const updates = useContext(DesktopUpdates);
+  if (!updates) throw new Error("Desktop update owner is missing.");
+  return updates;
+}
+
+// The shell banner and Settings must always act on the same native offer.
+export function useUpdateOwner() {
   const [update, setUpdate] = useState<Update | null>(null);
   const [error, setError] = useState<ReturnType<typeof updateFailure> | null>(null);
   const [block, setBlock] = useState<UpdateBlock | null>(null);
@@ -33,11 +51,14 @@ export function useDesktopAppUpdate() {
     setChecked(true);
     setChecking(true);
     try {
+      const { checkStableDesktopUpdate } = await import("../utils/desktopUpdate");
+      if (ticket !== request.current) return;
       const available = await checkStableDesktopUpdate();
       if (ticket === request.current) { current.current = available; setUpdate(available); }
       else await available?.close().catch(() => undefined);
     } catch (failure) {
-      if (ticket === request.current) setError(updateFailure(failure, "checking"));
+      const problem = await describeFailure(failure, "checking");
+      if (ticket === request.current) setError(problem);
     } finally {
       if (ticket === request.current) setChecking(false);
     }
@@ -51,9 +72,11 @@ export function useDesktopAppUpdate() {
     setBlock(null);
     let phase: UpdatePhase = "installing";
     try {
+      const { installDesktopUpdate } = await import("../utils/desktopUpdate");
+      if (current.current !== update) return;
       setBlock(await installDesktopUpdate(update, (next) => { phase = next; }, onProgress));
     } catch (failure) {
-      setError(updateFailure(failure, phase));
+      setError(await describeFailure(failure, phase));
     } finally {
       active.current = null;
       if (current.current !== update) void update.close().catch(() => undefined);

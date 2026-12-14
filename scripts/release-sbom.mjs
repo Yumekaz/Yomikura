@@ -132,8 +132,11 @@ export async function verifyReleaseSbom(artifact, commit) {
   assert.equal(distribution[0].packageFileName, path.basename(artifact));
   assert.deepEqual(distribution[0].checksums, checksums(digest), "Software inventory does not match this package");
   const signature = await updaterSignature(artifact);
+  const signatures = inventory.packages.filter(({ SPDXID }) => SPDXID === signatureId);
+  assert.equal(signatures.length, signature ? 1 : 0, "Updater signature and inventory must be present together");
   if (signature) {
-    const entry = inventory.packages.find(({ SPDXID }) => SPDXID === signatureId);
+    assert.ok(signature.length > 0, "Updater signature is empty");
+    const [entry] = signatures;
     assert.equal(entry?.packageFileName, path.basename(artifact) + ".sig");
     assert.deepEqual(entry.checksums, checksums(sha256(signature)), "Inventory updater signature bytes differ");
   }

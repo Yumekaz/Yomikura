@@ -1,3 +1,4 @@
+import { DesktopUpdates, useUpdateOwner } from "../hooks/useDesktopAppUpdate";
 import { Link, Navigate, Route, Routes, UNSAFE_LocationContext, useLocation, useNavigationType, useParams, type Location } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useLayoutEffect, useRef, type ReactNode } from "react";
@@ -8,7 +9,6 @@ import { PrivacyGuard } from "../components/PrivacyGuard";
 import { useBlockedStorageUpgrades } from "../api/suwayomi/deviceDatabase";
 import { useTranslation } from "../hooks/useTranslation";
 import { startRoutes } from "../stores/navigationPreferences";
-import { destinationTitle } from "./destinationTitle";
 import { isTauri, useSettingsStore } from "../stores/useSettingsStore";
 import type { TranslationKey } from "../locales/translations";
 
@@ -66,17 +66,8 @@ function StartScreen() {
   return ready ? <Navigate to={startRoutes[start]} replace /> : null;
 }
 
-function WebTitle() {
-  const { pathname } = useLocation();
-  const { t } = useTranslation();
-  const privateTitle = useSettingsStore(s => !s.hasHydrated || s.experience.incognito || s.experience.privacyCurtain);
-  const key = privateTitle ? undefined : destinationTitle(pathname);
-  const title = key ? t(key) + " · Yomikura" : "Yomikura";
-  useLayoutEffect(() => { document.title = title; }, [title]);
-  return null;
-}
-
 function App() {
+  const updates = useUpdateOwner();
   const location = useLocation();
   const navigationType = useNavigationType();
   const backdrop = location.pathname.startsWith("/settings") ? location.state?.settingsBackdrop as Location | undefined : undefined;
@@ -96,8 +87,8 @@ function App() {
   const { language, t } = useTranslation();
   useLayoutEffect(() => { document.documentElement.lang = language; }, [language]);
   return (
+    <DesktopUpdates.Provider value={updates}>
     <QueryClientProvider client={queryClient}>
-      {!isTauri() && <WebTitle />}
       <NavigationScroll />
       <PrivacyGuard><FeedbackProvider><BookNavigation>
       <Suspense fallback={null}><AmbientUnreadUpdates /></Suspense>
@@ -132,6 +123,7 @@ function App() {
       </Suspense>
       </BookNavigation></FeedbackProvider></PrivacyGuard>
     </QueryClientProvider>
+    </DesktopUpdates.Provider>
   );
 }
 

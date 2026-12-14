@@ -9,11 +9,12 @@ vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mocks.relaunch }));
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: (command: string, ...args: unknown[]) => command === "check_stable_desktop_update" ? mocks.check(...args) : mocks.invoke(command, ...args) }));
 vi.mock("../../stores/useSettingsStore", () => ({ useSettingsStore: vi.fn() }));
 vi.mock("../../stores/useDownloadStore", () => ({
-  useDownloadStore: { getState: () => ({ pauseForShutdown: mocks.pause, loadCachedChapters: mocks.resume }) },
+  useDownloadStore: { getState: () => ({ pauseForShutdown: mocks.pause, restoreDownloadJobs: mocks.resume }) },
 }));
 vi.mock("../../utils/appVersion", () => ({ APP_VERSION: "1.0.26", get APP_RELEASE_CHANNEL() { return mocks.channel; } }));
-import { beginLibraryRestore } from "../../api/suwayomi/restoreIdentity";
+import { desktopUpdateInProgress, beginLibraryRestore } from "../../api/suwayomi/restoreIdentity";
 import { checkStableDesktopUpdate, installDesktopUpdate } from "../../utils/desktopUpdate";
+import { DesktopUpdates, useUpdateOwner, useDesktopAppUpdate } from "../../hooks/useDesktopAppUpdate";
 import { TauriUpdaterRow } from "./UpdatePanels";
 let cleanup = () => {};
 beforeEach(() => {
@@ -23,9 +24,17 @@ beforeEach(() => {
   mocks.channel = "stable";
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); localStorage.clear(); });
+function OfferProbe() {
+  const {update} = useDesktopAppUpdate();
+  return <span data-offer={update?.version ?? ""} aria-hidden="true" />;
+}
+function Harness() {
+  const owner = useUpdateOwner();
+  return <DesktopUpdates.Provider value={owner}><TauriUpdaterRow /><OfferProbe /></DesktopUpdates.Provider>;
+}
 function mount() {
   const container = document.createElement("div"); document.body.append(container);
-  const root = createRoot(container); act(() => root.render(<MemoryRouter><TauriUpdaterRow /></MemoryRouter>));
+  const root = createRoot(container); act(() => root.render(<MemoryRouter><Harness /></MemoryRouter>));
   cleanup = () => { act(() => root.unmount()); container.remove(); };
   const click = async (text: string) => {
     const button = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes(text));
@@ -121,9 +130,19 @@ it("keeps another update and new restores out until the update finishes", async 
 
 it("checkpoints device jobs before install and reopens the queue if handoff fails", async () => {
   const update = { download: vi.fn(), install: vi.fn().mockRejectedValue(new Error("handoff failed")) };
+  mocks.resume.mockImplementation(async () => { if (desktopUpdateInProgress()) throw Error("still locked"); });
   await expect(installDesktopUpdate(update, vi.fn())).rejects.toThrow("handoff failed");
   expect(mocks.pause).toHaveBeenCalledOnce();
   expect(mocks.pause.mock.invocationCallOrder[0]).toBeLessThan(update.install.mock.invocationCallOrder[0]);
+  expect(mocks.resume).toHaveBeenCalledOnce();
+  await expect(mocks.resume.mock.results[0].value).resolves.toBeUndefined();
+});
+
+it("reports a failed handoff even when reopening the queue waits on storage", async () => {
+  mocks.resume.mockReturnValueOnce(new Promise<void>(() => {}));
+  const update = { download: vi.fn(), install: vi.fn().mockRejectedValue(new Error("handoff failed")) };
+  await expect(installDesktopUpdate(update, vi.fn())).rejects.toThrow("handoff failed");
+  expect(desktopUpdateInProgress()).toBe(false);
   expect(mocks.resume).toHaveBeenCalledOnce();
 });
 
@@ -162,4 +181,25 @@ it("refuses native handoff when saving the paused checkpoint rejects", async () 
   await expect(installDesktopUpdate(update, vi.fn())).rejects.toThrow("queue storage refused the write");
   expect(update.install).not.toHaveBeenCalled();
   expect(mocks.relaunch).not.toHaveBeenCalled();
+});
+
+it("retires the same offer for the shell and Settings when a fresh check fails",async()=>{
+  const offer={version:"9.0.0", close:vi.fn().mockResolvedValue(undefined)};
+  mocks.check.mockResolvedValueOnce(offer).mockRejectedValueOnce(Error("failed"));
+  const {container,click}=mount();
+  await click("Check for Updates");
+  expect(container.querySelector("[data-offer]")?.getAttribute("data-offer")).toBe(offer.version);
+  await click("Check for Updates");
+  expect(offer.close).toHaveBeenCalledOnce();
+  expect(container.querySelector("[data-offer]")?.getAttribute("data-offer")).toBe("");
+  expect(container.textContent).not.toContain("Download & Relaunch");
+});
+it("keeps the checkpoint paused when a late restore blocks installation",async()=>{
+  const update={download:vi.fn(),install:vi.fn()};
+  mocks.invoke.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(4567);
+  beginLibraryRestore("http://localhost:4567");
+  await expect(installDesktopUpdate(update,vi.fn())).resolves.toBe("restore");
+  expect(update.install).not.toHaveBeenCalled();
+  expect(mocks.resume).not.toHaveBeenCalled();
+  expect(desktopUpdateInProgress()).toBe(false);
 });

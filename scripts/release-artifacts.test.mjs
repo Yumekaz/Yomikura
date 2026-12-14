@@ -177,6 +177,29 @@ test("release SBOM identifies the exact web ZIP and its resolved production depe
   await assert.rejects(verifyReleaseSbom(artifact, commit));
 });
 
+test("a signed inventory requires exactly one matching detached signature", async () => {
+  const { bundle } = await fixture();
+  const artifact = path.join(bundle, "Yomikura_1.2.3_x64-setup.exe");
+  const commit = "a".repeat(40);
+  const repo = "https://github.com/Yumekaz/Yomikura";
+  const digest = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+  const checksums = [{ algorithm: "SHA256", checksumValue: digest }];
+  const signature = { SPDXID: "SPDXRef-UpdaterSignature", packageFileName: path.basename(artifact) + ".sig", checksums };
+  const inventory = { spdxVersion: "SPDX-2.3", documentNamespace: repo + "/sbom/" + commit + "/" + digest,
+    packages: [{ SPDXID: "SPDXRef-Distribution", sourceInfo: repo + "/commit/" + commit, packageFileName: path.basename(artifact), checksums }, signature] };
+  const save = () => writeFile(artifact + ".spdx.json", JSON.stringify(inventory));
+  await writeFile(artifact, "hello");
+  await save();
+  await assert.rejects(verifyReleaseSbom(artifact, commit), /present together/);
+  await writeFile(artifact + ".sig", "hello");
+  await verifyReleaseSbom(artifact, commit);
+  await writeFile(artifact + ".sig", "changed");
+  await assert.rejects(verifyReleaseSbom(artifact, commit), /signature bytes differ/);
+  inventory.packages.push(signature);
+  await save();
+  await assert.rejects(verifyReleaseSbom(artifact, commit), /present together/);
+});
+
 test("release inventory reads the production setup pins and Windows dependency graph", async () => {
   const pins = windowsRuntimePins(await readFile("src-tauri/src/lib.rs", "utf8"));
   assert.equal(pins.length, 2);

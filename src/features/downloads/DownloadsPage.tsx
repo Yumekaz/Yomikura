@@ -216,7 +216,9 @@ export default function DownloadsPage() {
       try {
         const state=useDownloadStore.getState();
         await (resume ? state.resumeDownload : state.pauseDownload)(id,target);
-      } catch {notify("Save changed or storage is unavailable. Refresh Downloads before retrying.","error");}
+      } catch (error) {
+        notify(error instanceof Error && error.message.startsWith("Reconnect to your library") ? error.message : "Save changed or storage is unavailable. Refresh Downloads before retrying.", "error");
+      }
     }}
     onRepair={(chapter) => repairChapter(chapter.id, chapter.mangaTitle, target).catch((error) => { notify(error instanceof Error ? error.message : "Repair could not start.", "error"); })}
     onCancel={(id) => cancelDownload(id, target)} onRetry={(id) => retryDownload(id, undefined, target).catch((error) => { notify(error instanceof Error ? error.message : "Download retry could not start.", "error"); })} onDelete={async (chapter) => {
