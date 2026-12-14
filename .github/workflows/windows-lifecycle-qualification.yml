@@ -30,7 +30,7 @@ jobs:
       sha256: ${{ steps.identity.outputs.sha256 }}
       source: ${{ steps.identity.outputs.source }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Validate the artifact request
         shell: pwsh
         env:
@@ -52,24 +52,24 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_RUN: ${{ inputs.verify_run }}
         run: ./scripts/verify-installer-source.ps1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.verify_run != ''
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.verify_run }}
           name: yomikura-windows-installer
           path: ${{ runner.temp }}/q2-input
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: inputs.verify_run == ''
         with:
           ref: ${{ inputs.candidate_source }}
           path: candidate-source
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: inputs.verify_run == ''
         with:
           version: 11.1.2
           package_json_file: candidate-source/package.json
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         if: inputs.verify_run == ''
         with:
           node-version: 22
@@ -114,7 +114,7 @@ jobs:
           } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out.FullName 'identity.json')
           "sha256=$sha" >> $env:GITHUB_OUTPUT
           "source=$source" >> $env:GITHUB_OUTPUT
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: q2-test-input
           path: ${{ runner.temp }}/q2-package
@@ -131,8 +131,8 @@ jobs:
       matrix:
         scenario: [Default, Passive, Update, Volumes, Recovery]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: q2-test-input
           path: ${{ runner.temp }}/q2-package
@@ -159,7 +159,7 @@ jobs:
             $catalog = Join-Path $env:LOCALAPPDATA 'app.yomikura/lifecycle/catalog.sqlite3'
             python scripts/collect-windows-lifecycle-journal.py $catalog .cache/q2-evidence/journal-summary.json
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: q2-evidence-${{ matrix.scenario }}
@@ -174,20 +174,20 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: q2-test-input
           path: ${{ runner.temp }}/q2-package
@@ -219,7 +219,7 @@ jobs:
           }
           $catalog = Join-Path $env:LOCALAPPDATA 'app.yomikura/lifecycle/catalog.sqlite3'
           python scripts/collect-windows-lifecycle-journal.py $catalog (Join-Path $dest.FullName 'journal-summary.json')
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: q2-evidence-Legacy
@@ -234,8 +234,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: q2-test-input
           path: ${{ runner.temp }}/q2-package
@@ -266,7 +266,7 @@ jobs:
             exitCode = $code
           } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dest.FullName 'report.json')
           exit $code
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: q2-evidence-Managed
@@ -281,7 +281,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.candidate.outputs.source }}
       - uses: dtolnay/rust-toolchain@stable
@@ -301,7 +301,7 @@ jobs:
             exitCode = $code
           } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dest.FullName 'report.json')
           exit $code
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: q2-evidence-Native
@@ -317,8 +317,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: q2-evidence-*
@@ -328,7 +328,7 @@ jobs:
           QUALIFICATION_SHA256: ${{ needs.candidate.outputs.sha256 }}
           QUALIFICATION_SOURCE: ${{ needs.candidate.outputs.source || inputs.candidate_source }}
         run: node scripts/windows-lifecycle-summary.mjs q2-evidence
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: q2-qualification-summary
