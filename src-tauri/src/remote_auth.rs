@@ -648,6 +648,95 @@ pub(crate) fn clear_suwayomi_session(
     Ok(())
 }
 
+// Accept archive bytes only. The native side chooses the endpoint-bound
+// GraphQL document, multipart map, filename and field names.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ArchiveRequest {
+    session_id: String,
+    server_base_url: String,
+    flags: Option<ArchiveSections>,
+}
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ArchiveSections {
+    include_manga: bool,
+    include_categories: bool,
+    include_chapters: bool,
+    include_history: bool,
+    include_tracking: bool,
+    include_client_data: bool,
+    include_server_settings: bool,
+}
+
+fn archive_form(bytes: &[u8], flags: Option<ArchiveSections>) -> Result<(String, Vec<u8>), String> {
+    if !(18..=512 * 1024 * 1024).contains(&bytes.len()) || !bytes.starts_with(&[31, 139, 8]) {
+        return Err("Choose a valid .tachibk backup within 512 MiB.".into());
+    }
+    let docs =
+        include_str!("../../src/api/graphql/mutations/backups.graphql").replace("\r\n", "\n");
+    let (operation, variables) = match flags {
+        None => ("query ValidateBackup", serde_json::json!({"backup":null})),
+        Some(ref f) => {
+            if (!f.include_manga && (f.include_chapters || f.include_history || f.include_tracking))
+                || !(f.include_manga
+                    || f.include_categories
+                    || f.include_client_data
+                    || f.include_server_settings)
+            {
+                return Err("Review the selected backup sections.".into());
+            }
+            (
+                "mutation RestoreBackup",
+                serde_json::json!({"backup":null,"flags":f}),
+            )
+        }
+    };
+    let query = docs
+        .split("\n\n")
+        .map(str::trim)
+        .find(|d| d.starts_with(operation))
+        .ok_or("Backup document unavailable.")?;
+    let operations = serde_json::json!({"query":query,"variables":variables});
+    let boundary = format!("yomikura-{}", uuid::Uuid::new_v4());
+    let prefix=format!("--{boundary}\r\nContent-Disposition: form-data; name=\"operations\"\r\n\r\n{operations}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"map\"\r\n\r\n{{\"0\":[\"variables.backup\"]}}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"0\"; filename=\"library.tachibk\"\r\nContent-Type: application/gzip\r\n\r\n");
+    let mut form = Vec::with_capacity(bytes.len() + prefix.len() + 64);
+    form.extend_from_slice(prefix.as_bytes());
+    form.extend_from_slice(bytes);
+    form.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    Ok((format!("multipart/form-data; boundary={boundary}"), form))
+}
+
+#[tauri::command]
+pub(crate) async fn upload_library_backup(
+    state: State<'_, RemoteLibraryAuth>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<LibraryResponse, String> {
+    let description = request
+        .headers()
+        .get("x-yomikura-backup")
+        .and_then(|v| v.to_str().ok())
+        .filter(|value| value.len() <= 8192)
+        .ok_or(NOT_AVAILABLE)?;
+    let input: ArchiveRequest = serde_json::from_str(description).map_err(|_| NOT_AVAILABLE)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Invalid backup upload.".into());
+    };
+    let url = graphql_url(&base_url(&input.server_base_url)?)?;
+    let form = archive_form(bytes, input.flags)?;
+    reply(
+        request_library(
+            &state,
+            input.session_id,
+            input.server_base_url,
+            url.into(),
+            None,
+            Some(form),
+        )
+        .await,
+    )
+}
+
 #[tauri::command]
 pub(crate) async fn request_suwayomi(
     state: State<'_, RemoteLibraryAuth>,
@@ -656,7 +745,11 @@ pub(crate) async fn request_suwayomi(
     url: String,
     body: Option<String>,
 ) -> Result<LibraryResponse, String> {
-    match request_library(&state, session_id, server_base_url, url, body).await {
+    reply(request_library(&state, session_id, server_base_url, url, body, None).await)
+}
+
+fn reply(result: Result<LibraryResponse, String>) -> Result<LibraryResponse, String> {
+    match result {
         Err(message) if message == SIGN_IN_NEEDED => Ok(LibraryResponse {
             status: StatusCode::UNAUTHORIZED.as_u16(),
             content_type: JSON.to_owned(),
@@ -673,6 +766,7 @@ async fn request_library(
     server_base_url: String,
     url: String,
     body: Option<String>,
+    mut upload: Option<(String, Vec<u8>)>,
 ) -> Result<LibraryResponse, String> {
     let session = state
         .webview
@@ -682,7 +776,8 @@ async fn request_library(
         .get(&session_id)
         .cloned()
         .ok_or_else(|| SIGN_IN_NEEDED.to_string())?;
-    let graphql = body.is_some();
+    let is_upload = upload.is_some();
+    let graphql = body.is_some() || is_upload;
     let target = check_destination(&session.base, &server_base_url, &url, graphql)?;
     let current = || -> Result<(), String> {
         if !state
@@ -699,7 +794,15 @@ async fn request_library(
     let started = Instant::now();
     let mut renewed = false;
     loop {
-        let request = if let Some(body) = body.as_ref() {
+        let request = if let Some((content_type, form)) = upload.take() {
+            session
+                .client
+                .post(target.clone())
+                .header(ACCEPT, GRAPHQL_ACCEPT)
+                .header(CONTENT_TYPE, content_type)
+                .timeout(Duration::from_secs(120))
+                .body(form)
+        } else if let Some(body) = body.as_ref() {
             if body.len() > MAX_REQUEST_BYTES {
                 return Err("The protected library request exceeded the size limit.".into());
             }
@@ -756,7 +859,7 @@ async fn request_library(
                     }
                     if !ui_expired {
                         current()?;
-                        if !read_only(body.as_deref()) {
+                        if is_upload || !read_only(body.as_deref()) {
                             return Err(
                                 "Connection renewed. Review the change before trying again.".into(),
                             );
@@ -829,6 +932,30 @@ mod tests {
         });
     }
 
+    #[test]
+    fn archive_parts_are_fixed_and_distinct() {
+        let mut bytes = vec![31, 139, 8];
+        bytes.extend([0; 18]);
+        let (_, form) = archive_form(&bytes, None).unwrap();
+        let text = String::from_utf8_lossy(&form);
+        assert!(text.contains("query ValidateBackup") && !text.contains("mutation RestoreBackup"));
+        assert!(text.contains("variables.backup"));
+        let flags = ArchiveSections {
+            include_manga: false,
+            include_categories: true,
+            include_history: false,
+            include_tracking: false,
+            include_chapters: false,
+            include_client_data: false,
+            include_server_settings: false,
+        };
+        let (_, form) = archive_form(&bytes, Some(flags)).unwrap();
+        let text = String::from_utf8_lossy(&form);
+        assert!(text.contains("mutation RestoreBackup") && !text.contains("query ValidateBackup"));
+        assert!(text.contains(r#""includeManga":false"#));
+        assert!(archive_form(b"not an archive", None).is_err());
+        assert!(serde_json::from_str::<ArchiveSections>(r#"{"includeManga":true}"#).is_err());
+    }
     #[test]
     fn ui_login_limits_and_renewal() {
         assert!(supported_server(

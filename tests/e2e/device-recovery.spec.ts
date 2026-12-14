@@ -13,7 +13,7 @@ const pages = [0, 1].map((index) => `${server}/api/v1/manga/42/chapter/1/page/${
 const bytes = async () => new Uint8Array(await readFile("public/demo/paper-garden-page.webp"));
 
 async function fixture(page: Page, rebuilt = false) {
-  const remote = { marker: rebuilt ? rebuiltMarker : marker, online: true, page: 0, ambiguous: false };
+  const remote = { read:false, marker: rebuilt ? rebuiltMarker : marker, online: true, page: 0, ambiguous: false };
   const writes: { lastPageRead?: number; isRead?: boolean; id: number }[] = [];
   await page.addInitScript(({ server, marker }) => {
     if (!localStorage.getItem("yomikura-settings")) localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: server, mockMode: false, connectionStatus: "connected", themeMode: "dark" } }));
@@ -28,7 +28,7 @@ async function fixture(page: Page, rebuilt = false) {
     if (!remote.online) return route.abort("connectionrefused");
     const { operationName: name, variables } = route.request().postDataJSON();
     const book = { id: rebuilt ? 77 : 42, title: identity.mangaTitle, url: "/recovery-book", sourceId: "42" };
-    const chapter = () => ({ id: rebuilt ? 51 : 12, name: identity.chapterName, mangaId: book.id, manga: book, url: "/recovery-chapter", chapterNumber: 1, sourceOrder: 1, pageCount: 2, lastPageRead: remote.page, lastReadAt: "103", isRead: false, isBookmarked: false });
+    const chapter = () => ({ id: rebuilt ? 51 : 12, name: identity.chapterName, mangaId: book.id, manga: book, url: "/recovery-chapter", chapterNumber: 1, sourceOrder: 1, pageCount: 2, lastPageRead: remote.page, lastReadAt: "103", isRead: remote.read, isBookmarked: false });
     let data: unknown;
     if (name === "YomikuraLibraryIdentity") data = { metas: { nodes: [{ key: "yomikura.library.identity.v1", value: remote.marker }] } };
     else if (name === "GetChapter") data = { chapter: rebuilt && variables.id === 12 ? { ...chapter(), id: 12, mangaId: 42, manga: { ...book, id: 42, sourceId: "99" } } : chapter() };
@@ -41,6 +41,7 @@ async function fixture(page: Page, rebuilt = false) {
     else if (name === "UpdateChapterProgress") {
       const patch = variables.input.patch;
       writes.push({ ...patch, id: variables.input.id });
+      remote.read = patch.isRead ?? remote.read;
       remote.page = patch.lastPageRead ?? remote.page;
       data = { updateChapter: { chapter: chapter() } };
     } else {
@@ -53,14 +54,14 @@ async function fixture(page: Page, rebuilt = false) {
   return { remote, writes };
 }
 
-async function archive(portable = false) {
+async function archive(portable = false, complete = false) {
   const body = new Blob([await bytes()], { type: "image/webp" });
   const description = await describeRecoveryPage(body);
   return createRecoveryFile({
     id: "22222222-2222-4222-8222-222222222222", libraryId: marker, createdAt: new Date().toISOString(),
     preferences: parseRecoveryPreferences({ themeMode: "light", readerMode: "LTR" }),
     notes: [{ mangaId: 42, title: identity.mangaTitle, value: "Unsynced note from the old device." }],
-    progress: [{ chapter: identity, patch: { lastPageRead: 1 } }],
+    progress: [{ chapter: identity, patch: { lastPageRead: 1, ...(complete && {isRead:true}) } }],
     chapters: [{ ...identity, pages: [description, description], lastPageRead: 1, isRead: false }],
     sourceKeys: portable ? { books: [{ id: 42, url: "/recovery-book", sourceId: "42" }], chapters: [{ id: 12, url: "/recovery-chapter" }] } : undefined,
   }, [body, body]);
@@ -174,4 +175,41 @@ test("rebuilt recovery stages ambiguous chapters and applies only the reviewed n
   const image = page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 2", exact: true });
   await expect(image).toHaveAttribute("src", /^blob:/);
   await expect(image).toHaveCSS("opacity", "1");
+});
+
+test("a recovered read preserves the saved chapter bytes and leaves other editions alone",async({page})=>{
+  const {writes}=await fixture(page);
+  await page.goto("/settings/backup");
+  await page.evaluate(server=>{
+    const settings=JSON.parse(localStorage.getItem("yomikura-settings")!);
+    settings.state.experience={duplicateReadLibraries:{[JSON.stringify(["live",server])]:true},
+      downloads:{removeAfterMarkedRead:true,cleanupTarget:"both",keepRecentChapters:0,cleanupDelayHours:0}};
+    localStorage.setItem("yomikura-settings",JSON.stringify(settings));
+  },server);
+  await page.reload();
+  const file=await archive(false,true);
+  await page.getByLabel("Open recovery file").setInputFiles({name:"fixture.yomirecovery",mimeType:file.type,buffer:Buffer.from(await file.arrayBuffer())});
+  await action(page,"Restore notes and saved chapters","Restore device records");
+  await expect(page.getByRole("button",{name:"Device records restored"})).toBeDisabled();
+  const digest=()=>page.evaluate(async()=>{
+    const cache=await caches.open("yomikura-page-cache");
+    const requests=(await cache.keys()).filter(request=>request.url.includes("__yomi_recovery"));
+    return Promise.all(requests.map(async req=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await (await cache.match(req))!.arrayBuffer())))));
+  });
+  const before=await digest();
+  expect(before).toHaveLength(2);
+  const sideEffects:string[]=[];
+  page.on("request",req=>{
+    if(!req.url().endsWith("/api/graphql"))return;
+    const op=req.postDataJSON().operationName;
+    if(["GetReadingChapters","DeleteDownloadedChapter","TrackProgress"].includes(op))sideEffects.push(op);
+  });
+  await action(page,"Review progress for Recovery chapter","Apply saved update");
+  await expect.poll(()=>writes.length).toBe(1);
+  await expect(page.getByText("Saved update approved for synchronization.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading",{name:"Staged recovery"})).toBeVisible();
+  expect(writes).toEqual([{id:12,isRead:true,lastPageRead:1}]);
+  expect(sideEffects).toEqual([]);
+  expect(await digest()).toEqual(before);
 });

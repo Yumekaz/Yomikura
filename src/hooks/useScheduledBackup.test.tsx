@@ -6,8 +6,8 @@ import { createLibraryBackup } from "../api/suwayomi/libraryBackups";
 import { useSettingsStore } from "../stores/useSettingsStore";
 import { render, waitForRender } from "../test/render";
 import { useScheduledBackup } from "./useScheduledBackup";
-import { establishLibraryIdentity, verifyLibraryIdentity } from "../api/suwayomi/libraryIdentity";
-vi.mock("../api/suwayomi/libraryIdentity", () => ({ establishLibraryIdentity: vi.fn(), verifyLibraryIdentity: vi.fn() }));
+import { readLibraryIdentity, verifyLibraryIdentity } from "../api/suwayomi/libraryIdentity";
+vi.mock("../api/suwayomi/libraryIdentity", async original => ({...await original<typeof import("../api/suwayomi/libraryIdentity")>(), readLibraryIdentity: vi.fn(), verifyLibraryIdentity: vi.fn() }));
 
 vi.mock("../api/suwayomi/backupStorage", async (importOriginal) => ({
   ...await importOriginal<typeof import("../api/suwayomi/backupStorage")>(),
@@ -24,9 +24,10 @@ function Harness() { useScheduledBackup(); return null; }
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(establishLibraryIdentity).mockResolvedValue({ marker });
+  vi.mocked(readLibraryIdentity).mockResolvedValue({ marker });
   vi.mocked(verifyLibraryIdentity).mockResolvedValue(undefined);
   localStorage.clear();
+  localStorage.setItem("yomikura-library-sessions-v1",JSON.stringify({[serverA]:{marker},[serverB]:{marker}}));
   useSettingsStore.setState({ ...useSettingsStore.getInitialState(), hasHydrated: true, serverBaseUrl: serverA, mockMode: false, connectionStatus: "connected", backupIntervalHours: 12 });
   vi.mocked(listLibraryBackups).mockResolvedValue([]);
   vi.mocked(readLibraryBackup).mockImplementation(async (server) => ({ backup: saved(server), bytes: new Uint8Array([1]) }));
@@ -43,7 +44,7 @@ describe("scheduled backup confirmation", () => {
   });
 
   it("does not declare backup success when identity verification is unavailable", async () => {
-    vi.mocked(establishLibraryIdentity).mockRejectedValue(new Error("offline"));
+    vi.mocked(readLibraryIdentity).mockRejectedValue(new Error("offline"));
     view = await render(<Harness />);
     await waitForRender(() => expect(useSettingsStore.getState().scheduledBackupStatus).toBe("error"));
     expect(createLibraryBackup).not.toHaveBeenCalled();
@@ -96,4 +97,19 @@ describe("scheduled backup confirmation", () => {
     expect(readLibraryBackup).toHaveBeenCalledWith(serverA, backup.id);
     expect(createLibraryBackup).not.toHaveBeenCalled();
   });
+});
+
+it("never combines a remembered library's drafts with a replacement server backup",async()=>{
+  localStorage.setItem("yomikura-library-sessions-v1",JSON.stringify({[serverA]:{marker}}));
+  vi.mocked(readLibraryIdentity).mockResolvedValue({marker:"22222222-2222-4222-8222-222222222222"});
+  view=await render(<Harness/>);
+  await waitForRender(()=>expect(useSettingsStore.getState().scheduledBackupStatus).toBe("error"));
+  expect(createLibraryBackup).not.toHaveBeenCalled();
+});
+
+it("does not establish a new remote identity from an unverified scheduled task",async()=>{
+  localStorage.removeItem("yomikura-library-sessions-v1");
+  view=await render(<Harness/>);
+  await waitForRender(()=>expect(useSettingsStore.getState().scheduledBackupStatus).toBe("error"));
+  expect(createLibraryBackup).not.toHaveBeenCalled();
 });

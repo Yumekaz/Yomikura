@@ -1422,6 +1422,7 @@ pub fn run() {
             remote_auth::sign_in_suwayomi,
             remote_auth::clear_suwayomi_session,
             remote_auth::request_suwayomi,
+            remote_auth::upload_library_backup,
             local_import::get_local_import_target,
             local_import::import_local_archives,
             local_import::import_local_image_chapter

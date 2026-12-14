@@ -17,3 +17,24 @@ it("retains both identities and the unverified legacy archive without rewriting 
   expect(records.find((item) => item.id === two.id)?.libraryId).toBe(second);
   for (const id of [legacy.id, one.id, two.id]) expect((await readLibraryBackup(server, id)).bytes).toEqual(bytes);
 });
+
+it("keeps a valid retained archive accessible beside an unreadable record",async()=>{
+  const good=await saveLibraryBackup(server,bytes,"manual",first);
+  const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+    const request=indexedDB.open("yomikura-library-backups");
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error);
+  });
+  try{
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction("backups","readwrite");
+      tx.oncomplete=()=>resolve();
+      tx.onerror=()=>reject(tx.error);
+      tx.objectStore("backups").add({id:"backup-bad",verified:true,serverBaseUrl:server,storage:"browser"});
+    });
+  }finally{db.close();}
+  const skipped=vi.fn();
+  expect((await listLibraryBackups(server,skipped)).map(row=>row.id)).toEqual([good.id]);
+  expect(skipped).toHaveBeenCalledOnce();
+  expect((await readLibraryBackup(server,good.id)).bytes).toEqual(bytes);
+});

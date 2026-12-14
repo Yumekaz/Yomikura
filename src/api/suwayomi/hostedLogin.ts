@@ -94,6 +94,7 @@ function hostedRequests(endpoint: string, access: string, refreshToken: string,
     check();
     init.signal?.throwIfAborted();
     if (post) {
+      if (init.body instanceof FormData) throw Error("Connection renewed. Review the backup again.");
       const query = JSON.parse(String(init.body))?.query;
       if (typeof query !== "string" || !/^\s*query\s/.test(query) || /\bmutation\b/.test(query))
         throw Error("Connection renewed. Review the change before trying again.");

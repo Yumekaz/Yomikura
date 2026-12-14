@@ -98,3 +98,43 @@ it.each([true,false])("handles expiry after cancellation only for the same sessi
   expect(hasDesktopAuth(base)).toBe(replaced);
   if(!replaced)expect(fixture.setState).toHaveBeenLastCalledWith({connectionStatus:"error",errorMessage:expect.stringContaining("Sign in again")});
 });
+
+it("sends native backup bytes only to the selected protected library and never retries a restore",async()=>{
+  const {restoreBackupUpload,validateBackupUpload}=await import("./backupUpload");
+  const {libraryFlags}=await import("./backupFlags");
+  await signIn();
+  const file=new File([new Uint8Array([31,139,8,...Array(20).fill(0)])],"sample.tachibk");
+  const uploads:unknown[]=[];
+  fixture.invoke.mockImplementation(async(command,body,options)=>{
+    if(command!=="upload_library_backup")throw Error("unexpected transport");
+    expect(new Uint8Array(body)).toEqual(new Uint8Array(await file.arrayBuffer()));
+    const descriptor=JSON.parse(options.headers["x-yomikura-backup"]);
+    expect(descriptor.serverBaseUrl).toBe(base);
+    expect(descriptor.sessionId).toBe("session");
+    uploads.push(descriptor.flags);
+    if(descriptor.flags)throw Error("Unconfirmed request");
+    return {status:200,contentType:"application/json",bytes:Array.from(new TextEncoder().encode(JSON.stringify({
+      data:{validateBackup:{missingTrackers:[],missingSources:[]}}
+    })))};
+  });
+  await expect(validateBackupUpload(endpoint,file)).resolves.toMatchObject({missingSources:[]});
+  await expect(restoreBackupUpload(endpoint,file,undefined,libraryFlags)).rejects.toThrow("Unconfirmed request");
+  expect(uploads).toEqual([null,libraryFlags]);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("aborts an archive read after switching away and back, before native dispatch",async()=>{
+  const {sendNativeArchive}=await import("./backupUpload");
+  const {ValidateBackupDocument}=await import("../graphql/generated/graphql");
+  const form=new FormData();
+  form.append("operations",JSON.stringify({query:ValidateBackupDocument,variables:{backup:null}}));
+  form.append("0",new File([new Uint8Array(24)],"fixture.tachibk"));
+  const file=form.get("0") as File;
+  vi.spyOn(file,"arrayBuffer").mockImplementation(async()=>{
+    moveTo("different");
+    moveTo("home");
+    return new ArrayBuffer(24);
+  });
+  await expect(sendNativeArchive(form,base,"fixture",()=>{})).rejects.toThrow("profile or sign-in changed");
+  expect(fixture.invoke).not.toHaveBeenCalledWith("upload_library_backup",expect.anything(),expect.anything());
+});

@@ -3,7 +3,7 @@ import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backen
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { GraphqlError } from "../../api/graphql/transport";
 import { addMissingBookNotes, bookNoteScope, getBookNoteDrafts } from "./bookNoteStorage";
-import { rememberedLibrary } from "../../api/suwayomi/librarySession";
+import { assertLibrarySession, rememberedLibrary } from "../../api/suwayomi/librarySession";
 import { parseNoteExport, type NoteExport } from "./noteExportFormat";
 export { parseNoteExport, type NoteExport } from "./noteExportFormat";
 
@@ -24,9 +24,9 @@ export function downloadNoteExport(text: string, filename = "yomikura-notes.json
   anchor.href = url; anchor.download = filename; document.body.append(anchor); anchor.click(); anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-export async function importNoteExport(text: string, backend: ProgressBackend) {
+export async function importNoteExport(text: string, backend: ProgressBackend, check?:()=>void) {
   const exported = parseNoteExport(text), drafts = []; let unmatched = 0;
-  const selected = () => { const settings = useSettingsStore.getState(), current = progressBackend(settings.serverBaseUrl, settings.mockMode); if (current.key !== backend.key || current.libraryId !== backend.libraryId) throw new Error("The selected library changed. Open the note import again."); };
+  const selected = () => { check?.(); const settings = useSettingsStore.getState(), current = progressBackend(settings.serverBaseUrl, settings.mockMode); if (current.key !== backend.key || current.libraryId !== backend.libraryId) throw new Error("The selected library changed. Open the note import again."); };
   const sdk = createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live");
   for (const note of exported.notes) {
     selected();
@@ -37,6 +37,7 @@ export async function importNoteExport(text: string, backend: ProgressBackend) {
     if (manga.id !== note.mangaId || manga.title !== note.title) { unmatched += 1; continue; }
     drafts.push({ key: bookNoteScope(backend, note.mangaId, note.title), value: note.value, base: null, pending: true, revision: crypto.randomUUID() });
   }
+  if (check) await assertLibrarySession(backend.serverBaseUrl,backend.libraryId);
   selected();
   return { ...await addMissingBookNotes(drafts), unmatched };
 }

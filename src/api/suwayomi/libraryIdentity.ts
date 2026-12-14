@@ -2,6 +2,7 @@ import { validateServerBaseUrl } from "../../config/server";
 import { libraryFetch } from "./desktopAuth";
 import { YomikuraCreateLibraryIdentityDocument, YomikuraLibraryIdentityDocument } from "../graphql/generated/graphql";
 
+export class RestoreReviewNeeded extends Error {}
 export const LIBRARY_MARKER = "yomikura.library.identity.v1";
 export type LibraryIdentity = { marker: string };
 export const validLibraryMarker = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
@@ -47,8 +48,13 @@ export async function verifyLibraryIdentity(server: string, expected: LibraryIde
   if ((await readLibraryIdentity(server))?.marker !== expected.marker) throw new Error("The library at this address changed during the operation. Reconnect and try again. Existing recovery copies are retained.");
 }
 /** Deliberate user action for restored/cloned libraries with a copied marker. */
-export async function replaceLibraryIdentity(server: string, expected: LibraryIdentity) {
-  await verifyLibraryIdentity(server, expected);
+export async function replaceLibraryIdentity(server: string, expected: LibraryIdentity | null, check?:()=>void) {
+  if (expected) await verifyLibraryIdentity(server, expected);
+  else if (await readLibraryIdentity(server)) {
+    // An explicit review of an empty marker must not silently adopt a newly arrived value.
+    throw new RestoreReviewNeeded("The library identity changed. Review the current library again.");
+  }
+  check?.();
   const replacement = { marker: crypto.randomUUID() };
   await request(server, YomikuraCreateLibraryIdentityDocument, { value: replacement.marker });
   await verifyLibraryIdentity(server, replacement);

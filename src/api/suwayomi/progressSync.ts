@@ -79,7 +79,7 @@ export async function saveProgressIntent(backend: ProgressBackend, intent: Progr
   if (intent.kind === "reading" && useSettingsStore.getState().experience?.incognito) return { accepted: false as const, reason: "incognito" };
   if (!intent.reviewedLibrary && backend.libraryId !== rememberedLibrary(backend.serverBaseUrl)?.marker && !backend.isDemo) return { accepted: false as const, reason: "identity" };
   const downloads = useSettingsStore.getState().experience?.downloads;
-  const cleanupTarget = intent.kind==="explicit" && intent.patch.isRead && !downloads?.removeAfterMarkedRead
+  const cleanupTarget = intent.recoveryKey || intent.kind==="explicit" && intent.patch.isRead && !downloads?.removeAfterMarkedRead
     ? "none" : downloads?.cleanupTarget ?? "both";
   const result = await enqueueProgress(backend, {...intent,cleanupTarget,
     ...(intent.kind==="reading" ? {trackingOrigin:"reader" as const,trackingProfile:useSettingsStore.getState().activeProfileId}: {})});
@@ -200,7 +200,7 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
   if (!acknowledged || acknowledged.id !== operation.chapter.chapterId || (patch.lastPageRead !== undefined && acknowledged.lastPageRead !== patch.lastPageRead) || (patch.isRead !== undefined && acknowledged.isRead !== patch.isRead) || (patch.isBookmarked !== undefined && acknowledged.isBookmarked !== patch.isBookmarked)) {
     throw new Error("Suwayomi did not confirm the saved progress.");
   }
-  if (acknowledged.isRead && (!remote.isRead || !operation.baseline.isRead)) await queueDuplicateReads(backend, operation, client(backend));
+  if (!operation.recoveryKey && !operation.reviewedLibrary && acknowledged.isRead && (!remote.isRead || !operation.baseline.isRead)) await queueDuplicateReads(backend, operation, client(backend));
   const readAt = serverReadTimestamp(acknowledged.lastReadAt);
   const sameAcknowledgedPage = head?.lastAcknowledged?.lastPageRead === acknowledged.lastPageRead && head?.lastAcknowledged?.lastReadAt === readAt;
   const confirmedReadAt = patch.lastPageRead !== undefined || sameAcknowledgedPage ? readAt || undefined : undefined;
@@ -210,7 +210,7 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
   const latest = await getProgressHead(backend, operation.chapter.chapterId);
   if (latest) await mirrorProgress(latest).catch(() => undefined);
   const manualCleanup = !automatic && !operation.reviewedLibrary && !operation.duplicateOf && operation.kind === "explicit" && (operation.fields ?? ["isRead", "lastPageRead"]).includes("isRead") && operation.patch.isRead && useSettingsStore.getState().experience?.downloads?.removeAfterMarkedRead;
-  if (operation.cleanupTarget !== "none" && (operation.deleteAfterAck || manualCleanup) && latest?.epoch === operation.epoch && latest.patch.isRead && isCurrentProgressBackend(backend)) {
+  if (!operation.recoveryKey && operation.cleanupTarget !== "none" && (operation.deleteAfterAck || manualCleanup) && latest?.epoch === operation.epoch && latest.patch.isRead && isCurrentProgressBackend(backend)) {
     try {
       await queueDownloadCleanup(backend, operation.chapter, operation.epoch, operation.sequence, operation.deleteAfterAck ? "automatic" : "manual", operation.cleanupTarget);
       void runDownloadCleanup(backend).catch(() => undefined);

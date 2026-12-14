@@ -1,3 +1,7 @@
+import { isTauri } from "../../stores/useSettingsStore";
+import { hasDesktopAuth } from "../../api/suwayomi/desktopAuth";
+import { backupOwner } from "../../api/suwayomi/backupOwner";
+import { libraryFlags, backupFlags } from "../../api/suwayomi/backupFlags";
 import { SettingsLink } from "../SettingsLink";
 import { ThemedSelect } from "../ui/ThemedSelect";
 import { lazy, Suspense, useState, type ChangeEvent } from "react";
@@ -11,6 +15,8 @@ import { useTranslation } from "../../hooks/useTranslation";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
 
+const ServerSchedule = lazy(()=>import("./BackupSchedulePanel").then(m=>({default:m.ServerSchedule})));
+const SectionChoices = lazy(()=>import("./BackupSchedulePanel").then(m=>({default:m.SectionChoices})));
 const DeviceRecoveryPanel = lazy(async () => ({ default: (await import("./DeviceRecoveryPanel")).DeviceRecoveryPanel }));
 
 export type BackupMessage = {
@@ -39,6 +45,9 @@ export function BackupSettingsPanel({
 }: BackupSettingsPanelProps) {
   const { mockMode, connectionStatus, backupIntervalHours, setBackupIntervalHours, lastScheduledBackupAt, scheduledBackupStatus, scheduledBackupError } = useSettingsStore();
   const { t } = useTranslation();
+  const [scheduleOpen,showSchedule] = useState(false);
+  const [custom,customize] = useState(false);
+  const [flags,select] = useState(libraryFlags);
   const [includeHost, setIncludeHost] = useState(false);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState("");
@@ -47,11 +56,12 @@ export function BackupSettingsPanel({
   const backupUnavailable = creatingBackup || restoringBackup || mockMode || connectionStatus !== "connected";
   const reviewOpenedBackup = async () => {
     if (!request || request.kind !== "backup" || !backend?.libraryId || backupUnavailable || opening) return;
+    const owner=backupOwner();
     setOpening(true);
     setOpenError("");
     try {
       const file = await request.read();
-      if (useExternalOpen.getState() === request && isSelectedLibrary(backend)) await restoreSavedBackup(file);
+      if (useExternalOpen.getState() === request && owner===backupOwner() && isSelectedLibrary(backend)) await restoreSavedBackup(file);
     } catch {
       if (useExternalOpen.getState() === request) setOpenError(t("opened_backup_error"));
     } finally {
@@ -81,6 +91,9 @@ export function BackupSettingsPanel({
           <button className="yomi-button yomi-button-secondary" type="button" onClick={() => discardExternalOpen(request)}>{t("cancel")}</button>
         </div>
       </section>}
+      {backend && isTauri() && hasDesktopAuth(backend.serverBaseUrl) && <p className="text-sm text-slate-400">
+        Protected Desktop connections can receive server backups up to 32 MiB. If the safety copy is larger, restore stops before upload. Use the hosted reader on your server for larger archives.
+      </p>}
       {openError && <p role="alert" className="text-sm text-red-400">{openError}</p>}
 
       <p className="text-sm text-slate-400">For automatic chapter checks, open <SettingsLink to="/settings/library">Library update preferences</SettingsLink>.</p>
@@ -116,12 +129,21 @@ export function BackupSettingsPanel({
         </div>
       </div>
 
+      {!mockMode && <details className="yomi-content-surface p-4" onToggle={e=>showSchedule(e.currentTarget.open)}>
+        <summary id="server-backup-schedule" className="cursor-pointer font-semibold">Automatic backups on Suwayomi</summary>
+        {scheduleOpen && (backend?.libraryId && connectionStatus==="connected" ?
+          <Suspense fallback={<p>Checking schedule…</p>}><ServerSchedule key={backend.libraryId} backend={backend}/></Suspense>
+          : <p>Connect a verified library to view server backups.</p>)}
+      </details>}
+
       <div className="space-y-3">
         <p className="text-sm text-slate-400">
-          A library backup includes books, collections, reading history, chapter progress, bookmarks, and tracker links.
-          Use Device recovery for device settings, notes, and downloaded chapters.
+          The default library backup includes books, collections, reading history, chapter progress, bookmarks and tracker links.
+          Use Device recovery for device settings, notes and downloaded chapters.
         </p>
-        <div>
+        <label className="flex items-center gap-2 text-sm"><input id="backup-sections" type="checkbox" checked={custom} disabled={backupUnavailable}
+          onChange={e=>{customize(e.target.checked);setIncludeHost(false);select(libraryFlags);}}/>Choose backup sections</label>
+        {custom ? <Suspense fallback={<p>Loading sections…</p>}><SectionChoices value={flags} onChange={select} disabled={backupUnavailable}/></Suspense> : <div>
           <label className="flex items-start gap-2 text-sm text-slate-200">
             <input
               type="checkbox"
@@ -136,17 +158,18 @@ export function BackupSettingsPanel({
           <p id="host-backup-detail" className="ml-5 mt-1 text-xs leading-5 text-slate-400">
             Use this option to recover a Suwayomi server. The file can contain private server configuration, so keep it private.
           </p>
-        </div>
+        </div>}
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4">
         <button
           type="button"
           onClick={() => {
-            createBackup(includeHost ? "host" : "library");
+            createBackup(custom ? backupFlags(flags) : includeHost ? "host" : "library");
+            select(libraryFlags);customize(false);
             setIncludeHost(false);
           }}
-          disabled={backupUnavailable}
+          disabled={backupUnavailable || custom && !(flags.includeManga || flags.includeCategories || flags.includeClientData || flags.includeServerSettings)}
           className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-yomi-jade px-4 py-3 font-semibold text-ink-950 hover:bg-yomi-jade/90 disabled:opacity-50 transition"
         >
           {creatingBackup ? <Loader2 className="h-5 w-5 animate-spin" /> : <Download className="h-5 w-5" />}

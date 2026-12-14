@@ -54,7 +54,7 @@ export function DeviceRecoveryPanel() {
 
   return <section className="border-t border-white/10 pt-5 space-y-4" aria-labelledby="device-recovery-title">
     <div>
-      <h3 id="device-recovery-title" className="text-base font-semibold text-slate-200">Device recovery</h3>
+      <h3 id="device-recovery-title" tabIndex={-1} className="text-base font-semibold text-slate-200">Device recovery</h3>
       <p className="mt-2 text-sm text-slate-400">Take your reading preferences, device notes and pending progress with you. Include saved pages when you want to read offline on the new device. Keep a Suwayomi backup as well to recover your books and categories.</p>
     </div>
     <label className="flex items-center gap-2 text-sm text-slate-300">
@@ -104,8 +104,9 @@ export function DeviceRecoveryPanel() {
             return undo ? "Earlier preferences restored." : "Recovered preferences applied.";
           })}>{job.preferencesApplied ? "Restore earlier preferences" : "Apply recovered preferences"}</button>
           {!!(manifest.notes.length || manifest.chapters.length) && <button type="button" disabled={busy || job.deviceRecordsRestored} className="yomi-button yomi-button-secondary" onClick={() => void run(async () => {
+            const backend = recoveryBackend();
             if (!await confirm({ title: "Restore device records?", detail: "Add these note drafts and complete saved chapters to the matching library. Existing copies take precedence. You can retry from this file if recovery is interrupted.", confirmLabel: "Restore device records" })) return;
-            await restoreDeviceRecords(job.id, recoveryBackend());
+            await restoreDeviceRecords(job.id, backend);
             await useDownloadStore.getState().loadCachedChapters();
             return "Device records restored. Notes are available as drafts and saved chapters can be opened offline.";
           })}>{job.deviceRecordsRestored ? "Device records restored" : "Restore notes and saved chapters"}</button>}

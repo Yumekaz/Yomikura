@@ -959,6 +959,20 @@ export type GetRestoreStatusQueryVariables = Exact<{
 
 export type GetRestoreStatusQuery = { restoreStatus: { state: BackupRestoreState, mangaProgress: number, totalManga: number } | null };
 
+export type BackupScheduleFieldsFragment = { backupInterval: number, backupTime: string, backupTTL: number, autoBackupIncludeManga: boolean, autoBackupIncludeCategories: boolean, autoBackupIncludeChapters: boolean, autoBackupIncludeHistory: boolean, autoBackupIncludeTracking: boolean, autoBackupIncludeClientData: boolean, autoBackupIncludeServerSettings: boolean };
+
+export type BackupScheduleQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type BackupScheduleQuery = { aboutServer: { name: string, version: string }, settings: { backupInterval: number, backupTime: string, backupTTL: number, autoBackupIncludeManga: boolean, autoBackupIncludeCategories: boolean, autoBackupIncludeChapters: boolean, autoBackupIncludeHistory: boolean, autoBackupIncludeTracking: boolean, autoBackupIncludeClientData: boolean, autoBackupIncludeServerSettings: boolean } };
+
+export type SaveBackupScheduleMutationVariables = Exact<{
+  input: SetSettingsInput;
+}>;
+
+
+export type SaveBackupScheduleMutation = { setSettings: { settings: { backupInterval: number, backupTime: string, backupTTL: number, autoBackupIncludeManga: boolean, autoBackupIncludeCategories: boolean, autoBackupIncludeChapters: boolean, autoBackupIncludeHistory: boolean, autoBackupIncludeTracking: boolean, autoBackupIncludeClientData: boolean, autoBackupIncludeServerSettings: boolean } } };
+
 export type GetSourcesQueryVariables = Exact<{
   first?: number | null | undefined;
   after?: unknown;
@@ -1505,6 +1519,20 @@ export type FindHistoryBookIdsQueryVariables = Exact<{
 
 export type FindHistoryBookIdsQuery = { mangas: { nodes: Array<{ id: number }>, pageInfo: { hasNextPage: boolean, endCursor: unknown } } };
 
+export const BackupScheduleFieldsFragmentDoc = gql`
+    fragment BackupScheduleFields on SettingsType {
+  backupInterval
+  backupTime
+  backupTTL
+  autoBackupIncludeManga
+  autoBackupIncludeCategories
+  autoBackupIncludeChapters
+  autoBackupIncludeHistory
+  autoBackupIncludeTracking
+  autoBackupIncludeClientData
+  autoBackupIncludeServerSettings
+}
+    `;
 export const SyncControlsFragmentDoc = gql`
     fragment SyncControls on SettingsType {
   syncYomiEnabled
@@ -1867,6 +1895,26 @@ export const GetRestoreStatusDocument = gql`
   }
 }
     `;
+export const BackupScheduleDocument = gql`
+    query BackupSchedule {
+  aboutServer {
+    name
+    version
+  }
+  settings {
+    ...BackupScheduleFields
+  }
+}
+    ${BackupScheduleFieldsFragmentDoc}`;
+export const SaveBackupScheduleDocument = gql`
+    mutation SaveBackupSchedule($input: SetSettingsInput!) {
+  setSettings(input: $input) {
+    settings {
+      ...BackupScheduleFields
+    }
+  }
+}
+    ${BackupScheduleFieldsFragmentDoc}`;
 export const GetSourcesDocument = gql`
     query GetSources($first: Int = 2000, $after: Cursor) {
   sources(first: $first, after: $after) {
@@ -3212,6 +3260,12 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     GetRestoreStatus(variables: GetRestoreStatusQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetRestoreStatusQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetRestoreStatusQuery>({ document: GetRestoreStatusDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetRestoreStatus', 'query', variables);
+    },
+    BackupSchedule(variables?: BackupScheduleQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<BackupScheduleQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<BackupScheduleQuery>({ document: BackupScheduleDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'BackupSchedule', 'query', variables);
+    },
+    SaveBackupSchedule(variables: SaveBackupScheduleMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<SaveBackupScheduleMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<SaveBackupScheduleMutation>({ document: SaveBackupScheduleDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'SaveBackupSchedule', 'mutation', variables);
     },
     GetSources(variables?: GetSourcesQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetSourcesQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetSourcesQuery>({ document: GetSourcesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetSources', 'query', variables);

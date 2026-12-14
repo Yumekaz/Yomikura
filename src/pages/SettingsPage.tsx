@@ -30,7 +30,7 @@ import { SettingsStatusPanel } from "../components/settings/SettingsStatusPanel"
 import { StorageLocations } from "../components/settings/StorageLocations";
 import { OfflineSettingsPanel } from "../components/settings/OfflineSettingsPanel";
 import { EarlierLibraryData } from "../components/settings/EarlierLibraryData";
-import { beginLibraryRestore, checkRestoreCanStart, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
+import { withRestoreLock, beginLibraryRestore, checkRestoreCanStart, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
 import { BackupSettingsPanel, type BackupMessage } from "../components/settings/BackupSettingsPanel";
 import { useFeedback } from "../components/ui/FeedbackProvider";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -54,7 +54,8 @@ import type { RestoreSelection } from "../api/suwayomi/backupUpload";
 import { progressBackend } from "../api/suwayomi/backendIdentity";
 import { verifyLibraryIdentity } from "../api/suwayomi/libraryIdentity";
 import { useModalFocus } from "../hooks/useModalFocus";
-import { hasDesktopAuth } from "../api/suwayomi/desktopAuth";
+import { backupOwner, checkBackupOwner } from "../api/suwayomi/backupOwner";
+import { useDesktopAuthRevision } from "../api/suwayomi/desktopAuth";
 
 const DesktopSignIn = lazy(() => import("../components/settings/DesktopSignIn"));
 const RestoreBackupDialog = lazy(() => import("../components/settings/RestoreBackupDialog"));
@@ -62,7 +63,7 @@ const LibraryIdentityPanel = lazy(() => import("../components/settings/LibraryId
 const SupportReport = lazy(() => import("../components/settings/SupportReport"));
 const ReadingInsights = lazy(() => import("../features/insights/InsightsPage"));
 
-type RestoreDraft = { file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string; libraryName: string };
+type RestoreDraft = { owner:string; profile:string; file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string; libraryName: string };
 
 function describeMissing(kind: string, entries: { name: string }[]) {
   if (!entries.length) return "";
@@ -120,7 +121,8 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
   const activeTab = SETTINGS_TABS.includes(section as SettingsSection) ? section as SettingsSection : "appearance";
   const [backupMessage, setBackupMessage] = useState<BackupMessage | null>(null);
   const [restoreDraft, setRestoreDraft] = useState<RestoreDraft | null>(null);
-  useEffect(() => setBackupMessage(null), [serverBaseUrl]);
+  const auth = useDesktopAuthRevision();
+  useEffect(() => {setBackupMessage(null); setRestoreDraft(null);}, [serverBaseUrl, activeProfileId, auth]);
 
   useLayoutEffect(() => {
     showIndex(false);
@@ -254,21 +256,26 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
 
   // Mutation: Create Backup
   const { mutate: createBackup, isPending: creatingBackup } = useMutation({
-    mutationFn: async (scope: ManualBackupScope) => {
+    mutationFn: async ({scope,owner,expectedMarker}: {scope:ManualBackupScope;owner:string;expectedMarker?:string}) => {
       if (mockMode || !sdk) throw new LibraryBackupError("Connect to Suwayomi before creating a backup.");
-      const backup = await createLibraryBackup(sdk, serverBaseUrl, "manual", { scope });
-      try { await exportLibraryBackup(backup.serverBaseUrl, backup.id); }
+      checkBackupOwner(owner);
+      if (!expectedMarker) throw new LibraryBackupError("Reconnect before exporting this library.");
+      const backup = await createLibraryBackup(sdk, serverBaseUrl, "manual", { scope,expectedMarker,check:()=>checkBackupOwner(owner) });
+      checkBackupOwner(owner);
+      try { await exportLibraryBackup(backup.serverBaseUrl, backup.id,()=>checkBackupOwner(owner)); }
       catch (error) { throw new LibraryBackupError(`The backup is retained in Saved backups, but export could not start. Export “${backup.fileName}” again from the list.`, { cause: error }); }
       return backup;
     },
     onMutate: () => {
       setBackupMessage({ kind: "info", text: "Saving and verifying the backup on this device…" });
     },
-    onSuccess: (backup) => {
+    onSuccess: (backup,{owner}) => {
+      if (backupOwner()!==owner) return;
       if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) !== backup.serverBaseUrl) return;
       setBackupMessage({ kind: "success", text: "Backup saved and verified on this device. Export started; the retained copy is available in Saved backups." });
     },
-    onError: (err) => {
+    onError: (err,{owner}) => {
+      if (backupOwner()!==owner) return;
       setBackupMessage({
         kind: "error",
         text: backupErrorMessage(err, "Failed to create a backup."),
@@ -279,8 +286,9 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
   // Mutation: Restore Backup
   const { mutateAsync: restoreBackup, isPending: restoringBackup } = useMutation({
     mutationKey: RESTORE_BACKUP_MUTATION_KEY,
-    mutationFn: async ({ file, server, endpoint, client, marker, libraryName, selection }: RestoreDraft & { selection: RestoreSelection }) => {
+    mutationFn: async ({ file, server, endpoint, client, marker, libraryName, selection,owner,profile }: RestoreDraft & { selection: RestoreSelection }) => {
       const checkSelectedLibrary = () => {
+        checkBackupOwner(owner);
         const current = useSettingsStore.getState();
         if (current.mockMode || normalizeCacheServerUrl(current.serverBaseUrl) !== normalizeCacheServerUrl(server)) {
           throw new LibraryBackupError("The selected server changed. Select the backup again for the current server.");
@@ -288,10 +296,11 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
       };
       checkSelectedLibrary();
       checkRestoreCanStart();
-      if (hasDesktopAuth(server)) throw new LibraryBackupError("Open the signed-in Suwayomi web interface to upload and restore a backup.");
+
       await verifyLibraryIdentity(server, { marker });
       const { restoreBackupUpload, validateBackupUpload } = await import("../api/suwayomi/backupUpload");
-      const validation = await validateBackupUpload(endpoint, file);
+      checkSelectedLibrary();
+      const validation = await validateBackupUpload(endpoint, file,undefined,checkSelectedLibrary);
       const { flags, sections } = selection;
       const warnings = [
         flags.includeManga && describeMissing("sources", validation.missingSources),
@@ -309,8 +318,8 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
       await verifyLibraryIdentity(server, { marker });
       setBackupMessage({ kind: "info", text: "Saving and verifying a safety backup before restore…" });
       return restoreWithSafetyBackup(
-        () => createLibraryBackup(client, server, "safety"),
-        async (safetyBackup) => {
+        () => createLibraryBackup(client, server, "safety", {expectedMarker:marker,check:checkSelectedLibrary}),
+        async (safetyBackup) => withRestoreLock(async () => {
           checkSelectedLibrary();
           if (safetyBackup.libraryId !== marker) throw new LibraryBackupError("The safety copy belongs to a different library. Restore stopped.");
           await verifyLibraryIdentity(server, { marker });
@@ -319,34 +328,37 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
             setBackupMessage({ kind: "info", text: "Safety backup saved and verified. Restoring the selected file…" });
           }
           const retainedMarker = flags.includeManga || flags.includeClientData ? undefined : marker;
-          const token = beginLibraryRestore(server, retainedMarker);
-          const restore = await restoreBackupUpload(endpoint, file, undefined, flags);
+          const token = beginLibraryRestore(server, retainedMarker, {profile,originalMarker:marker});
+          const restore = await restoreBackupUpload(endpoint, file, undefined, flags, checkSelectedLibrary);
           recordLibraryRestore(server, token, restore.id);
-          const result = await waitForRestoreStatus((id) => client.GetRestoreStatus({ id }, undefined, AbortSignal.timeout(10000)), restore.id);
-          if (result.completed) { await finishLibraryRestore(server, token); if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) === normalizeCacheServerUrl(server) && !useSettingsStore.getState().mockMode) useSettingsStore.setState({ connectionStatus: "connected", errorMessage: "" }); }
+          const result = await waitForRestoreStatus((id) => {checkSelectedLibrary(); return client.GetRestoreStatus({ id }, undefined, AbortSignal.timeout(10000));}, restore.id);
+          checkSelectedLibrary();
+          if (result.completed) { await finishLibraryRestore(server, token,checkSelectedLibrary); checkSelectedLibrary(); if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) === normalizeCacheServerUrl(server) && !useSettingsStore.getState().mockMode) useSettingsStore.setState({ connectionStatus: "connected", errorMessage: "" }); }
           return result;
-        },
+        }),
       );
     },
     onMutate: () => {
       setBackupMessage({ kind: "info", text: "Checking the backup with Suwayomi…" });
     },
-    onSuccess: (restored) => {
+    onSuccess: (restored, draft) => {
+      if (draft.owner !== backupOwner()) return;
       if (!restored) { setBackupMessage(null); return; }
       const { result, safetyBackup } = restored;
       if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) !== safetyBackup.serverBaseUrl) return;
       setBackupMessage({
         kind: result.completed ? "success" : "info",
         text: result.completed
-          ? `Backup restored successfully${result.status?.totalManga ? ` (${result.status.mangaProgress}/${result.status.totalManga} titles processed)` : ""}. The safety backup is retained in Saved backups.`
+          ? `Backup restored by Suwayomi${result.status?.totalManga ? ` (${result.status.mangaProgress}/${result.status.totalManga} titles processed)` : ""}. Check titles and progress for any skipped records. The safety backup is retained in Saved backups.`
           : result.status
             ? "Restore is still running in Suwayomi. Keep the server running. The safety backup is retained in Saved backups."
             : "Suwayomi no longer has a restore result. Review the current library in Restore recovery. The safety backup is retained in Saved backups.",
       });
-      if (result.completed) queryClient.invalidateQueries();
-      if (result.completed) notify("Backup restored. Your safety copy is in Saved backups.", "success");
+      if (result.completed) void queryClient.invalidateQueries();
+      if (result.completed) notify("Backup restored by Suwayomi. Check your books and progress for skipped records. Your safety copy is in Saved backups.", "success");
     },
-    onError: (err) => {
+    onError: (err, draft) => {
+      if (draft.owner !== backupOwner()) return;
       setBackupMessage({
         kind: "error",
         text: backupErrorMessage(err, "Failed to restore the backup."),
@@ -361,18 +373,20 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
       return;
     }
     const server = serverBaseUrl;
+    const owner = backupOwner();
+    const marker = progressBackend(server).libraryId;
     const validationError = await validateBackupFile(file);
+    if (owner !== backupOwner()) return;
     if (validationError) {
       setBackupMessage({ kind: "error", text: validationError });
       return;
     }
-    const marker = progressBackend(server).libraryId;
-    if (!marker) {
+    if (!marker || progressBackend(server).libraryId!==marker) {
       setBackupMessage({ kind: "error", text: "Reconnect to verify the library before restoring a backup." });
       return;
     }
 
-    setRestoreDraft({ file, server, endpoint: graphqlEndpoint, client: sdk, marker, libraryName: activeProfile?.name || server });
+    setRestoreDraft({ owner,profile:activeProfileId,file, server, endpoint: graphqlEndpoint, client: sdk, marker, libraryName: activeProfile?.name || server });
   };
 
   const selectRestoreSections = (selection: RestoreSelection | null) => {
@@ -774,11 +788,11 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
 
           {activeTab === "backup" && (
             <BackupSettingsPanel
-              key={serverBaseUrl}
+              key={JSON.stringify([serverBaseUrl,activeProfileId,auth,storageOwner?.libraryId])}
               backupMessage={backupMessage}
               creatingBackup={creatingBackup}
               restoringBackup={restoringBackup}
-              createBackup={createBackup}
+              createBackup={scope=>createBackup({scope,owner:backupOwner(),expectedMarker:storageOwner?.libraryId})}
               handleFileChange={handleFileChange}
               exportLibraryCsv={() => void exportLibraryCsv()}
               restoreSavedBackup={requestBackupRestore}

@@ -114,3 +114,13 @@ Use disposable profiles and a known recoverable download on the exact candidate.
 - Hide to tray and reopen, then quit separately from the menu, the tray and the window during a device download. Verify the last durable page after restart. Check an owned server alongside an unrelated Java process. Repeat with Windows Hello enabled.
 - Exercise blocked maintenance, a pending managed restore, failed and delayed queue writes, cancellation and a second quit request. Verify that a stopped engine with an unresolved record can exit without clearing that record. Check the no-bridge confirmation during startup.
 - Deny settings storage during a reset, then verify the original profile and managed server remain available. Confirm recovery with storage restored. Check that switching profiles discards an in-flight support preview and that failed version lookup leaves the observed connection state intact.
+
+### Backup and device recovery checks
+
+Use independent disposable libraries, synthetic notes and known page hashes. Record the server tag, exact build and backup digests separately from the application logs.
+
+- Export library-only, custom and host archives. Verify the requested sections and restore into a clean target. Check that missing sources and trackers are visible before confirmation.
+- Change a server schedule, close every client and leave the server running. Verify a new file after the configured time, then recover its test collection on a clean server. Retain a separate known-good file while testing full or unwritable storage.
+- On the exact Windows build verify Basic Auth, Simple Login and UI Login through a reverse-proxy subpath. Test rejection, expiry, switching profiles, cancelled validation, loss of the restore reply and an oversized safety export. Verify that no upload is replayed.
+- Reopen a pending restore, try another tab, change the library at the same address and check that writes stay paused until review. Exercise the backup file association and a cancelled OS handoff.
+- Stage a device recovery file containing navigation preferences, notes, progress and downloaded pages. Interrupt a write and resume. Compare hashes, check that other editions retain their prior state and verify that no tracker request or download deletion was triggered.

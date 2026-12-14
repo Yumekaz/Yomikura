@@ -497,3 +497,28 @@ it.each([true,false])("position review retains tracker consent only for the orig
     expect(servers.get(first.serverBaseUrl)!.isRead).toBe(true);
   } finally { vi.mocked(rememberedLibrary).mockReturnValue(original); }
 });
+
+it.each([false,true])("a recovered read only updates the reviewed chapter (lost reply=%s)",async lost=>{
+  mocks.active.experience.duplicateReadLibraries[first.key]=true;
+  Object.assign(mocks.active.experience,{downloads:{removeAfterMarkedRead:true,cleanupTarget:"both"}});
+  if(lost)mocks.update.mockImplementationOnce(async()=>{
+    Object.assign(servers.get(first.serverBaseUrl)!,{isRead:true,lastPageRead:3});
+    throw Error("Reply lost");
+  });
+  try {
+    const saved=await saveProgressIntent(first,{kind:"explicit",chapter,baseline:{isRead:false,lastPageRead:0},
+      recoveryKey:"fixture",patch:{isRead:true,lastPageRead:3},
+      recoveryBaseline:{isRead:false,isBookmarked:false,lastPageRead:0,lastReadAt:""}});
+    expect(saved.accepted).toBe(true);
+    expect((await getProgressOperations(first))[0].cleanupTarget).toBe("none");
+    await synchronizeProgress(first);
+    await synchronizeProgress(first);
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.peers).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(await storage.getPendingTracking(first)).toEqual([]);
+    const ops=await getProgressOperations(first);
+    if(lost)expect(ops[0]?.status).toBe("blocked");
+    else expect(ops).toHaveLength(0);
+  } finally {Reflect.deleteProperty(mocks.active.experience,"downloads");}
+});

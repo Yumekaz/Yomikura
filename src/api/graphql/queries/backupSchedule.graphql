@@ -1,0 +1,21 @@
+fragment BackupScheduleFields on SettingsType {
+  backupInterval
+  backupTime
+  backupTTL
+  autoBackupIncludeManga
+  autoBackupIncludeCategories
+  autoBackupIncludeChapters
+  autoBackupIncludeHistory
+  autoBackupIncludeTracking
+  autoBackupIncludeClientData
+  autoBackupIncludeServerSettings
+}
+
+query BackupSchedule {
+  aboutServer { name version }
+  settings { ...BackupScheduleFields }
+}
+
+mutation SaveBackupSchedule($input: SetSettingsInput!) {
+  setSettings(input: $input) { settings { ...BackupScheduleFields } }
+}

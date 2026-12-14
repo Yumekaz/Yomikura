@@ -76,6 +76,12 @@ export async function signInToDesktop(profileId: string, address: string, userna
   const connected = await useSettingsStore.getState().testConnection();
   if (session !== next) return false;
   if (!connected) {
+    // A pending restore intentionally blocks normal connection and writes.
+    // Keep the verified login so the recovery panel can read the job status.
+    if (useSettingsStore.getState().errorMessage?.startsWith("A restore needs confirmation.")) {
+      notify();
+      return false;
+    }
     clearDesktopAuth();
     throw new Error(useSettingsStore.getState().errorMessage || "The protected library could not be opened.");
   }
@@ -117,7 +123,8 @@ export async function libraryFetch(input: URL | RequestInfo, init?: RequestInit)
   if (!current) return fetch(input, init);
   const method = init?.method ?? "GET";
   const body = init?.body;
-  if (input instanceof Request || (method !== "GET" && (method !== "POST" || typeof body !== "string"))) {
+  const archive = method === "POST" && body instanceof FormData && url === current.serverBaseUrl + "/api/graphql";
+  if (input instanceof Request || (!archive && method !== "GET" && (method !== "POST" || typeof body !== "string"))) {
     throw new Error("Use your signed-in Suwayomi web interface to upload files.");
   }
   init?.signal?.throwIfAborted();
@@ -135,7 +142,13 @@ export async function libraryFetch(input: URL | RequestInfo, init?: RequestInit)
     const {invoke} = await import("@tauri-apps/api/core");
     init?.signal?.throwIfAborted();
     if (current !== forRequest(url)) throw new DOMException("The selected library changed", "AbortError");
-    result = await invoke<Reply>("request_suwayomi", {
+    if (archive && body instanceof FormData) {
+      const { sendNativeArchive } = await import("./backupUpload");
+      result = await sendNativeArchive(body,current.serverBaseUrl,current.sessionId!,() => {
+        init?.signal?.throwIfAborted();
+        if (current !== forRequest(url)) throw new DOMException("The selected library changed","AbortError");
+      });
+    } else result = await invoke<Reply>("request_suwayomi", {
       sessionId: current.sessionId, serverBaseUrl: current.serverBaseUrl, url,
       body: typeof body === "string" ? body : null,
     });

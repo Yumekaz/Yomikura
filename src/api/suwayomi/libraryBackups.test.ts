@@ -112,3 +112,11 @@ describe("durable library backup lifecycle", () => {
     expect(error.message).toContain("fixture.tachibk");
   });
 });
+
+it("never falls back to server defaults for an empty custom export",async()=>{
+  const client=sdk();
+  const scope={includeManga:false,includeCategories:false,includeChapters:true,includeHistory:true,
+    includeTracking:true,includeClientData:false,includeServerSettings:false};
+  await expect(createLibraryBackup(client,backup.serverBaseUrl,"manual",{scope})).rejects.toThrow("at least one");
+  expect(client.CreateBackup).not.toHaveBeenCalled();
+});
