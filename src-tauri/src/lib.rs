@@ -13,6 +13,7 @@ mod clipboard_title;
 mod desktop_launch;
 mod desktop_lock;
 mod desktop_preferences;
+mod desktop_quit;
 mod desktop_storage;
 mod external_links;
 #[path = "lifecycle/policy.rs"]
@@ -1362,6 +1363,7 @@ pub fn run() {
             startup_gate: Mutex::new(()),
         })
         .manage(desktop_preferences::DesktopState::default())
+        .manage(desktop_quit::QuitState::default())
         .manage(desktop_launch::PendingDestination::new(
             std::env::args_os()
                 .skip(1)
@@ -1375,9 +1377,12 @@ pub fn run() {
                     .state::<remote_auth::RemoteLibraryAuth>()
                     .clear_webview_sessions();
                 webview.state::<tracker_callback::TrackerCallback>().clear();
+                webview.state::<desktop_quit::QuitState>().clear_client();
             }
         })
         .invoke_handler(tauri::generate_handler![
+            desktop_quit::register_quit_checkpoint,
+            desktop_quit::report_quit_checkpoint,
             desktop_launch::take_desktop_destination,
             desktop_launch::read_opened_backup,
             desktop_launch::discard_opened_backup,
@@ -1485,12 +1490,7 @@ pub fn run() {
             let menu = menu.separator().item(&quit_i).build()?;
 
             app.on_menu_event(|app_handle, event| match event.id().as_ref() {
-                "quit_menu" => {
-                    let state: State<'_, BackendState> = app_handle.state();
-                    state.backend.lock().unwrap().close();
-                    clear_backend_pid(app_handle);
-                    app_handle.exit(0);
-                }
+                "quit_menu" => desktop_quit::request(app_handle),
                 "check_updates" => {
                     if let Some(window) = app_handle.get_webview_window("main") {
                         let _ = window.emit("menu-check-updates", ());
@@ -1508,12 +1508,7 @@ pub fn run() {
                         "show" => desktop_launch::show_main_window(app, None),
                         #[cfg(windows)]
                         "search-copied-title" => desktop_launch::search_copied_title(app),
-                        "quit" => {
-                            let state: State<'_, BackendState> = app.state();
-                            state.backend.lock().unwrap().close();
-                            clear_backend_pid(app);
-                            app.exit(0);
-                        }
+                        "quit" => desktop_quit::request(app),
                         id => {
                             if let Some(destination) = desktop_launch::Destination::from_menu(id) {
                                 desktop_launch::show_main_window(app, Some(destination));
@@ -1543,10 +1538,8 @@ pub fn run() {
                     let _ = window.hide();
                     return;
                 }
-                let state: State<'_, BackendState> = window.app_handle().state();
-                state.backend.lock().unwrap().close();
-                clear_backend_pid(window.app_handle());
-                window.app_handle().exit(0);
+                api.prevent_close();
+                desktop_quit::request(window.app_handle());
             }
         })
         .build(tauri::generate_context!())

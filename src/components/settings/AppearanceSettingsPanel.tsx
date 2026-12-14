@@ -1,3 +1,4 @@
+import { NavigationPreferencesPanel } from "./NavigationPreferencesPanel";
 import { ThemedSelect } from "../ui/ThemedSelect";
 import { Check, Globe, Monitor, Moon, Sun } from "lucide-react";
 import { useRef } from "react";
@@ -48,20 +49,20 @@ export function AppearanceSettingsPanel() {
       <picture><source media="(prefers-color-scheme: light)" srcSet={themeMode === "system" ? "identity/sanctuary-" + selected.id + "-day.webp" : undefined} />
         <img alt="" src={"identity/sanctuary-" + selected.id + (themeMode === "light" ? "-day" : selected.id === "ember" ? "" : "-dark") + ".webp"} />
       </picture>
-      <div className="prefs-caption">Your reading room</div>
+      <div className="prefs-caption">{t("reading_room")}</div>
       <h2 id="appearance-settings-title" aria-label="Appearance and theme">{selected.name}</h2>
       <p>{selected.description}</p>
     </div>
     <div className="prefs-colors">
-      <strong>Color palette</strong>
+      <strong>{t("appearance_palette")}</strong>
       <div className="yomi-appearance-modes">
         {(["dark", "light", "system"] as const).map((mode) => {
           const Icon = mode === "light" ? Sun : mode === "dark" ? Moon : Monitor;
-          return <button key={mode} type="button" aria-pressed={themeMode === mode} onClick={() => setThemeMode(mode)}><Icon aria-hidden="true" /><span>{mode[0].toUpperCase() + mode.slice(1)}</span></button>;
+          return <button key={mode} type="button" aria-pressed={themeMode === mode} onClick={() => setThemeMode(mode)}><Icon aria-hidden="true" /><span>{t(`mode_${mode}`)}</span></button>;
         })}
       </div>
     </div>
-    <fieldset aria-label="Color palette" id="appearance-palette" tabIndex={-1}>
+    <fieldset aria-label={t("appearance_palette")} id="appearance-palette" tabIndex={-1}>
       <div className="yomi-palette-grid">
         {PALETTES.map((palette) => {
           return <button key={palette.id} type="button" className="yomi-palette-card" aria-label={palette.name} aria-pressed={selected.id === palette.id} onClick={() => setColorPalette(palette.id)}>
@@ -74,17 +75,18 @@ export function AppearanceSettingsPanel() {
     </fieldset>
     <div className="yomi-appearance-section yomi-companion-setting">
       <img className="yomi-palette-spirit" src={`identity/spirit-reading-${selected.id}.webp`} alt="" />
-      <div><h3>Reading spirit</h3><p className="yomi-setting-description">Show your companion on the shelf and quiet screens.</p></div>
+      <div><h3>{t("appearance_spirit")}</h3><p className="yomi-setting-description">Show your companion on the shelf and quiet screens.</p></div>
       <label className="yomi-switch"><input id="appearance-spirit" type="checkbox" checked={showReadingSpirit} onChange={(event) => setShowReadingSpirit(event.target.checked)} aria-label="Show reading spirit" /><span aria-hidden="true" /></label>
     </div>
-    <fieldset className="yomi-appearance-section prefs-density">
-      <legend>Library cover density</legend><div className="prefs-density-sample" aria-hidden="true">
+    <NavigationPreferencesPanel />
+    <fieldset id="appearance-density" tabIndex={-1} className="yomi-appearance-section prefs-density">
+      <legend>{t("appearance_density")}</legend><div className="prefs-density-sample" aria-hidden="true">
         {Array.from({length:coverDensity === "compact" ? 5 : coverDensity === "normal" ? 4 : 3}, (_,i) => <i key={i}/>)}
       </div><div className="yomi-density-options">{(["compact", "normal", "spacious"] as const).map((density) => <button key={density} type="button" aria-pressed={coverDensity === density} onClick={() => setCoverDensity(density)}>{density[0].toUpperCase() + density.slice(1)}</button>)}</div>
     </fieldset>
-    <fieldset className="yomi-appearance-section"><legend>Background and dates</legend><label className="yomi-preference-toggle"><span><strong>Pure black in dark mode</strong><small>Keep the palette’s accents with a quieter black background.</small></span><input type="checkbox" aria-label="Pure black in dark mode" checked={experience.pureBlack} onChange={(event) => updateExperience({ pureBlack: event.target.checked })} /></label><label className="yomi-preference-choice">Chapter dates<ThemedSelect id="appearance-chapter-dates" aria-label="Chapter date format" value={experience.chapterDateFormat} onValueChange={(value) => updateExperience({ chapterDateFormat: value as typeof experience.chapterDateFormat })}><option value="locale">Follow my device</option><option value="iso">Year-month-day</option><option value="long">Full date</option></ThemedSelect></label></fieldset>
+    <fieldset className="yomi-appearance-section"><legend>{t("appearance_background")}</legend><label className="yomi-preference-toggle"><span><strong>{t("appearance_black")}</strong><small>Keep the palette’s accents with a quieter black background.</small></span><input type="checkbox" id="appearance-black" aria-label={t("appearance_black")} checked={experience.pureBlack} onChange={(event) => updateExperience({ pureBlack: event.target.checked })} /></label><label className="yomi-preference-choice">Chapter dates<ThemedSelect id="appearance-chapter-dates" aria-label="Chapter date format" value={experience.chapterDateFormat} onValueChange={(value) => updateExperience({ chapterDateFormat: value as typeof experience.chapterDateFormat })}><option value="locale">Follow my device</option><option value="iso">Year-month-day</option><option value="long">Full date</option></ThemedSelect></label></fieldset>
     <fieldset className="yomi-appearance-section">
-      <legend>Comfort and accessibility</legend>
+      <legend>{t("appearance_comfort")}</legend>
       <div className="yomi-comfort-options">
         {([["appearance-high-contrast", highContrastMode, setHighContrastMode, t("high_contrast")], ["appearance-reduce-motion", reducedMotion, setReducedMotion, t("reduce_motion")], ["appearance-cover-atmosphere", coverDynamicTheme, setCoverDynamicTheme, "Atmosphere from book cover"]] as const).map(([id, checked, setter, label]) => <label key={id}><input id={id} type="checkbox" checked={checked} onChange={(event) => setter(event.target.checked)} /><span>{label}</span></label>)}
       </div>

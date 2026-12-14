@@ -1,3 +1,4 @@
+import { defaultNavigation, normalizeNavigation, type NavigationPreferences } from "./navigationPreferences";
 import { DEFAULT_READER_EXPERIENCE, normalizeReaderExperience, type ReaderExperience } from "./readerExperience";
 import { DEFAULT_DOWNLOAD_EXPERIENCE, normalizeDownloadExperience, type DownloadExperience } from "./downloadExperience";
 import { DEFAULT_CHAPTER_NOTICES, normalizeChapterNotices, type ChapterNoticePreferences } from "./chapterNoticePreferences";
@@ -6,6 +7,7 @@ export type LibraryFilterName = "downloaded" | "unread" | "started" | "bookmarke
 export type LibraryFilterSet = Record<LibraryFilterName, FilterChoice>;
 export const EMPTY_LIBRARY_FILTERS: LibraryFilterSet = { downloaded: "any", unread: "any", started: "any", bookmarked: "any", completed: "any" };
 export interface ExperiencePreferences {
+  navigation: NavigationPreferences;
   reader: ReaderExperience;
   downloads: DownloadExperience;
   chapterNotices: ChapterNoticePreferences;
@@ -30,7 +32,7 @@ export interface ExperiencePreferences {
   perCategorySort: boolean;
   categorySorts: Record<string, { mode: string; descending: boolean }>;
 }
-export const DEFAULT_EXPERIENCE: ExperiencePreferences = { reader: DEFAULT_READER_EXPERIENCE, downloads: DEFAULT_DOWNLOAD_EXPERIENCE, chapterNotices: DEFAULT_CHAPTER_NOTICES, incognito: false, downloadedOnly: false, privacyCurtain: false, pureBlack: false, chapterDateFormat: "locale", duplicateReadLibraries: {}, trackingPolicies: {}, searchConcurrency: 6, bookDisplay: {}, sourceVisibility: {}, sourceCollections: {}, sourcePins: {}, recentSources: {}, hideLibraryEntries: false, applyContentFilterToInstalled: false, libraryFilters: {}, perCategoryFilters: false, hideUnreadBadge: false, perCategorySort: false, categorySorts: {} };
+export const DEFAULT_EXPERIENCE: ExperiencePreferences = { navigation: defaultNavigation, reader: DEFAULT_READER_EXPERIENCE, downloads: DEFAULT_DOWNLOAD_EXPERIENCE, chapterNotices: DEFAULT_CHAPTER_NOTICES, incognito: false, downloadedOnly: false, privacyCurtain: false, pureBlack: false, chapterDateFormat: "locale", duplicateReadLibraries: {}, trackingPolicies: {}, searchConcurrency: 6, bookDisplay: {}, sourceVisibility: {}, sourceCollections: {}, sourcePins: {}, recentSources: {}, hideLibraryEntries: false, applyContentFilterToInstalled: false, libraryFilters: {}, perCategoryFilters: false, hideUnreadBadge: false, perCategorySort: false, categorySorts: {} };
 
 export function normalizeLibraryFilters(value?: Partial<LibraryFilterSet>): LibraryFilterSet {
   return Object.fromEntries(Object.keys(EMPTY_LIBRARY_FILTERS).map((key) => {
@@ -46,6 +48,7 @@ export function normalizeExperience(value: unknown): ExperiencePreferences {
   const input = value as Partial<ExperiencePreferences>;
   const ids = (map: unknown): Record<string, string[]> => !map || typeof map !== "object" ? {} : Object.fromEntries(Object.entries(map).filter(([, list]) => Array.isArray(list)).map(([key, list]) => [key, [...new Set((list as unknown[]).filter((item): item is string => typeof item === "string" && item.length > 0 && item.length < 100))]]));
   return { ...DEFAULT_EXPERIENCE, ...input,
+    navigation: normalizeNavigation(input.navigation),
     reader: normalizeReaderExperience(input.reader),
     downloads: normalizeDownloadExperience(input.downloads),
     chapterNotices: normalizeChapterNotices(input.chapterNotices),

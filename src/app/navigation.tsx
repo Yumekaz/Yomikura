@@ -22,9 +22,5 @@ const downloads: NavItem = { label: "downloads", path: "/downloads", icon: Downl
 const history: NavItem = { label: "history", path: "/history", icon: History };
 export const settingsNav: NavItem = { label: "settings", path: "/settings", icon: Settings };
 
-export const primaryNav = [library, discover, updates, downloads];
+export const tabItems = { library, discover, updates, downloads, history };
 export const desktopNav = [library, updates, history, discover, downloads];
-
-export const browseNav: NavItem[] = [];
-
-export const utilityNav = [history, settingsNav];

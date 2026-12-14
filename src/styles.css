@@ -1575,3 +1575,21 @@ a.yomi-text-link { text-decoration: underline; text-underline-offset: 3px; }
   .collection-manager > div > div:has(> .shrink-0) { flex-wrap: wrap; gap: 6px; }
   .collection-manager > div > div > .shrink-0 { margin-left: auto; }
 }
+
+@media (min-width:1024px) {
+  .yomi-app-shell[data-rail="right"] .yomi-sidebar {
+    inset:0 0 0 auto; border-right:0; border-left:1px solid var(--line);
+  }
+  .yomi-app-shell[data-rail="right"] .yomi-main {
+    padding-left:0; padding-right:var(--rail-width); transition-property:padding-right;
+  }
+  .yomi-app-shell[data-rail="right"] .pull-refresh { left:calc(50% - var(--rail-width)/2); }
+  .yomi-app-shell[data-rail="right"] .yomi-rail-heading button svg { transform:scaleX(-1); }
+}
+@media (max-width:1023px) {
+  .yomi-main { padding-bottom:calc(96px + env(safe-area-inset-bottom)); }
+  .yomi-compact-navigation, .yomi-main { padding-inline:env(safe-area-inset-left) env(safe-area-inset-right); }
+  .yomi-compact-navigation { padding-inline:max(4px,env(safe-area-inset-left)) max(4px,env(safe-area-inset-right)); }
+  .yomi-more-shade { padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }
+  #compact-destinations { max-height:100%; }
+}

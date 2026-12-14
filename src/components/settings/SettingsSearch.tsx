@@ -1,8 +1,8 @@
 import { useId, useState, type KeyboardEvent } from "react";
 import { Search } from "lucide-react";
 import { useTranslation } from "../../hooks/useTranslation";
-import { isTauri } from "../../stores/useSettingsStore";
-import { findSettings, SETTINGS_TAB_TRANSLATIONS, settingsSearchCopy, type SettingResult } from "./settingsSearchIndex";
+import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
+import { settingEligibility, findSettings, SETTINGS_TAB_TRANSLATIONS, settingsSearchCopy, type SettingResult } from "./settingsSearchIndex";
 
 export function SettingsSearch({ onSelect, inputRef }: { inputRef?: React.Ref<HTMLInputElement>; onSelect: (result: SettingResult) => void }) {
   const [query, setQuery] = useState("");
@@ -10,7 +10,8 @@ export function SettingsSearch({ onSelect, inputRef }: { inputRef?: React.Ref<HT
   const listId = useId();
   const { t, language } = useTranslation();
   const [label, listLabel, empty] = settingsSearchCopy[language] ?? settingsSearchCopy.en;
-  const results = findSettings(query, t, isTauri());
+  const scope = settingEligibility(useSettingsStore(), isTauri());
+  const results = findSettings(query, t, isTauri(), scope);
   const expanded = !!query.trim();
   const optionId = (index: number) => listId + "-" + index;
 

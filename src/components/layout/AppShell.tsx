@@ -5,7 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { Search, BookOpen, Server, Globe, Check, CircleCheck, ArrowUpRight, ArrowLeft, ArrowRight, Loader2, Sparkles, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Link, NavLink, Outlet, useHref, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { desktopNav, primaryNav, settingsNav, utilityNav, type NavItem } from "../../app/navigation";
+import { desktopNav, tabItems, settingsNav, type NavItem } from "../../app/navigation";
 import { useSettingsStore, isTauri } from "../../stores/useSettingsStore";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { PwaUpdateNotice } from "./PwaUpdateNotice";
@@ -141,6 +141,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   const openQuick = useCallback(() => setQuick({ key: location.key, owner: quickOwner() }), [location.key]);
   useEffect(() => { setQuick(undefined); }, [location.key, activeProfileId, serverBaseUrl, mockMode, libraryRevision]);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const navigation = useSettingsStore(state => state.experience.navigation);
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try { return localStorage.getItem("yomikura-compact-rail") === "true"; } catch { return false; }
   });
@@ -296,13 +297,13 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   }
 
   return (
-    <>{backgroundStartup}<div className={"yomi-app-shell text-slate-100" + (railCollapsed ? " yomi-rail-compact" : "")}>
+    <>{backgroundStartup}<div data-rail={navigation.right ? "right" : "left"} className={"yomi-app-shell text-slate-100" + (railCollapsed ? " yomi-rail-compact" : "")}>
       <a href={mainContentHref} className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-ink-950">{t("skip_content")}</a>
       <aside className="yomi-sidebar">
         <div className="yomi-rail-heading">
           <BrandLockup />
           <button type="button" className="yomi-icon-button" aria-controls="yomikura-rail-links" aria-expanded={!railCollapsed}
-            aria-label={railCollapsed ? "Expand sidebar" : "Collapse sidebar"} data-tooltip="" onClick={toggleRail}>
+            aria-label={t(railCollapsed ? "nav_expand" : "nav_collapse")} data-tooltip="" onClick={toggleRail}>
             {railCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
           </button>
         </div>
@@ -312,12 +313,12 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
           <ProfileSwitcher />
         </div>
 
-        <nav className="yomi-primary-nav" id="yomikura-rail-links" aria-label="Primary navigation">
+        <nav className="yomi-primary-nav" id="yomikura-rail-links" aria-label={t("nav_primary")}>
           {desktopNav.map((item) => (
             <ShellNavLink key={item.path} item={item} />
           ))}
         </nav>
-        <QuickButton open={openQuick} />
+        {navigation.quick && <QuickButton open={openQuick} />}
         <div className="yomi-sidebar-footer">
           <SidebarCompanion />
           <IncognitoSwitch />
@@ -419,6 +420,12 @@ export function WelcomeOnboarding({
   const [checkedAddress, setCheckedAddress] = useState<string>();
   const [checkingAddress, setCheckingAddress] = useState(false);
   const [retryEpoch, setRetryEpoch] = useState(0);
+  useEffect(() => {
+    if (!background || !inTauri) return;
+    const restart = () => setRetryEpoch(value => value + 1);
+    window.addEventListener("yomikura:restart-after-reset", restart);
+    return () => window.removeEventListener("yomikura:restart-after-reset", restart);
+  }, [background, inTauri]);
   const stopAttempt = useRef<() => Promise<void>>(async () => {});
 
   const showAppearanceStep = showAppearance && (currentStep !== "backend" || showCompletion);
@@ -1071,7 +1078,10 @@ function MobileNav({ openQuick }: { openQuick: () => void }) {
   const open = menuRoute === key;
   const close = () => setMenuRoute(undefined);
   const modal = useModalFocus(open, close);
-  const moreActive = utilityNav.some(({ path }) => pathname === path || pathname.startsWith(path + "/"));
+  const navigation = useSettingsStore(state => state.experience.navigation);
+  const primaryNav = navigation.compact.map(key => tabItems[key]);
+  const utilityNav = [...desktopNav.filter(item => !primaryNav.includes(item)), settingsNav];
+  const moreActive = utilityNav.some(({ path }) => pathname === path || pathname.startsWith(path + "/") || path === "/browse/sources" && /^\/(browse|extensions)(\/|$)/.test(pathname));
   const destinationClass = "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[11px] font-medium leading-tight focus-visible:outline focus-visible:outline-2 focus-visible:outline-yomi-jade";
   const activeClass = (active: boolean) => active ? "bg-yomi-jade/15 text-[var(--text-strong)]" : "text-[var(--text-muted)] hover:text-[var(--text-strong)]";
 
@@ -1085,7 +1095,7 @@ function MobileNav({ openQuick }: { openQuick: () => void }) {
   return <>
     <nav
       className="yomi-compact-navigation fixed inset-x-0 bottom-0 z-30 border-t px-2 pt-2 lg:hidden"
-      aria-label="Mobile navigation"
+      aria-label={t("nav_mobile")}
     >
       <div className="grid grid-cols-5 gap-1">
         {primaryNav.map((item) => {
@@ -1102,18 +1112,18 @@ function MobileNav({ openQuick }: { openQuick: () => void }) {
               aria-current={active ? "page" : undefined}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
-              <span className="max-w-full break-words">{label}</span>
+              {(navigation.labels || active) && <span className="max-w-full break-words">{label}</span>}
             </Link>
           );
         })}
-        <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? "compact-destinations" : undefined}
+        <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={t("more")} aria-controls={open ? "compact-destinations" : undefined}
           className={`${destinationClass} ${activeClass(open || moreActive)}`} onClick={() => setMenuRoute(key)}>
           <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-          <span>{t("more")}</span>
+          {(navigation.labels || open || moreActive) && <span>{t("more")}</span>}
         </button>
       </div>
     </nav>
-    {open && <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 lg:hidden"
+    {open && <div className="yomi-more-shade fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 lg:hidden"
       onClick={(event) => { if (event.currentTarget === event.target) close(); }}>
       <div {...modal} id="compact-destinations" role="dialog" aria-modal="true" aria-labelledby="compact-destinations-title"
         className="yomi-surface max-h-[calc(100dvh-1.5rem)] w-full max-w-sm space-y-3 overflow-auto overscroll-contain p-4 shadow-panel">

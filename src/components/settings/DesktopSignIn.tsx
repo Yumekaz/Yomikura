@@ -38,7 +38,7 @@ export default function DesktopSignIn({ profileId, address, connected }: { profi
   }
 
   return <details id="library-login" className="yomi-setup-options mt-4" ref={panel}>
-    <summary>Sign in to a protected library</summary>
+    <summary id="library-login-summary">Sign in to a protected library</summary>
     {!connected && <p className="break-all">{address}</p>}
     {!native && !signedIn && <p>For Basic or Simple Login, <a href={address.replace(/\/+$/, "") + "/"} target="_blank" rel="noreferrer" className="underline">open Suwayomi</a>, sign in there, then retry the connection here.</p>}
     {!canSignIn ? <p>For UI Login, open Yomikura on the same HTTPS origin as Suwayomi.</p> : signedIn ? <div>

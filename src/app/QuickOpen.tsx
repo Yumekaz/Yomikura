@@ -6,7 +6,7 @@ import { ArrowRight, BookOpen, Compass, Library, Search, Settings, X, type Lucid
 import type { GetCategoriesQuery, GetLibraryQuery } from "../api/graphql/generated/graphql";
 import { libraryInventoryKey } from "../api/suwayomi/backendIdentity";
 import { metadataScope, readMetadata } from "../api/suwayomi/libraryMetadata";
-import { findSettings, SETTINGS_TAB_TRANSLATIONS } from "../components/settings/settingsSearchIndex";
+import { settingEligibility, findSettings, SETTINGS_TAB_TRANSLATIONS } from "../components/settings/settingsSearchIndex";
 import { librarySearch } from "../features/library/libraryFacets";
 import { useModalFocus } from "../hooks/useModalFocus";
 import { useProgressBackend } from "../hooks/useProgressSynchronization";
@@ -90,7 +90,7 @@ export default function QuickOpen({ owner, close }: { owner: string; close: () =
       results.push({ kind: "book", path: "/manga/" + book.id, label: book.title, icon: BookOpen,
         detail: [book.author, book.source?.name || (book.sourceId != null ? "Source " + book.sourceId : t("library"))].filter(Boolean).join(" · ") });
     }
-    for (const item of findSettings(text, t, isTauri()).slice(0, 4)) {
+    for (const item of findSettings(text, t, isTauri(), settingEligibility(useSettingsStore.getState(),isTauri())).slice(0, 4)) {
       results.push({ kind: "setting", label: item.label, section: item.section, icon: Settings,
         detail: item.id ? t("settings") + " · " + t(SETTINGS_TAB_TRANSLATIONS[item.section]) : t("settings"),
         path: "/settings/" + item.section + (item.id ? "#" + item.id : "") });

@@ -7,7 +7,9 @@ import { BookNavigation } from "./BookNavigation";
 import { PrivacyGuard } from "../components/PrivacyGuard";
 import { useBlockedStorageUpgrades } from "../api/suwayomi/deviceDatabase";
 import { useTranslation } from "../hooks/useTranslation";
-import { isTauri } from "../stores/useSettingsStore";
+import { startRoutes } from "../stores/navigationPreferences";
+import { destinationTitle } from "./destinationTitle";
+import { isTauri, useSettingsStore } from "../stores/useSettingsStore";
 import type { TranslationKey } from "../locales/translations";
 
 const AppShell = lazy(() => import("../components/layout/AppShell"));
@@ -58,6 +60,22 @@ function ReadingRoute({ parameter, children }: { parameter: "mangaId" | "chapter
   return <MissingPage title={parameter === "mangaId" ? "invalid_book_link" : "invalid_chapter_link"} />;
 }
 
+function StartScreen() {
+  const ready = useSettingsStore(state => state.hasHydrated);
+  const start = useSettingsStore(state => state.experience.navigation.start);
+  return ready ? <Navigate to={startRoutes[start]} replace /> : null;
+}
+
+function WebTitle() {
+  const { pathname } = useLocation();
+  const { t } = useTranslation();
+  const privateTitle = useSettingsStore(s => !s.hasHydrated || s.experience.incognito || s.experience.privacyCurtain);
+  const key = privateTitle ? undefined : destinationTitle(pathname);
+  const title = key ? t(key) + " · Yomikura" : "Yomikura";
+  useLayoutEffect(() => { document.title = title; }, [title]);
+  return null;
+}
+
 function App() {
   const location = useLocation();
   const navigationType = useNavigationType();
@@ -79,6 +97,7 @@ function App() {
   useLayoutEffect(() => { document.documentElement.lang = language; }, [language]);
   return (
     <QueryClientProvider client={queryClient}>
+      {!isTauri() && <WebTitle />}
       <NavigationScroll />
       <PrivacyGuard><FeedbackProvider><BookNavigation>
       <Suspense fallback={null}><AmbientUnreadUpdates /></Suspense>
@@ -91,7 +110,7 @@ function App() {
       <div ref={workspace} className="contents">
       <UNSAFE_LocationContext.Provider value={{ location: backdrop ?? location, navigationType }}>
       <Routes>
-        <Route path="/" element={<Navigate to="/library" replace />} />
+        <Route path="/" element={<StartScreen />} />
         <Route path="/open-store" element={<p role="status" className="yomi-workspace">{t("opening_store_invitation")}</p>} />
         <Route path="/open-title" element={<SharedTitlePage />} />
         <Route element={<AppShell />}>

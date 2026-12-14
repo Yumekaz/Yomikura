@@ -23,6 +23,11 @@ try {
 
 const runningInTauri = "__TAURI_INTERNALS__" in window;
 
+if (runningInTauri) {
+  void import("./app/desktopQuit").then(({registerQuitCheckpoint}) => registerQuitCheckpoint())
+    .catch(() => console.warn("Desktop close coordination is unavailable."));
+}
+
 // Only the website uses a service worker. Windows already retires any worker
 // controlling this navigation before starting the app. Clean up leftover
 // registrations and obsolete shell caches while keeping saved chapter pages.

@@ -309,6 +309,8 @@ describe("download persistence and cancellation", () => {
     expect(store.getState().activeDownloads[12].status).toBe("error");
     await expect(store.getState().pauseForShutdown({ requireCheckpoint: true })).rejects.toThrow("checkpoint write failed");
     expect(await cache.getDownloadJobs(first.serverBaseUrl)).toEqual(written);
+    await store.getState().retryDownload(12,"First title",first);
+    await expect(store.getState().pauseForShutdown({ requireCheckpoint:true })).resolves.toBeUndefined();
   });
 
   it("blocks new device writes and queue restoration while the updater owns maintenance", async () => {

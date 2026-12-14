@@ -6,9 +6,7 @@ import { DuplicateScanner } from "../library/DuplicateScanner";
 import { useFeedback } from "../ui/FeedbackProvider";
 import { useTranslation } from "../../hooks/useTranslation";
 import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
-import { useDownloadStore } from "../../stores/useDownloadStore";
-import { pendingLibraryRestore, tryBeginDesktopMaintenance } from "../../api/suwayomi/restoreIdentity";
-import { validateServerBaseUrl } from "../../config/server";
+import { commitReset, runSettingsReset } from "./settingsReset";
 import { OpdsPanel } from "./OpdsPanel";
 import { TrackerSettingsPanel } from "./TrackerSettingsPanel";
 import { ImageMaintenancePanel } from "./ImageMaintenancePanel";
@@ -37,7 +35,7 @@ export function AdvancedSettingsPanel() {
   const [syncOpen,setSyncOpen]=useState(false);
   const { t } = useTranslation();
   const { confirm, notify } = useFeedback();
-  const { mockMode, setMockMode, serverDataPath, resetAllSettings } = useSettingsStore();
+  const { mockMode, setMockMode, serverDataPath } = useSettingsStore();
   const navigate = useNavigate();
   const [resetting, setResetting] = useState(false);
 
@@ -50,53 +48,34 @@ export function AdvancedSettingsPanel() {
     }
   };
 
-  const returnToSetup = async (reset: () => void) => {
-    await useDownloadStore.getState().pauseForShutdown();
-    if (isTauri()) {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("stop_backend");
-    }
-    reset();
-    navigate(isTauri() ? "/library" : "/setup", { replace: true });
-  };
-
-  const runReset = async (reset: () => Promise<void>) => {
-    const release = tryBeginDesktopMaintenance("reset");
-    if (!release) {
-      notify("Let the current maintenance action finish before resetting Yomikura.", "info");
-      return;
-    }
+  const runReset = async (original: ReturnType<typeof useSettingsStore.getState>, reset: () => Promise<void>) => {
     setResetting(true);
     try {
-      const { serverBaseUrl, managedLibraryProfileId, profiles } = useSettingsStore.getState();
-      const managed = profiles.find(({ id }) => id === managedLibraryProfileId)?.url ?? "";
-      if ([serverBaseUrl, managed].some((url) => validateServerBaseUrl(url).valid && pendingLibraryRestore(url))) {
-        throw new Error("Finish reviewing the restore in Backups before running a reset.");
-      }
-      await reset();
+      await runSettingsReset(original, async () => {
+        if (isTauri()) {
+          const { invoke } = await import("@tauri-apps/api/core");
+          await invoke("stop_backend");
+        }
+      }, reset);
+      navigate(isTauri() ? "/library" : "/setup", { replace: true });
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error), "error");
+      notify(error instanceof Error ? error.message : "Reset stopped. Check the library connection and retry.", "error");
     } finally {
-      release();
       setResetting(false);
     }
   };
 
   const resetOnboarding = async () => {
+    const original = useSettingsStore.getState();
     if (!(await confirm({ title: "Run setup again?", detail: "Disconnect the active library and open setup. Your library, profiles and saved chapters are kept.", confirmLabel: "Reset setup", danger: true }))) return;
-    await runReset(() => returnToSetup(() => useSettingsStore.setState({
-      connectionStatus: "disconnected", errorMessage: "", mockMode: false, serverBaseUrl: "", activeProfileId: "",
-      serverDataPath: "", managedLibraryProfileId: null, portableMode: false, portableReturnPath: null,
-    })));
+    await runReset(original, () => commitReset(false));
   };
 
   const resetConfiguration = async () => {
+    const original = useSettingsStore.getState();
     if (!(await confirm({ title: "Reset all settings?", detail: "Server profiles, appearance, reader preferences, and browse options will return to defaults.", confirmLabel: "Continue", danger: true }))) return;
     if (!(await confirm({ title: "Final confirmation", detail: "Your library and offline chapters will still be available when you reconnect to the same library.", confirmLabel: "Reset settings", danger: true }))) return;
-    await runReset(() => returnToSetup(() => {
-      resetAllSettings();
-      useSettingsStore.setState({ serverBaseUrl: "", activeProfileId: "" });
-    }));
+    await runReset(original, () => commitReset(true));
   };
 
   return (
@@ -109,17 +88,17 @@ export function AdvancedSettingsPanel() {
         <p className="mt-2 text-sm text-slate-400">Feeds, accounts, and source diagnostics.</p>
         <div className="mt-6 space-y-6">
           <details onToggle={e=>setSyncOpen(e.currentTarget.open)}>
-            <summary className="cursor-pointer font-semibold">SyncYomi and KOReader</summary>
+            <summary id="advanced-sync" className="cursor-pointer font-semibold">SyncYomi and KOReader</summary>
             {syncOpen && <Suspense fallback={<p>Loading sync settings…</p>}><ExternalSyncPanel/></Suspense>}
           </details>
-          <div><h3 className="mb-3 text-sm font-semibold text-slate-200">{t("opds_feed")}</h3><OpdsPanel /></div>
-          <div className="border-t border-white/10 pt-6"><h3 className="mb-3 text-sm font-semibold text-slate-200">{t("tracker_settings")}</h3><TrackerSettingsPanel /></div>
-          <div className="border-t border-white/10 pt-6"><h3 className="mb-3 text-sm font-semibold text-slate-200">{t("extension_health")}</h3><ExtensionHealthPanel /></div>
+          <div><h3 className="mb-3 text-sm font-semibold text-slate-200" id="advanced-opds" tabIndex={-1}>{t("opds_feed")}</h3><OpdsPanel /></div>
+          <div className="border-t border-white/10 pt-6"><h3 className="mb-3 text-sm font-semibold text-slate-200" id="advanced-trackers" tabIndex={-1}>{t("tracker_settings")}</h3><TrackerSettingsPanel /></div>
+          <div className="border-t border-white/10 pt-6"><h3 className="mb-3 text-sm font-semibold text-slate-200" id="advanced-health" tabIndex={-1}>{t("extension_health")}</h3><ExtensionHealthPanel /></div>
         </div>
       </section>
 
       <section className="rounded-2xl border border-white/10 bg-ink-900 p-6 shadow-panel" aria-labelledby="maintenance-title">
-        <h2 id="maintenance-title" className="flex items-center gap-2 text-lg font-semibold text-white"><HardDrive className="h-5 w-5 text-yomi-jade" />Storage and library maintenance</h2>
+        <h2 id="maintenance-title" tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold text-white"><HardDrive className="h-5 w-5 text-yomi-jade" />Storage and library maintenance</h2>
         <div className="mt-6 space-y-6">
           {isTauri() && <div className="flex items-start justify-between gap-5"><div><h3 className="text-sm font-semibold text-slate-200">Application storage</h3><p className="mt-1 max-w-lg text-xs leading-5 text-slate-400">Open the folder containing databases, extensions, configuration, and logs.</p></div><button type="button" onClick={() => void openStorage()} className="yomi-button yomi-button-secondary shrink-0">Open folder</button></div>}
           {isTauri() && serverDataPath && <Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} /></Suspense>}
@@ -129,7 +108,7 @@ export function AdvancedSettingsPanel() {
       </section>
 
       <section className="rounded-2xl border border-white/10 bg-ink-900 p-6 shadow-panel" aria-labelledby="developer-title">
-        <h2 id="developer-title" className="flex items-center gap-2 text-lg font-semibold text-white"><Wrench className="h-5 w-5 text-yomi-jade" />Developer and recovery tools</h2>
+        <h2 id="developer-title" tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold text-white"><Wrench className="h-5 w-5 text-yomi-jade" />Developer and recovery tools</h2>
         <p className="mt-2 text-sm text-slate-400">Simulation and destructive recovery controls. Most readers never need these.</p>
         <div className="mt-6 space-y-6">
           <div className="flex items-start justify-between gap-5"><div><h3 className="text-sm font-semibold text-slate-200">Demo Sandbox Mode</h3><p className="mt-1 max-w-lg text-xs leading-5 text-slate-400">Preview Yomikura using isolated sample data when no server is available.</p></div><Switch checked={mockMode} label="Demo Sandbox Mode" onChange={() => setMockMode(!mockMode)} /></div>

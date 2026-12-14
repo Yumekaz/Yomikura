@@ -121,3 +121,14 @@
 .prefs-side .yomi-field:focus-visible{outline-offset:2px}
 .yomi-settings-content .yomi-reader-preferences{border-radius:15px}
 .yomi-settings[data-index] .prefs-side{overflow:visible}
+
+.prefs-navigation { min-width:0; }
+.prefs-nav-tabs { margin-block:16px; }
+.prefs-tab-order { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr)); gap:12px; margin-top:12px; }
+.prefs-tab-order > div { min-width:0; }
+.prefs-tab-order label { display:block; font-size:12px; color:var(--text-muted); margin-bottom:5px; }
+.prefs-tab-order button { width:100%; }
+.prefs-navigation .yomi-preference-toggle { padding-block:12px; }
+.prefs-navigation .yomi-preference-toggle .yomi-switch { flex:0 0 38px; }
+.prefs-navigation .yomi-preference-toggle .yomi-switch input { width:100%; height:100%; }
+.prefs-navigation > button { margin-top:12px; }

@@ -131,11 +131,25 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
     const tabId = "settings-tab-" + activeTab;
     const id = location.hash.slice(1) || (location.state?.settingsSectionFocus === activeTab ? tabId : "");
     if (id !== tabId && !settingsControls.some((entry) => entry.id === id && entry.section === activeTab)) return;
-    const target = document.getElementById(id);
-    const focus = target && !target.matches(":disabled,[aria-disabled='true']") ? target : document.getElementById(tabId);
-    if (focus?.getClientRects().length) focus.focus({ preventScroll: true });
-    else heading.current?.focus();
-    (target ?? focus)?.scrollIntoView({ block: "center", behavior: "instant" });
+    const container = content.current;
+    const reveal = () => {
+      const target = document.getElementById(id);
+      if (!target || target.matches(":disabled,[aria-disabled='true']") || !target.getClientRects().length) return false;
+      target.focus({ preventScroll:true });
+      target.scrollIntoView({ block:"center", behavior:"instant" });
+      return true;
+    };
+    if (reveal() || !container) return;
+    const fallback = document.getElementById(tabId);
+    (fallback?.getClientRects().length ? fallback : heading.current)?.focus({preventScroll:true});
+    // Lazy controls may mount after the section. Never reclaim focus once the user moves.
+    const initial = document.activeElement;
+    const observer = new MutationObserver(() => {
+      if (initial !== document.activeElement || reveal()) observer.disconnect();
+    });
+    observer.observe(container,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled","aria-disabled"]});
+    const timer = setTimeout(() => observer.disconnect(), 3000);
+    return () => {clearTimeout(timer); observer.disconnect();};
   }, [activeTab, location.hash, location.key, location.state]);
 
   const openSetting = (result: SettingResult) => {
@@ -656,7 +670,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
 
                   {activeProfile && !mockMode && activeProfile.id !== managedLibraryProfileId && <div className="flex flex-wrap items-center gap-3 text-sm">
                     <label>Connection check timeout
-                      <select className="yomi-field ml-2" value={activeProfile.probeSeconds ?? 5}
+                      <select className="yomi-field ml-2" id="connection-timeout" value={activeProfile.probeSeconds ?? 5}
                         onChange={event => {
                           const probeSeconds = Number(event.target.value);
                           useSettingsStore.setState(state => ({profiles:state.profiles.map(p => p.id === activeProfileId ? {...p,probeSeconds} : p)}));
@@ -664,7 +678,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
                         {[5,10,20,30].map(seconds => <option key={seconds} value={seconds}>{seconds} seconds</option>)}
                       </select>
                     </label>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={activeProfile.retryProbe === true}
+                    <label className="flex items-center gap-2"><input type="checkbox" id="connection-retry" checked={activeProfile.retryProbe === true}
                       onChange={event => {
                         const retryProbe = event.target.checked;
                         useSettingsStore.setState(state => ({profiles:state.profiles.map(p => p.id === activeProfileId ? {...p,retryProbe} : p)}));
