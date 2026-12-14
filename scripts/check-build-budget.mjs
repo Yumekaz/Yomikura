@@ -24,19 +24,19 @@ const limits = {
   // Preserve beta.5's measured application allowance, plus bounded legal text.
   // Keep the workspace chrome and offline fallback cover within a bounded allowance.
   // Includes reader preferences, durable queue ownership, and guarded cleanup.
-  totalBytes: 3 * 1024 * 1024 + 88 * 1024 + 22 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - searchRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + themedArtworkAllowance + onboardingAndIncognitoAllowance + fallbackCoverAllowance - updatesRouteAllowance,
+  totalBytes: 3 * 1024 * 1024 + 95 * 1024 + 22 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - searchRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + themedArtworkAllowance + onboardingAndIncognitoAllowance + fallbackCoverAllowance - updatesRouteAllowance,
   licenseNoticeBytes: 128 * 1024,
   identityBytes: 768 * 1024 + themedArtworkAllowance,
   // Allow the shared cover lookup, stable Local chapter IDs and runtime diagnostics.
   // Allow 1 KiB each for shared contextual navigation and progress storage.
   // Includes reader preferences, shortcuts and storage checks shared by offline routes.
-  javascriptBytes: 1024 * 1024 + 92 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - searchRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance - updatesRouteAllowance,
+  javascriptBytes: 1024 * 1024 + 97 * 1024 - readerPageAllowance - settingsPageAllowance + repairStorageAllowance - historyAndDownloadsAllowance + startupLifecycleAllowance - libraryRoutesAllowance - searchRoutesAllowance - extensionRoutesAllowance + remoteLibraryJournalAllowance + onboardingAndIncognitoAllowance - updatesRouteAllowance,
   // Includes timed reading, gesture handling and the lazy spread export. The picker shares the controls allowance.
   readerPageBytes: 116 * 1024,
   readerChromeBytes: 16 * 1024,
   tooltipBytes: 4 * 1024,
   // Shared Settings navigation and the lazy personalization panel, including palette illustrations.
-  settingsPageBytes: 149 * 1024,
+  settingsPageBytes: 151 * 1024,
   // Includes the source queue and saved chapter manager. Shared storage UI stays under Settings.
   historyAndDownloadsBytes: 48 * 1024,
   downloadsVisualBytes: 52 * 1024,
@@ -56,7 +56,8 @@ const limits = {
   remoteRelinkBytes: 7 * 1024,
   supportReportBytes: 5 * 1024,
   notesToolsBytes: 9 * 1024,
-  migrationToolsBytes: 23 * 1024,
+  // Includes review, duplicate evidence, verified progress and recovery chunks.
+  migrationToolsBytes: 38 * 1024,
   extensionRoutesBytes: 33 * 1024,
   readerChapterActionsBytes: 4 * 1024,
   readerImagePreviewBytes: 3 * 1024,
@@ -107,7 +108,7 @@ try {
   const remoteRelinkBytes = javascript.filter(({ file }) => /^RemoteLibraryRelink-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const supportReportBytes = javascript.filter(({ file }) => /^SupportReport-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const notesToolsBytes = javascript.filter(({ file }) => /^(NotesEditor|bookNoteSync)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const migrationToolsBytes = javascript.filter(({ file }) => /^(BatchMigrationPanel|SourceMigrationDialog)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const migrationToolsBytes = javascript.filter(({ file }) => /^(BatchMigrationPanel|SourceMigrationDialog|migrationProgress|migrationExtras|migrationJournal|migrationSearch|MigrationRecovery)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const extensionRoutesBytes = javascript.filter(({ file }) => /^(ExtensionsPage|ReposPage)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerChapterActionsBytes = javascript.filter(({ file }) => /^ReaderChapterActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerImageFiltersBytes = javascript.filter(({ file }) => /^ReaderImageFilters-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);

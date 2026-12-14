@@ -578,3 +578,15 @@ it("a stale offline window cannot fetch a reassigned chapter or lose its expecta
   await expect(cache.saveDownloadJob({...job,expected:undefined},{token:"other",claim:true})).rejects.toThrow();
   expect(await saved(owner)).toBeNull();
 });
+
+it("a migration download cannot replace bytes published while it was queued",async()=>{
+  const owner=identifyLibrary(),held=holdNative(owner);
+  await store.getState().saveChapterToDevice(12,"First title",owner,{
+    addOnly:true,mangaId:42,name:"Chapter 12",chapterNumber:1,unread:false,
+  });
+  await held.entered;
+  await cache.saveCachedChapter({...fixtureChapter(owner),libraryId:marker,cachedAt:777});
+  held.release();
+  await vi.waitFor(()=>expect(store.getState().activeDownloads[12]?.status).toBe("error"));
+  expect(await saved(owner)).toMatchObject({cachedAt:777});
+});

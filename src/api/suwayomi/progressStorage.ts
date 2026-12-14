@@ -10,6 +10,7 @@ export type ProgressPatch = { isRead: boolean; lastPageRead: number; isBookmarke
 export type ProgressIntent = {
   libraryId?: string | null;
   /** Only explicit, confirmed conflict review may replace an older library's pending change. */
+  demoMigration?:boolean;
   reviewedLibrary?: boolean;
   kind: "reading" | "explicit";
   chapter: ChapterProgressIdentity;

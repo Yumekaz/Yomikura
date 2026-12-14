@@ -444,3 +444,30 @@ it('a primary reset cancels its duplicate read while retaining a coalesced bookm
   expect(peer).toMatchObject({ isRead: false, lastPageRead: 2, isBookmarked: true });
   expect(mocks.update.mock.calls.filter(([, input]) => input.id === 13).map(([, input]) => input.patch)).toEqual([{ isBookmarked: true }]);
 });
+
+it("reconciles a committed migration patch after a lost response without cleanup, duplicate marking or replay",async()=>{
+  mocks.active.experience.duplicateReadLibraries[first.key]=true;
+  Object.assign(mocks.active.experience,{downloads:{removeAfterMarkedRead:true}});
+  mocks.update.mockImplementationOnce(async()=>{
+    servers.get(first.serverBaseUrl)!.isRead=true;
+    throw Error("Response lost");
+  });
+  try {
+    const result=await writeChapterProgress(first,12,{isRead:true},{fallback:chapter,migration:{check:()=>{}},
+      recoveryBaseline:{isRead:false,isBookmarked:false,lastPageRead:0,lastReadAt:""}});
+    expect(result.acknowledged).toBe(true);
+    await synchronizeProgress(first);
+    expect(await getProgressOperations(first)).toHaveLength(0);
+    expect(mocks.peers).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+  }finally{Reflect.deleteProperty(mocks.active.experience,"downloads");}
+});
+it("does not send an unguarded migration position or overwrite a newer reading session",async()=>{
+  const transfer={fallback:chapter,migration:{check:()=>{}},
+    recoveryBaseline:{isRead:false,isBookmarked:false,lastPageRead:0,lastReadAt:""}};
+  await expect(writeChapterProgress(first,12,{lastPageRead:1},transfer)).rejects.toThrow("guard page");
+  servers.get(first.serverBaseUrl)!.lastPageRead=2;
+  await expect(writeChapterProgress(first,12,{lastPageRead:1},transfer)).rejects.toThrow("position changed");
+  expect(mocks.update).not.toHaveBeenCalled();
+});

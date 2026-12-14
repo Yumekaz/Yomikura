@@ -127,7 +127,7 @@ export function createDownloadStore() {
         if (!details || details.id !== chapterId) throw new Error("The requested chapter metadata could not be confirmed.");
         const wanted=entry.expected;
         if (wanted && (wanted.mangaId!==details.mangaId || entry.mangaTitle!==details.manga.title ||
-            wanted.name!==details.name || wanted.chapterNumber!==details.chapterNumber ||
+            wanted.chapterUrl && wanted.chapterUrl!==details.url || wanted.name!==details.name || wanted.chapterNumber!==details.chapterNumber ||
             wanted.sourceOrder!==undefined && wanted.sourceOrder!==details.sourceOrder ||
             (wanted.scanlator??"")!==(details.scanlator??"") || wanted.unread && details.isRead ||
             wanted.sourceId!==undefined && String(details.manga.sourceId)!==wanted.sourceId))

@@ -1104,7 +1104,7 @@ export type GetMigrationMangaQueryVariables = Exact<{
 }>;
 
 
-export type GetMigrationMangaQuery = { manga: { id: number, title: string, sourceId: unknown, inLibrary: boolean, categories: { nodes: Array<{ id: number }> } } };
+export type GetMigrationMangaQuery = { manga: { id: number, title: string, sourceId: unknown, url: string, inLibrary: boolean, trackRecords: { nodes: Array<{ id: number, mangaId: number, trackerId: number, remoteId: unknown, private: boolean, title: string, lastChapterRead: number, status: number, score: number, tracker: { name: string, isLoggedIn: boolean, isTokenExpired: boolean } }> }, categories: { nodes: Array<{ id: number }> } } };
 
 export type GetMigrationChaptersQueryVariables = Exact<{
   mangaId: number;
@@ -1112,7 +1112,7 @@ export type GetMigrationChaptersQueryVariables = Exact<{
 }>;
 
 
-export type GetMigrationChaptersQuery = { chapters: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, mangaId: number, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, isRead: boolean, isBookmarked: boolean, lastPageRead: number }> } };
+export type GetMigrationChaptersQuery = { chapters: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, mangaId: number, name: string, chapterNumber: number, sourceOrder: number, url: string, scanlator: string | null, lastReadAt: unknown, isDownloaded: boolean, pageCount: number, isRead: boolean, isBookmarked: boolean, lastPageRead: number }> } };
 
 export type RefreshMigrationTargetMutationVariables = Exact<{
   input: FetchMangaAndChaptersInput;
@@ -1120,6 +1120,13 @@ export type RefreshMigrationTargetMutationVariables = Exact<{
 
 
 export type RefreshMigrationTargetMutation = { fetchMangaAndChapters: { manga: { id: number }, chapters: Array<{ id: number }> } | null };
+
+export type MigrationCandidatesQueryVariables = Exact<{
+  after?: unknown;
+}>;
+
+
+export type MigrationCandidatesQuery = { mangas: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, title: string, description: string | null, sourceId: unknown, trackRecords: { nodes: Array<{ trackerId: number, remoteId: unknown }> } }> } };
 
 export type ProgressUpdateCapabilityQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -2268,6 +2275,25 @@ export const GetMigrationMangaDocument = gql`
     id
     title
     sourceId
+    url
+    trackRecords {
+      nodes {
+        id
+        mangaId
+        trackerId
+        remoteId
+        private
+        title
+        lastChapterRead
+        status
+        score
+        tracker {
+          name
+          isLoggedIn
+          isTokenExpired
+        }
+      }
+    }
     inLibrary
     categories {
       nodes {
@@ -2296,6 +2322,10 @@ export const GetMigrationChaptersDocument = gql`
       name
       chapterNumber
       sourceOrder
+      url
+      scanlator
+      lastReadAt
+      isDownloaded
       pageCount
       isRead
       isBookmarked
@@ -2312,6 +2342,34 @@ export const RefreshMigrationTargetDocument = gql`
     }
     chapters {
       id
+    }
+  }
+}
+    `;
+export const MigrationCandidatesDocument = gql`
+    query MigrationCandidates($after: Cursor) {
+  mangas(
+    filter: {inLibrary: {equalTo: true}}
+    first: 100
+    after: $after
+    order: [{by: ID, byType: ASC}]
+  ) {
+    totalCount
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      id
+      title
+      description
+      sourceId
+      trackRecords {
+        nodes {
+          trackerId
+          remoteId
+        }
+      }
     }
   }
 }
@@ -3048,6 +3106,9 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     RefreshMigrationTarget(variables: RefreshMigrationTargetMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<RefreshMigrationTargetMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<RefreshMigrationTargetMutation>({ document: RefreshMigrationTargetDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'RefreshMigrationTarget', 'mutation', variables);
+    },
+    MigrationCandidates(variables?: MigrationCandidatesQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<MigrationCandidatesQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<MigrationCandidatesQuery>({ document: MigrationCandidatesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'MigrationCandidates', 'query', variables);
     },
     ProgressUpdateCapability(variables?: ProgressUpdateCapabilityQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<ProgressUpdateCapabilityQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<ProgressUpdateCapabilityQuery>({ document: ProgressUpdateCapabilityDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'ProgressUpdateCapability', 'query', variables);

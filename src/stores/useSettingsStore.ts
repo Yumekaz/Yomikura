@@ -41,6 +41,7 @@ export interface ServerProfile {
 }
 
 export interface MangaOverride {
+  savedFor?:string;
   layout?: import("./readerExperience").PageLayout;
   tapLayout?: import("./readerExperience").ReaderExperience["tapLayout"];
   readerMode?: ReaderMode;
@@ -392,7 +393,10 @@ export const useSettingsStore = create<SettingsState>()(
       // Phase 2 actions implementation
       setChapterPolicy: (mangaId, policy, backend) => set((state) => ({ chapterPolicies: { ...state.chapterPolicies, [chapterPolicyKey(backend, mangaId)]: policy } })),
       setMangaOverride: (mangaId, override, backend) => set((state) => {
-        const key = mangaReaderSettingsKey(backend ?? progressBackend(state.serverBaseUrl, state.mockMode), mangaId);
+        const owner=backend ?? progressBackend(state.serverBaseUrl,state.mockMode);
+        const key = mangaReaderSettingsKey(owner, mangaId);
+        if (owner.libraryId && (!state.mangaSettingsOverrides[key] || state.mangaSettingsOverrides[key].savedFor===owner.libraryId))
+          override={...override,savedFor:owner.libraryId};
         return { mangaSettingsOverrides: { ...state.mangaSettingsOverrides, [key]: mergeMangaSettings(state.mangaSettingsOverrides[key], override) } };
       }),
       clearMangaOverride: (mangaId, backend) => set((state) => {

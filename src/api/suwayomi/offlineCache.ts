@@ -65,7 +65,7 @@ export interface DownloadJob {
   chapterId: number;
   mangaTitle?: string;
   chapterName?: string;
-  expected?: { mangaId:number; name:string; chapterNumber:number; sourceOrder?:number; scanlator?:string|null; unread:boolean; sourceId?:string };
+  expected?: { addOnly?:boolean; chapterUrl?:string; mangaId:number; name:string; chapterNumber:number; sourceOrder?:number; scanlator?:string|null; unread:boolean; sourceId?:string };
   userPaused?: boolean;
   status: DownloadJobStatus;
   progress: number;
@@ -410,11 +410,12 @@ export async function saveCachedChapter(chapter: CachedChapter, signal?: AbortSi
   const { changed, retired } = await offlineTransaction(stores, "readwrite", async (tx) => {
     if (!isDemo) assertDeviceDataAddress(serverBaseUrl, libraryId);
     const jobs = downloadToken ? tx.objectStore(DOWNLOAD_JOB_STORE_NAME) : undefined;
-    if (jobs && downloadToken) await requireDownloadAttempt(jobs, record.cacheKey, downloadToken);
+    const job = jobs && downloadToken ? await requireDownloadAttempt(jobs, record.cacheKey, downloadToken) : undefined;
     const store = tx.objectStore(STORE_NAME);
     const previous = await offlineRead<CachedChapter | undefined>(store.get(record.cacheKey));
     const copies = await offlineRead<CachedChapter[]>(store.index("id").getAll(record.id));
     const matching = copies.filter(row=>storedKey(row.serverBaseUrl,row.id,isDemoCacheRecord(row),row.libraryId)===record.cacheKey);
+    if (job?.expected?.addOnly && matching.length) throw Error("Already saved. The existing device copy was kept.");
     if (matching.length) record.pinned = matching.some(row=>row.pinned);
     if (repairFrom) {
       const original = previous ?? await offlineRead<CachedChapter | undefined>(store.get(repairFrom.cacheKey));

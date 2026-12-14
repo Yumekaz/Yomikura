@@ -93,7 +93,7 @@ export function AddToLibraryDialog({ mangaId, mangaTitle, onClose, onSaved }: {
   const sourceName = (id: unknown) => query.data?.sources.find((source) => String(source.id) === String(id))?.name ?? "Source unavailable";
 
   if (editing) return <CategoryDialog isOpen categories={categories} onClose={() => setEditing(false)} />;
-  if (migration) return <SourceMigrationModal isOpen mangaId={migration.original.id} mangaTitle={migration.original.title} sourceName={sourceName(migration.original.sourceId)} initialTarget={{ id: mangaId, title: mangaTitle }} initialMode={migration.mode} onClose={(result) => {
+  if (migration) return <SourceMigrationModal isOpen mangaId={migration.original.id} mangaTitle={migration.original.title} sourceName={sourceName(migration.original.sourceId)} originSource={migration.original.sourceId==null?undefined:String(migration.original.sourceId)} initialTarget={{ id: mangaId, title: mangaTitle,sourceId:query.data?.manga.sourceId==null?undefined:String(query.data.manga.sourceId) }} initialMode={migration.mode} onClose={(result) => {
     if (result) onSaved?.(result.targetId, result.mode === "replace" ? result.originalId : undefined);
     onClose();
   }} />;

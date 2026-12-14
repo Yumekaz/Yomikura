@@ -3,6 +3,8 @@ query GetMigrationManga($id: Int!) {
     id
     title
     sourceId
+    url
+    trackRecords { nodes { id mangaId trackerId remoteId private title lastChapterRead status score tracker { name isLoggedIn isTokenExpired } } }
     inLibrary
     categories { nodes { id } }
   }
@@ -18,6 +20,10 @@ query GetMigrationChapters($mangaId: Int!, $after: Cursor) {
       name
       chapterNumber
       sourceOrder
+      url
+      scanlator
+      lastReadAt
+      isDownloaded
       pageCount
       isRead
       isBookmarked
@@ -28,4 +34,15 @@ query GetMigrationChapters($mangaId: Int!, $after: Cursor) {
 
 mutation RefreshMigrationTarget($input: FetchMangaAndChaptersInput!) {
   fetchMangaAndChapters(input: $input) { manga { id } chapters { id } }
+}
+
+query MigrationCandidates($after: Cursor) {
+  mangas(filter: {inLibrary: {equalTo:true}}, first: 100, after:$after, order: [{by:ID, byType:ASC}]) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      id title description sourceId
+      trackRecords { nodes { trackerId remoteId } }
+    }
+  }
 }

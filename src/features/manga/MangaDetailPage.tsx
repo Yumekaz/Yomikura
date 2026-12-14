@@ -506,6 +506,7 @@ export default function MangaDetailPage() {
       {panel === "add" && !isOfflineMode && <LibraryEntryDialog mangaId={manga.id} mangaTitle={manga.title} onClose={() => setPanel(null)} />}
       <SourceMigrationModal
         isOpen={panel === "migration"}
+        originSource={manga.sourceId==null?undefined:String(manga.sourceId)}
         onClose={() => setPanel(null)}
         mangaId={manga.id}
         mangaTitle={manga.title}

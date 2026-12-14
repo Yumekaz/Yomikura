@@ -194,7 +194,7 @@ async function drain(backend: ProgressBackend, exclusiveBrowserLock = false) {
       if (!operation) break;
       if (backend.isDemo) {
         const valid = await duplicateOriginValid(operation);
-        if (valid) await queueDuplicateReads(backend, operation, client(backend));
+        if (valid && !operation.demoMigration) await queueDuplicateReads(backend, operation, client(backend));
         await acknowledgeProgress(operation, owner, valid ? operation.patch : { ...operation.patch, ...operation.baseline });
         progressChanged(backend);
       } else {
@@ -231,7 +231,14 @@ export function synchronizeProgress(backend: ProgressBackend): Promise<void> {
   return job;
 }
 
-export async function writeChapterProgress(backend: ProgressBackend, chapterId: number, patch: Partial<ProgressPatch>, options: { requireAcknowledgment?: boolean; hideHistory?: boolean; fallback?: ChapterProgressIdentity } = {}) {
+export async function writeChapterProgress(backend: ProgressBackend, chapterId: number, patch: Partial<ProgressPatch>, options: { requireAcknowledgment?: boolean; hideHistory?: boolean; fallback?: ChapterProgressIdentity; migration?: { check:()=>void; url?:string; scanlator?:string|null }; recoveryBaseline?: ProgressIntent["recoveryBaseline"] } = {}) {
+  // Live transfers are explicitly reviewed. An uncertain result must not be
+  // replayed by background reading sync or trigger reading-only side effects.
+  if(options.migration && !backend.isDemo) {
+    if(!options.fallback || !options.recoveryBaseline)throw Error("Review chapter identity first.");
+    const {writeMigrationProgress}=await import("../../components/source/migrationProgress");
+    return writeMigrationProgress(backend,options.fallback,options.recoveryBaseline,options.migration,patch);
+  }
   let chapter: ChapterProgressIdentity;
   let baseline: ProgressIntent["baseline"];
   const cached = await getCachedChapter(backend.serverBaseUrl, chapterId, backend.isDemo, backend.libraryId ?? "");
@@ -253,7 +260,7 @@ export async function writeChapterProgress(backend: ProgressBackend, chapterId: 
     chapter = fallback;
     baseline = head?.lastAcknowledged ?? head?.baseline ?? { isRead: cached?.isRead ?? false, lastPageRead: cached?.lastPageRead ?? 0 };
   }
-  const saved = await saveProgressIntent(backend, { kind: "explicit", chapter, baseline, patch, hideHistory: options.hideHistory });
+  const saved = await saveProgressIntent(backend, { kind: "explicit", chapter, baseline, patch, ...(options.migration && {demoMigration:true}), hideHistory: options.hideHistory });
   if (!saved.accepted || !("head" in saved)) throw new Error("The chapter changed while saving. Review its current state and try again.");
   const { head } = saved;
   await synchronizeProgress(backend);

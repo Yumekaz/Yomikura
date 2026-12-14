@@ -12,7 +12,7 @@ import { executeMangaMigration, MigrationError, type ReviewedMigration } from ".
 import { SourceMigrationModal } from "./SourceMigrationModal";
 
 type Book = GetLibraryQuery["mangas"]["nodes"][number];
-type Destination = { id: number; title: string };
+type Destination = { id: number; title: string; sourceId?: string };
 type Item = {
   book: Book;
   plan?: ReviewedMigration;
@@ -55,7 +55,7 @@ export default function BatchMigrationPanel({ backend, inventory }: { backend: P
     if (items.some((item) => item.book.id !== source.id && item.destination?.id === target.id)) {
       return "This destination is already used in the batch. Choose a different edition.";
     }
-    update(source.id, { plan, destination: { id: target.id, title: target.title }, failure: undefined });
+    update(source.id, { plan, destination: { id: target.id, title: target.title,sourceId:String(target.sourceId) }, failure: undefined });
     setReviewing(undefined);
   };
 
@@ -84,6 +84,7 @@ export default function BatchMigrationPanel({ backend, inventory }: { backend: P
             ? `${error.message} ${error.original === "unknown" ? "Check both library entries before retrying." : "The original was kept."}`
             : "The transfer could not be verified. Check both library entries before retrying.";
           update(review.source.id, { plan: undefined, failure });
+          break;
         }
       }
     } finally {
@@ -98,7 +99,7 @@ export default function BatchMigrationPanel({ backend, inventory }: { backend: P
   };
 
   return <section aria-label="Batch source migration" className="mt-4 space-y-4">
-    <p className="text-sm text-slate-400">Choose titles and review each destination before running the batch. Any unreviewed title stays in your library.</p>
+    <p className="text-sm text-slate-400">Choose titles and review each destination before running the batch. The batch stops at the first unconfirmed transfer. Unreviewed titles stay in your library.</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="text-sm">Original source
         <ThemedSelect className="mt-1 w-full" value={from} aria-label="Original source" disabled={running}
@@ -155,7 +156,7 @@ export default function BatchMigrationPanel({ backend, inventory }: { backend: P
         {current && <button type="button" className="yomi-button yomi-button-secondary" onClick={() => stop.current?.abort()}>Stop after this title</button>}
       </div>
     </div>}
-    {reviewItem && <SourceMigrationModal isOpen mangaId={reviewItem.book.id} mangaTitle={reviewItem.book.title}
+    {reviewItem && <SourceMigrationModal isOpen originSource={reviewItem.book.sourceId==null?undefined:String(reviewItem.book.sourceId)} mangaId={reviewItem.book.id} mangaTitle={reviewItem.book.title}
       sourceName={sourceNames.get(String(reviewItem.book.sourceId)) ?? `Source ${reviewItem.book.sourceId}`}
       initialTargetSource={destinationSource} initialTarget={reviewItem.destination} onReview={review}
       onClose={() => setReviewing(undefined)} />}
