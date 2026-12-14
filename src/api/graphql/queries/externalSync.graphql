@@ -1,0 +1,38 @@
+fragment SyncControls on SettingsType {
+  syncYomiEnabled
+  syncDataManga
+  syncDataChapters
+  syncDataCategories
+  syncDataHistory
+  syncDataTracking
+  syncInterval
+  koreaderSyncChecksumMethod
+  koreaderSyncStrategyForward
+  koreaderSyncStrategyBackward
+  koreaderSyncPercentageTolerance
+}
+
+query ExternalSyncStatus {
+  settings { ...SyncControls }
+  koSyncStatus { isLoggedIn }
+  lastSyncStatus { startDate endDate state }
+}
+
+mutation SaveSyncControls($input: SetSettingsInput!) {
+  setSettings(input: $input) { settings { ...SyncControls } }
+}
+
+mutation RequestLibrarySync($input: StartSyncInput!) {
+  startSync(input: $input) { result }
+}
+
+mutation SendReaderPosition($input: PushKoSyncProgressInput!) {
+  pushKoSyncProgress(input: $input) { success chapter { id mangaId lastPageRead isRead } }
+}
+
+mutation CheckReaderPosition($input: PullKoSyncProgressInput!) {
+  pullKoSyncProgress(input: $input) {
+    chapter { id mangaId lastPageRead isRead lastReadAt }
+    syncConflict { deviceName remotePage }
+  }
+}

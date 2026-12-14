@@ -397,14 +397,16 @@ export default function LibraryPage() {
   };
 
   const bulkMarkReadStatus = async (isRead: boolean) => {
+    const currentProfile = () => activeProfileId === useSettingsStore.getState().activeProfileId;
     const backend = progressBackend(serverBaseUrl, mockMode);
     let failed = 0;
     finishVisibleSelection();
     
     for (const mangaId of visibleSelection) {
-      if (!isSelectedLibrary(backend)) return;
+      if (!currentProfile() || !isSelectedLibrary(backend)) return;
       try {
         const details = await sdk.GetMangaDetails({ id: parseInt(String(mangaId)) });
+        if (!currentProfile() || !isSelectedLibrary(backend)) return;
         const nodes = details.manga?.chapters?.nodes ?? [];
         const targetChapters = nodes.filter(n => n.isRead !== isRead);
         

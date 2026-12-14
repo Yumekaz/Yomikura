@@ -18,7 +18,7 @@ export function pageImageFilename(title: string, page: number, mime: string) {
   const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "image/svg+xml": "svg" } as Record<string, string>)[mime.split(";")[0]] ?? "img";
   return `${clean} - Page ${Math.max(1, Math.floor(page))}.${extension}`;
 }
-export function ReaderPageTools({ ownerProfile, spread, open, onToggle, onClose, url, title, page, onRotate, chapter, backend: target }: { ownerProfile?: string; spread?: SpreadPage[]; open: boolean; onToggle: () => void; onClose: () => void; url: string; title: string; page: number; onRotate: () => void; chapter: ReaderChapter; backend: ProgressBackend }) {
+export function ReaderPageTools({ syncControls,ownerProfile, spread, open, onToggle, onClose, url, title, page, onRotate, chapter, backend: target }: { syncControls?:React.ReactNode; ownerProfile?: string; spread?: SpreadPage[]; open: boolean; onToggle: () => void; onClose: () => void; url: string; title: string; page: number; onRotate: () => void; chapter: ReaderChapter; backend: ProgressBackend }) {
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
   const { t, language } = useTranslation();
   const { notify } = useFeedback();
@@ -30,7 +30,7 @@ export function ReaderPageTools({ ownerProfile, spread, open, onToggle, onClose,
   const folders = useSettingsStore((state) => state.experience.reader.exportTitleFolders), controller = useRef<AbortController>();
   useLayoutEffect(() => { if (!open) controller.current?.abort(); return () => controller.current?.abort(); }, [open, backend.key, backend.libraryId, profile]);
   useEffect(() => setPreview(undefined), [backend.key, backend.libraryId, profile]);
-  useEffect(() => { if (!open) return; const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) onClose(); }; document.addEventListener("pointerdown", outside); return () => document.removeEventListener("pointerdown", outside); }, [open, onClose]);
+  useEffect(() => { if (!open) return; const outside = (event: PointerEvent) => { if (!(event.target as Element).closest("[data-yomi-confirm]") && !root.current?.contains(event.target as Node)) onClose(); }; document.addEventListener("pointerdown", outside); return () => document.removeEventListener("pointerdown", outside); }, [open, onClose]);
   useLayoutEffect(() => {
     if (open) menu.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({preventScroll:true});
   }, [open, busy]);
@@ -101,6 +101,7 @@ export function ReaderPageTools({ ownerProfile, spread, open, onToggle, onClose,
       }
     }}>
       <span className="yomi-reader-menu-label">{t("page_number", { page })}</span>
+      {!busy && syncControls}
       {spread ? <>
         {spread.map(p => <button role="menuitem" type="button" key={p.page} disabled={busy} onClick={() => void save(false,false,p)}>
           <Download aria-hidden="true" />Save page {p.page}</button>)}

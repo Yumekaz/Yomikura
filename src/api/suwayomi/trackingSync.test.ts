@@ -11,6 +11,7 @@ vi.mock("./librarySession", () => ({ rememberedLibrary: () => ({ marker: "111111
 
 const mocks = vi.hoisted(() => ({ key: "" }));
 vi.mock("./trackingActions", () => ({
+  TrackingActionError:class extends Error{},
   assertTrackingBackend: (backend: { key: string }) => { if (backend.key !== mocks.key) throw new Error("server changed"); },
   pushLinkedTrackerProgress: vi.fn(),
   trackingErrorMessage: (error: Error) => error.message,
@@ -91,4 +92,35 @@ describe("durable coalesced tracker replay", () => {
     await entered; await expect(withTrackingLock(backend, async () => undefined)).rejects.toBeInstanceOf(TrackingBusyError);
     release(); await first; await expect(withTrackingLock(backend, async () => "ready")).resolves.toBe("ready");
   });
+});
+
+it("manual and reader tracking are independent even for coalesced chapters",async()=>{
+  const {trackingKey}=await import("./trackingPolicy");
+  const profile=useSettingsStore.getState().activeProfileId;
+  const key=trackingKey(backend,profile);
+  useSettingsStore.getState().updateExperience({trackingPolicies:{[key]:{automaticProgress:false,manualProgress:true}}});
+  await complete(1);
+  await enqueueProgress(backend,{kind:"explicit",trackingOrigin:"manual",trackingProfile:profile,trackCompletion:true,
+    chapter:{chapterId:2,chapterName:"Chapter 2",chapterNumber:2,mangaId:42,mangaTitle:"Fixture",sourceOrder:2,pageCount:2},
+    baseline:{isRead:false,lastPageRead:0},patch:{isRead:true}});
+  await acquireProgressLease(backend,"reader");
+  for(const op of await getProgressOperations(backend))await acknowledgeProgress(op,"reader",op.patch);
+  await releaseProgressLease(backend,"reader");
+  await synchronizeTracking(backend);
+  expect(pushLinkedTrackerProgress).toHaveBeenCalledExactlyOnceWith(backend,42,expect.objectContaining({ceiling:2}));
+  expect(await getPendingTracking(backend)).toMatchObject([{chapter:{chapterId:1}}]);
+});
+it("even a forced queue retry cannot dispatch while Incognito is enabled",async()=>{
+  await complete(1);
+  useSettingsStore.getState().updateExperience({incognito:true});
+  await synchronizeTracking(backend,{force:true});
+  expect(pushLinkedTrackerProgress).not.toHaveBeenCalled();
+  expect(await getPendingTracking(backend)).toHaveLength(1);
+});
+
+it("does not mix pending completions from two libraries at the same address",async()=>{
+  await complete(1);
+  await synchronizeTracking({...backend,libraryId:"22222222-2222-4222-8222-222222222222"},{force:true});
+  expect(pushLinkedTrackerProgress).not.toHaveBeenCalled();
+  expect(await getPendingTracking(backend)).toHaveLength(1);
 });

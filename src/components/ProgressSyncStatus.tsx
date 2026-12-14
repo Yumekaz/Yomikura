@@ -1,3 +1,4 @@
+import {useSettingsStore} from "../stores/useSettingsStore";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { dismissTracking, getPendingTracking, getProgressOperations, retryBlockedProgress } from "../api/suwayomi/progressStorage";
@@ -27,9 +28,10 @@ function ConflictActions({ operation }: { operation: ProgressOperation }) {
 export function ProgressSyncStatus({ wide = false }: { wide?: boolean }) {
   const backend = useProgressBackend();
   const { confirm, notify } = useFeedback();
-  const status = useQuery({ queryKey: ["progress-sync", backend?.key], queryFn: async () => ({ operations: await getProgressOperations(backend!), tracking: await getPendingTracking(backend!) }), enabled: !!backend, retry: false });
+  const status = useQuery({ queryKey: ["progress-sync", backend?.key,backend?.libraryId], queryFn: async () => ({ operations: await getProgressOperations(backend!), tracking: await getPendingTracking(backend!) }), enabled: !!backend, retry: false });
   const operations = status.data?.operations ?? [];
-  const tracking = status.data?.tracking ?? [];
+  const profile=useSettingsStore(s=>s.activeProfileId);
+  const tracking = (status.data?.tracking ?? []).filter(head=>(head.libraryId??null)===(backend?.libraryId??null) && (!head.trackingProfile || head.trackingProfile===profile));
   if (!backend || backend.isDemo || (!status.error && !operations.length && !tracking.length)) return null;
   const blocked = operations.find((operation) => operation.status === "blocked");
   const trackerError = tracking.find((head) => head.trackingError)?.trackingError;
@@ -44,6 +46,7 @@ export function ProgressSyncStatus({ wide = false }: { wide?: boolean }) {
       await synchronizeTracking(backend, { force: true });
       await status.refetch();
     })().catch(() => status.refetch())}>Retry sync</button>
+    {tracking.some(h=>(h.trackingHoldThrough??0)>=(h.trackingDueSequence??1)) && <p>Open Tracking on the book to review the link or edit and sync it manually.</p>}
     {trackerError && <button type="button" className="ml-3 mt-1 font-semibold text-slate-300 underline" onClick={() => void (async () => {
       if (!await confirm({ title: "Dismiss tracker retries?", detail: "Stop retrying these tracker updates? Reading progress stays saved. You can synchronize linked trackers manually from the title later.", confirmLabel: "Dismiss tracker retries" })) return;
       try { await dismissTracking(backend, tracking); await status.refetch(); }

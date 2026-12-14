@@ -81,11 +81,12 @@ describe("manual tracker edits", () => {
     const updated = await editTrackerRecord(backend, 42, record(), { scoreString: "0" });
     expect(updated).toMatchObject({ score: 0, lastChapterRead: 3 });
   });
-  it("persists a manual position override before sending the provider edit", async () => {
+  it("stages the manual override and only retires old work after a confirmed edit", async () => {
     const earlier = [{ entityKey: "captured", sequence: 12, chapter: { mangaId: 42 } }] as any;
     vi.mocked(getProgressHeads).mockResolvedValue(earlier);
     await editTrackerRecord(backend, 42, record(), { lastChapterRead: 0 });
-    expect(suppressEarlierTracking).toHaveBeenCalledWith(backend, earlier);
+    expect(suppressEarlierTracking).toHaveBeenNthCalledWith(1,backend,earlier,true,expect.any(Function),undefined);
+    expect(suppressEarlierTracking).toHaveBeenNthCalledWith(2,backend,earlier,false,expect.any(Function),undefined);
     expect(vi.mocked(suppressEarlierTracking).mock.invocationCallOrder[0]).toBeLessThan(mocks.sdk.UpdateTrack.mock.invocationCallOrder[0]);
   });
   it("sends no provider position edit if its local override barrier cannot be saved", async () => {
@@ -153,4 +154,34 @@ describe("verified tracker synchronization", () => {
     expect(trackerExternalUrl("https://tracker.example/work/42")).toBe("https://tracker.example/work/42");
     expect(trackerExternalUrl("javascript:alert(1)")).toBeUndefined(); expect(trackerExternalUrl("not a url")).toBeUndefined();
   });
+});
+
+it("does not send the server's higher mark-read position when a lower chapter completed",async()=>{
+  await expect(pushLinkedTrackerProgress(backend,42,{ceiling:2})).rejects.toThrow("highest read chapter");
+  expect(mocks.sdk.TrackProgress).not.toHaveBeenCalled();
+});
+it("holds old retries until a rejected position edit can be reviewed",async()=>{
+  const earlier=[{entityKey:"first",sequence:9,chapter:{mangaId:42}}] as any;
+  vi.mocked(getProgressHeads).mockResolvedValue(earlier);
+  mocks.sdk.UpdateTrack.mockRejectedValue(new Error("offline"));
+  await expect(editTrackerRecord(backend,42,record(),{lastChapterRead:0})).rejects.toThrow("not confirmed");
+  expect(suppressEarlierTracking).toHaveBeenCalledExactlyOnceWith(backend,earlier,true,expect.any(Function),undefined);
+  expect(mocks.sdk.UpdateTrack).toHaveBeenCalledTimes(1);
+});
+it("reconciles a lost response through the exact linked provider without sending twice",async()=>{
+  const earlier=[{entityKey:"first",sequence:9,chapter:{mangaId:42}}] as any;
+  vi.mocked(getProgressHeads).mockResolvedValue(earlier);
+  mocks.sdk.UpdateTrack.mockImplementationOnce(async()=>{records[0].lastChapterRead=0;throw Error("lost");});
+  await expect(editTrackerRecord(backend,42,record(),{lastChapterRead:0})).resolves.toMatchObject({lastChapterRead:0});
+  expect(mocks.sdk.UpdateTrack).toHaveBeenCalledTimes(1);
+  expect(suppressEarlierTracking).toHaveBeenLastCalledWith(backend,earlier,false,expect.any(Function),undefined);
+});
+
+it("holds a completion before a new link even without a first delivery attempt", async () => {
+  records = [];
+  const earlier = [{ sequence: 3, acknowledgedSequence: 2, chapter: { mangaId: 42 } }] as any;
+  vi.mocked(getProgressHeads).mockResolvedValue(earlier);
+  await bindTrackerWork(backend,42,1,work());
+  expect(suppressEarlierTracking).toHaveBeenCalledWith(backend,earlier,true,expect.any(Function));
+  expect(vi.mocked(suppressEarlierTracking).mock.invocationCallOrder[0]).toBeLessThan(mocks.sdk.BindTrackerWork.mock.invocationCallOrder[0]);
 });

@@ -2,7 +2,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { progressBackend } from "./backendIdentity";
 import { getProgressHead, getProgressOperations, type ProgressIntent } from "./progressStorage";
-import { projectChapterProgress, readProgressHistory, resolveProgressConflict, saveProgressIntent, synchronizeProgress, writeChapterProgress } from "./progressSync";
+import { holdChapterSync, projectChapterProgress, readProgressHistory, resolveProgressConflict, saveProgressIntent, synchronizeProgress, writeChapterProgress } from "./progressSync";
 import * as storage from "./progressStorage";
 import { getCachedChapter, getReadingHistory, saveCachedChapter } from "./offlineCache";
 import { rememberedLibrary, assertLibrarySession } from "./librarySession";
@@ -11,7 +11,7 @@ vi.mock("./librarySession", () => ({ rememberedLibrary: vi.fn(() => ({ marker: "
 vi.mock("./progressGuard", () => ({ supportsConditionalProgress: vi.fn(), rejectedConditionalInput: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({
-  active: { serverBaseUrl: "http://localhost:4567", mockMode: false, connectionStatus: "connected", errorMessage: "", experience: { incognito: false, duplicateReadLibraries: {} as Record<string, boolean> } },
+  active: { activeProfileId: "reader", serverBaseUrl: "http://localhost:4567", mockMode: false, connectionStatus: "connected", errorMessage: "", experience: { incognito: false, duplicateReadLibraries: {} as Record<string, boolean> } },
   read: vi.fn(), update: vi.fn(), remove: vi.fn(), peers: vi.fn(), modes: [] as string[],
 }));
 vi.mock("../../stores/useSettingsStore", () => ({
@@ -470,4 +470,30 @@ it("does not send an unguarded migration position or overwrite a newer reading s
   servers.get(first.serverBaseUrl)!.lastPageRead=2;
   await expect(writeChapterProgress(first,12,{lastPageRead:1},transfer)).rejects.toThrow("position changed");
   expect(mocks.update).not.toHaveBeenCalled();
+});
+
+it("does not send an existing queued edit through an open KOReader review", async () => {
+  await saveProgressIntent(first, reading(1));
+  const release = holdChapterSync(first,12);
+  try {
+    await synchronizeProgress(first);
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(await getProgressOperations(first)).toHaveLength(1);
+  } finally { release(); }
+  await synchronizeProgress(first);
+  expect(mocks.update).toHaveBeenCalledTimes(1);
+});
+
+it.each([true,false])("position review retains tracker consent only for the original library (same=%s)",async same=>{
+  await saveProgressIntent(first, reading(3));
+  const original = rememberedLibrary(first.serverBaseUrl);
+  try {
+    if (!same) vi.mocked(rememberedLibrary).mockReturnValue({ ...original!,marker:"22222222-2222-4222-8222-222222222222" });
+    await resolveProgressConflict(first,12,true);
+    const target = progressBackend(first.serverBaseUrl);
+    const due = await storage.getPendingTracking(target);
+    expect(due).toHaveLength(same ? 1 : 0);
+    if(same) expect(due[0]).toMatchObject({ trackingProfile:"reader",trackingOrigin:"reader" });
+    expect(servers.get(first.serverBaseUrl)!.isRead).toBe(true);
+  } finally { vi.mocked(rememberedLibrary).mockReturnValue(original); }
 });

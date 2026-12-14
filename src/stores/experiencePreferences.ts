@@ -15,7 +15,7 @@ export interface ExperiencePreferences {
   pureBlack: boolean;
   chapterDateFormat: "locale" | "iso" | "long";
   duplicateReadLibraries: Record<string, boolean>;
-  trackingPolicies: Record<string, { automaticProgress: boolean }>;
+  trackingPolicies: Record<string, { automaticProgress: boolean; manualProgress?:boolean }>;
   searchConcurrency: 1 | 3 | 6;
   bookDisplay: Record<string, { stars?: number; grid?: boolean }>;
   sourceVisibility: Record<string, string[]>;
@@ -52,7 +52,7 @@ export function normalizeExperience(value: unknown): ExperiencePreferences {
     incognito: input.incognito === true, downloadedOnly: input.downloadedOnly === true, privacyCurtain: input.privacyCurtain === true, pureBlack: input.pureBlack === true,
     chapterDateFormat: input.chapterDateFormat === "iso" || input.chapterDateFormat === "long" ? input.chapterDateFormat : "locale",
     duplicateReadLibraries: input.duplicateReadLibraries && typeof input.duplicateReadLibraries === "object" ? Object.fromEntries(Object.entries(input.duplicateReadLibraries).filter(([, value]) => typeof value === "boolean")) : {},
-    trackingPolicies: input.trackingPolicies && typeof input.trackingPolicies === "object" ? Object.fromEntries(Object.entries(input.trackingPolicies).filter(([, value]) => value && typeof value === "object").map(([key, value]) => [key, { automaticProgress: value.automaticProgress !== false }])) : {},
+    trackingPolicies: input.trackingPolicies && typeof input.trackingPolicies === "object" ? Object.fromEntries(Object.entries(input.trackingPolicies).filter(([, value]) => value && typeof value === "object").map(([key, value]) => [key, { automaticProgress: value.automaticProgress !== false, manualProgress:value.manualProgress===true }])) : {},
     searchConcurrency: input.searchConcurrency === 1 || input.searchConcurrency === 3 ? input.searchConcurrency : 6,
     bookDisplay: Object.fromEntries(Object.entries(input.bookDisplay ?? {}).filter(([, item]) => item && typeof item === "object")
       .map(([k,item]) => [k, {grid:item.grid === true, stars: Number.isInteger(item.stars) && item.stars! > 0 && item.stars! <= 5 ? item.stars : undefined}])),

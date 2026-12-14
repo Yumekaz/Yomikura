@@ -471,6 +471,16 @@ export type PartialSettingsTypeInput = {
   webUIUpdateCheckInterval?: number | null | undefined;
 };
 
+export type PullKoSyncProgressInput = {
+  chapterId: number;
+  clientMutationId?: string | null | undefined;
+};
+
+export type PushKoSyncProgressInput = {
+  chapterId: number;
+  clientMutationId?: string | null | undefined;
+};
+
 export type RemoveExtensionStoreInput = {
   clientMutationId?: string | null | undefined;
   indexUrl: string;
@@ -542,6 +552,16 @@ export type SourcePreferenceChangeInput = {
 export type StartDownloaderInput = {
   clientMutationId?: string | null | undefined;
 };
+
+export type StartSyncInput = {
+  clientMutationId?: string | null | undefined;
+};
+
+export enum StartSyncResult {
+  Success = 'SUCCESS',
+  SyncDisabled = 'SYNC_DISABLED',
+  SyncInProgress = 'SYNC_IN_PROGRESS'
+}
 
 export type StopDownloaderInput = {
   clientMutationId?: string | null | undefined;
@@ -622,6 +642,17 @@ export type StringFilterInput = {
   startsWithInsensitiveAll?: Array<string> | null | undefined;
   startsWithInsensitiveAny?: Array<string> | null | undefined;
 };
+
+export enum SyncState {
+  CreatingBackup = 'CREATING_BACKUP',
+  Downloading = 'DOWNLOADING',
+  Error = 'ERROR',
+  Merging = 'MERGING',
+  Restoring = 'RESTORING',
+  Started = 'STARTED',
+  Success = 'SUCCESS',
+  Uploading = 'UPLOADING'
+}
 
 export type TrackProgressInput = {
   clientMutationId?: string | null | undefined;
@@ -1001,6 +1032,41 @@ export type GetExtensionStateQueryVariables = Exact<{
 
 
 export type GetExtensionStateQuery = { extension: { pkgName: string, isInstalled: boolean, hasUpdate: boolean, versionName: string, versionCodeLong: unknown, isObsolete: boolean, extensionStore: { indexUrl: string } | null } };
+
+export type SyncControlsFragment = { syncYomiEnabled: boolean, syncDataManga: boolean, syncDataChapters: boolean, syncDataCategories: boolean, syncDataHistory: boolean, syncDataTracking: boolean, syncInterval: unknown, koreaderSyncChecksumMethod: KoreaderSyncChecksumMethod, koreaderSyncStrategyForward: KoreaderSyncConflictStrategy, koreaderSyncStrategyBackward: KoreaderSyncConflictStrategy, koreaderSyncPercentageTolerance: number };
+
+export type ExternalSyncStatusQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ExternalSyncStatusQuery = { settings: { syncYomiEnabled: boolean, syncDataManga: boolean, syncDataChapters: boolean, syncDataCategories: boolean, syncDataHistory: boolean, syncDataTracking: boolean, syncInterval: unknown, koreaderSyncChecksumMethod: KoreaderSyncChecksumMethod, koreaderSyncStrategyForward: KoreaderSyncConflictStrategy, koreaderSyncStrategyBackward: KoreaderSyncConflictStrategy, koreaderSyncPercentageTolerance: number }, koSyncStatus: { isLoggedIn: boolean }, lastSyncStatus: { startDate: unknown, endDate: unknown, state: SyncState } | null };
+
+export type SaveSyncControlsMutationVariables = Exact<{
+  input: SetSettingsInput;
+}>;
+
+
+export type SaveSyncControlsMutation = { setSettings: { settings: { syncYomiEnabled: boolean, syncDataManga: boolean, syncDataChapters: boolean, syncDataCategories: boolean, syncDataHistory: boolean, syncDataTracking: boolean, syncInterval: unknown, koreaderSyncChecksumMethod: KoreaderSyncChecksumMethod, koreaderSyncStrategyForward: KoreaderSyncConflictStrategy, koreaderSyncStrategyBackward: KoreaderSyncConflictStrategy, koreaderSyncPercentageTolerance: number } } };
+
+export type RequestLibrarySyncMutationVariables = Exact<{
+  input: StartSyncInput;
+}>;
+
+
+export type RequestLibrarySyncMutation = { startSync: { result: StartSyncResult } };
+
+export type SendReaderPositionMutationVariables = Exact<{
+  input: PushKoSyncProgressInput;
+}>;
+
+
+export type SendReaderPositionMutation = { pushKoSyncProgress: { success: boolean, chapter: { id: number, mangaId: number, lastPageRead: number, isRead: boolean } | null } | null };
+
+export type CheckReaderPositionMutationVariables = Exact<{
+  input: PullKoSyncProgressInput;
+}>;
+
+
+export type CheckReaderPositionMutation = { pullKoSyncProgress: { chapter: { id: number, mangaId: number, lastPageRead: number, isRead: boolean, lastReadAt: unknown } | null, syncConflict: { deviceName: string, remotePage: number } | null } | null };
 
 export type GetCategoriesQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1409,6 +1475,21 @@ export type FindHistoryBookIdsQueryVariables = Exact<{
 
 export type FindHistoryBookIdsQuery = { mangas: { nodes: Array<{ id: number }>, pageInfo: { hasNextPage: boolean, endCursor: unknown } } };
 
+export const SyncControlsFragmentDoc = gql`
+    fragment SyncControls on SettingsType {
+  syncYomiEnabled
+  syncDataManga
+  syncDataChapters
+  syncDataCategories
+  syncDataHistory
+  syncDataTracking
+  syncInterval
+  koreaderSyncChecksumMethod
+  koreaderSyncStrategyForward
+  koreaderSyncStrategyBackward
+  koreaderSyncPercentageTolerance
+}
+    `;
 export const RecoveryBookFieldsFragmentDoc = gql`
     fragment RecoveryBookFields on MangaType {
   id
@@ -1965,6 +2046,67 @@ export const GetExtensionStateDocument = gql`
     isObsolete
     extensionStore {
       indexUrl
+    }
+  }
+}
+    `;
+export const ExternalSyncStatusDocument = gql`
+    query ExternalSyncStatus {
+  settings {
+    ...SyncControls
+  }
+  koSyncStatus {
+    isLoggedIn
+  }
+  lastSyncStatus {
+    startDate
+    endDate
+    state
+  }
+}
+    ${SyncControlsFragmentDoc}`;
+export const SaveSyncControlsDocument = gql`
+    mutation SaveSyncControls($input: SetSettingsInput!) {
+  setSettings(input: $input) {
+    settings {
+      ...SyncControls
+    }
+  }
+}
+    ${SyncControlsFragmentDoc}`;
+export const RequestLibrarySyncDocument = gql`
+    mutation RequestLibrarySync($input: StartSyncInput!) {
+  startSync(input: $input) {
+    result
+  }
+}
+    `;
+export const SendReaderPositionDocument = gql`
+    mutation SendReaderPosition($input: PushKoSyncProgressInput!) {
+  pushKoSyncProgress(input: $input) {
+    success
+    chapter {
+      id
+      mangaId
+      lastPageRead
+      isRead
+    }
+  }
+}
+    `;
+export const CheckReaderPositionDocument = gql`
+    mutation CheckReaderPosition($input: PullKoSyncProgressInput!) {
+  pullKoSyncProgress(input: $input) {
+    chapter {
+      id
+      mangaId
+      lastPageRead
+      isRead
+      lastReadAt
+    }
+    syncConflict {
+      deviceName
+      remotePage
     }
   }
 }
@@ -3052,6 +3194,21 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     GetExtensionState(variables: GetExtensionStateQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetExtensionStateQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetExtensionStateQuery>({ document: GetExtensionStateDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetExtensionState', 'query', variables);
+    },
+    ExternalSyncStatus(variables?: ExternalSyncStatusQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<ExternalSyncStatusQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<ExternalSyncStatusQuery>({ document: ExternalSyncStatusDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'ExternalSyncStatus', 'query', variables);
+    },
+    SaveSyncControls(variables: SaveSyncControlsMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<SaveSyncControlsMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<SaveSyncControlsMutation>({ document: SaveSyncControlsDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'SaveSyncControls', 'mutation', variables);
+    },
+    RequestLibrarySync(variables: RequestLibrarySyncMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<RequestLibrarySyncMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<RequestLibrarySyncMutation>({ document: RequestLibrarySyncDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'RequestLibrarySync', 'mutation', variables);
+    },
+    SendReaderPosition(variables: SendReaderPositionMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<SendReaderPositionMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<SendReaderPositionMutation>({ document: SendReaderPositionDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'SendReaderPosition', 'mutation', variables);
+    },
+    CheckReaderPosition(variables: CheckReaderPositionMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<CheckReaderPositionMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<CheckReaderPositionMutation>({ document: CheckReaderPositionDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'CheckReaderPosition', 'mutation', variables);
     },
     GetCategories(variables?: GetCategoriesQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetCategoriesQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetCategoriesQuery>({ document: GetCategoriesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetCategories', 'query', variables);

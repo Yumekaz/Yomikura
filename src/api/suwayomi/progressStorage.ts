@@ -24,6 +24,8 @@ export type ProgressIntent = {
   recoveryKey?: string;
   recoveryBaseline?: { lastPageRead: number; isRead: boolean; isBookmarked: boolean; lastReadAt: string };
   trackCompletion?: boolean;
+  trackingOrigin?: "reader"|"manual";
+  trackingProfile?:string;
   duplicateOf?: { chapterId: number; epoch: number; sequence: number };
   coalescedReading?: boolean;
 };
@@ -51,6 +53,10 @@ export interface ProgressHead {
   lastKind: ProgressIntent["kind"];
   serverRevision?: number;
   trackingDueSequence?: number;
+  trackingProfile?:string;
+  trackingOrigin?:"reader"|"manual";
+  trackingHoldThrough?:number;
+  trackingBindings?:string;
   trackingAcknowledgedSequence?: number;
   trackingAttempts?: number;
   trackingRetryAt?: number;
@@ -307,7 +313,9 @@ export async function enqueueProgress(backend: ProgressBackend, intent: Progress
       if (!cleanupTarget || cleanupTarget==="both") cleanupTarget=prior.cleanupTarget;
       else if (prior.cleanupTarget!=="both" && prior.cleanupTarget!==cleanupTarget) cleanupTarget="none";
     }
-    const operation = { ...intent, cleanupTarget, libraryId, duplicateOf, coalescedReading, trackCompletion, backend, entityKey: key, patch, epoch, createdAt, status: "pending", deleteAfterAck, fields };
+    const priorCompletion = bookmarkOnly ? older.find(item=>item.epoch===epoch && item.patch.isRead && (item.trackCompletion || item.kind==="reading") && !item.duplicateOf) : undefined;
+    const operation = { ...intent, trackingOrigin:priorCompletion?.trackingOrigin??intent.trackingOrigin,
+      trackingProfile:priorCompletion?.trackingProfile??intent.trackingProfile, cleanupTarget, libraryId, duplicateOf, coalescedReading, trackCompletion, backend, entityKey: key, patch, epoch, createdAt, status: "pending", deleteAfterAck, fields };
     const sequence = Number(await read(operations.add(operation)));
     const head: ProgressHead = {
       entityKey: key, backend, libraryId, chapter: intent.chapter, epoch, sequence,
@@ -321,6 +329,10 @@ export async function enqueueProgress(backend: ProgressBackend, intent: Progress
       dirtyFields: fields,
       lastKind: intent.kind,
       serverRevision: previous?.serverRevision ?? 0,
+      trackingProfile: sameChapter ? previous.trackingProfile : undefined,
+      trackingOrigin: sameChapter ? previous.trackingOrigin : undefined,
+      trackingBindings:sameChapter ? previous.trackingBindings : undefined,
+      trackingHoldThrough:sameChapter ? previous.trackingHoldThrough : undefined,
       trackingDueSequence: sameChapter ? previous.trackingDueSequence : undefined,
       trackingAcknowledgedSequence: sameChapter ? intent.kind === "explicit" && intent.patch.isRead === false ? previous.trackingDueSequence : previous.trackingAcknowledgedSequence : undefined,
       trackingAttempts: sameChapter ? previous.trackingAttempts : undefined,
@@ -409,7 +421,8 @@ export async function acknowledgeProgress(operation: ProgressOperation, owner: s
         lastAcknowledged: { ...acknowledged, lastReadAt: serverReadAt },
         serverRevision: (head.serverRevision ?? 0) + 1,
         ...(isLatest ? { patch: acknowledged } : {}),
-        ...(completed ? { trackingDueSequence: operation.sequence, trackingAttempts: 0, trackingRetryAt: 0, trackingError: undefined } : {}),
+        ...(completed ? { trackingBindings:undefined, trackingDueSequence: operation.sequence,trackingProfile:operation.trackingProfile,trackingOrigin:operation.trackingOrigin,
+          trackingAttempts: 0, trackingRetryAt: 0, trackingError:operation.sequence<=(head.trackingHoldThrough??0)?"Review the tracker link or manual edit before syncing.":undefined } : {}),
       });
     }
     const older = await read<ProgressOperation[]>(tx.objectStore("operations").index("entity").getAll(operation.entityKey));
@@ -445,6 +458,26 @@ export async function releaseTrackingLease(backend: ProgressBackend, owner: stri
 export async function getPendingTracking(backend: ProgressBackend) {
   return (await getProgressHeads(backend, true)).filter((head) => (head.trackingDueSequence ?? 0) > (head.trackingAcknowledgedSequence ?? 0));
 }
+/** Persist the exact remote work set on the first attempt, before any provider update. */
+export async function reserveTrackingBindings(backend:ProgressBackend, requests:ProgressHead[],owner:string,bindings:string) {
+  return transaction(["heads","leases"],"readwrite",async tx=>{
+    const lease=await read<Lease|undefined>(tx.objectStore("leases").get(trackingLeaseKey(backend)));
+    if(lease?.owner!==owner || lease.expires<=Date.now())return false;
+    const store=tx.objectStore("heads");
+    const rows:ProgressHead[]=[];
+    for(const request of requests) {
+      const head=await read<ProgressHead|undefined>(store.get(request.entityKey));
+      if(!head || head.trackingDueSequence!==request.trackingDueSequence ||
+          (head.libraryId??null)!==(backend.libraryId??null) || head.trackingProfile!==request.trackingProfile ||
+          !chapterIdentityMatches(head.chapter,request.chapter) ||
+          (head.trackingDueSequence??0)<=Math.max(head.trackingHoldThrough??0,head.trackingAcknowledgedSequence??0))return false;
+      if(head.trackingBindings && head.trackingBindings!==bindings)return false;
+      rows.push(head);
+    }
+    for(const head of rows)if(!head.trackingBindings)store.put({...head,trackingBindings:bindings});
+    return true;
+  });
+}
 export async function recordTrackingResult(backend: ProgressBackend, requests: ProgressHead[], owner: string, error?: string) {
   await transaction(["heads", "leases"], "readwrite", async (tx) => {
     const lease = await read<Lease | undefined>(tx.objectStore("leases").get(trackingLeaseKey(backend)));
@@ -452,7 +485,7 @@ export async function recordTrackingResult(backend: ProgressBackend, requests: P
     const store = tx.objectStore("heads");
     for (const request of requests) {
       const head = await read<ProgressHead | undefined>(store.get(request.entityKey));
-      if (!head || !chapterIdentityMatches(head.chapter, request.chapter)) continue;
+      if (!head || (head.libraryId??null)!==(backend.libraryId??null) || !chapterIdentityMatches(head.chapter, request.chapter)) continue;
       if (!error) store.put({ ...head, trackingAcknowledgedSequence: Math.max(head.trackingAcknowledgedSequence ?? 0, request.trackingDueSequence ?? 0),
         ...(head.trackingDueSequence === request.trackingDueSequence ? { trackingAttempts: 0, trackingRetryAt: 0, trackingError: undefined } : {}),
       });
@@ -469,7 +502,7 @@ export async function dismissTracking(backend: ProgressBackend, requests: Progre
     const store = tx.objectStore("heads"); const current: ProgressHead[] = [];
     for (const request of requests) {
       const head = await read<ProgressHead | undefined>(store.get(request.entityKey));
-      if (!head || head.backend.key !== backend.key || !chapterIdentityMatches(head.chapter, request.chapter) || head.trackingDueSequence !== request.trackingDueSequence) throw new Error("Tracker progress changed while you were reviewing it. Review the current retry before dismissing it.");
+      if (!head || (head.libraryId??null)!==(backend.libraryId??null) || head.trackingProfile!==request.trackingProfile || head.backend.key !== backend.key || !chapterIdentityMatches(head.chapter, request.chapter) || head.trackingDueSequence !== request.trackingDueSequence) throw new Error("Tracker progress changed while you were reviewing it. Review the current retry before dismissing it.");
       current.push(head);
     }
     for (const head of current) store.put({ ...head, trackingAcknowledgedSequence: head.trackingDueSequence, trackingError: undefined, trackingRetryAt: 0 });
@@ -478,12 +511,24 @@ export async function dismissTracking(backend: ProgressBackend, requests: Progre
 }
 
 /** A manual tracker position edit takes precedence over reading intents already present at that time. */
-export async function suppressEarlierTracking(backend: ProgressBackend, requests: ProgressHead[]) {
-  await transaction(["heads"], "readwrite", async (tx) => {
+export async function suppressEarlierTracking(backend: ProgressBackend, requests: ProgressHead[], stage=false, guard?: () => void, profile?: string) {
+  await transaction(["heads","operations"], "readwrite", async (tx) => {
     const store = tx.objectStore("heads");
     for (const request of requests) {
       const head = await read<ProgressHead | undefined>(store.get(request.entityKey));
       if (!head || head.backend.key !== backend.key || !chapterIdentityMatches(head.chapter, request.chapter)) continue;
+      if((head.libraryId??null)!==(backend.libraryId??null))continue;
+      if (profile) {
+        if (head.trackingProfile && head.trackingProfile !== profile) continue;
+        const ops = await read<ProgressOperation[]>(tx.objectStore("operations").index("entity").getAll(head.entityKey));
+        if (ops.some(op => op.sequence <= request.sequence && op.trackingProfile && op.trackingProfile !== profile)) continue;
+      }
+      guard?.();
+      if(stage){
+        store.put({...head,trackingHoldThrough:Math.max(head.trackingHoldThrough??0,request.sequence),
+          ...(head.trackingDueSequence && head.trackingDueSequence<=request.sequence ? {trackingError:"Review the tracker link or manual edit before syncing."}:{})});
+        continue;
+      }
       const through = Math.max(head.trackingCancelledThrough ?? 0, request.sequence);
       store.put({ ...head, trackingCancelledThrough: through,
         ...((head.trackingDueSequence ?? 0) <= through ? { trackingAcknowledgedSequence: head.trackingDueSequence, trackingError: undefined, trackingRetryAt: 0 } : {}),

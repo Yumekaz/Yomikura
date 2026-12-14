@@ -15,7 +15,7 @@ import { ReaderOverlay } from "./ReaderOverlay";
 import { createProgressSnapshot, type ProgressSnapshot } from "./readerProgress";
 import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { useActiveReadingTime } from "./useActiveReadingTime";
-import { saveProgressIntent } from "../../api/suwayomi/progressSync";
+import { holdChapterSync, saveProgressIntent } from "../../api/suwayomi/progressSync";
 import { loadReaderChapter, loadReaderChapterDetails, loadReaderChapterPages, type ReaderChapter } from "./readerChapter";
 import { WebtoonPage } from "./WebtoonPage";
 import { useWebtoonNavigation, type ReaderCursor } from "./useWebtoonNavigation";
@@ -47,6 +47,7 @@ import { FIT_MODES, MAX_STRIP_PAGE_GAP, scrollsPagedImage } from "../../stores/r
 const canTapReadingSurface = (target: EventTarget) => target instanceof Element &&
   !target.closest("button,a,input,textarea,select,summary,.yomi-reader-chrome,.yomi-reader-vertical-nav,[role=dialog],[role=alert],[role=listbox]");
 const HorizontalStrip = lazy(() => import("./HorizontalStrip"));
+const ReaderSync=lazy(()=>import("./ReaderSync"));
 const ReaderChapterActions = lazy(() => import("./ReaderChapterActions"));
 
 export default function ReaderPage() {
@@ -170,6 +171,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   const initialized = useRef(false);
   const syncResumePages = useRef(new Map<number, number>());
   const [reviewedSync, setReviewedSync] = useState<ReadonlySet<number>>(new Set());
+  const manualConflict = useRef(new Map<number, {pageIndex:number;deviceName:string}>());
   const streamRef = useRef(streamChapters); streamRef.current = streamChapters;
   const cursorRef = useRef<ReaderCursor>({ chapterId: Number(chapterId), pageIndex: 0 });
   const locationRef = useRef(location); locationRef.current = location;
@@ -187,6 +189,12 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   }, []);
   const progressTarget = useMemo(() => progressBackend(serverBaseUrl, mockMode), [serverBaseUrl, mockMode]);
   const visiblePageReady = !!activeChapter && readyPagesRef.current.has(pageIdentity(activeChapter.id, currentPage));
+  useLayoutEffect(() => {
+    if (incognitoAtEntry) return;
+    const releases = streamChapters.filter(ch => !reviewedSync.has(ch.id) && (ch.syncConflict || manualConflict.current.has(ch.id)))
+      .map(ch => holdChapterSync(progressTarget, ch.id));
+    return () => releases.forEach(release => release());
+  }, [streamChapters, reviewedSync, progressTarget, incognitoAtEntry]);
   useActiveReadingTime(progressTarget, visiblePageReady, incognitoAtEntry || experience.incognito);
 
   // Fetch chapter details
@@ -309,7 +317,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   const { data: pagesData, isLoading: pagesLoading, isError: pagesError, error: pagesErrorObject } = useQuery({
     queryKey: ["reader-pages", chapterId, progressTarget.key, sessionToken, incognitoAtEntry],
     queryFn: async ({ signal }) => {
-      const loaded = await loadReaderChapterPages(progressTarget, Number(chapterId), chapter!, signal);
+      const loaded = await loadReaderChapterPages(progressTarget, Number(chapterId), chapter!, signal,incognitoAtEntry);
       return incognitoAtEntry || readerMode !== "WEBTOON" ? loaded : withStripHint(progressTarget, loaded);
     },
     enabled: !!chapter, staleTime: Infinity, refetchOnWindowFocus: false,
@@ -522,10 +530,11 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     setAppending(true);
     setAppendError("");
     try {
-      const next = await loadReaderChapter(progressTarget, nextId, signal);
+      const next = await loadReaderChapter(progressTarget, nextId, signal,incognitoAtEntry);
       if (stale()) return;
       const root = streamRef.current[0];
       if (root && (next.mangaId !== root.mangaId || next.mangaTitle !== root.mangaTitle)) throw new Error("The title changed while loading the next chapter. Reopen the reader to continue.");
+      if(next.syncedPosition)syncResumePages.current.set(next.id,next.lastPageRead);
       setStreamChapters((prev) => prev.some((item) => item.id === nextId) ? prev : [...prev, next]);
     } catch (err) {
       if (stale()) return;
@@ -555,6 +564,8 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
   }, []);
   // Commit immediately. Only network synchronization is debounced by the app shell.
   const saveProgress = useCallback((streamChapter: StreamChapter, pageIndex: number, canComplete = true) => {
+    if (!incognitoAtEntry && !reviewedSync.has(streamChapter.id) &&
+        (streamChapter.syncConflict || manualConflict.current.has(streamChapter.id))) return;
     const gesture = zoomProgressFence.current;
     if (gesture?.pinching.current || Date.now() < (gesture?.suppressUntil.current ?? 0)) return;
     if (!readyPagesRef.current.has(pageIdentity(streamChapter.id, pageIndex))) return;
@@ -573,7 +584,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     const version = updateProgress(progressTarget, { ...progress, canComplete: complete });
     recorder.current?.finish();
     recorder.current = incognitoAtEntry || complete ? undefined : stripRecorder(progressTarget, streamChapter, pageIndex, version);
-  }, [updateProgress, pageIdentity, progressTarget, chapterEndAvailability, incognitoAtEntry]);
+  }, [updateProgress, pageIdentity, progressTarget, chapterEndAvailability, incognitoAtEntry,reviewedSync]);
 
   const publishCursor = useCallback((cursor: ReaderCursor, ready: boolean, endVisible = true, offset?: number, deliberate = false) => {
     const owner = streamRef.current.find((item) => item.id === cursor.chapterId);
@@ -858,9 +869,11 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     changePageWithTransition(target, { exactPage: true, instant });
   }, [pages.length, changePageWithTransition]);
 
-  const syncConflict = activeChapter && !reviewedSync.has(activeChapter.id) ? activeChapter.syncConflict : undefined;
+  const syncConflict = !incognitoAtEntry && activeChapter && !reviewedSync.has(activeChapter.id)
+    ? manualConflict.current.get(activeChapter.id) ?? activeChapter.syncConflict : undefined;
   const reviewSync = (pageIndex?: number) => {
     if (!activeChapter) return;
+    manualConflict.current.delete(activeChapter.id);
     setReviewedSync((current) => new Set(current).add(activeChapter.id));
     if (pageIndex !== undefined) {
       syncResumePages.current.set(activeChapter.id, pageIndex);
@@ -1421,7 +1434,15 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
           isActive={() => cursorRef.current.chapterId === activeChapter.id}
           onBookmark={(id, bookmarked) => setChapterBookmarks((current) => ({ ...current, [id]: bookmarked }))} /></Suspense>}
         zoomControls={<div className="yomi-reader-zoom" role="group" aria-label={t("reader_zoom")}><button type="button" aria-label={t("reader_zoom_out")} data-tooltip="" disabled={zoom.scale <= (lockZoom ? 1 : minZoom)} onClick={() => zoom.change(zoom.scale / 1.2)}>−</button><button type="button" aria-label={t("reader_zoom_reset")} data-tooltip={t("reader_zoom_reset_hint")} onClick={zoom.reset}>{Math.round(zoom.scale * 100)}%</button><button type="button" aria-label={t("reader_zoom_in")} data-tooltip="" disabled={zoom.scale >= 4} onClick={() => zoom.change(zoom.scale * 1.2)}>+</button></div>}
-        pageTools={readerPreferences.pageActions && <ReaderPageTools {...(pageToolsTarget ?? pageToolsFor(activeChapter, currentPage))} open={pageToolsOpen} onToggle={() => { if (!pageToolsOpen) setPageToolsTarget(pageToolsFor(activeChapter, currentPage)); setPageToolsOpen(!pageToolsOpen); }} onClose={closePageTools} onRotate={() => updateExperience((current) => ({ reader: { ...current.reader, rotation: ((current.reader.rotation + 90) % 360) as 0 | 90 | 180 | 270 } }))} />}
+        pageTools={readerPreferences.pageActions && <ReaderPageTools syncControls={pageToolsOpen && !incognitoAtEntry && !syncConflict && activeChapter.koConnected &&
+          !!progressTarget.libraryId && connectionStatus==="connected" && (!pageToolsTarget || pageToolsTarget.chapter.id===activeChapter.id) &&
+          <Suspense fallback={null}><ReaderSync key={activeChapter.id+":"+currentPage} backend={progressTarget} chapter={activeChapter} page={currentPage}
+            check={()=>cursorRef.current.chapterId===activeChapter.id && cursorRef.current.pageIndex===currentPage}
+            onPosition={(pageIndex,deviceName)=>{
+              manualConflict.current.set(activeChapter.id,{pageIndex,deviceName});
+              setReviewedSync(previous=>{const next=new Set(previous);next.delete(activeChapter.id);return next;});
+            }} close={closePageTools}/></Suspense>}
+          {...(pageToolsTarget ?? pageToolsFor(activeChapter, currentPage))} open={pageToolsOpen} onToggle={() => { if (!pageToolsOpen) setPageToolsTarget(pageToolsFor(activeChapter, currentPage)); setPageToolsOpen(!pageToolsOpen); }} onClose={closePageTools} onRotate={() => updateExperience((current) => ({ reader: { ...current.reader, rotation: ((current.reader.rotation + 90) % 360) as 0 | 90 | 180 | 270 } }))} />}
       />
 
       {!stripMode && showPagedStart && idxA === 0 && beginning}
@@ -1547,7 +1568,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
           </div>
         )}
       </div>
-      {horizontal && !incognitoAtEntry && currentPage===pages.length-1 && !activeChapter.isRead && !reachedEnds.has(activeChapter.id) && endingReady && !endingFailed &&
+      {horizontal && !syncConflict && !incognitoAtEntry && currentPage===pages.length-1 && !activeChapter.isRead && !reachedEnds.has(activeChapter.id) && endingReady && !endingFailed &&
         <div className="flex justify-center p-3"><button type="button" className="yomi-button yomi-button-secondary"
           onClick={()=>{
             syncResumePages.current.delete(activeChapter.id);

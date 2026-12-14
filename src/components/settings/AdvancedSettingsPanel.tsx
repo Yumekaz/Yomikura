@@ -31,8 +31,10 @@ function Switch({ checked, label, onChange }: { checked: boolean; label: string;
   );
 }
 
+const ExternalSyncPanel=lazy(()=>import("./ExternalSyncPanel"));
 const MigrationRecovery=lazy(()=>import("../source/MigrationRecovery"));
 export function AdvancedSettingsPanel() {
+  const [syncOpen,setSyncOpen]=useState(false);
   const { t } = useTranslation();
   const { confirm, notify } = useFeedback();
   const { mockMode, setMockMode, serverDataPath, resetAllSettings } = useSettingsStore();
@@ -106,6 +108,10 @@ export function AdvancedSettingsPanel() {
         <h2 id="integrations-title" className="flex items-center gap-2 text-lg font-semibold text-white"><Sliders className="h-5 w-5 text-yomi-jade" />Integrations</h2>
         <p className="mt-2 text-sm text-slate-400">Feeds, accounts, and source diagnostics.</p>
         <div className="mt-6 space-y-6">
+          <details onToggle={e=>setSyncOpen(e.currentTarget.open)}>
+            <summary className="cursor-pointer font-semibold">SyncYomi and KOReader</summary>
+            {syncOpen && <Suspense fallback={<p>Loading sync settings…</p>}><ExternalSyncPanel/></Suspense>}
+          </details>
           <div><h3 className="mb-3 text-sm font-semibold text-slate-200">{t("opds_feed")}</h3><OpdsPanel /></div>
           <div className="border-t border-white/10 pt-6"><h3 className="mb-3 text-sm font-semibold text-slate-200">{t("tracker_settings")}</h3><TrackerSettingsPanel /></div>
           <div className="border-t border-white/10 pt-6"><h3 className="mb-3 text-sm font-semibold text-slate-200">{t("extension_health")}</h3><ExtensionHealthPanel /></div>
