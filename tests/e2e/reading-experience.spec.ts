@@ -363,10 +363,10 @@ test("Updates groups chapters by book, resumes saved progress, and confirms down
   await page.goto("/updates");
   const book = page.getByRole("article", { name: "Fixture comic", exact: true });
   await expect(page.getByRole("button", { name: "Check for updates", exact: true })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Refresh feed", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Refresh feed", exact: true })).toHaveCount(1);
   await expect(page.getByText(/Library check results|chapters loaded/)).toHaveCount(0);
   await expect(book).toHaveCount(1);
-  await expect(book.getByText("2 new chapters", { exact: true })).toBeVisible();
+  await expect(book.getByText("2 unread", { exact: true })).toBeVisible();
   await expect(book.getByText(/Latest: Chapter 54/)).toBeVisible();
   const newest = book.getByRole("group", { name: "Chapter 54", exact: true });
   const previous = book.getByRole("group", { name: "Chapter 53", exact: true });
@@ -408,6 +408,8 @@ test("Updates groups chapters by book, resumes saved progress, and confirms down
   expect(manualChecks).toBe(0);
   await page.getByRole("button", { name: "Check for updates", exact: true }).click();
   await expect.poll(() => manualChecks).toBe(1);
+  await page.getByRole("button",{name:"Refresh feed",exact:true}).click();
+  expect(manualChecks).toBe(1);
   await newest.getByRole("button", { name: "Download Chapter 54", exact: true }).click();
   await expect(newest.getByRole("img", { name: "Queued for download", exact: true })).toBeVisible();
   await expect.poll(() => downloads).toEqual([54]);
@@ -418,6 +420,7 @@ test("Updates groups chapters by book, resumes saved progress, and confirms down
   await expect(newest.getByRole("img", { name: "Downloading", exact: true })).toBeVisible({ timeout: 8000 });
   queue = "ERROR";
   await newest.getByRole("button", { name: "Retry download of Chapter 54", exact: true }).click({ timeout: 8000 });
+  await page.getByRole("button",{name:"Retry on server",exact:true}).click();
   await expect(newest.getByRole("img", { name: "Queued for download", exact: true })).toBeVisible();
   await expect.poll(() => downloads).toEqual([54, 54]);
   chapters[0].isDownloaded = true;
@@ -430,4 +433,22 @@ test("Updates groups chapters by book, resumes saved progress, and confirms down
   await resume.click();
   await expect(page).toHaveURL(/\/reader\/51$/);
   await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
+});
+
+test("Book Details estimates a regular release from existing uploads without an extra request",async({page})=>{
+  const data=await fixture(page);
+  const now=new Date(2026,9,10,12);
+  await page.clock.setFixedTime(now);
+  data.chapters.forEach((row,index)=>row.uploadDate=String(now.getTime()-((99-index)*7+1)*86400000));
+  let samples=0;
+  await page.route("**/api/graphql",async route=>{
+    const {operationName}=route.request().postDataJSON();
+    if(operationName==="GetReleaseSample")samples++;
+    if(operationName!=="GetMangaDetails")return route.fallback();
+    const original=await mockSdk.GetMangaDetails({id:10002});
+    await route.fulfill({json:{data:{manga:{...original.manga,status:"ONGOING",inLibrary:true,initialized:true,chapters:{nodes:data.chapters}}}}});
+  });
+  await page.goto("/manga/10002");
+  await expect(page.getByRole("link",{name:/Estimated next release/})).toContainText("Oct 16");
+  expect(samples).toBe(0);
 });

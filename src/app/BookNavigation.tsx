@@ -9,9 +9,10 @@ export function BookNavigation({ children }: { children: ReactNode }) {
 }
 
 /** Keep the active filters of an in-app history entry while its page is unmounted. */
-export function useBookListView<T extends object>(defaults: T) {
+export function useBookListView<T extends object>(defaults: T, scope?: string) {
   const views = useContext(Views);
-  const { key } = useLocation();
+  const { key: locationKey } = useLocation();
+  const key = scope ? JSON.stringify([locationKey, scope]) : locationKey;
   const navigation = useNavigationType();
   const saved = views?.get(key) as T | undefined;
   const [entry, setEntry] = useState(() => ({ key, view: saved ?? defaults }));
@@ -31,7 +32,7 @@ export const isPrimaryClick = (event: Click) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
 
 const listLabels: Record<string, string> = {
-  "/library": "library", "/updates": "updates", "/history": "history", "/browse/search": "search",
+  "/upcoming": "upcoming", "/library": "library", "/updates": "updates", "/history": "history", "/browse/search": "search",
 };
 
 function listName(pathname: string) {

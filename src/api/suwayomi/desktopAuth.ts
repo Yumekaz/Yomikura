@@ -9,6 +9,7 @@ let generation = 0;
 const listeners = new Set<() => void>();
 export const subscribeDesktopAuth = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const notify = () => { generation++; listeners.forEach((listener) => listener()); };
+export const currentAuthRevision = () => generation;
 export const useDesktopAuthRevision = () => useSyncExternalStore(subscribeDesktopAuth, () => generation, () => 0);
 
 const normalize = (value: string) => {

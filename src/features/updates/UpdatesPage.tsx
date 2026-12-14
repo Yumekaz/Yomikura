@@ -1,7 +1,10 @@
+import { defaults, discoveryId, readLocal, seenReleases, storeLocal, useLocalValue, useUpdateScope, type Scope } from "./updateScope";
+import { isMetadataSnapshot } from "../../api/suwayomi/libraryMetadata";
+import { useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
 import { SettingsLink } from "../../components/SettingsLink";
 import { LibraryRefresh } from "../../components/library/RefreshActions";
 import { useBookListView } from "../../app/BookNavigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bookmark, CalendarDays, Search, Check, CircleArrowDown, Clock3, Loader2 } from "lucide-react";
@@ -11,7 +14,6 @@ import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { invalidateChapterState } from "../../api/suwayomi/chapterState";
 import { getErrorMessage } from "../../api/suwayomi/errors";
 import { assertLibrarySession } from "../../api/suwayomi/librarySession";
-import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
 import { isDemoCacheRecord, normalizeCacheServerUrl } from "../../api/suwayomi/offlineCache";
 import { getProgressHeads } from "../../api/suwayomi/progressStorage";
 import { readProgressHistory, writeChapterProgress } from "../../api/suwayomi/progressSync";
@@ -28,6 +30,13 @@ import { chapterProgressLabel } from "../manga/chapterProgressLabel";
 import { isLibraryDiscovery, nextUpdatePage, updateDayBoundaries, updateGroup, updateGroups, updateTimestamp, type UpdateCursor, type UpdateDateMode } from "./updateFeed";
 import { UpdatesBookCard, UpdateTime, type UpdateRow } from "./UpdatesBookCard";
 import "./updatesPage.css";
+
+class UpdateIdentityError extends Error {}
+async function verifyFeed(backend:ProgressBackend) {
+  if (backend.isDemo || !backend.libraryId) return;
+  try { await assertLibrarySession(backend.serverBaseUrl,backend.libraryId); }
+  catch { throw new UpdateIdentityError("Reconnect to verify this library before viewing updates."); }
+}
 
 type ReadingFilter = "all" | "unread" | "read";
 type DownloadFilter = "all" | "device" | "server" | "none";
@@ -55,22 +64,37 @@ function useUpdateClock() {
 export default function UpdatesPage() {
   const { t } = useTranslation();
   const backend = useProgressBackend();
+  const profile=useSettingsStore(s=>s.activeProfileId);
+  const revision=useDesktopAuthRevision();
   if (!backend) return <SettingsLink to="/settings/connection">{t("connection_settings")}</SettingsLink>;
-  return <UpdateFeed key={JSON.stringify([backend.key, backend.libraryId])} backend={backend} />;
+  return <UpdateFeed key={JSON.stringify([profile,revision,backend.key,backend.libraryId])} backend={backend} />;
 }
 
 function UpdateFeed({ backend }: { backend: ProgressBackend }) {
   const { t, language } = useTranslation();
+  const scope=useUpdateScope(backend);
+  const mounted=useRef(false);
+  useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+  const current=()=>mounted.current && scope.current();
+  const privacy=useSettingsStore(s=>s.experience.incognito || s.experience.privacyCurtain);
+  const [openFilters,setOpenFilters]=useState(false);
+  const [unseenOnly,setUnseenOnly]=useState(false);
+  const [temporary,setTemporary]=useState<Scope>();
+  useEffect(()=>setTemporary(undefined),[privacy]);
+  const rules=temporary ?? scope.scope;
+  const seenKey=scope.owner && !privacy && scope.raw!=="unavailable" ? "yomi-updates-seen:"+scope.owner : "";
+  const seenRaw=useLocalValue(seenKey);
+  const seen=useMemo(()=>seenReleases(seenRaw),[seenRaw]);
   const [{ mode, reading, download, marked, search, expanded }, setView] = useBookListView<{
     expanded: number[]; marked: boolean; search: string; mode: UpdateDateMode; reading: ReadingFilter; download: DownloadFilter;
-  }>({ expanded: [], marked: false, search: "", mode: "discovered", reading: "all", download: "all" });
+  }>({ expanded: [], marked: false, search: "", mode: "discovered", reading: "all", download: "all" },JSON.stringify([scope.owner,scope.profile,scope.auth,backend.key]));
   const [selecting, setSelecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const connected = useSettingsStore((state) => state.connectionStatus === "connected");
   const { cachedChapters, activeDownloads, loadCachedChapters, downloadChapter, saveChapterToDevice } = useDownloadStore();
   const downloadRequests = useRef(new Set<number>());
   const [requesting, setRequesting] = useState<ReadonlySet<number>>(() => new Set());
-  const { notify } = useFeedback();
+  const { notify,confirm } = useFeedback();
   const queryClient = useQueryClient();
   const now = useUpdateClock();
   const days = useMemo(() => updateDayBoundaries(new Date(now)), [now]);
@@ -112,14 +136,23 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
     }
   }, [backend, serverQueue, queryClient]);
 
+  const collections=useQuery({
+    queryKey:["categories",backend.serverBaseUrl,backend.isDemo,backend.libraryId,scope.profile,scope.auth,"updates"],
+    queryFn:({signal})=>sdk.GetCategories(undefined,undefined,signal),
+    enabled:(openFilters || !!rules.include.length || !!rules.exclude.length) && (backend.isDemo || connected), retry:false,
+  });
   const feed = useInfiniteQuery({
-    queryKey: ["updates", backend.key, backend.libraryId, mode],
+    queryKey: ["updates", backend.key, backend.libraryId, mode, scope.profile, scope.auth],
     initialPageParam: { after: undefined, seen: [] } as UpdateCursor,
     queryFn: async ({ pageParam, signal }) => {
+      await verifyFeed(backend);
+      signal.throwIfAborted();
       const by = mode === "discovered" ? ChapterOrderBy.FetchedAt : ChapterOrderBy.UploadDate;
       const connection = (await sdk.GetUpdates({ filter: { inLibrary: { equalTo: true } },
         order: [{ by, byType: SortOrder.Desc }, { by: ChapterOrderBy.Id, byType: SortOrder.Desc }],
         first: 100, after: pageParam.after, includeResume: true }, undefined, signal)).chapters;
+      await verifyFeed(backend);
+      signal.throwIfAborted();
       return { ...connection, next: nextUpdatePage(connection.pageInfo, pageParam) };
     },
     getNextPageParam: (last) => last.next,
@@ -156,10 +189,16 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
 
   const discovered = rows.filter(({ chapter }) => mode === "published" || isLibraryDiscovery(chapter));
   const query = search.trim().toLowerCase();
-  const filtered = !!query || marked || reading !== "all" || download !== "all";
+  const scoped = !!(rules.include.length || rules.exclude.length || rules.respectGroups && Object.keys(scope.policies).length);
+  const identityFailed=feed.error instanceof UpdateIdentityError;
+  const staleRules=!temporary && !scope.valid || [...rules.include,...rules.exclude].some(id=>id!==0 &&
+    (!collections.data || collections.isError || isMetadataSnapshot(collections.data) || !collections.data.categories.nodes.some(c=>c.id===id)));
+  const seenFilter=!!seenKey && mode==="discovered" && unseenOnly;
+  const filtered = scoped || seenFilter || !!query || marked || reading !== "all" || download !== "all";
   const books = new Map<number, UpdateRow[]>();
   for (const row of discovered) {
     const { chapter, onDevice } = row;
+    if (identityFailed || staleRules || !scope.allows(chapter, rules) || seenFilter && seen.has(discoveryId(chapter))) continue;
     if (marked && !chapter.isBookmarked) continue;
     if (query && !chapter.manga.title.toLowerCase().includes(query)) continue;
     if (reading !== "all" && chapter.isRead !== (reading === "read")) continue;
@@ -176,10 +215,40 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
     else groups.set(group, [book]);
   }
   const visible = updateGroups.flatMap((group) => groups.get(group) ?? []).flat();
-  const selection = useRangeSelection(visible.map(({ chapter }) => chapter.id), JSON.stringify([mode, reading, download, marked, query]));
+  const fresh=visible.filter(({chapter})=>!seen.has(discoveryId(chapter)));
+  const updateRules=(next:Scope)=>{
+    selection.clear();
+    if (!scope.key || privacy || scope.raw==="unavailable") {setTemporary(next);return;}
+    try { storeLocal(scope.key,next); setTemporary(undefined); }
+    catch {notify("Could not save the release filters on this device.","error");}
+  };
+  const markSeen=async()=>{
+    const save=async()=>{
+      if(!backend.isDemo) await assertLibrarySession(backend.serverBaseUrl,backend.libraryId);
+      const state=useSettingsStore.getState();
+      if(!current() || !seenKey || state.experience.incognito || state.experience.privacyCurtain ||
+         !state.hasHydrated || (!backend.isDemo && state.connectionStatus!=="connected")) return;
+      if(!mounted.current || !scope.valid)return;
+      const stored=readLocal(seenKey);
+      if(stored==="unavailable") throw Error();
+      const merged=seenReleases(stored);
+      for(const {chapter} of [...fresh].reverse())merged.add(discoveryId(chapter));
+      storeLocal(seenKey,[...merged].slice(-5000));
+    };
+    try { if(navigator.locks) await navigator.locks.request(seenKey,save); else await save(); }
+    catch {notify("Could not save seen chapters.","error");}
+  };
+  // Walk past fully hidden pages without silently draining an entire catalogue.
+  const autoPages=useRef(0);
+  useEffect(()=>{autoPages.current=0;},[scope.raw,temporary,mode,seenFilter]);
+  useEffect(()=>{
+    if (!staleRules && (scoped || seenFilter) && !visible.length && feed.hasNextPage && !feed.isError && !feed.isFetching &&
+        !busy && autoPages.current<4) { autoPages.current++; void feed.fetchNextPage(); }
+  },[scoped,staleRules,seenFilter,visible.length,feed.hasNextPage,feed.isError,feed.isFetching,busy,feed.fetchNextPage,scope.raw,temporary]);
+  const selection = useRangeSelection(visible.map(({ chapter }) => chapter.id), JSON.stringify([mode, reading, download, marked, query, rules, seenFilter]));
   const selected = visible.filter(({ chapter }) => selection.selected.has(chapter.id));
-  const deviceTargets = selected.filter(({ onDevice }) => !onDevice);
-  const serverTargets = selected.filter(({ chapter }) => !chapter.isDownloaded);
+  const deviceTargets = selected.filter(({ chapter,onDevice }) => !onDevice && (!activeDownloads[chapter.id] || activeDownloads[chapter.id].status==="error"));
+  const serverTargets = selected.filter(({ chapter }) => !chapter.isDownloaded && !serverQueue.has(chapter.id));
   const hidden = selection.selected.size - selected.length;
 
   const apply = async (action: ChapterAction) => {
@@ -192,7 +261,7 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
     try {
       if (!backend.isDemo) await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
       for (const { chapter } of targets) {
-        if (!isSelectedLibrary(backend)) throw new Error("The selected library changed.");
+        if (!current()) throw new Error("The selected library changed.");
         try {
           if (action === "server") await downloadChapter(chapter.id, chapter.manga.title, backend);
           else if (action === "device") await saveChapterToDevice(chapter.id, chapter.manga.title, backend);
@@ -212,6 +281,7 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
       await invalidateChapterState(queryClient);
       setBusy(false);
     }
+    if(!current())return;
     if (failure) notify(`${applied.length} of ${targets.length} chapters applied. ${failure}`, "error");
     else if (awaitingSync) notify(`${awaitingSync} chapter changes saved on this device are waiting to sync.`, "info");
     else notify(action === "device" || action === "server" ? `${applied.length} added to the ${action} download queue.`
@@ -219,12 +289,22 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
   };
 
   const downloadOne = async (chapter: UpdateRow["chapter"], onDevice: boolean) => {
-    if (busy || !canAct || !isSelectedLibrary(backend) || downloadRequests.current.has(chapter.id)) return;
+    if (busy || !canAct || !current() || downloadRequests.current.has(chapter.id)) return;
     downloadRequests.current.add(chapter.id);
     setRequesting(new Set(downloadRequests.current));
     try {
       if (!backend.isDemo) await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
-      if (!isSelectedLibrary(backend)) throw new Error("The selected library changed.");
+      if (!current()) throw new Error("The selected library changed.");
+      const failedJob=serverQueue.get(chapter.id);
+      if(!onDevice && failedJob?.state===DownloadState.Error) {
+        if(!await confirm({title:"Retry this chapter?",detail:"Suwayomi can resume other waiting downloads too.",confirmLabel:"Retry on server"}))return;
+        if(!current())return;
+        const {downloadStatus}=await sdk.GetDownloadStatus();
+        const row=downloadStatus.queue.find(item=>item.chapter.id===chapter.id);
+        if(!current() || row?.state!==DownloadState.Error || row.tries!==failedJob.tries ||
+            row.manga.id!==chapter.mangaId || row.chapter.name!==chapter.name || row.manga.title!==chapter.manga.title)
+          throw Error("Queue changed. Check Downloads before retrying.");
+      }
       const enqueue = onDevice ? saveChapterToDevice : downloadChapter;
       await enqueue(chapter.id, chapter.manga.title, backend);
       if (!onDevice) {
@@ -265,6 +345,8 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
       <div className="yomi-update-chapter-copy">
         {selecting ? <span>{chapter.name}</span>
           : <Link to={`/reader/${chapter.id}`} aria-label={t("read_chapter", { chapter: chapter.name })}>{chapter.name}</Link>}
+        {chapter.scanlator && <small className="text-slate-400">{chapter.scanlator}</small>}
+        {!!seenKey && mode==="discovered" && seen.has(discoveryId(chapter)) && <small> · Seen</small>}
         {(progress || onDevice || chapter.isDownloaded || chapter.isBookmarked) && <div className="yomi-update-chapter-meta">
           {chapter.isBookmarked && <span>{t("chapter_bookmarked")}</span>}
           {progress && <span>{progress}</span>}{onDevice && <span>{t("on_device")}</span>}{chapter.isDownloaded && <span>{t("on_server")}</span>}
@@ -278,7 +360,7 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
             onClick={(event) => selection.toggle(chapter.id, event.shiftKey)}
             onChange={() => undefined}
             onKeyDown={(event) => { if (rangeKey(event)) selection.toggle(chapter.id, true); }} />
-          : saved || downloading || queued
+          : deviceState && job.userPaused ? <Link className="yomi-text-link" to="/downloads">Paused</Link> : saved || downloading || queued
             ? <span className="yomi-update-download" data-saved={saved || undefined} role="img" aria-label={status} data-tooltip="">
               <StatusIcon aria-hidden="true" className={!saved && downloading ? "animate-spin" : undefined} />
             </span>
@@ -329,6 +411,36 @@ function UpdateFeed({ backend }: { backend: ProgressBackend }) {
       {(visible.length > 0 || selecting) && <button type="button" className="yomi-button yomi-button-secondary" disabled={busy}
         onClick={() => { selection.clear(); setSelecting(!selecting); }}>{t(selecting ? "done_selecting" : "select_chapters")}</button>}
     </div>
+    <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+      <button className="yomi-text-link" disabled={busy} aria-expanded={openFilters} onClick={()=>setOpenFilters(!openFilters)}>
+        Release filters{rules.include.length+rules.exclude.length ? " · "+(rules.include.length+rules.exclude.length) : ""}
+      </button>
+      <button className="yomi-text-link" disabled={busy || feed.isFetching} onClick={()=>void feed.refetch()}>Refresh feed</button>
+      {seenKey && mode==="discovered" && <>
+        <label className="flex items-center gap-2"><input type="checkbox" disabled={busy} checked={unseenOnly} onChange={e=>setUnseenOnly(e.target.checked)}/>Unseen only</label>
+        <button className="yomi-text-link" disabled={busy || !scope.valid || !fresh.length || feed.isFetching || !canAct || feed.isError}
+          onClick={()=>void markSeen()}>Mark listed as seen ({fresh.length})</button>
+      </>}
+    </div>
+    {staleRules && !collections.isFetching && <p className="mb-3 text-sm" role="alert">Release filters need review. Reconnect or reset the filters to continue.</p>}
+    {openFilters && <fieldset disabled={busy} className="yomi-surface mb-5 space-y-3 p-4 text-sm">
+      <p>{scope.key && !privacy && scope.raw!=="unavailable" ? "Collections and scanlator choices also filter chapter notices and the unread badge on this device." : "Temporary filters for this feed."} Exclusions win.</p>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={rules.respectGroups} onChange={e=>updateRules({...rules,respectGroups:e.target.checked})}/>Use each book’s scanlator filter</label>
+      <div className="flex flex-wrap items-center gap-2">
+        {collections.data && !isMetadataSnapshot(collections.data) && !collections.isError &&
+          [{id:0,name:"Uncategorized"},...collections.data.categories.nodes.filter(c=>c.id!==0)].map(({id,name})=>{
+            const included=rules.include.includes(id), excluded=rules.exclude.includes(id);
+            return <button key={id} type="button" className="yomi-button yomi-button-secondary" onClick={()=>{
+              const include=rules.include.filter(k=>k!==id), exclude=rules.exclude.filter(k=>k!==id);
+              if(included) exclude.push(id); else if(!excluded) include.push(id);
+              updateRules({...rules,include,exclude});
+            }}>{name} · {included?"Include":excluded?"Exclude":"Any"}</button>;
+          })}
+        {(collections.isError || !!collections.data && isMetadataSnapshot(collections.data)) && <p>Reconnect to load collections.</p>}
+        <button className="yomi-text-link" type="button" onClick={()=>updateRules(defaults)}>Reset release filters</button>
+      </div>
+      <p>Refresh feed reloads the list. Check for updates checks the eligible library. Marking listed chapters seen includes collapsed groups and keeps your reading progress.</p>
+    </fieldset>}
     {selecting && <div className="yomi-surface mb-5 flex flex-wrap items-center gap-2 p-3" role="group" aria-label="Selected update actions">
       <p className="w-full text-sm" role="status">{selected.length} visible selected{hidden > 0 && ` · ${hidden} hidden by filters`}</p>
       <button type="button" className="yomi-button yomi-button-secondary" disabled={busy || !visible.length} onClick={selection.toggleVisible}>{selection.allVisible ? "Deselect visible" : "Select visible"}</button>

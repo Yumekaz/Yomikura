@@ -19,6 +19,7 @@ query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $fir
         mangaId
         manga {
           id
+          categories { nodes { id } }
           inLibraryAt
           title
           thumbnailUrl

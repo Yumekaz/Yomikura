@@ -1039,7 +1039,7 @@ function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => 
 function QuickButton({ open }: { open: () => void }) {
   return <button type="button" className="yomi-nav-link w-full" aria-label="Quick Open" aria-haspopup="dialog"
     aria-keyshortcuts="Alt+K" data-tooltip="Quick Open · Alt+K" data-tooltip-side="right" onClick={open}>
-    <Search aria-hidden="true" /><span>Quick Open</span><span className="ml-auto text-xs opacity-70">Alt K</span>
+    <Search aria-hidden="true" /><span>Quick Open</span><span className="ml-auto text-xs">Alt K</span>
   </button>;
 }
 

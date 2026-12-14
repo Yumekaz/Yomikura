@@ -296,6 +296,7 @@ const mockImpl: any = {
         manga: {
           id: book.id,
           title: book.title,
+          categories: book.categories,
           inLibraryAt: String(Date.now() - 86_400_000),
           thumbnailUrl: book.thumbnailUrl,
           lastReadChapter: includeResume ? book.lastReadChapter : undefined,

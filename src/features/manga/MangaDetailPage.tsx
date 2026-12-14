@@ -1,3 +1,4 @@
+import {releaseEstimate} from "../insights/libraryInsights";
 import { LibraryEntryDialog } from "../../components/library/LibraryEntryDialog";
 import { PullRefresh } from "../../components/library/RefreshActions";
 import { lazy, Suspense, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
@@ -295,6 +296,8 @@ export default function MangaDetailPage() {
 
   const reading = firstUnreadChapter ?? continuation.first;
   const position = reading ? chapterProgressLabel(reading, t) : "";
+  const estimate = !isOfflineMode && manga.inLibrary && ["ONGOING","PUBLISHING_FINISHED"].includes(manga.status)
+    ? releaseEstimate(projectedChapters) : null;
   const canOrganize = manga.inLibrary && !isOfflineMode;
   const displayKey = policyBackend.libraryId || mockMode
     ? JSON.stringify([activeProfileId, policyBackend.key, policyBackend.libraryId, manga.id]) : undefined;
@@ -418,6 +421,10 @@ export default function MangaDetailPage() {
               </Link></div>
             </div>}
             {loadingDetails && <p className="mt-4 text-sm text-slate-400" role="status">Getting book details…</p>}
+            {estimate && !estimate.overdue && <p className="mb-4 text-sm text-slate-300">
+              <Link className="yomi-text-link" to="/upcoming">Estimated next release · {new Date(estimate.date).toLocaleDateString(undefined,{month:"short",day:"numeric",timeZone:"UTC"})}</Link>
+              <small className="block">Usually every {estimate.interval} days · Based on {estimate.samples} release days</small>
+            </p>}
             {detailsFailed && <div className="mt-4 text-sm text-slate-400" role="status">Book details couldn’t be loaded. You can still read the available chapters. <button type="button" onClick={() => void retryDetails()} className="ml-1 text-yomi-jade underline underline-offset-4">Retry book details</button></div>}
             {(manga.description || !!manga.genre?.length || showTags) && <div className="yomi-book-synopsis">
               {manga.description && <>

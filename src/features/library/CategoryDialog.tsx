@@ -59,6 +59,7 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
       setErrorMsg("");
       queryClient.invalidateQueries({ queryKey: ["categories"] });
       queryClient.invalidateQueries({ queryKey: ["library"] });
+      void queryClient.invalidateQueries({queryKey:["updates"]});
     },
     onError: (err) => {
       setErrorMsg(`Create failed: ${getErrorMessage(err)}`);
@@ -77,6 +78,7 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
       setErrorMsg("");
       queryClient.invalidateQueries({ queryKey: ["categories"] });
       queryClient.invalidateQueries({ queryKey: ["library"] });
+      void queryClient.invalidateQueries({queryKey:["updates"]});
     },
     onError: (err) => {
       setErrorMsg(`Delete failed: ${getErrorMessage(err)}`);
@@ -101,6 +103,7 @@ function CategoryManager({ isOpen, onClose, categories, backend }: CategoryDialo
       setErrorMsg("");
       queryClient.invalidateQueries({ queryKey: ["categories"] });
       queryClient.invalidateQueries({ queryKey: ["library"] });
+      void queryClient.invalidateQueries({queryKey:["updates"]});
     },
     onError: (err) => {
       setErrorMsg(`Rename failed: ${getErrorMessage(err)}`);

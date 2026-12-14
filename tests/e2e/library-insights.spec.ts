@@ -119,3 +119,19 @@ for (const light of [false, true]) test(`insights remain accessible in ${light ?
   expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('[aria-label="Mobile navigation"]').analyze()).violations).toEqual([]);
 });
+
+test("week navigation, day selection and Today preserve the calendar on Back",async({page})=>{
+  await fixture(page);
+  await page.goto("/upcoming");
+  await page.getByRole("button",{name:"Week view",exact:true}).click();
+  const dates=page.getByRole("group",{name:"Calendar dates"});
+  await expect(dates.getByRole("button")).toHaveCount(7);
+  await page.getByRole("button",{name:"Next week"}).click();
+  await dates.getByRole("button",{name:/Thursday, October 15, 2026, 1 estimated/}).click();
+  await page.getByRole("link",{name:/Weekly Lantern Estimated/}).click();
+  await page.goBack();
+  await expect(dates.getByRole("button")).toHaveCount(7);
+  await expect(dates.getByRole("button",{name:/Thursday, October 15/})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"Today",exact:true}).click();
+  await expect(dates.getByRole("button",{name:/Saturday, October 10/})).toHaveAttribute("aria-current","date");
+});

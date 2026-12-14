@@ -31,3 +31,9 @@ it("counts unread chapters, normalizes overlapping genre labels and marks absent
   expect(stats).toMatchObject({read: 5, unread: 7, tracked: 0, unknownTracking: 1});
   expect([...stats.genres]).toEqual([["Adventure", 2]]);
 });
+
+it("rolls an established weekly estimate into the next local year",()=>{
+  const dates=[16,23,30].map((day,index)=>({chapterNumber:index+1,uploadDate:new Date(2026,11,day,14).getTime()}));
+  const estimate=releaseEstimate(dates,new Date(2026,11,31).getTime());
+  expect(estimate?.date).toBe(Date.UTC(2027,0,6));
+});

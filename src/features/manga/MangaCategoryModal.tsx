@@ -39,6 +39,7 @@ export default function MangaCategoryModal({ backend, onClose, mangaId, title, c
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["manga", String(mangaId), backend.serverBaseUrl, backend.isDemo] });
       void queryClient.invalidateQueries({ queryKey: ["library"] });
+      void queryClient.invalidateQueries({queryKey:["updates"]});
       void queryClient.invalidateQueries({ queryKey: libraryInventoryKey(backend) });
       onClose();
     },

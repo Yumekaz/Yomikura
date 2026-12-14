@@ -9,7 +9,7 @@ type Chapter = GetUpdatesQuery["chapters"]["nodes"][number];
 function chapter(id: number, fetched = now, added = since, isRead = false): Chapter {
   return { id, name: `Chapter ${id}`, chapterNumber: id, isRead, lastPageRead: 0,
     pageCount: 10, isBookmarked: false, isDownloaded: false, uploadDate: null, fetchedAt: timestamp(fetched),
-    scanlator: null, mangaId: 42, manga: { id: 42, inLibraryAt: timestamp(added), title: "Fixture", thumbnailUrl: null } };
+    scanlator: null, mangaId: 42, manga: { categories:{nodes:[]}, id: 42, inLibraryAt: timestamp(added), title: "Fixture", thumbnailUrl: null } };
 }
 
 it("counts recent unread library discoveries across all pages, deduplicating results", async () => {

@@ -41,7 +41,7 @@ const limits = {
   historyAndDownloadsBytes: 48 * 1024,
   downloadsVisualBytes: 52 * 1024,
   // Includes the shared continuation policy and 6 KiB for Library facets, query parsing and bulk presets.
-  libraryRoutesBytes: 115 * 1024,
+  libraryRoutesBytes: 116 * 1024,
   bookDetailsCssBytes: 20 * 1024,
   bookOrganizationBytes: 9 * 1024,
   trackerPanelBytes: 16 * 1024,
@@ -61,10 +61,10 @@ const limits = {
   readerChapterActionsBytes: 4 * 1024,
   readerImagePreviewBytes: 3 * 1024,
   readerImageFiltersBytes: 3 * 1024,
-  updatesRouteBytes: 24 * 1024 + 128,
-  insightsPageBytes: 16 * 1024,
+  updatesRouteBytes: 35 * 1024,
+  insightsPageBytes: 19 * 1024,
   localImportBytes: 14 * 1024,
-  chapterNoticeBytes: 7 * 1024,
+  chapterNoticeBytes: 10 * 1024,
   readerWakeBytes: 2 * 1024,
   desktopLaunchBytes: 2 * 1024,
   // First run, the first shelf and the browser guide share the 40 KiB setup allowance.
@@ -112,7 +112,7 @@ try {
   const readerChapterActionsBytes = javascript.filter(({ file }) => /^ReaderChapterActions-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerImageFiltersBytes = javascript.filter(({ file }) => /^ReaderImageFilters-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerImagePreviewBytes = javascript.filter(({ file }) => /^ReaderImagePreview-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const insightsPageBytes = javascript.filter(({ file }) => /^InsightsPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const insightsPageBytes = javascript.filter(({ file }) => /^(InsightsPage|libraryInsights)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerPageBytes = javascript.filter(({ file }) => /^(ReaderPage|HorizontalStrip|spreadExport)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerPickerBytes = javascript.filter(({ file }) => /^ReaderChapterPicker-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const readerChromeBytes = sizes.filter(({ file }) => /^ReaderPage-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
@@ -139,7 +139,7 @@ try {
   const setupGuideTranslations = javascript.filter(({ file }) => /^guide-[a-z]{2}-[\w-]+\.js$/.test(path.basename(file)));
   const setupGuideBytes = setupGuideTranslations.reduce((sum, item) => sum + item.bytes, 0);
   const externalOpenAndBadgingBytes = javascript.filter(({ file }) => /^(AmbientUnreadUpdates|BrowserExternalOpen|externalOpen)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
-  const updatesJsBytes = javascript.filter(({ file }) => /^UpdatesPage-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
+  const updatesJsBytes = javascript.filter(({ file }) => /^(UpdatesPage|updateScope)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   const updatesCssBytes = sizes.filter(({ file }) => /^UpdatesPage-[\w-]+\.css$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);
   // Both dialogs load on demand. Shared search code stays in its original route budget.
   const commandBytes = javascript.filter(({file}) => /^(QuickOpen|ReaderShortcutHelp)-[\w-]+\.js$/.test(path.basename(file))).reduce((sum, item) => sum + item.bytes, 0);

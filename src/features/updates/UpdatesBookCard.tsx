@@ -43,7 +43,7 @@ export function UpdatesBookCard({ rows, expanded, toggle, now, serverBaseUrl, re
   selecting: boolean;
   renderChapter: (row: UpdateRow) => ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const id = useId();
   const open = selecting || expanded;
   const latest = rows[0];
@@ -72,7 +72,7 @@ export function UpdatesBookCard({ rows, expanded, toggle, now, serverBaseUrl, re
           <h3 id={id + "-title"}><BookLink bookId={book.id}>{title}</BookLink></h3>
           <span className="yomi-update-count" data-unread={unread > 0 || undefined}>
             {unread
-              ? t(unread === 1 ? "update_new_chapter" : "update_new_chapters", { count: unread })
+              ? language==="en" ? unread+" unread" : t(unread === 1 ? "update_new_chapter" : "update_new_chapters", { count: unread })
               : t(rows.length === 1 ? "update_chapter" : "update_chapters", { count: rows.length })}
           </span>
         </div>
