@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
@@ -197,7 +198,7 @@ async function verifyLocalRuntimeTransition({ page, appOrigin, backend, rootDir,
       ? route.abort('failed') : route.continue();
   };
   await page.route(endpoint, hold);
-  const choosePage = (number) => page.getByRole('button', { name: `Go to page ${number}`, exact: true }).click();
+  const choosePage = (number) => goToReaderPage(page, number);
   const pending = (number, chapterId = id) => waitForFixture('pending progress kept in the device journal', async () => {
     const { head, operations } = await readJournal(page, chapterId, backend);
     return head?.patch.lastPageRead === number - 1 && head.sequence > head.acknowledgedSequence &&

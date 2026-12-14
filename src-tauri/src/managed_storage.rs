@@ -98,14 +98,71 @@ fn is_legacy_library(root: &Path) -> bool {
             .any(|name| has_mvstore_header(&root.join(name)))
 }
 
-/// Check the selected folder without creating probe files or changing its contents.
-/// Returns whether the folder already has a valid ownership marker.
-pub(crate) fn validate(root: &Path) -> Result<bool, String> {
+pub(crate) struct Registration {
+    pub existing_records: String,
+    pub registered: bool,
+    pub marked: bool,
+}
+
+// Compare saved spellings without resolving paths on absent or reassigned drives.
+// Registration is evidence of prior use, not proof of volume or database identity.
+#[cfg(windows)]
+fn registration_key(path: &Path) -> std::path::PathBuf {
+    let path = path.to_string_lossy().replace('/', "\\").to_uppercase();
+    let path = path.replacen(r"\\?\UNC\", r"\\", 1);
+    let path = Path::new(path.strip_prefix(r"\\?\").unwrap_or(&path));
+    let mut key = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                key.pop();
+            }
+            std::path::Component::Normal(name) => {
+                key.push(name.to_string_lossy().trim_end_matches([' ', '.']))
+            }
+            _ => key.push(component),
+        }
+    }
+    key
+}
+
+#[cfg(not(windows))]
+fn registration_key(path: &Path) -> &Path {
+    path
+}
+
+pub(crate) fn validate(config_dir: &Path, root: &Path) -> Result<Registration, String> {
+    let record = config_dir.join(crate::MANAGED_STORAGE_RECORD);
+    let existing_records = if ordinary_path(&record, false)? {
+        fs::read_to_string(record)
+            .map_err(|error| format!("Could not read the registered library folders: {error}"))?
+    } else {
+        String::new()
+    };
+    let key = registration_key(root);
+    let registered = existing_records
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .any(|line| registration_key(Path::new(line)) == key);
+    let marked = inspect(root, registered)?;
+    Ok(Registration {
+        existing_records,
+        registered,
+        marked,
+    })
+}
+
+/// A valid marker also covers a first setup interrupted before database creation.
+fn inspect(root: &Path, registered: bool) -> Result<bool, String> {
+    const UNAVAILABLE: &str = "The saved library folder is missing or empty. Reconnect the original drive or choose a different library folder.";
     if !root.is_absolute() || root.file_name().is_none() {
         return Err("Choose a library folder inside a drive.".into());
     }
     let mut existing = root;
     while !ordinary_path(existing, true)? {
+        if registered {
+            return Err(UNAVAILABLE.into());
+        }
         existing = existing
             .parent()
             .ok_or("Choose a library folder on an available drive.")?;
@@ -137,6 +194,9 @@ pub(crate) fn validate(root: &Path) -> Result<bool, String> {
         .and_then(|mut entries| entries.next().transpose())
         .map_err(|error| format!("Could not inspect the library folder: {error}"))?
         .is_some();
+    if !has_contents && registered {
+        return Err(UNAVAILABLE.into());
+    }
     if has_contents && !marked && !is_legacy_library(root) {
         return Err("This folder contains files from another app or an unrecognized library. Choose an empty folder or an existing Yomikura library folder.".into());
     }
@@ -147,4 +207,90 @@ pub(crate) fn validate(root: &Path) -> Result<bool, String> {
     ordinary_path(&root.join(PATCHED_JRE_DIR), true)?;
     ordinary_path(&root.join("jre"), true)?;
     Ok(marked)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{prepare_managed_storage_at as prepare, MANAGED_STORAGE_RECORD};
+
+    #[test]
+    fn registered_missing_or_empty_folder_is_never_initialized() {
+        let base = std::env::temp_dir().join(format!("yomi-reconnect-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&base).unwrap();
+        let record = base.join(MANAGED_STORAGE_RECORD);
+        let root = base.join("saved");
+        let saved = format!(
+            "\u{feff}{}\r\n{}",
+            root.display(),
+            base.join("other").display()
+        );
+        fs::write(&record, &saved).unwrap();
+        let check = || {
+            assert!(validate(&base, &root).is_err());
+            assert!(prepare(&base, &root)
+                .unwrap_err()
+                .contains("missing or empty"));
+            assert_eq!(fs::read_to_string(&record).unwrap(), saved);
+        };
+        check();
+        assert!(!root.try_exists().unwrap());
+        fs::create_dir(&root).unwrap();
+        check();
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+
+        // Restoring a recognized pre-marker library must unblock the same registration.
+        fs::write(root.join("server.conf"), "server.webUIFlavor = WebUI").unwrap();
+        let database = root.join(DATABASES[0]);
+        fs::write(&database, b"H:2,blockS").unwrap();
+        let digest = crate::sha256_file(&database).unwrap();
+        prepare(&base, &root).unwrap();
+        assert!(has_valid_storage_marker(&root));
+        assert_eq!(crate::sha256_file(&database).unwrap(), digest);
+        assert_eq!(fs::read_to_string(&record).unwrap(), saved);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn new_default_and_empty_portable_setup_can_resume_before_database_creation() {
+        let base = std::env::temp_dir().join(format!("yomi-setup-{}", uuid::Uuid::new_v4()));
+        let config = base.join("config");
+        let record = config.join(MANAGED_STORAGE_RECORD);
+        let default = base.join("server-data");
+        let portable = base.join("YomikuraPortable");
+        validate(&config, &default).unwrap();
+        assert!(!base.try_exists().unwrap());
+        prepare(&config, &default).unwrap();
+        fs::create_dir(&portable).unwrap();
+        prepare(&config, &portable).unwrap();
+        for path in [&default, &portable] {
+            let marker = path.join(MANAGED_STORAGE_MARKER);
+            assert!(has_valid_storage_marker(path));
+            let original = format!("{}\n", crate::MANAGED_STORAGE_MARKER_CONTENT);
+            fs::write(&marker, &original).unwrap();
+            prepare(&config, path).unwrap();
+            assert_eq!(fs::read_to_string(marker).unwrap(), original);
+        }
+        assert_eq!(
+            fs::read_to_string(record).unwrap(),
+            format!("{}\n{}", default.display(), portable.display())
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn registered_windows_paths_match_without_touching_the_drive() {
+        for (saved, selected) in [
+            (r"E:\Mänga", "e:/MÄNGA/"),
+            (r"\\?\E:\Books", r"e:\.\Books"),
+            (r"\\?\UNC\Server\Share\Books", r"\\server\share\Books"),
+            (r"E:\Books", r"E:\temp\..\Books. "),
+        ] {
+            assert_eq!(
+                registration_key(Path::new(saved)),
+                registration_key(Path::new(selected))
+            );
+        }
+    }
 }

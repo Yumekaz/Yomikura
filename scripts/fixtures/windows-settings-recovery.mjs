@@ -103,9 +103,13 @@ export async function verifyWindowsSettingsRecovery({ page, origin, closeWindow,
   await writeFile(mirror, invalid);
   await launch();
   const book = page().getByRole('link', { name: 'First Reading', exact: true }).first();
-  const setup = page().getByRole('button', { name: 'Set up my library', exact: true });
+  const setup = page().getByRole("button", { name: "Skip to library setup" });
   await expect(book.or(setup).first()).toBeVisible({ timeout: 60000 });
-  if (await setup.isVisible()) await setup.click();
+  if (await setup.isVisible()) {
+    await setup.click();
+    await page().getByRole("button", { name: "Set up my library", exact: true }).click();
+    await page().getByRole("button", { name: "Open my reading room" }).click({ timeout: 60000 });
+  }
   await expect(book).toBeVisible({ timeout: 60000 });
   assert.equal((await settings()).themeMode, 'dark');
   assert.equal((await settings()).readerMode, 'WEBTOON');

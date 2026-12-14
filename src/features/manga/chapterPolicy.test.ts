@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { countPossibleMissingChapters, DEFAULT_CHAPTER_POLICY, readingPolicy, resumeChapter, selectChapters } from "./chapterPolicy";
+import { bookPolicy, countPossibleMissingChapters, DEFAULT_CHAPTER_POLICY, readingPolicy, resumeChapter, selectChapters } from "./chapterPolicy";
 const chapters = [
   { id: 1, chapterNumber: 1, sourceOrder: 1, isRead: true, isBookmarked: false, scanlator: "A" },
   { id: 2, chapterNumber: 2, sourceOrder: 2, isRead: false, isBookmarked: true, scanlator: "B" },
@@ -56,4 +56,14 @@ it("does not count gaps across a named section, a special, or ambiguous source o
   expect(countPossibleMissingChapters(rows)).toBe(0);
   expect(countPossibleMissingChapters([{ chapterNumber: 1, sourceOrder: 0 }, { chapterNumber: 3, sourceOrder: 0 }])).toBe(0);
   expect(countPossibleMissingChapters([{ chapterNumber: 1 }, { chapterNumber: 3 }])).toBe(0);
+});
+
+it("never inherits scanlator priority across an unverified or replaced library", () => {
+  const base = { key: "live", serverBaseUrl: "https://example.org", isDemo: false };
+  const value = { ...DEFAULT_CHAPTER_POLICY, preferred: ["A"], descending: true };
+  const policies = { '["live","42","first"]': value, '["live","42"]': value };
+  expect(bookPolicy(policies, { ...base, libraryId: "first" }, 42).preferred).toEqual(["A"]);
+  expect(bookPolicy(policies, { ...base, libraryId: "second" }, 42).preferred).toBeUndefined();
+  expect(bookPolicy(policies, base, 42).preferred).toBeUndefined();
+  expect(bookPolicy(policies, base, 42).descending).toBe(true);
 });

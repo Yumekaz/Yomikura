@@ -34,6 +34,7 @@ export class LibraryGraphqlTransport {
     for (const signal of signals) { signal.addEventListener("abort", abort, { once: true }); if (signal.aborted) controller.abort(); }
     try {
       const operationName = /\b(?:query|mutation)\s+([_A-Za-z]\w*)/.exec(value.document)?.[1];
+      controller.signal.throwIfAborted();
       const response = await libraryFetch(this.endpoint, { ...this.options, method: "POST", headers, signal: controller.signal, body: JSON.stringify({ query: value.document, variables: value.variables, operationName }) });
       let result: { data?: T; errors?: { message: string }[] };
       try { result = await response.json(); } catch { throw new GraphqlError({ status: response.status }); }

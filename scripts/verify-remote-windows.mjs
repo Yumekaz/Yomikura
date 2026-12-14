@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./fixtures/reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -146,7 +147,7 @@ async function verifyAuthenticatedReading(browserControl, origin, originalHashes
   await page.getByRole('link', { name: 'Resume', exact: true }).first().click();
   const chapterId = Number(new URL(page.url()).pathname.split('/').at(-1));
   assert.ok(Number.isSafeInteger(chapterId) && chapterId > 0);
-  await page.getByRole('button', { name: 'Go to page 3', exact: true }).click();
+  await goToReaderPage(page, 3);
   const pageThree = page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 3', exact: true });
   await expect(pageThree).toHaveCSS('opacity', '1');
   await expect(pageThree).toHaveAttribute('src', /^blob:/);
@@ -223,9 +224,13 @@ try {
   const executable = await installCandidate();
   page = await launchCandidate(executable);
   const desktopOrigin = new URL(page.url()).origin;
+  await page.getByRole("button", { name: "Skip to library setup" }).click();
   await page.getByText('Connect an existing library', { exact: true }).click();
   await page.getByLabel('Library address', { exact: true }).fill(origin);
-  await page.getByRole('button', { name: 'Connect & Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await page.getByRole('button', { name: 'Found', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Use this library', exact: true }).click();
+  await page.getByRole('button', { name: 'Open my reading room' }).click();
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
   assert.ok(await libraryRequest(page, origin), 'The same certificate and CORS policy must allow a library request when authentication is off');
   report.cases.httpsControl = 'PASS';

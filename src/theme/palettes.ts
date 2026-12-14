@@ -29,6 +29,12 @@ export const PALETTES: Palette[] = [
   },
 ];
 
+export const DEFAULT_BOOK_COVER = "identity/missing-cover.webp";
+
+export function missingCoverFor(palette: PaletteId): string {
+  return palette === "ember" ? DEFAULT_BOOK_COVER : `identity/missing-cover-${palette}.webp`;
+}
+
 export function paletteFor(value: unknown): Palette {
   return PALETTES.find((palette) => palette.id === value) ?? PALETTES[0];
 }

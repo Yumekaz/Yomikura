@@ -1,3 +1,4 @@
+import { goToReaderPage, openReaderPagePreviews } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { progressHead } from './verify-progress-after-stop.mjs';
@@ -14,9 +15,10 @@ export async function verifyDeviceRecovery({ native, browser, origin, settings, 
   await native.page.getByRole('textbox', { name: 'A note for Migration Story', exact: true }).fill(note);
   await expect(native.page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await native.page.goto(`${native.base}/reader/${chapterId}`);
+  await openReaderPagePreviews(native.page);
   await expect(native.page.getByRole('button', { name: 'Go to page 2', exact: true })).toHaveAttribute('aria-current', 'page');
   await stopServer();
-  await native.page.getByRole('button', { name: 'Go to page 1', exact: true }).click();
+  await goToReaderPage(native.page, 1);
   await waitFor('unsynced Windows reading position', async () => {
     const head = await progressHead(native.page, chapterId, origin);
     return head?.page === 1 && !head.acknowledged;

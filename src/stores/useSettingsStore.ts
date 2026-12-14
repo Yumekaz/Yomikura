@@ -3,13 +3,13 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { testServerConnection } from "../api/suwayomi/connection";
 import { DEFAULT_SERVER_BASE_URL } from "../config/server";
 import { progressBackend, type ProgressBackend } from "../api/suwayomi/backendIdentity";
-import { legacyMangaSettings, mangaReaderSettingsKey, mergeMangaSettings } from "./mangaReaderSettings";
-import { normalizeChapterPolicy, type ChapterPolicy } from "../features/manga/chapterPolicy";
+import { chapterPolicyKey, legacyMangaSettings, mangaReaderSettingsKey, mergeMangaSettings } from "./mangaReaderSettings";
+import type { ChapterPolicy } from "../features/manga/chapterPolicy";
 import { createSettingsStorage } from "./settingsStorage";
 import { legacyPalette, paletteFor, type PaletteId } from "../theme/palettes";
 import { DEFAULT_EXPERIENCE, normalizeExperience, type ExperiencePreferences } from "./experiencePreferences";
 import type { LibrarySort } from "../features/library/libraryPreferences";
-import { DEFAULT_READER_KEYBINDS } from "../features/reader/readerKeyboard";
+import { ADDITIONAL_READER_KEYBINDS, DEFAULT_READER_KEYBINDS } from "../features/reader/readerKeyboard";
 import type { FitMode, ReaderMode } from "./readerExperience";
 
 export type { FitMode, ReaderMode } from "./readerExperience";
@@ -34,13 +34,25 @@ export type ReaderNavigationMode = "edge" | "wide" | "disabled";
 export type LibraryViewMode = "grid" | "list";
 export type LibrarySortMode = LibrarySort;
 
+export function managedProfileId(state: Pick<SettingsState,"managedLibraryProfileId"|"serverDataPath"|"profiles">) {
+  if (state.managedLibraryProfileId) return state.managedLibraryProfileId;
+  if (state.serverDataPath && state.profiles.some(p => p.id === "default" &&
+      /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/?$/.test(p.url))) return "default";
+  return null;
+}
+
 export interface ServerProfile {
+  probeSeconds?: number;
+  retryProbe?: boolean;
   id: string;
   name: string;
   url: string;
 }
 
 export interface MangaOverride {
+  savedFor?:string;
+  layout?: import("./readerExperience").PageLayout;
+  tapLayout?: import("./readerExperience").ReaderExperience["tapLayout"];
   readerMode?: ReaderMode;
   fitMode?: FitMode;
   pageSpread?: PageSpread;
@@ -78,7 +90,7 @@ export interface SettingsProfile {
 interface SettingsState {
   experience: ExperiencePreferences;
   updateExperience: (patch: Partial<ExperiencePreferences> | ((current: ExperiencePreferences) => Partial<ExperiencePreferences>)) => void;
-  toggleSourcePin: (backendKey: string, sourceId: string) => void;
+  toggleSourcePin: (backendKey: string, sourceId: string, previous?: string[]) => void;
   recordSourceVisit: (backendKey: string, sourceId: string) => void;
   hasHydrated: boolean;
   serverBaseUrl: string;
@@ -191,15 +203,16 @@ interface SettingsState {
   getGraphqlEndpoint: () => string;
 }
 
+let attempt = 0;
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set, get) => ({
       experience: { ...DEFAULT_EXPERIENCE },
       updateExperience: (patch) => set((state) => ({ experience: normalizeExperience({ ...state.experience, ...(typeof patch === "function" ? patch(state.experience) : patch) }) })),
-      toggleSourcePin: (backendKey, sourceId) => {
+      toggleSourcePin: (backendKey, sourceId, previous) => {
         if (!backendKey || !sourceId) return;
         get().updateExperience((current) => {
-          const ids = current.sourcePins[backendKey] ?? [];
+          const ids = current.sourcePins[backendKey] ?? previous ?? [];
           return { sourcePins: { ...current.sourcePins, [backendKey]: ids.includes(sourceId) ? ids.filter((id) => id !== sourceId) : [...ids, sourceId] } };
         });
       },
@@ -257,7 +270,7 @@ export const useSettingsStore = create<SettingsState>()(
       highContrastMode: false,
       reducedMotion: false,
       infiniteChapterReading: true,
-      coverDynamicTheme: false,
+      coverDynamicTheme: true,
       portableMode: false,
       portableReturnPath: null,
 
@@ -280,7 +293,8 @@ export const useSettingsStore = create<SettingsState>()(
 
       testConnection: async (expectedLibraryId) => {
         const { activeProfileId, serverBaseUrl, mockMode: requestedMockMode } = get();
-        const stillCurrent = () => get().activeProfileId === activeProfileId && get().serverBaseUrl === serverBaseUrl && get().mockMode === requestedMockMode;
+        const ticket = ++attempt;
+        const stillCurrent = () => ticket === attempt && get().activeProfileId === activeProfileId && get().serverBaseUrl === serverBaseUrl && get().mockMode === requestedMockMode;
         if (!serverBaseUrl) {
           set({ connectionStatus: "error", errorMessage: "Server URL cannot be empty." });
           return false;
@@ -289,9 +303,10 @@ export const useSettingsStore = create<SettingsState>()(
         set({ connectionStatus: "testing", errorMessage: "" });
 
         try {
-          const success = expectedLibraryId
-            ? await testServerConnection(serverBaseUrl, expectedLibraryId)
-            : await testServerConnection(serverBaseUrl);
+          const profile = get().profiles.find(item => item.id === activeProfileId);
+          const success = await testServerConnection(serverBaseUrl, expectedLibraryId, {
+            current: stillCurrent, seconds: profile?.probeSeconds, retry: profile?.retryProbe,
+          });
           if (!stillCurrent()) return false;
           if (success) {
             set({ connectionStatus: "connected", errorMessage: "", mockMode: false });
@@ -333,14 +348,14 @@ export const useSettingsStore = create<SettingsState>()(
           const isCurrentActive = state.activeProfileId === id;
           return {
             profiles: updatedProfiles,
-            ...(isCurrentActive ? { serverBaseUrl: url.trim() } : {}),
+            ...(isCurrentActive && state.serverBaseUrl !== url.trim() ? { serverBaseUrl: url.trim(), connectionStatus:"disconnected" as const, errorMessage:"" } : {}),
           };
         });
       },
 
       deleteProfile: (id: string) => {
         const { profiles } = get();
-        if (profiles.length <= 1) return;
+        if (profiles.length <= 1 || id === managedProfileId(get())) return;
 
         set((state) => {
           const updatedProfiles = state.profiles.filter(p => p.id !== id);
@@ -356,8 +371,7 @@ export const useSettingsStore = create<SettingsState>()(
             profiles: updatedProfiles,
             activeProfileId: nextActiveId,
             serverBaseUrl: nextUrl,
-            connectionStatus: "disconnected",
-            errorMessage: "",
+            ...(state.activeProfileId === id && {connectionStatus:"disconnected" as const, errorMessage:""}),
           };
         });
       },
@@ -388,9 +402,12 @@ export const useSettingsStore = create<SettingsState>()(
       })),
       
       // Phase 2 actions implementation
-      setChapterPolicy: (mangaId, policy, backend) => set((state) => ({ chapterPolicies: { ...state.chapterPolicies, [mangaReaderSettingsKey(backend, mangaId)]: normalizeChapterPolicy(policy) } })),
+      setChapterPolicy: (mangaId, policy, backend) => set((state) => ({ chapterPolicies: { ...state.chapterPolicies, [chapterPolicyKey(backend, mangaId)]: policy } })),
       setMangaOverride: (mangaId, override, backend) => set((state) => {
-        const key = mangaReaderSettingsKey(backend ?? progressBackend(state.serverBaseUrl, state.mockMode), mangaId);
+        const owner=backend ?? progressBackend(state.serverBaseUrl,state.mockMode);
+        const key = mangaReaderSettingsKey(owner, mangaId);
+        if (owner.libraryId && (!state.mangaSettingsOverrides[key] || state.mangaSettingsOverrides[key].savedFor===owner.libraryId))
+          override={...override,savedFor:owner.libraryId};
         return { mangaSettingsOverrides: { ...state.mangaSettingsOverrides, [key]: mergeMangaSettings(state.mangaSettingsOverrides[key], override) } };
       }),
       clearMangaOverride: (mangaId, backend) => set((state) => {
@@ -534,7 +551,7 @@ export const useSettingsStore = create<SettingsState>()(
           highContrastMode: false,
           reducedMotion: false,
           infiniteChapterReading: true,
-          coverDynamicTheme: false,
+          coverDynamicTheme: true,
           portableMode: false,
           portableReturnPath: null,
         });
@@ -649,7 +666,9 @@ export const useSettingsStore = create<SettingsState>()(
           libraryViewMode: persisted?.libraryViewMode ?? currentState.libraryViewMode,
           librarySortMode: persisted?.librarySortMode ?? currentState.librarySortMode,
           librarySortDescending: persisted?.librarySortDescending ?? currentState.librarySortDescending,
-          customKeybinds: persisted?.customKeybinds ?? currentState.customKeybinds,
+          customKeybinds: persisted?.customKeybinds ? {
+            ...ADDITIONAL_READER_KEYBINDS, ...persisted.customKeybinds,
+          } : currentState.customKeybinds,
           savedSearches: persisted?.savedSearches ?? currentState.savedSearches,
           language: persisted?.language ?? currentState.language,
           autoDeleteReadChapters: persisted?.autoDeleteReadChapters ?? currentState.autoDeleteReadChapters,
@@ -668,3 +687,9 @@ export const useSettingsStore = create<SettingsState>()(
     }
   )
 );
+
+// An A → B → A switch must invalidate A's first outstanding connection too.
+useSettingsStore.subscribe((next, previous) => {
+  if (next.activeProfileId !== previous.activeProfileId || next.serverBaseUrl !== previous.serverBaseUrl ||
+      next.mockMode !== previous.mockMode || next.connectionStatus === "disconnected" && previous.connectionStatus !== "disconnected") attempt++;
+});

@@ -6,6 +6,12 @@ const server = (id: number, mangaId = 1, readAt = now + id): ServerHistoryChapte
 const local = (id: number, patch: Partial<ReadingHistoryEvent> = {}): ReadingHistoryEvent => ({ historyKey: `server::${id}`, serverBaseUrl: "http://server", chapterId: id, chapterName: `Chapter ${id}`, chapterNumber: id, mangaId: 1, mangaTitle: "Comic 1", lastPageRead: 5, pageCount: 10, isRead: false, readAt: now + 100, ...patch });
 
 describe("comic-level reading history", () => {
+  it("prefers actual demo progress over a newer sample timestamp", () => {
+    const title = "[Demo] Moonlit Courier";
+    const sample = { ...server(1), manga: { id: 1, title }, lastPageRead: 0 };
+    const saved = local(1, { mangaTitle: title, isDemo: true, readAt: now - 86400000 });
+    expect(mergeReadingHistory([sample], [saved], true)[0]).toMatchObject({ isLocal: true, lastPageRead: 5 });
+  });
   it("shows one latest chapter per comic across overlapping backend pages", () => {
     const result = mergeReadingHistory([server(1), server(2), server(3, 2), server(2)], [], false);
     expect(result.map((item) => item.id)).toEqual(["3", "2"]);

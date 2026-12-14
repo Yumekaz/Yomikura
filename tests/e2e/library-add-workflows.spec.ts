@@ -2,12 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 
 const backend = "http://127.0.0.1:45678";
-async function fixture(page: Page, duplicate = true, appearance: { themeMode?: "light" | "dark"; colorPalette?: string } = {}) {
+async function fixture(page: Page, duplicate = true, appearance: { themeMode?: "light" | "dark"; colorPalette?: string; withDefault?: boolean } = {}) {
   const chapter = (id: number, mangaId: number, number: number) => ({ id, mangaId, name: `Chapter ${number}`, chapterNumber: number, sourceOrder: number, pageCount: 10, lastPageRead: 0, isRead: number === 1, isBookmarked: false, isDownloaded: false });
   const titles = new Map([
     [1, { id: 1, title: duplicate ? "The Shepherd Wizard" : "Another story", inLibrary: true, sourceId: "original", categories: [5], chapters: [chapter(101, 1, 1), chapter(102, 1, 2)] }],
     [2, { id: 2, title: "The Shepherd Wizard", inLibrary: false, sourceId: "alternate", categories: [] as number[], chapters: [chapter(201, 2, 1), chapter(202, 2, 2)] }],
   ]);
+  const collections = [{ id: 0, name: "Default", order: 0 }, { id: 5, name: "Weekend reading", order: 1 }, { id: 7, name: "Favorites", order: 2, default: !!appearance.withDefault }];
   const mutations: string[] = [];
   await page.addInitScript(({ backend, appearance }) => localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { serverBaseUrl: backend, mockMode: false, connectionStatus: "connected", autoDownloadCount: 0, ...appearance } })), { backend, appearance });
   await page.route("**/api/graphql", async (route) => {
@@ -24,7 +25,12 @@ async function fixture(page: Page, duplicate = true, appearance: { themeMode?: "
     else if (name === "GetMangaDetails") { const base = await mockSdk.GetMangaDetails({ id: 10001 }); data = { manga: { ...base.manga, ...record, thumbnailUrl: "/placeholder-cover.svg", source: { name: record?.sourceId === "original" ? "Original source" : "Alternate source" }, categories: { nodes: record!.categories.map((id) => ({ id })) }, chapters: { nodes: record!.chapters } } }; }
     else if (name === "GetMigrationManga") data = { manga: { ...record, categories: { nodes: record!.categories.map((id) => ({ id })) } } };
     else if (name === "GetSources") data = { sources: { totalCount: 2, pageInfo: { hasNextPage: false }, nodes: [{ id: "original", name: "Original source", lang: "en", extension: { isInstalled: true } }, { id: "alternate", name: "Alternate source", lang: "en", extension: { isInstalled: true } }] } };
-    else if (name === "GetCategories") data = { categories: { nodes: [{ id: 0, name: "Default", order: 0 }, { id: 5, name: "Weekend reading", order: 1 }, { id: 7, name: "Favorites", order: 2 }] } };
+    else if (name === "GetCategories") data = { categories: { nodes: collections } };
+    else if (name === "CreateCategory") {
+      const category = {id: 8, name: variables.input.name, order: 3};
+      collections.push(category);
+      data = { createCategory: { category } };
+    }
     else if (name === "FetchChapters") data = { fetchChapters: { chapters: record!.chapters } };
     else if (name === "RefreshMigrationTarget") data = { fetchMangaAndChapters: { manga: { id }, chapters: record!.chapters } };
     else if (name === "GetMigrationChapters") { const entry = titles.get(variables.mangaId)!; data = { chapters: { totalCount: entry.chapters.length, pageInfo: { hasNextPage: false }, nodes: entry.chapters } }; }
@@ -48,7 +54,11 @@ test("compact light history includes a non-library comic once and exposes its he
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await heart.click();
   const dialog = page.getByRole("dialog", { name: "Add to library", exact: true });
-  await dialog.getByRole("checkbox", { name: "Weekend reading", exact: true }).check();
+  const weekend = dialog.getByRole("checkbox", { name: "Weekend reading", exact: true });
+  await weekend.check();
+  await dialog.getByRole("button", { name: "Manage categories" }).click();
+  await page.getByRole("button", { name: "Close category manager" }).click();
+  await expect(weekend).toBeChecked();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   await page.screenshot({ path: info.outputPath("history-heart-categories-light-430.png") });
@@ -91,5 +101,32 @@ test("a duplicate can open Copy or Migrate with chapter/category choices without
     await page.keyboard.press("Escape");
     await expect(review).toHaveCount(0);
   }
+  expect(data.mutations).toEqual([]);
+});
+
+test("a collection created while adding a book retains the earlier draft until Save", async ({page}) => {
+  const data = await fixture(page, false);
+  await page.setViewportSize({width: 320, height: 700});
+  await page.goto("/manga/2");
+  await page.getByRole("button", {name:"Add to Library",exact:true}).click();
+  await page.getByLabel("Weekend reading").check();
+  await page.getByRole("button",{name:"Manage categories"}).click();
+  await page.getByLabel("New category name").fill("Test collection");
+  await page.getByRole("button",{name:"Add",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Rename category Test collection"})).toBeVisible();
+  await page.getByRole("button",{name:"Close category manager"}).click();
+  await expect(page.getByLabel("Weekend reading")).toBeChecked();
+  await page.getByLabel("Test collection").check();
+  expect(data.mutations).toEqual([]);
+  await page.getByRole("button",{name:"Save to library"}).click();
+  await expect.poll(()=>data.titles.get(2)?.categories).toEqual([5,8]);
+});
+
+test("default collection is suggested without silently adding the book", async ({page}) => {
+  const data = await fixture(page, false, {withDefault:true});
+  await page.goto("/manga/2");
+  await page.getByRole("button", {name:"Add to Library",exact:true}).click();
+  await expect(page.getByRole("checkbox", { name:/Favorites/ })).toBeChecked();
+  await page.getByRole("button", {name:"Cancel",exact:true}).click();
   expect(data.mutations).toEqual([]);
 });

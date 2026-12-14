@@ -1,3 +1,4 @@
+import {backupFlags} from "./backupFlags";
 import { validateServerBaseUrl } from "../../config/server";
 import { resolveBackendUrl } from "./pageUrls";
 import { establishLibraryIdentity, verifyLibraryIdentity } from "./libraryIdentity";
@@ -14,14 +15,19 @@ export async function createLibraryBackup(
   sdk: BackupSdk,
   serverBaseUrl: string,
   purpose: BackupPurpose,
-  options: { scope?: ManualBackupScope; fetch?: typeof fetch; save?: typeof saveLibraryBackup } = {},
+  options: { check?:()=>void; expectedMarker?:string; scope?: ManualBackupScope; fetch?: typeof fetch; save?: typeof saveLibraryBackup } = {},
 ): Promise<LibraryBackup> {
   const validation = validateServerBaseUrl(serverBaseUrl);
   if (!validation.valid) throw new LibraryBackupError(validation.message);
-  const identity = await establishLibraryIdentity(validation.normalizedUrl).catch((error) => { throw new LibraryBackupError(error instanceof Error ? error.message : "The library identity could not be verified.", { cause: error }); });
-  const scope = purpose === "manual" ? options.scope ?? "library" : undefined;
+  const check = options.check ?? (()=>{});
+  check();
+  const identity = options.expectedMarker ? {marker:options.expectedMarker} : await establishLibraryIdentity(validation.normalizedUrl).catch((error) => { throw new LibraryBackupError(error instanceof Error ? error.message : "The library identity could not be verified.", { cause: error }); });
+  if (options.expectedMarker) await verifyLibraryIdentity(validation.normalizedUrl, identity);
+  check();
+  const requested = purpose === "manual" ? options.scope ?? "library" : undefined;
+  const scope = typeof requested === "object" ? backupFlags(requested) : requested;
   const input: CreateBackupInput = scope ? {
-    flags: {
+    flags: typeof scope === "object" ? scope : {
       includeManga: true,
       includeCategories: true,
       includeChapters: true,
@@ -37,6 +43,7 @@ export async function createLibraryBackup(
   } catch (error) {
     throw new LibraryBackupError("Suwayomi could not export a backup. Check the server connection and retry.", { cause: error });
   }
+  check();
   if (!backupUrl) throw new LibraryBackupError("Suwayomi did not return a backup file.");
   let url: URL;
   try {
@@ -79,9 +86,11 @@ export async function createLibraryBackup(
   }
   try {
     await verifyLibraryIdentity(validation.normalizedUrl, identity);
+    check();
     const saved = await (options.save ?? saveLibraryBackup)(validation.normalizedUrl, bytes, purpose, identity.marker, scope);
     if (saved.libraryId !== identity.marker) throw new LibraryBackupError("The saved backup did not retain its library identity. Existing copies are retained.");
     await verifyLibraryIdentity(validation.normalizedUrl, identity);
+    check();
     return saved;
   } catch (error) {
     if (error instanceof LibraryBackupError) throw error;
@@ -89,8 +98,9 @@ export async function createLibraryBackup(
   }
 }
 
-export async function exportLibraryBackup(serverBaseUrl: string, id: string) {
+export async function exportLibraryBackup(serverBaseUrl: string, id: string, check?:()=>void) {
   const { backup, bytes } = await readLibraryBackup(serverBaseUrl, id);
+  check?.();
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/gzip" }));
   const anchor = document.createElement("a");
   anchor.href = url;

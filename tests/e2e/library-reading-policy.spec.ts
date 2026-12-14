@@ -69,25 +69,26 @@ async function fixture(page: Page, beforeProgress?: () => Promise<void>) {
 }
 test("library download views cover all four combinations with correct title counts", async ({ page }) => {
   const { mangas } = await fixture(page);
-  await page.getByRole("button", { name: "On this device", exact: true }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Collection", exact: true }), "smart:on_device");
   await expect(page.getByText("2 books shown", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Device only", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Server only", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "On server", exact: true }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Collection", exact: true }), "smart:on_server");
   await expect(page.getByText("2 books shown", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Device only", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Downloaded", exact: true }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Collection", exact: true }), "smart:downloaded");
   await expect(page.getByText("3 books shown", { exact: true })).toBeVisible(); expect(mangas[0].downloadCount).toBe(0);
   await chooseOption(page.getByRole("combobox", { name: "Server profile", exact: true }), "second");
-  await page.getByRole("button", { name: "On this device", exact: true }).click(); await expect(page.getByText("0 books shown", { exact: true })).toBeVisible();
+  await chooseOption(page.getByRole("combobox", { name: "Collection", exact: true }), "smart:on_device"); await expect(page.getByText("0 books shown", { exact: true })).toBeVisible();
 });
-test("scanlator/unread policy is shared by Resume and next/previous and persists on reload", async ({ page }) => {
+test("scanlator/unread policy is shared by Continue and next/previous and persists on reload", async ({ page }) => {
   const state = await fixture(page); await page.goto("/manga/42");
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await chooseOption(page.getByLabel("Filter chapter status"), "unread"); await chooseOption(page.getByLabel("Filter scanlator"), "A");
   await expect(page.getByRole("link", { name: /^Duplicate chapter B/ })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Resume", exact: true })).toHaveAttribute("href", "/reader/14");
-  await page.reload(); await expect(page.getByLabel("Filter scanlator")).toHaveAttribute("data-value", "A");
-  await page.getByRole("link", { name: "Resume", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/reader/14");
+  await page.reload(); await page.getByRole("button", { name: "Chapter search and filters" }).click(); await expect(page.getByLabel("Filter scanlator")).toHaveAttribute("data-value", "A");
+  await page.getByRole("link", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveAttribute("href", "/reader/15");
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => state.chapters.find((chapter) => chapter.id === 14)!.isRead).toBe(true);
@@ -95,11 +96,12 @@ test("scanlator/unread policy is shared by Resume and next/previous and persists
   await page.getByRole("link", { name: "Next", exact: true }).click(); await expect(page.getByText("Special chapter A", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveCount(0);
 });
-test("newest-first chapter display keeps Resume and reader navigation moving forwards", async ({ page }) => {
+test("newest-first chapter display keeps Continue and reader navigation moving forwards", async ({ page }) => {
   await fixture(page); await page.goto("/manga/42");
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await page.getByRole("button", { name: "Ascending chapters", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Resume", exact: true })).toHaveAttribute("href", "/reader/13");
-  await page.getByRole("link", { name: "Resume", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/reader/13");
+  await page.getByRole("link", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveAttribute("href", "/reader/14");
   await page.getByRole("link", { name: "Next", exact: true }).click();
   await expect(page.getByRole("link", { name: "Next", exact: true })).toHaveAttribute("href", "/reader/15");
@@ -129,7 +131,8 @@ test("chapter download is visibly unavailable during a pending bookmark update",
 });
 test("library grid range follows the displayed order and bulk collections exclude hidden titles", async ({ page }) => {
   const state = await fixture(page);
-  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.getByRole("button", { name: "Library actions", exact: true }).click();
+  await page.getByRole("button", { name: "Select books", exact: true }).click();
   await page.getByRole("button", { name: "Both copies", exact: true }).click();
   await page.getByRole("button", { name: "No downloads", exact: true }).click({ modifiers: ["Shift"] });
   await expect(page.getByRole("button", { name: "Device only", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -145,8 +148,11 @@ test("library grid range follows the displayed order and bulk collections exclud
 });
 test("a list range stays keyboard operable and a filtered bulk download only uses visible titles", async ({ page }) => {
   const state = await fixture(page);
+  await page.getByRole("button", { name: "Display", exact: true }).click();
   await page.getByRole("button", { name: "List view", exact: true }).click();
-  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Library actions", exact: true }).click();
+  await page.getByRole("button", { name: "Select books", exact: true }).click();
   await page.getByRole("button", { name: "Server only", exact: true }).press("Space");
   await page.getByRole("button", { name: "Both copies", exact: true }).press("Shift+Space");
   await expect(page.getByRole("button", { name: "No downloads", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -161,6 +167,7 @@ test("chapter ranges follow the filter and omit hidden chapters from bulk action
   await page.getByRole("checkbox", { name: "Select Read chapter A", exact: true }).check();
   await page.getByRole("checkbox", { name: "Select Selected chapter A", exact: true }).press("Shift+Space");
   await expect(page.getByRole("checkbox", { name: "Select Duplicate chapter B", exact: true })).toBeChecked();
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await chooseOption(page.getByLabel("Filter scanlator"), "A");
   await expect(page.getByRole("status").filter({ hasText: "1 hidden and excluded from actions" })).toBeVisible();
   await page.getByRole("button", { name: "Mark read", exact: true }).click();
@@ -169,9 +176,74 @@ test("chapter ranges follow the filter and omit hidden chapters from bulk action
 });
 test("history presents one latest entry from the complete chapter collection", async ({ page }) => {
   await fixture(page); await page.goto("/manga/42");
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await chooseOption(page.getByLabel("Filter chapter status"), "unread"); await chooseOption(page.getByLabel("Filter scanlator"), "A");
   await page.goto("/history"); await expect(page.getByRole("button", { name: /^Open next chapter after / })).toHaveCount(1);
   await expect(page.locator("article.yomi-history-row")).toHaveCount(1);
   await page.getByRole("button", { name: "Open next chapter after Selected chapter A", exact: true }).click();
   await expect(page).toHaveURL(/\/reader\/15$/);
+});
+
+test("ranked releases persist per title without hiding alternatives or retargeting an explicit open", async ({page}) => {
+  await page.addInitScript(server => localStorage.setItem("yomikura-library-sessions-v1",JSON.stringify({
+    [server]: { marker: "11111111-1111-4111-8111-111111111111" }
+  })),first);
+  await fixture(page);
+  await page.goto("/manga/42");
+  const filters = page.getByRole("button", {name:"Chapter search and filters"});
+  await filters.click();
+  await page.getByText("Preferred scanlators", {exact:true}).click();
+  await page.locator(".release-order").getByRole("button",{name:"A",exact:true}).click();
+  await page.locator(".release-order").getByRole("button",{name:"B",exact:true}).click();
+  await expect(page.getByRole("link",{name:"Continue",exact:true})).toHaveAttribute("href","/reader/14");
+  await page.reload();
+  await expect(page.getByRole("link",{name:"Continue",exact:true})).toHaveAttribute("href","/reader/14");
+  await page.getByRole("link",{name:/^Duplicate chapter B/}).click();
+  await expect(page).toHaveURL(/reader\/13$/);
+  await expect(page.getByRole("link",{name:"Next",exact:true})).toHaveAttribute("href","/reader/15");
+});
+
+test("next unread per selected book skips jobs already in the server queue", async ({ page }) => {
+  const state = await fixture(page);
+  await page.route("**/api/graphql", route => route.request().postDataJSON().operationName === "GetDownloadStatus"
+    ? route.fulfill({ json: { data: { downloadStatus: { state: "RUNNING", queue: [{ chapter: { id: 13 } }] } } } })
+    : route.fallback());
+  await page.locator(".yomi-bookshelf").getByRole("link", { name: "Device only", exact: true }).click({ button: "right" });
+  await chooseOption(page.getByRole("combobox", { name: "Unread chapters per book" }), "1");
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await expect(page.getByText(/Download requests sent/)).toBeVisible();
+  expect(state.queued).toEqual([14]);
+});
+
+test("bulk download reports a failed book and continues with the other visible title", async ({ page }) => {
+  const state = await fixture(page);
+  await page.route("**/api/graphql", route => {
+    const { operationName, variables } = route.request().postDataJSON();
+    return operationName === "GetMangaDetails" && variables.id === 44
+      ? route.fulfill({ json: { errors: [{message: "Unavailable"}] } }) : route.fallback();
+  });
+  await page.locator(".yomi-bookshelf").getByRole("link", { name: "Both copies", exact: true }).click({ button: "right" });
+  await page.getByRole("button", { name: "Device only", exact: true }).click();
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await expect(page.getByText(/Couldn’t finish requesting downloads for 1/)).toBeVisible();
+  expect(state.queued).toEqual([13, 14, 15]);
+});
+
+test("shuffled books retain their order after filtering and returning from a title", async ({ page }) => {
+  await fixture(page);
+  await chooseOption(page.getByRole("combobox", { name: "Sort library", exact: true }), "shuffle");
+  const links = page.locator(".yomi-book");
+  await expect(links).toHaveCount(4);
+  const order = () => links.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label")));
+  const initial = await order();
+  const search = page.getByRole("searchbox", { name: "Search library" });
+  await search.fill("only");
+  await expect(links).toHaveCount(2);
+  expect(await order()).toEqual(initial.filter(title => title?.includes("only")));
+  await search.fill("");
+  await links.first().click();
+  await expect(page).toHaveURL(/manga/);
+  await page.goBack();
+  await expect(links).toHaveCount(4);
+  expect(await order()).toEqual(initial);
 });

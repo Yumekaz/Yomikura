@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -128,7 +129,7 @@ export async function benchmarkReading({ page, appOrigin, prepareStart, samplePr
       }
       for (let index = 2; index <= pageCount; index++) {
         const turn = performance.now();
-        await readerPageButton(page, index).click();
+        await goToReaderPage(page, index);
         await waitForPage(page, index);
         const duration = performance.now() - turn;
         turns.push(Math.round(duration));

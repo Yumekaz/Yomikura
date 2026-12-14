@@ -26,14 +26,17 @@ export async function loadReadingSequence(backend: ProgressBackend, mangaId: num
   const desired = chapters.map((chapter) => {
     const head = heads.find((head) => head.chapter.chapterId === Number(chapter.id) && head.chapter.mangaId === mangaId && head.chapter.mangaTitle === title && head.chapter.chapterName === chapter.name && head.chapter.chapterNumber === chapter.chapterNumber);
     return head && (offline || backend.isDemo || head.sequence > head.acknowledgedSequence) ? { ...chapter,
-      ...(head.dirtyFields?.includes("isRead") ? { isRead: head.patch.isRead } : {}), ...(head.dirtyFields?.includes("lastPageRead") ? { lastPageRead: head.patch.lastPageRead } : {}),
+      ...(backend.isDemo || head.dirtyFields?.includes("isRead") ? { isRead: head.patch.isRead } : {}), ...(backend.isDemo || head.dirtyFields?.includes("lastPageRead") ? { lastPageRead: head.patch.lastPageRead } : {}),
       ...(head.patch.isBookmarked !== undefined ? { isBookmarked: head.patch.isBookmarked } : {}) } : chapter;
   });
   const cachedIds = new Set(cached.map((chapter) => chapter.id));
   // Retain the complete confirmed forward order separately from eligible
   // continuation. Download/unread/scanlator filters must not imply "no next".
   const order = readerChapterOrder(desired, policy, cachedIds, choices.skipDuplicates);
-  const knownChapters = order.ordered.map((chapter) => ({ ...chapter, id: Number(chapter.id), availableOffline: chapter.isDownloaded || cachedIds.has(Number(chapter.id)) }));
+  const knownChapters = order.ordered.map((chapter) => {
+    const id = Number(chapter.id), savedOnDevice = cachedIds.has(id);
+    return { ...chapter, id, savedOnDevice, availableOffline: chapter.isDownloaded || savedOnDevice };
+  });
   const knownChapterIds = knownChapters.map((chapter) => chapter.id);
   return { chapters: selectReaderSequence(desired, policy, cachedIds, anchorId, choices, order).map((chapter) => ({ ...chapter, id: Number(chapter.id), availableOffline: chapter.isDownloaded || cachedIds.has(Number(chapter.id)) })),
     downloadChapters: selectReaderSequence(desired, { ...policy, filter: "all" }, cachedIds, anchorId, { ...choices, skipRead: false }, order).map((chapter) => ({ ...chapter, id: Number(chapter.id) })), knownChapters, knownChapterIds, offline };

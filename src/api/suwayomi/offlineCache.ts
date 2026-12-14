@@ -20,6 +20,7 @@ export interface CachedChapter {
   pageTiles?: CachedPageTiles[];
   networkUrls?: string[];
   downloadCheckpoint?: DownloadCheckpoint;
+  pinned?: boolean;
   totalSizeBytes: number;
   cachedAt: number;
   lastPageRead?: number;
@@ -64,6 +65,8 @@ export interface DownloadJob {
   chapterId: number;
   mangaTitle?: string;
   chapterName?: string;
+  expected?: { addOnly?:boolean; chapterUrl?:string; mangaId:number; name:string; chapterNumber:number; sourceOrder?:number; scanlator?:string|null; unread:boolean; sourceId?:string };
+  userPaused?: boolean;
   status: DownloadJobStatus;
   progress: number;
   total: number;
@@ -163,7 +166,7 @@ export async function cleanupUnreferencedCachedPages(urls: string[]) {
 
 async function requireDownloadAttempt(store: IDBObjectStore, key: string, token: string) {
   const job = await offlineRead<DownloadJob | undefined>(store.get(key));
-  if (job?.attempt !== token) throw new DownloadJobChangedError();
+  if (job?.attempt !== token || job.userPaused) throw new DownloadJobChangedError();
   if (!isDemoCacheRecord(job)) assertDeviceDataAddress(job.serverBaseUrl, job.libraryId);
   return job;
 }
@@ -180,7 +183,7 @@ async function cleanupDownloadAttempts(attempts: string[], urls: string[] = []) 
 }
 
 type DownloadJobState = Omit<DownloadJob, "jobKey" | "attempt" | "checkpoint" | "abandonedAttempts">;
-type JobWrite = { token: string; claim?: boolean; resumeFrom?: string };
+type JobWrite = { token: string; claim?: boolean; resumeFrom?: string; resumePaused?: string };
 export async function saveDownloadJob(job: DownloadJobState, write?: JobWrite): Promise<void> {
   const serverBaseUrl = normalizeCacheServerUrl(job.serverBaseUrl); const isDemo = isDemoCacheRecord(job);
   const libraryId = recordLibrary(job, serverBaseUrl, isDemo);
@@ -193,6 +196,14 @@ export async function saveDownloadJob(job: DownloadJobState, write?: JobWrite): 
     if (write?.resumeFrom && !owned) {
       const legacy = await offlineRead<DownloadJob | undefined>(store.get(write.resumeFrom));
       if (legacy && storedKey(legacy.serverBaseUrl, legacy.chapterId, isDemoCacheRecord(legacy), legacy.libraryId) === record.jobKey) owned = legacy;
+    }
+    // Paused rows also use the dormant failure state so older clients do not
+    // automatically restart them. Only an explicit resume can replace the attempt.
+    if (owned?.expected && write?.claim && (JSON.stringify(owned.expected)!==JSON.stringify(job.expected) ||
+        owned.mangaTitle!==job.mangaTitle)) throw new DownloadJobChangedError();
+    if (owned?.userPaused || write?.resumePaused) {
+      if (!owned?.userPaused || !write?.claim || !write.resumePaused || write.resumePaused !== owned.attempt)
+        throw new DownloadJobChangedError();
     }
     if (write?.resumeFrom && (!owned || owned.status === "failed")) throw new DownloadJobChangedError();
     if (write && !write.claim && owned?.attempt !== write.token) throw new DownloadJobChangedError();
@@ -268,10 +279,16 @@ async function removeDownloadJobs(store: IDBObjectStore, server: string, chapter
   return { urls, attempts };
 }
 
-export async function deleteDownloadJob(serverBaseUrl: string, chapterId: number, isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker): Promise<void> {
+export async function deleteDownloadJob(serverBaseUrl: string, chapterId: number, isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker, expectedAttempt?: string): Promise<void> {
   const server = normalizeCacheServerUrl(serverBaseUrl);
   const removed = await offlineTransaction([DOWNLOAD_JOB_STORE_NAME], "readwrite", async (tx) => {
     if (!isDemo) assertDeviceDataAddress(server, libraryId);
+    if (expectedAttempt) {
+      const rows = await offlineRead<DownloadJob[]>(tx.objectStore(DOWNLOAD_JOB_STORE_NAME).getAll());
+      const owned = rows.filter(row=>row.chapterId===chapterId && normalizeCacheServerUrl(row.serverBaseUrl)===server &&
+        isDemoCacheRecord(row)===isDemo && (row.libraryId??"")===(libraryId??""));
+      if (owned.some(row=>row.attempt!==expectedAttempt)) throw new DownloadJobChangedError();
+    }
     return removeDownloadJobs(tx.objectStore(DOWNLOAD_JOB_STORE_NAME), server, chapterId, isDemo, libraryId);
   });
   await cleanupDownloadAttempts(removed.attempts, removed.urls).catch(() => cleanupUnreferencedCachedPages(removed.urls).catch(() => undefined));
@@ -393,9 +410,13 @@ export async function saveCachedChapter(chapter: CachedChapter, signal?: AbortSi
   const { changed, retired } = await offlineTransaction(stores, "readwrite", async (tx) => {
     if (!isDemo) assertDeviceDataAddress(serverBaseUrl, libraryId);
     const jobs = downloadToken ? tx.objectStore(DOWNLOAD_JOB_STORE_NAME) : undefined;
-    if (jobs && downloadToken) await requireDownloadAttempt(jobs, record.cacheKey, downloadToken);
+    const job = jobs && downloadToken ? await requireDownloadAttempt(jobs, record.cacheKey, downloadToken) : undefined;
     const store = tx.objectStore(STORE_NAME);
     const previous = await offlineRead<CachedChapter | undefined>(store.get(record.cacheKey));
+    const copies = await offlineRead<CachedChapter[]>(store.index("id").getAll(record.id));
+    const matching = copies.filter(row=>storedKey(row.serverBaseUrl,row.id,isDemoCacheRecord(row),row.libraryId)===record.cacheKey);
+    if (job?.expected?.addOnly && matching.length) throw Error("Already saved. The existing device copy was kept.");
+    if (matching.length) record.pinned = matching.some(row=>row.pinned);
     if (repairFrom) {
       const original = previous ?? await offlineRead<CachedChapter | undefined>(store.get(repairFrom.cacheKey));
       if (!original || original.cachedAt !== repairFrom.cachedAt ||
@@ -407,6 +428,7 @@ export async function saveCachedChapter(chapter: CachedChapter, signal?: AbortSi
       // current row inside the same transaction that publishes the pages.
       record.lastPageRead = original.lastPageRead ?? record.lastPageRead;
       record.isRead = original.isRead ?? record.isRead;
+      record.pinned = original.pinned;
       record.isBookmarked = original.isBookmarked ?? record.isBookmarked;
       if (original.cacheKey !== record.cacheKey) store.delete(original.cacheKey);
     }
@@ -502,15 +524,49 @@ export async function patchCachedChapterProgress(
   });
 }
 
-export async function deleteCachedChapter(serverBaseUrl: string, chapterId: number, isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker): Promise<void> {
-  const urls = await offlineTransaction([STORE_NAME], "readwrite", async (tx) => {
+export async function setDevicePin(expected: CachedChapter, check: () => boolean) {
+  await offlineTransaction([STORE_NAME],"readwrite",async tx=>{
+    const store = tx.objectStore(STORE_NAME);
+    const row = await offlineRead<CachedChapter | undefined>(store.get(expected.cacheKey));
+    if (!row || !check() || row.id !== expected.id || row.libraryId !== expected.libraryId ||
+        row.serverBaseUrl !== expected.serverBaseUrl || isDemoCacheRecord(row)!==isDemoCacheRecord(expected) ||
+        row.cachedAt !== expected.cachedAt || row.pinned !== expected.pinned ||
+        JSON.stringify(row.cachedUrls) !== JSON.stringify(expected.cachedUrls))
+      throw Error("Saved copy changed. Refresh Downloads.");
+    if (!isDemoCacheRecord(row)) assertDeviceDataAddress(row.serverBaseUrl,row.libraryId);
+    store.put({...row,pinned:!row.pinned});
+  });
+}
+
+export async function deleteCachedChapter(serverBaseUrl: string, chapterId: number, isDemo = false, libraryId = isDemo ? undefined : rememberedLibrary(serverBaseUrl)?.marker, review?: { expected: CachedChapter; check: () => void; checkOnly?: boolean; automatic?: boolean }): Promise<void> {
+  const urls = await offlineTransaction([STORE_NAME, DOWNLOAD_JOB_STORE_NAME], "readwrite", async (tx) => {
     if (!isDemo) assertDeviceDataAddress(normalizeCacheServerUrl(serverBaseUrl), libraryId);
     const store = tx.objectStore(STORE_NAME); const removed: string[] = [];
+    if (review) {
+      const { expected } = review;
+      const [chapters, jobs] = await Promise.all([
+        offlineRead<CachedChapter[]>(store.index("id").getAll(chapterId)),
+        offlineRead<DownloadJob[]>(tx.objectStore(DOWNLOAD_JOB_STORE_NAME).getAll()),
+      ]);
+      review.check();
+      const owned = (copy: CachedChapter | DownloadJob) => isDemoCacheRecord(copy) === isDemo &&
+        (copy.libraryId ?? "") === (libraryId ?? "") && normalizeCacheServerUrl(copy.serverBaseUrl) === normalizeCacheServerUrl(serverBaseUrl);
+      const rows = chapters.filter(owned);
+      const row = rows[0];
+      const job = jobs.some(j => j.chapterId === chapterId && owned(j));
+      const fingerprint = (copy: CachedChapter) => JSON.stringify([copy.id, copy.mangaId, copy.mangaTitle, copy.chapterNumber,
+        copy.name, copy.scanlator, copy.sourceOrder, copy.localPath, copy.cachedAt, copy.pinned, copy.pages, cachedPageUrls(copy)]);
+      if (job || rows.length !== 1 || row.cacheKey !== expected.cacheKey || fingerprint(row) !== fingerprint(expected)) throw new Error("The saved copy changed. Review Downloads again.");
+      if (review.checkOnly || review.automatic && (row.pinned || row.isRead===false || row.isBookmarked!==expected.isBookmarked || row.isRead!==expected.isRead)) return [];
+      store.delete(row.cacheKey);
+      return cachedPageUrls(row);
+    }
     for (const chapter of await offlineRead<CachedChapter[]>(store.getAll())) {
       if (chapter.id === chapterId && normalizeCacheServerUrl(chapter.serverBaseUrl) === normalizeCacheServerUrl(serverBaseUrl) && isDemoCacheRecord(chapter) === isDemo && (chapter.libraryId ?? "") === (libraryId ?? "")) { removed.push(...cachedPageUrls(chapter)); store.delete(chapter.cacheKey); }
     }
     return removed;
   });
+  if (review?.checkOnly) return;
   invalidatePageIndexes(serverBaseUrl);
   await cleanupUnreferencedCachedPages(urls);
 }

@@ -1,3 +1,4 @@
+import {currentAuthRevision, useDesktopAuthRevision} from "../../api/suwayomi/desktopAuth";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link2 } from "lucide-react";
@@ -23,13 +24,14 @@ function TrackerAccounts({ backend, profileId }: { backend: ProgressBackend; pro
   const [signingIn, setSigningIn] = useState<number>();
   const section = useRef<HTMLDivElement>(null);
   const { hash } = useLocation();
-  const queryKey = ["global-trackers", backend.key, backend.libraryId];
+  const auth = useDesktopAuthRevision();
+  const queryKey = ["global-trackers", backend.key, backend.libraryId,profileId,auth];
   const query = useQuery({ queryKey, queryFn: ({ signal }) => sdk.GetTrackers(undefined, undefined, AbortSignal.any([signal, AbortSignal.timeout(15000)])),
     enabled: signingIn === undefined, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false });
   const refresh = () => Promise.all([client.invalidateQueries({ queryKey }), client.invalidateQueries({ queryKey: ["manga-trackers"] })]);
   useEffect(() => { if (hash === "#tracker-accounts" && query.isSuccess) section.current?.focus(); }, [hash, query.isSuccess]);
   const signOut = async (id: number, name: string) => {
-    if (!await confirm({ title: `Sign out of ${name}?`, detail: "This signs the connected library out, including its other devices. Linked works and saved reading progress are kept.", confirmLabel: "Sign out" }) || !isSelectedLibrary(backend)) return;
+    if (!await confirm({ title: `Sign out of ${name}?`, detail: "This signs the connected library out, including its other devices. Linked works and saved reading progress are kept.", confirmLabel: "Sign out" }) || !isSelectedLibrary(backend) || auth !== currentAuthRevision() || profileId!==useSettingsStore.getState().activeProfileId) return;
     setBusy(true); setError("");
     try {
       const result = (await sdk.LogoutTracker({ input: { trackerId: id } }, undefined, AbortSignal.timeout(15000))).logoutTracker?.tracker;

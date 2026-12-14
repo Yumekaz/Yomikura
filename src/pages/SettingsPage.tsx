@@ -1,6 +1,9 @@
-import { FormEvent, lazy, Suspense, useEffect, useState, useMemo } from "react";
+import { useProgressBackend } from "../hooks/useProgressSynchronization";
+import { isCurrentProgressBackend } from "../api/suwayomi/progressSync";
+import { FormEvent, lazy, Suspense, useEffect, useState, useMemo, useRef, useLayoutEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  Palette, BookOpen, Library, Compass, ChartNoAxesColumn, LockKeyhole, HardDrive, Archive, SlidersHorizontal, Info, ArrowLeft, Monitor, Globe, Search,
   CheckCircle2,
   Loader2,
   ServerCrash,
@@ -14,17 +17,20 @@ import {
   Edit2,
   Server,
   AlertCircle,
+  X,
 } from "lucide-react";
-import { isTauri, useSettingsStore, ServerProfile } from "../stores/useSettingsStore";
+import { isTauri, useSettingsStore, managedProfileId } from "../stores/useSettingsStore";
 import { createGraphqlClient } from "../api/graphql/client";
+import { matchesProfile, profileAddress, profileList, importProfiles } from "../components/settings/serverProfiles";
 import { validateServerBaseUrl } from "../config/server";
 import { getErrorMessage } from "../api/suwayomi/errors";
 import { useDownloadStore } from "../stores/useDownloadStore";
 import { AboutSettingsPanel } from "../components/settings/AboutSettingsPanel";
 import { SettingsStatusPanel } from "../components/settings/SettingsStatusPanel";
+import { StorageLocations } from "../components/settings/StorageLocations";
 import { OfflineSettingsPanel } from "../components/settings/OfflineSettingsPanel";
 import { EarlierLibraryData } from "../components/settings/EarlierLibraryData";
-import { beginLibraryRestore, checkRestoreCanStart, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
+import { withRestoreLock, beginLibraryRestore, checkRestoreCanStart, recordLibraryRestore, finishLibraryRestore } from "../api/suwayomi/restoreIdentity";
 import { BackupSettingsPanel, type BackupMessage } from "../components/settings/BackupSettingsPanel";
 import { useFeedback } from "../components/ui/FeedbackProvider";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -47,14 +53,17 @@ import { normalizeCacheServerUrl } from "../api/suwayomi/offlineCache";
 import type { RestoreSelection } from "../api/suwayomi/backupUpload";
 import { progressBackend } from "../api/suwayomi/backendIdentity";
 import { verifyLibraryIdentity } from "../api/suwayomi/libraryIdentity";
-import { hasDesktopAuth } from "../api/suwayomi/desktopAuth";
+import { useModalFocus } from "../hooks/useModalFocus";
+import { backupOwner, checkBackupOwner } from "../api/suwayomi/backupOwner";
+import { useDesktopAuthRevision } from "../api/suwayomi/desktopAuth";
 
 const DesktopSignIn = lazy(() => import("../components/settings/DesktopSignIn"));
 const RestoreBackupDialog = lazy(() => import("../components/settings/RestoreBackupDialog"));
 const LibraryIdentityPanel = lazy(() => import("../components/settings/LibraryIdentityPanel"));
 const SupportReport = lazy(() => import("../components/settings/SupportReport"));
+const ReadingInsights = lazy(() => import("../features/insights/InsightsPage"));
 
-type RestoreDraft = { file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string; libraryName: string };
+type RestoreDraft = { owner:string; profile:string; file: File; server: string; endpoint: string; client: ReturnType<typeof createGraphqlClient>; marker: string; libraryName: string };
 
 function describeMissing(kind: string, entries: { name: string }[]) {
   if (!entries.length) return "";
@@ -62,11 +71,29 @@ function describeMissing(kind: string, entries: { name: string }[]) {
   return `Missing ${kind} include ${names}${entries.length > 5 ? ` and ${entries.length - 5} more` : ""}.`;
 }
 
-function SettingsPage() {
+import "./settings.css";
+
+const icons = { appearance: Palette, reader: BookOpen, library: Library, statistics: ChartNoAxesColumn, browse: Compass,
+  privacy: LockKeyhole, offline: HardDrive, backup: Archive, connection: Server, advanced: SlidersHorizontal, about: Info };
+const groups: Partial<Record<SettingsSection, string>> = { appearance: "Personalize", library: "Your collection", offline: "Data & system" };
+
+function SettingsPage({ windowed = false }: { windowed?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
+  const close = () => windowed ? navigate(-1) : navigate("/library", { replace: true });
+  const [indexOpen, showIndex] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const palette = useSettingsStore(state => state.colorPalette);
+  function openIndex(find: boolean) {
+    showIndex(true);
+    requestAnimationFrame(() => (find ? search.current : document.getElementById("settings-tab-" + activeTab))?.focus());
+  }
+  const modal = useModalFocus(windowed, close);
+  const content = useRef<HTMLDivElement>(null);
   const { section } = useParams<{ section?: string }>();
+  const storageOwner = useProgressBackend();
   const { confirm, notify } = useFeedback();
   const {
     serverBaseUrl,
@@ -83,6 +110,7 @@ function SettingsPage() {
     mockMode,
   } = useSettingsStore();
 
+  const managedLibraryProfileId = useSettingsStore(managedProfileId);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
   const [profileNameInput, setProfileNameInput] = useState("");
   const [profileUrlInput, setProfileUrlInput] = useState("");
@@ -93,28 +121,49 @@ function SettingsPage() {
   const activeTab = SETTINGS_TABS.includes(section as SettingsSection) ? section as SettingsSection : "appearance";
   const [backupMessage, setBackupMessage] = useState<BackupMessage | null>(null);
   const [restoreDraft, setRestoreDraft] = useState<RestoreDraft | null>(null);
-  useEffect(() => setBackupMessage(null), [serverBaseUrl]);
+  const auth = useDesktopAuthRevision();
+  useEffect(() => {setBackupMessage(null); setRestoreDraft(null);}, [serverBaseUrl, activeProfileId, auth]);
+
+  useLayoutEffect(() => {
+    showIndex(false);
+    if (content.current && !location.hash) content.current.scrollTop = 0;
+  }, [activeTab, location.hash, windowed]);
 
   useEffect(() => {
     const tabId = "settings-tab-" + activeTab;
     const id = location.hash.slice(1) || (location.state?.settingsSectionFocus === activeTab ? tabId : "");
     if (id !== tabId && !settingsControls.some((entry) => entry.id === id && entry.section === activeTab)) return;
-    const target = document.getElementById(id);
-    const focus = target && !target.matches(":disabled,[aria-disabled='true']") ? target : document.getElementById(tabId);
-    focus?.focus({ preventScroll: true });
-    (target ?? focus)?.scrollIntoView({ block: "center", behavior: "instant" });
+    const container = content.current;
+    const reveal = () => {
+      const target = document.getElementById(id);
+      if (!target || target.matches(":disabled,[aria-disabled='true']") || !target.getClientRects().length) return false;
+      target.focus({ preventScroll:true });
+      target.scrollIntoView({ block:"center", behavior:"instant" });
+      return true;
+    };
+    if (reveal() || !container) return;
+    const fallback = document.getElementById(tabId);
+    (fallback?.getClientRects().length ? fallback : heading.current)?.focus({preventScroll:true});
+    // Lazy controls may mount after the section. Never reclaim focus once the user moves.
+    const initial = document.activeElement;
+    const observer = new MutationObserver(() => {
+      if (initial !== document.activeElement || reveal()) observer.disconnect();
+    });
+    observer.observe(container,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled","aria-disabled"]});
+    const timer = setTimeout(() => observer.disconnect(), 3000);
+    return () => {clearTimeout(timer); observer.disconnect();};
   }, [activeTab, location.hash, location.key, location.state]);
 
   const openSetting = (result: SettingResult) => {
+    showIndex(false);
     navigate({ pathname: "/settings/" + result.section, hash: result.id ? "#" + result.id : "" },
-      { state: result.id ? undefined : { settingsSectionFocus: result.section } });
+      { replace: windowed, state: { ...location.state, settingsSectionFocus: result.id ? undefined : result.section } });
   };
   
   const { 
     cachedChapters, 
     activeDownloads,
     loadCachedChapters, 
-    deleteChapter, 
     clearAll, 
     storageUsage, 
     storageQuota 
@@ -154,10 +203,22 @@ function SettingsPage() {
     setIsAddingNew(false);
   };
 
+  const reviewedAddress = (id?:string) => {
+    try {
+      const url = profileAddress(profileUrlInput);
+      if (profiles.some(p => p.id !== id && matchesProfile(p, url))) throw Error("This address already has a profile.");
+      if (id && id === managedLibraryProfileId && profiles.find(p => p.id === id)?.url !== url)
+        throw Error("Desktop manages this address. Create a new profile for a different server.");
+      return url;
+    } catch (error) { notify((error as Error).message,"error"); }
+  };
+
   const handleAddNewProfile = (e: FormEvent) => {
     e.preventDefault();
     if (!profileNameInput.trim() || !profileUrlInput.trim()) return;
-    addProfile(profileNameInput.trim(), profileUrlInput.trim());
+    const url = reviewedAddress();
+    if (!url) return;
+    addProfile(profileNameInput.trim(), url);
     queryClient.clear();
     setProfileNameInput("");
     setProfileUrlInput("");
@@ -168,7 +229,9 @@ function SettingsPage() {
     e.preventDefault();
     if (!editingProfileId) return;
     if (!profileNameInput.trim() || !profileUrlInput.trim()) return;
-    updateProfile(editingProfileId, profileNameInput.trim(), profileUrlInput.trim());
+    const url = reviewedAddress(editingProfileId);
+    if (!url) return;
+    updateProfile(editingProfileId, profileNameInput.trim(), url);
     if (editingProfileId === activeProfileId) {
       queryClient.clear();
     }
@@ -193,21 +256,26 @@ function SettingsPage() {
 
   // Mutation: Create Backup
   const { mutate: createBackup, isPending: creatingBackup } = useMutation({
-    mutationFn: async (scope: ManualBackupScope) => {
+    mutationFn: async ({scope,owner,expectedMarker}: {scope:ManualBackupScope;owner:string;expectedMarker?:string}) => {
       if (mockMode || !sdk) throw new LibraryBackupError("Connect to Suwayomi before creating a backup.");
-      const backup = await createLibraryBackup(sdk, serverBaseUrl, "manual", { scope });
-      try { await exportLibraryBackup(backup.serverBaseUrl, backup.id); }
+      checkBackupOwner(owner);
+      if (!expectedMarker) throw new LibraryBackupError("Reconnect before exporting this library.");
+      const backup = await createLibraryBackup(sdk, serverBaseUrl, "manual", { scope,expectedMarker,check:()=>checkBackupOwner(owner) });
+      checkBackupOwner(owner);
+      try { await exportLibraryBackup(backup.serverBaseUrl, backup.id,()=>checkBackupOwner(owner)); }
       catch (error) { throw new LibraryBackupError(`The backup is retained in Saved backups, but export could not start. Export “${backup.fileName}” again from the list.`, { cause: error }); }
       return backup;
     },
     onMutate: () => {
       setBackupMessage({ kind: "info", text: "Saving and verifying the backup on this device…" });
     },
-    onSuccess: (backup) => {
+    onSuccess: (backup,{owner}) => {
+      if (backupOwner()!==owner) return;
       if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) !== backup.serverBaseUrl) return;
       setBackupMessage({ kind: "success", text: "Backup saved and verified on this device. Export started; the retained copy is available in Saved backups." });
     },
-    onError: (err) => {
+    onError: (err,{owner}) => {
+      if (backupOwner()!==owner) return;
       setBackupMessage({
         kind: "error",
         text: backupErrorMessage(err, "Failed to create a backup."),
@@ -218,8 +286,9 @@ function SettingsPage() {
   // Mutation: Restore Backup
   const { mutateAsync: restoreBackup, isPending: restoringBackup } = useMutation({
     mutationKey: RESTORE_BACKUP_MUTATION_KEY,
-    mutationFn: async ({ file, server, endpoint, client, marker, libraryName, selection }: RestoreDraft & { selection: RestoreSelection }) => {
+    mutationFn: async ({ file, server, endpoint, client, marker, libraryName, selection,owner,profile }: RestoreDraft & { selection: RestoreSelection }) => {
       const checkSelectedLibrary = () => {
+        checkBackupOwner(owner);
         const current = useSettingsStore.getState();
         if (current.mockMode || normalizeCacheServerUrl(current.serverBaseUrl) !== normalizeCacheServerUrl(server)) {
           throw new LibraryBackupError("The selected server changed. Select the backup again for the current server.");
@@ -227,10 +296,11 @@ function SettingsPage() {
       };
       checkSelectedLibrary();
       checkRestoreCanStart();
-      if (hasDesktopAuth(server)) throw new LibraryBackupError("Open the signed-in Suwayomi web interface to upload and restore a backup.");
+
       await verifyLibraryIdentity(server, { marker });
       const { restoreBackupUpload, validateBackupUpload } = await import("../api/suwayomi/backupUpload");
-      const validation = await validateBackupUpload(endpoint, file);
+      checkSelectedLibrary();
+      const validation = await validateBackupUpload(endpoint, file,undefined,checkSelectedLibrary);
       const { flags, sections } = selection;
       const warnings = [
         flags.includeManga && describeMissing("sources", validation.missingSources),
@@ -248,8 +318,8 @@ function SettingsPage() {
       await verifyLibraryIdentity(server, { marker });
       setBackupMessage({ kind: "info", text: "Saving and verifying a safety backup before restore…" });
       return restoreWithSafetyBackup(
-        () => createLibraryBackup(client, server, "safety"),
-        async (safetyBackup) => {
+        () => createLibraryBackup(client, server, "safety", {expectedMarker:marker,check:checkSelectedLibrary}),
+        async (safetyBackup) => withRestoreLock(async () => {
           checkSelectedLibrary();
           if (safetyBackup.libraryId !== marker) throw new LibraryBackupError("The safety copy belongs to a different library. Restore stopped.");
           await verifyLibraryIdentity(server, { marker });
@@ -258,34 +328,37 @@ function SettingsPage() {
             setBackupMessage({ kind: "info", text: "Safety backup saved and verified. Restoring the selected file…" });
           }
           const retainedMarker = flags.includeManga || flags.includeClientData ? undefined : marker;
-          const token = beginLibraryRestore(server, retainedMarker);
-          const restore = await restoreBackupUpload(endpoint, file, undefined, flags);
+          const token = beginLibraryRestore(server, retainedMarker, {profile,originalMarker:marker});
+          const restore = await restoreBackupUpload(endpoint, file, undefined, flags, checkSelectedLibrary);
           recordLibraryRestore(server, token, restore.id);
-          const result = await waitForRestoreStatus((id) => client.GetRestoreStatus({ id }, undefined, AbortSignal.timeout(10000)), restore.id);
-          if (result.completed) { await finishLibraryRestore(server, token); if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) === normalizeCacheServerUrl(server) && !useSettingsStore.getState().mockMode) useSettingsStore.setState({ connectionStatus: "connected", errorMessage: "" }); }
+          const result = await waitForRestoreStatus((id) => {checkSelectedLibrary(); return client.GetRestoreStatus({ id }, undefined, AbortSignal.timeout(10000));}, restore.id);
+          checkSelectedLibrary();
+          if (result.completed) { await finishLibraryRestore(server, token,checkSelectedLibrary); checkSelectedLibrary(); if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) === normalizeCacheServerUrl(server) && !useSettingsStore.getState().mockMode) useSettingsStore.setState({ connectionStatus: "connected", errorMessage: "" }); }
           return result;
-        },
+        }),
       );
     },
     onMutate: () => {
       setBackupMessage({ kind: "info", text: "Checking the backup with Suwayomi…" });
     },
-    onSuccess: (restored) => {
+    onSuccess: (restored, draft) => {
+      if (draft.owner !== backupOwner()) return;
       if (!restored) { setBackupMessage(null); return; }
       const { result, safetyBackup } = restored;
       if (normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) !== safetyBackup.serverBaseUrl) return;
       setBackupMessage({
         kind: result.completed ? "success" : "info",
         text: result.completed
-          ? `Backup restored successfully${result.status?.totalManga ? ` (${result.status.mangaProgress}/${result.status.totalManga} titles processed)` : ""}. The safety backup is retained in Saved backups.`
+          ? `Backup restored by Suwayomi${result.status?.totalManga ? ` (${result.status.mangaProgress}/${result.status.totalManga} titles processed)` : ""}. Check titles and progress for any skipped records. The safety backup is retained in Saved backups.`
           : result.status
             ? "Restore is still running in Suwayomi. Keep the server running. The safety backup is retained in Saved backups."
             : "Suwayomi no longer has a restore result. Review the current library in Restore recovery. The safety backup is retained in Saved backups.",
       });
-      if (result.completed) queryClient.invalidateQueries();
-      if (result.completed) notify("Backup restored. Your safety copy is in Saved backups.", "success");
+      if (result.completed) void queryClient.invalidateQueries();
+      if (result.completed) notify("Backup restored by Suwayomi. Check your books and progress for skipped records. Your safety copy is in Saved backups.", "success");
     },
-    onError: (err) => {
+    onError: (err, draft) => {
+      if (draft.owner !== backupOwner()) return;
       setBackupMessage({
         kind: "error",
         text: backupErrorMessage(err, "Failed to restore the backup."),
@@ -300,18 +373,20 @@ function SettingsPage() {
       return;
     }
     const server = serverBaseUrl;
+    const owner = backupOwner();
+    const marker = progressBackend(server).libraryId;
     const validationError = await validateBackupFile(file);
+    if (owner !== backupOwner()) return;
     if (validationError) {
       setBackupMessage({ kind: "error", text: validationError });
       return;
     }
-    const marker = progressBackend(server).libraryId;
-    if (!marker) {
+    if (!marker || progressBackend(server).libraryId!==marker) {
       setBackupMessage({ kind: "error", text: "Reconnect to verify the library before restoring a backup." });
       return;
     }
 
-    setRestoreDraft({ file, server, endpoint: graphqlEndpoint, client: sdk, marker, libraryName: activeProfile?.name || server });
+    setRestoreDraft({ owner,profile:activeProfileId,file, server, endpoint: graphqlEndpoint, client: sdk, marker, libraryName: activeProfile?.name || server });
   };
 
   const selectRestoreSections = (selection: RestoreSelection | null) => {
@@ -346,7 +421,7 @@ function SettingsPage() {
 
   const handleExportProfiles = () => {
     try {
-      const dataStr = JSON.stringify(profiles, null, 2);
+      const dataStr = JSON.stringify(profileList(profiles), null, 2);
       const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
       
       const exportFileDefaultName = 'yomikura_profiles.json';
@@ -364,99 +439,67 @@ function SettingsPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const text = event.target?.result;
-        if (typeof text !== "string") return;
-        const imported = JSON.parse(text);
-        if (!Array.isArray(imported)) {
-          throw new Error("Profiles backup must be a JSON array.");
-        }
-        
-        const validProfiles: ServerProfile[] = [];
-        for (const item of imported) {
-          if (item && typeof item === "object" && typeof item.id === "string" && typeof item.name === "string" && typeof item.url === "string") {
-            validProfiles.push({
-              id: item.id,
-              name: item.name.trim(),
-              url: item.url.trim()
-            });
-          }
-        }
-        
-        if (validProfiles.length === 0) {
-          throw new Error("No valid server profiles found in the backup file.");
-        }
-
-        const confirmMerge = await confirm({ title: "Import server profiles", detail: `Found ${validProfiles.length} valid profiles. Merge them with your existing profiles?`, confirmLabel: "Merge profiles", cancelLabel: "Review overwrite" });
-
-        let finalProfiles = [...profiles];
-        if (confirmMerge) {
-          for (const vp of validProfiles) {
-            const exists = finalProfiles.some(p => p.url === vp.url || p.id === vp.id);
-            if (!exists) {
-              finalProfiles.push(vp);
-            }
-          }
-        } else {
-          const confirmOverwrite = await confirm({ title: "Overwrite every profile?", detail: "All existing server profiles will be replaced by this file. This cannot be undone.", confirmLabel: "Overwrite profiles", danger: true });
-          if (!confirmOverwrite) {
-            e.target.value = "";
-            return;
-          }
-          finalProfiles = validProfiles;
-        }
-
-        useSettingsStore.setState({ profiles: finalProfiles });
-        
-        const activeExists = finalProfiles.some(p => p.id === activeProfileId);
-        if (!activeExists && finalProfiles.length > 0) {
-          setActiveProfileId(finalProfiles[0].id);
-        }
-
-        notify("Server profiles imported successfully.", "success");
-      } catch (err: any) {
-        notify("Failed to import profiles: " + err.message, "error");
-      }
-    };
-    reader.readAsText(file);
     e.target.value = "";
+    const original = useSettingsStore.getState();
+    void (async () => {
+      try {
+        if (file.size > 1024 * 1024) throw Error("Choose a profile file smaller than 1 MiB.");
+        const incoming = profileList(JSON.parse(await file.text()));
+        const merge = await confirm({title:"Import server profiles", detail: "Found " + incoming.length + " profiles. Merge adds new addresses and skips existing IDs or addresses.",confirmLabel:"Merge profiles",cancelLabel:"Review overwrite"});
+        const {skipped,...plan} = importProfiles(original.profiles,incoming,merge,original.activeProfileId,managedProfileId(original));
+        const changed = plan.activeProfileId !== original.activeProfileId || plan.serverBaseUrl !== original.serverBaseUrl;
+        if (!merge && !await confirm({title:"Overwrite remote profiles?",detail:"The managed library stays unchanged. Active address after import — " + plan.serverBaseUrl,confirmLabel:"Overwrite profiles",danger:true})) return;
+        const now = useSettingsStore.getState();
+        if (original.profiles !== now.profiles || original.activeProfileId !== now.activeProfileId ||
+            managedProfileId(original) !== managedProfileId(now) || original.serverBaseUrl !== now.serverBaseUrl ||
+            original.mockMode !== now.mockMode) throw Error("Profiles changed. Review the import again.");
+        useSettingsStore.setState({...plan,...(changed && {connectionStatus:"disconnected" as const,errorMessage:""})});
+        if (changed) queryClient.clear();
+        setEditingProfileId(null);
+        setIsAddingNew(false);
+        notify(skipped ? "Skipped " + skipped + " existing or managed profiles." : "Server profiles imported successfully.","success");
+      } catch (error) {
+        notify(error instanceof SyntaxError ? "Choose a valid profiles JSON file." : (error as Error).message,"error");
+      }
+    })();
   };
 
-  return (
-    <section className="yomi-page yomi-settings">
-      <header className="yomi-page-header !items-start !mb-0">
-        <div>
-          <p className="yomi-eyebrow">Workspace</p>
-          <h1>{t("settings")}</h1>
-          <p>Make yourself at home.</p>
-        </div>
-        <SettingsSearch onSelect={openSetting} />
+  const preferences = (
+    <section className="yomi-settings" data-index={indexOpen || undefined}
+      onKeyDown={event => {
+        if (!event.defaultPrevented && event.key === "Escape" && indexOpen) { event.preventDefault(); showIndex(false); heading.current?.focus(); return; }
+        if (event.defaultPrevented || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+        if (event.key === "/" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k")) {
+          event.preventDefault(); openIndex(true);
+        }
+      }}>
+      <aside className="prefs-side">
+        <header><img src={`identity/logo-${palette}.webp`} alt="" /><h1>{t("settings")}</h1>
+          <button type="button" className="prefs-mobile yomi-icon-button" aria-label={t("close")} onClick={close}><X /></button>
+        </header>
+        <SettingsSearch inputRef={search} onSelect={openSetting} />
+        <nav className="yomi-settings-tabs" aria-label={t("settings")}>
+          {SETTINGS_TABS.map(tab => {
+            const Icon = icons[tab];
+            return <div key={tab}>
+              {groups[tab] && <div className="prefs-caption">{groups[tab]}</div>}
+              <button type="button" id={"settings-tab-" + tab} aria-current={activeTab === tab ? "page" : undefined}
+                onClick={() => openSetting({ section: tab, label: t(SETTINGS_TAB_TRANSLATIONS[tab]) })}>
+                <Icon aria-hidden="true" />{t(SETTINGS_TAB_TRANSLATIONS[tab])}
+              </button>
+            </div>;
+          })}
+        </nav>
+        <div className="prefs-platform">{isTauri() ? <Monitor /> : <Globe />} Yomikura · {isTauri() ? "Desktop" : "Web"}</div>
+      </aside>
+      <header className="prefs-head">
+        <button className="prefs-mobile yomi-icon-button" aria-label={t("settings")} onClick={() => openIndex(false)}><ArrowLeft /></button>
+        <h2 ref={heading} tabIndex={-1}>{t(SETTINGS_TAB_TRANSLATIONS[activeTab])}</h2>
+        <button className="prefs-mobile yomi-icon-button" aria-label="Find a setting" onClick={() => openIndex(true)}><Search /></button>
+        <button type="button" className="yomi-icon-button" aria-label={t("close")} onClick={close}><X aria-hidden="true" /></button>
       </header>
-
-        <div className="yomi-settings-tabs">
-          {SETTINGS_TABS.map((tab) => (
-            <button
-              key={tab}
-              id={"settings-tab-" + tab}
-              aria-current={activeTab === tab ? "page" : undefined}
-              onClick={() => navigate("/settings/" + tab)}
-              className={` ${
-                activeTab === tab
-                  ? "is-active"
-                  : ""
-              }`}
-            >
-              {t(SETTINGS_TAB_TRANSLATIONS[tab])}
-            </button>
-          ))}
-        </div>
-
-      {activeTab === "connection" && <div className="mt-4"><SettingsStatusPanel connectionStatus={connectionStatus} mockMode={mockMode} /></div>}
-
-      <div className="mt-6">
-        {/* Main Content Area based on active tab */}
+      <div ref={content} className="yomi-settings-content">
+        {activeTab === "connection" && <div className="mb-4"><SettingsStatusPanel connectionStatus={connectionStatus} mockMode={mockMode} /></div>}
         <div className="space-y-6">
           {activeTab === "connection" && (
             <div className="space-y-6">
@@ -509,17 +552,17 @@ function SettingsPage() {
                           <button
                             onClick={() => startEditProfile(p)}
                             className="p-1.5 rounded hover:bg-white/5 text-slate-400 hover:text-slate-200 transition"
-                            title="Edit Profile"
+                            aria-label={"Edit " + p.name + " profile"} data-tooltip="Edit Profile"
                           >
                             <Edit2 className="h-4 w-4" />
                           </button>
                           <button
                             onClick={async () => {
-                              if (await confirm({ title: "Delete server profile?", detail: `“${p.name}” will be removed. The server itself and its files are not changed.`, confirmLabel: "Delete profile", danger: true })) deleteProfile(p.id);
+                              if (await confirm({ title: "Delete server profile?", detail: `“${p.name}” will be removed. The server itself and its files are not changed.`, confirmLabel: "Delete profile", danger: true }) && useSettingsStore.getState().profiles.includes(p)) deleteProfile(p.id);
                             }}
-                            disabled={profiles.length <= 1}
+                            disabled={profiles.length <= 1 || p.id === managedLibraryProfileId}
                             className="p-1.5 rounded hover:bg-red-500/10 text-slate-400 hover:text-red-400 transition disabled:opacity-30 disabled:pointer-events-none"
-                            title="Delete Profile"
+                            data-tooltip="Delete Profile"
                             aria-label={`Delete ${p.name} profile`}
                           >
                             <Trash2 className="h-4 w-4" />
@@ -578,6 +621,7 @@ function SettingsPage() {
                           required
                           placeholder="http://localhost:4567"
                           value={profileUrlInput}
+                          readOnly={!!editingProfileId && editingProfileId === managedLibraryProfileId}
                           onChange={(e) => setProfileUrlInput(e.target.value)}
                           className="w-full rounded bg-ink-950 border border-white/10 px-3 py-2 text-xs text-slate-300 outline-none focus:border-yomi-jade/50 transition-colors"
                         />
@@ -638,6 +682,23 @@ function SettingsPage() {
                     </button>
                   </div>
 
+                  {activeProfile && !mockMode && activeProfile.id !== managedLibraryProfileId && <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <label>Connection check timeout
+                      <select className="yomi-field ml-2" id="connection-timeout" value={activeProfile.probeSeconds ?? 5}
+                        onChange={event => {
+                          const probeSeconds = Number(event.target.value);
+                          useSettingsStore.setState(state => ({profiles:state.profiles.map(p => p.id === activeProfileId ? {...p,probeSeconds} : p)}));
+                        }}>
+                        {[5,10,20,30].map(seconds => <option key={seconds} value={seconds}>{seconds} seconds</option>)}
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-2"><input type="checkbox" id="connection-retry" checked={activeProfile.retryProbe === true}
+                      onChange={event => {
+                        const retryProbe = event.target.checked;
+                        useSettingsStore.setState(state => ({profiles:state.profiles.map(p => p.id === activeProfileId ? {...p,retryProbe} : p)}));
+                      }} />Retry a failed connection check once</label>
+                  </div>}
+
                   {isMixedContent && (
                     <div className="mt-2 flex items-start gap-3 rounded-md border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-400">
                       <ServerCrash className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-400" />
@@ -676,7 +737,7 @@ function SettingsPage() {
                     </div>
                   )}
                 </div>
-                {isTauri() && !mockMode && /^https:\/\//i.test(serverBaseUrl) &&
+                {!mockMode && graphqlEndpoint && activeProfileId !== managedLibraryProfileId &&
                   <Suspense fallback={null}><DesktopSignIn key={activeProfileId + serverBaseUrl} profileId={activeProfileId} address={serverBaseUrl} /></Suspense>}
               </div>
 
@@ -717,16 +778,21 @@ function SettingsPage() {
 
           {activeTab === "reader" && <ReaderSettingsPanel />}
           {activeTab === "library" && <LibrarySettingsPanel />}
+          {activeTab === "statistics" && (
+            <Suspense fallback={<p role="status">Opening statistics…</p>}>
+              <ReadingInsights embedded />
+            </Suspense>
+          )}
           {activeTab === "privacy" && <PrivacySettingsPanel />}
           {activeTab === "browse" && <BrowseSettingsPanel />}
 
           {activeTab === "backup" && (
             <BackupSettingsPanel
-              key={serverBaseUrl}
+              key={JSON.stringify([serverBaseUrl,activeProfileId,auth,storageOwner?.libraryId])}
               backupMessage={backupMessage}
               creatingBackup={creatingBackup}
               restoringBackup={restoringBackup}
-              createBackup={createBackup}
+              createBackup={scope=>createBackup({scope,owner:backupOwner(),expectedMarker:storageOwner?.libraryId})}
               handleFileChange={handleFileChange}
               exportLibraryCsv={() => void exportLibraryCsv()}
               restoreSavedBackup={requestBackupRestore}
@@ -734,13 +800,25 @@ function SettingsPage() {
           )}
 
           {activeTab === "offline" && (
-            <><DownloadSettingsPanel /><OfflineSettingsPanel
+            <><StorageLocations chapters={cachedChapters} /><DownloadSettingsPanel /><OfflineSettingsPanel
               cachedChapters={cachedChapters}
               pendingJobs={Object.keys(activeDownloads).length}
               storageUsage={storageUsage}
               storageQuota={storageQuota}
-              clearAll={() => clearAll(progressBackend(serverBaseUrl, mockMode)).catch((error) => { notify(error instanceof Error ? error.message : "Saved chapters could not be cleared.", "error"); })}
-              deleteChapter={(id) => deleteChapter(id, progressBackend(serverBaseUrl, mockMode)).catch((error) => { notify(error instanceof Error ? error.message : "Saved chapter could not be removed.", "error"); })}
+              clearAll={async () => { if (!storageOwner || !isCurrentProgressBackend(storageOwner) || useSettingsStore.getState().activeProfileId!==activeProfileId) { notify("Library changed. Review storage again.", "error"); return; } await clearAll(storageOwner).catch((error) => { notify(error instanceof Error ? error.message : "Saved chapters could not be cleared.", "error"); }); }}
+              deleteChapter={async chapter=>{
+                if (!storageOwner) return;
+                try {
+                  const { deleteCachedChapter } = await import("../api/suwayomi/offlineCache");
+                  await deleteCachedChapter(storageOwner.serverBaseUrl,chapter.id,storageOwner.isDemo,storageOwner.libraryId??"",{
+                    expected:chapter, check:()=>{
+                      if (!isCurrentProgressBackend(storageOwner) || useSettingsStore.getState().activeProfileId!==activeProfileId)
+                        throw Error("Library changed. Review storage again.");
+                    },
+                  });
+                  await useDownloadStore.getState().loadCachedChapters();
+                } catch(error){notify(error instanceof Error ? error.message : "Saved chapter could not be removed.","error");}
+              }}
               confirm={confirm}
               /><EarlierLibraryData /></>
           )}
@@ -756,6 +834,9 @@ function SettingsPage() {
       </div>
     </section>
   );
+  return windowed ? <div className="yomi-settings-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+    <div {...modal} className="yomi-settings-window" role="dialog" aria-modal="true" aria-label={t("settings")}>{preferences}</div>
+  </div> : <div className="yomi-settings-window prefs-direct">{preferences}</div>;
 }
 
 export default SettingsPage;

@@ -8,7 +8,7 @@ beforeEach(() => {
   vi.resetAllMocks(); const values = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) });
   rememberLibrary(server, { marker: first });
-  vi.mocked(establishLibraryIdentity).mockResolvedValue({ marker: first }); vi.mocked(replaceLibraryIdentity).mockResolvedValue({ marker: next });
+  vi.mocked(readLibraryIdentity).mockResolvedValue({ marker: first }); vi.mocked(replaceLibraryIdentity).mockResolvedValue({ marker: next });
 });
 afterEach(() => vi.unstubAllGlobals());
 it("persists a write pause even if upload has no confirmed response", async () => {
@@ -45,10 +45,42 @@ it("keeps the verified library identity after a restore limited to collections o
   expect(replaceLibraryIdentity).not.toHaveBeenCalled();
 });
 
-it("renews the identity if the library marker changed during a limited restore", async () => {
+it("requires a fresh review before adopting a different library marker", async () => {
   const changed = "33333333-3333-4333-8333-333333333333";
-  vi.mocked(establishLibraryIdentity).mockResolvedValue({ marker: changed });
-  await finishLibraryRestore(server, beginLibraryRestore(server, first));
-  expect(replaceLibraryIdentity).toHaveBeenCalledWith(server, { marker: changed });
+  vi.mocked(readLibraryIdentity).mockResolvedValue({ marker: changed });
+  const token=beginLibraryRestore(server, first);
+  await expect(finishLibraryRestore(server, token)).rejects.toThrow("identity changed");
+  expect(replaceLibraryIdentity).not.toHaveBeenCalled();
+  expect(pendingLibraryRestore(server)?.token).toBe(token);
+  await finishLibraryRestore(server,token,()=>{},changed);
+  expect(replaceLibraryIdentity).toHaveBeenCalledWith(server, { marker: changed },expect.any(Function));
   expect(rememberedLibrary(server)?.marker).toBe(next);
+});
+
+it("does not renew a replacement marker on a broad restore, including after stale confirmation",async()=>{
+  const token=beginLibraryRestore(server,undefined,{profile:"test",originalMarker:first});
+  vi.mocked(readLibraryIdentity).mockResolvedValue({marker:next});
+  await expect(finishLibraryRestore(server,token)).rejects.toThrow("identity changed");
+  await expect(finishLibraryRestore(server,token,()=>{},first)).rejects.toThrow("identity changed");
+  expect(replaceLibraryIdentity).not.toHaveBeenCalled();
+  expect(pendingLibraryRestore(server)?.token).toBe(token);
+});
+it("requires explicit review of a markerless replacement and does not create two markers",async()=>{
+  const token=beginLibraryRestore(server);
+  vi.mocked(readLibraryIdentity).mockResolvedValue(undefined);
+  await expect(finishLibraryRestore(server,token)).rejects.toThrow("identity changed");
+  expect(establishLibraryIdentity).not.toHaveBeenCalled();
+
+  await finishLibraryRestore(server,token,()=>{},null);
+  expect(rememberedLibrary(server)?.marker).toBe(next);
+  expect(pendingLibraryRestore(server)).toBeUndefined();
+  expect(replaceLibraryIdentity).toHaveBeenCalledExactlyOnceWith(server,null,expect.any(Function));
+});
+it("checks session ownership again after the identity read",async()=>{
+  const token=beginLibraryRestore(server);
+  let switched=false;
+  vi.mocked(readLibraryIdentity).mockImplementationOnce(async()=>{switched=true;return {marker:first};});
+  await expect(finishLibraryRestore(server,token,()=>{if(switched)throw Error("switched");})).rejects.toThrow("switched");
+  expect(replaceLibraryIdentity).not.toHaveBeenCalled();
+  expect(pendingLibraryRestore(server)?.token).toBe(token);
 });

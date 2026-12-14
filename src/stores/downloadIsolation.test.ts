@@ -7,10 +7,11 @@ import * as cache from "../api/suwayomi/offlineCache";
 import * as progress from "../api/suwayomi/progressStorage";
 import { DEFAULT_DOWNLOAD_EXPERIENCE, type DownloadExperience } from "./downloadExperience";
 import { assertLibrarySession, rememberLibrary } from "../api/suwayomi/librarySession";
+import { tryBeginDesktopMaintenance, RESTORE_STORAGE_KEY } from "../api/suwayomi/restoreIdentity";
 vi.mock("../api/suwayomi/librarySession", async (original) => ({ ...await original<typeof import("../api/suwayomi/librarySession")>(), assertLibrarySession: vi.fn(async () => undefined) }));
 
 const mocks = vi.hoisted(() => ({
-  settings: { serverBaseUrl: "http://first.example", mockMode: false, downloadConcurrency: 2 } as { serverBaseUrl: string; mockMode: boolean; downloadConcurrency: number; experience?: { downloads: DownloadExperience } }, native: true,
+  settings: { serverBaseUrl: "http://first.example", mockMode: false, connectionStatus: "connected", downloadConcurrency: 2 } as { serverBaseUrl: string; mockMode: boolean; connectionStatus: string; downloadConcurrency: number; experience?: { downloads: DownloadExperience } }, native: true,
   listeners: new Set<(next: any, previous: any) => void>(), client: vi.fn(), invoke: vi.fn(), tiles: vi.fn(),
 }));
 vi.mock("./useSettingsStore", () => ({ isTauri: () => mocks.native, useSettingsStore: { getState: () => mocks.settings,
@@ -44,7 +45,7 @@ function holdNative(target = first) {
 
 beforeEach(() => {
   localStorage.clear();
-  vi.restoreAllMocks(); vi.resetAllMocks(); mocks.listeners.clear(); mocks.native = true; mocks.settings = { serverBaseUrl: first.serverBaseUrl, mockMode: false, downloadConcurrency: 2 };
+  vi.restoreAllMocks(); vi.resetAllMocks(); mocks.listeners.clear(); mocks.native = true; mocks.settings = { serverBaseUrl: first.serverBaseUrl, mockMode: false, connectionStatus: "connected", downloadConcurrency: 2 };
   vi.stubGlobal("indexedDB", new IDBFactory()); releases = []; objects = new Map();
   livePages = [0, 1].map((index) => new URL(liveUrl(first, index)).pathname);
   beforeCacheWrite = () => {};
@@ -296,6 +297,35 @@ describe("download backend ownership", () => {
 });
 
 describe("download persistence and cancellation", () => {
+  it("keeps a failed pause blocking later updater retries", async () => {
+    const held = holdNative(first);
+    await store.getState().downloadChapter(12, "First title", first);
+    await held.entered;
+    const written = await cache.getDownloadJobs(first.serverBaseUrl);
+    vi.spyOn(cache, "saveDownloadJob").mockRejectedValueOnce(new Error("checkpoint write failed"));
+    const pause = store.getState().pauseForShutdown({ requireCheckpoint: true });
+    held.release();
+    await expect(pause).rejects.toThrow("checkpoint write failed");
+    expect(store.getState().activeDownloads[12].status).toBe("error");
+    await expect(store.getState().pauseForShutdown({ requireCheckpoint: true })).rejects.toThrow("checkpoint write failed");
+    expect(await cache.getDownloadJobs(first.serverBaseUrl)).toEqual(written);
+    await store.getState().retryDownload(12,"First title",first);
+    await expect(store.getState().pauseForShutdown({ requireCheckpoint:true })).resolves.toBeUndefined();
+  });
+
+  it("blocks new device writes and queue restoration while the updater owns maintenance", async () => {
+    const release = tryBeginDesktopMaintenance("update")!;
+    try {
+      await expect(store.getState().saveChapterToDevice(12, undefined, first)).rejects.toThrow("update finish");
+      const lookup = vi.spyOn(cache, "getDownloadJobs");
+      await store.getState().restoreDownloadJobs();
+      expect(lookup).not.toHaveBeenCalled();
+      expect(await lookup(first.serverBaseUrl)).toEqual([]);
+    } finally {
+      release();
+    }
+  });
+
   it("saves intent before fetching and does not start network work if storage rejects it", async () => {
     vi.spyOn(cache, "saveDownloadJob").mockRejectedValue(new Error("quota"));
     await expect(store.getState().downloadChapter(12, "First title", first)).rejects.toThrow("quota");
@@ -322,6 +352,21 @@ describe("download persistence and cancellation", () => {
     await progress.enqueueProgress(first, { kind: "reading", epoch: 0, chapter: { chapterId: 12, chapterName: "Chapter 12", chapterNumber: 1, mangaId: 42, mangaTitle: "First title", sourceOrder: 1, pageCount: 2 }, baseline: { isRead: false, lastPageRead: 0 }, patch: { isRead: true, lastPageRead: 1 } });
     held.release(); await vi.waitFor(async () => expect(await saved(first)).not.toBeNull());
     expect(await saved(first)).toMatchObject({ isRead: true, lastPageRead: 1 });
+  });
+  it.each(["pending", "unreadable", "disconnected"])("preserves queued jobs until %s recovery clears", async reason => {
+    await cache.saveDownloadJob({ serverBaseUrl: first.serverBaseUrl, chapterId: 12, status: "queued", progress: 0, total: 2, attempts: 1, updatedAt: 1 });
+    const before = await cache.getDownloadJobs(first.serverBaseUrl);
+    if (reason === "disconnected") mocks.settings.connectionStatus = "disconnected";
+    else localStorage.setItem(RESTORE_STORAGE_KEY, reason === "pending" ? JSON.stringify({ [first.serverBaseUrl]: { token: marker } }) : "{");
+    await store.getState().restoreDownloadJobs();
+    expect(await cache.getDownloadJobs(first.serverBaseUrl)).toEqual(before);
+    expect(store.getState().activeDownloads).toEqual({});
+    expect(mocks.client).not.toHaveBeenCalled();
+    localStorage.removeItem(RESTORE_STORAGE_KEY);
+    mocks.settings.connectionStatus = "connected";
+    await store.getState().restoreDownloadJobs();
+    await vi.waitFor(async () => expect(await saved(first)).not.toBeNull());
+    expect(mocks.client).toHaveBeenCalledOnce();
   });
   it("does not resume a stale restore after shutdown", async () => {
     let release!: (jobs: cache.DownloadJob[]) => void; const jobs = new Promise<cache.DownloadJob[]>((resolve) => { release = resolve; });
@@ -491,4 +536,79 @@ describe("verified download checkpoints", () => {
       await vi.waitFor(() => expect(objects.size).toBe(2));
     } finally { await other.dispose(); }
   });
+});
+
+it("commits Pause before a stalled worker exits and restores only on explicit Resume",async()=>{
+  const owner=identifyLibrary(), held=holdNative(owner);
+  await store.getState().downloadChapter(12,"First title",owner);
+  await held.entered;
+  const pause=store.getState().pauseDownload(12,owner);
+  await vi.waitFor(async()=>expect((await cache.getDownloadJobs(owner.serverBaseUrl))[0]?.userPaused).toBe(true));
+  expect(store.getState().activeDownloads[12].pausing).toBe(true);
+  held.release();
+  await pause;
+  await store.dispose();
+  store=createDownloadStore();
+  mocks.invoke.mockClear();
+  await store.getState().restoreDownloadJobs();
+  expect(store.getState().activeDownloads[12].userPaused).toBe(true);
+  await expect(store.getState().downloadChapter(12,undefined,owner)).rejects.toThrow("Paused");
+  expect(mocks.invoke).not.toHaveBeenCalled();
+  mocks.settings.connectionStatus = "disconnected";
+  await expect(store.getState().resumeDownload(12,owner)).rejects.toThrow("Reconnect");
+  expect(store.getState().activeDownloads[12].userPaused).toBe(true);
+  expect(mocks.invoke).not.toHaveBeenCalled();
+  mocks.settings.connectionStatus = "connected";
+  await store.getState().resumeDownload(12,owner);
+  await vi.waitFor(async()=>expect(await saved(owner)).toMatchObject({id:12}));
+  expect(await cache.getDownloadJobs(owner.serverBaseUrl)).toEqual([]);
+});
+
+it("Cancel racing with a hold retires only the paused job",async()=>{
+  const owner=identifyLibrary(),held=holdNative(owner);
+  await store.getState().downloadChapter(12,"First title",owner);
+  await held.entered;
+  const pause=store.getState().pauseDownload(12,owner);
+  store.getState().cancelDownload(12,owner);
+  held.release();
+  await pause;
+  await vi.waitFor(async()=>expect(await cache.getDownloadJobs(owner.serverBaseUrl)).toEqual([]));
+  expect(await saved(owner)).toBeNull();
+});
+
+it("fences a stale resume or cancel after another tab already resumed",async()=>{
+  const target=identifyLibrary();
+  const job={serverBaseUrl:target.serverBaseUrl,libraryId:marker,chapterId:12,status:"failed" as const,
+    userPaused:true,progress:0,total:2,attempts:1,updatedAt:1};
+  await cache.saveDownloadJob(job,{token:"paused",claim:true});
+  const next={...job,status:"queued" as const,userPaused:false};
+  await expect(cache.saveDownloadJob(next,{token:"auto",claim:true})).rejects.toThrow();
+  await cache.saveDownloadJob(next,{token:"new",claim:true,resumePaused:"paused"});
+  await expect(cache.saveDownloadJob(next,{token:"stale",claim:true,resumePaused:"paused"})).rejects.toThrow();
+  await expect(cache.deleteDownloadJob(target.serverBaseUrl,12,false,marker,"paused")).rejects.toThrow();
+  expect((await cache.getDownloadJobs(target.serverBaseUrl))[0].attempt).toBe("new");
+});
+
+it("a stale offline window cannot fetch a reassigned chapter or lose its expectation to another renderer",async()=>{
+  const owner=identifyLibrary();
+  const expected={mangaId:999,name:"Chapter 12",chapterNumber:1,sourceOrder:1,unread:true};
+  await store.getState().saveChapterToDevice(12,"First title",owner,expected);
+  await vi.waitFor(()=>expect(store.getState().activeDownloads[12].status).toBe("error"));
+  expect(mocks.invoke).not.toHaveBeenCalled();
+  expect(mocks.client.mock.results[0].value.FetchChapterPages).not.toHaveBeenCalled();
+  const [job]=await cache.getDownloadJobs(owner.serverBaseUrl);
+  await expect(cache.saveDownloadJob({...job,expected:undefined},{token:"other",claim:true})).rejects.toThrow();
+  expect(await saved(owner)).toBeNull();
+});
+
+it("a migration download cannot replace bytes published while it was queued",async()=>{
+  const owner=identifyLibrary(),held=holdNative(owner);
+  await store.getState().saveChapterToDevice(12,"First title",owner,{
+    addOnly:true,mangaId:42,name:"Chapter 12",chapterNumber:1,unread:false,
+  });
+  await held.entered;
+  await cache.saveCachedChapter({...fixtureChapter(owner),libraryId:marker,cachedAt:777});
+  held.release();
+  await vi.waitFor(()=>expect(store.getState().activeDownloads[12]?.status).toBe("error"));
+  expect(await saved(owner)).toMatchObject({cachedAt:777});
 });

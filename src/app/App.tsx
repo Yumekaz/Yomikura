@@ -1,13 +1,15 @@
-import { Link, Navigate, Route, Routes, useParams } from "react-router-dom";
+import { DesktopUpdates, useUpdateOwner } from "../hooks/useDesktopAppUpdate";
+import { Link, Navigate, Route, Routes, UNSAFE_LocationContext, useLocation, useNavigationType, useParams, type Location } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, Suspense, useLayoutEffect, type ReactNode } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, type ReactNode } from "react";
 import { FeedbackProvider } from "../components/ui/FeedbackProvider";
 import { NavigationScroll } from "./NavigationScroll";
 import { BookNavigation } from "./BookNavigation";
 import { PrivacyGuard } from "../components/PrivacyGuard";
 import { useBlockedStorageUpgrades } from "../api/suwayomi/deviceDatabase";
 import { useTranslation } from "../hooks/useTranslation";
-import { isTauri } from "../stores/useSettingsStore";
+import { startRoutes } from "../stores/navigationPreferences";
+import { isTauri, useSettingsStore } from "../stores/useSettingsStore";
 import type { TranslationKey } from "../locales/translations";
 
 const AppShell = lazy(() => import("../components/layout/AppShell"));
@@ -58,11 +60,34 @@ function ReadingRoute({ parameter, children }: { parameter: "mangaId" | "chapter
   return <MissingPage title={parameter === "mangaId" ? "invalid_book_link" : "invalid_chapter_link"} />;
 }
 
+function StartScreen() {
+  const ready = useSettingsStore(state => state.hasHydrated);
+  const start = useSettingsStore(state => state.experience.navigation.start);
+  return ready ? <Navigate to={startRoutes[start]} replace /> : null;
+}
+
 function App() {
+  const updates = useUpdateOwner();
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const backdrop = location.pathname.startsWith("/settings") ? location.state?.settingsBackdrop as Location | undefined : undefined;
+  const windowed = !!backdrop;
+  const workspace = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = workspace.current;
+    if (!windowed || !element) return;
+    const trigger = element.querySelector<HTMLElement>(":focus");
+    element.inert = true;
+    return () => {
+      element.inert = false;
+      requestAnimationFrame(() => (trigger?.isConnected ? trigger : element.querySelector<HTMLElement>("[data-prefs]"))?.focus({ preventScroll: true }));
+    };
+  }, [windowed]);
   const storageWaiting = useBlockedStorageUpgrades((count) => count > 0);
   const { language, t } = useTranslation();
   useLayoutEffect(() => { document.documentElement.lang = language; }, [language]);
   return (
+    <DesktopUpdates.Provider value={updates}>
     <QueryClientProvider client={queryClient}>
       <NavigationScroll />
       <PrivacyGuard><FeedbackProvider><BookNavigation>
@@ -72,9 +97,11 @@ function App() {
         <strong>Saved data update is waiting</strong>
         <p>Close your other Yomikura tabs or windows. The update will continue here.</p>
       </aside>}
-      <Suspense fallback={<div className="yomi-route-loading"><span className="yomi-skeleton h-8 w-40" /><span className="yomi-skeleton h-24 w-full" /></div>}>
+      <Suspense fallback={<div className="yomi-launch" role="status" aria-label="Loading Yomikura"><img src="yomikura-logo.png" alt="" /></div>}>
+      <div ref={workspace} className="contents">
+      <UNSAFE_LocationContext.Provider value={{ location: backdrop ?? location, navigationType }}>
       <Routes>
-        <Route path="/" element={<Navigate to="/library" replace />} />
+        <Route path="/" element={<StartScreen />} />
         <Route path="/open-store" element={<p role="status" className="yomi-workspace">{t("opening_store_invitation")}</p>} />
         <Route path="/open-title" element={<SharedTitlePage />} />
         <Route element={<AppShell />}>
@@ -86,9 +113,17 @@ function App() {
         </Route>
         <Route path="*" element={<main><MissingPage /></main>} />
       </Routes>
+      </UNSAFE_LocationContext.Provider>
+      </div>
+      {windowed && <Suspense fallback={<div className="yomi-settings-backdrop yomi-launch" role="status" aria-label="Loading Settings"><img src="yomikura-logo.png" alt="" /></div>}>
+        <Routes>
+          <Route path="/settings/:section?" element={<SettingsPage windowed />} />
+        </Routes>
+      </Suspense>}
       </Suspense>
       </BookNavigation></FeedbackProvider></PrivacyGuard>
     </QueryClientProvider>
+    </DesktopUpdates.Provider>
   );
 }
 

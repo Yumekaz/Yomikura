@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -50,7 +51,7 @@ export async function verifyPortableStorage({ page, appOrigin, executable, serve
   const pages = await hashes();
   assert.equal(pages.length, 4);
   await page.getByRole('link', { name: 'Resume', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+  await goToReaderPage(page, 2);
   const reader = new URL(page.url()).pathname;
   const chapterId = Number(reader.split('/').at(-1));
   const readPosition = async (backend) => (await fixtureGraphql(backend, 'query($id:Int!){chapter(id:$id){lastPageRead isRead}}', { id: chapterId })).chapter;

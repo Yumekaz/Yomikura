@@ -1,3 +1,4 @@
+import { openReaderPagePreviews } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { fixtureLocalBooks } from './library-recovery-journey.mjs';
@@ -79,6 +80,7 @@ export async function verifyReaderPower({ page, appOrigin, desktop, hideReader, 
   await zoom.click();
   await page.getByRole('button', { name: 'Reset reader zoom', exact: true }).click();
   assert.equal(await count(), 0);
+  await openReaderPagePreviews(page);
   await readerPageButton(page, 2).click();
   await expect.poll(count).toBe(1);
   await expect(page.locator('.yomi-reader-eink-refresh')).toHaveCount(0);

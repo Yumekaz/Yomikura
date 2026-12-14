@@ -9,9 +9,10 @@ export function BookNavigation({ children }: { children: ReactNode }) {
 }
 
 /** Keep the active filters of an in-app history entry while its page is unmounted. */
-export function useBookListView<T extends object>(defaults: T) {
+export function useBookListView<T extends object>(defaults: T, scope?: string) {
   const views = useContext(Views);
-  const { key } = useLocation();
+  const { key: locationKey } = useLocation();
+  const key = scope ? JSON.stringify([locationKey, scope]) : locationKey;
   const navigation = useNavigationType();
   const saved = views?.get(key) as T | undefined;
   const [entry, setEntry] = useState(() => ({ key, view: saved ?? defaults }));
@@ -31,7 +32,7 @@ export const isPrimaryClick = (event: Click) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
 
 const listLabels: Record<string, string> = {
-  "/library": "library", "/history": "history", "/browse/search": "search",
+  "/upcoming": "upcoming", "/library": "library", "/updates": "updates", "/history": "history", "/browse/search": "search",
 };
 
 function listName(pathname: string) {
@@ -44,15 +45,18 @@ export function BookLink({ bookId, ...props }: Omit<LinkProps, "to" | "replace" 
   return <Link {...props} to={`/manga/${bookId}`} state={{ bookList: pathname + search + hash }} data-book-link={bookId} />;
 }
 
-export function BookBackLink({ children, className }: { children: ReactNode; className: string }) {
+export function BookBackLink({ children, className }: { children: ReactNode | ((destination: string) => ReactNode); className: string }) {
   const from: unknown = useLocation().state?.bookList;
   const name = typeof from === "string" && listName(from.split(/[?#]/, 1)[0]);
   const navigate = useNavigate();
-  const label = `Back to ${name || "library"}`;
-  return <Link className={className} to={name && typeof from === "string" ? from : "/library"} aria-label={label} title={label} onClick={(event) => {
+  const destination = name || "library";
+  const label = `Back to ${destination}`;
+  return <Link className={className} to={name && typeof from === "string" ? from : "/library"} aria-label={label} data-tooltip="" onClick={(event) => {
     if (name && window.history.state?.idx > 0 && isPrimaryClick(event)) {
       event.preventDefault();
       navigate(-1);
     }
-  }}>{children}</Link>;
+  }}>
+    {typeof children === "function" ? children(destination) : children}
+  </Link>;
 }

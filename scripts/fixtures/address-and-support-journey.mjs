@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -266,7 +267,7 @@ export async function verifyAddressAndSupport(fixture) {
     await page.getByRole('option', { name: 'Left to right', exact: true }).click();
     await layout.click();
     await page.route(original.address + '/api/graphql', holdProgress);
-    await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+    await goToReaderPage(page, 2);
     await expect.poll(async () => (await pageRows(page, 'yomikura-progress', 'operations')).some((item) =>
       item.backend.serverBaseUrl === original.address && item.chapter.chapterId === first.id && item.patch.lastPageRead === 1)).toBe(true);
     assert.equal(await readPosition(original.address, first.id), 0);

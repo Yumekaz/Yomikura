@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://images.unsplash.com/**", (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900"><rect width="600" height="900" fill="#31574e"/></svg>' }));
 });
 test("category focus wraps, nested confirmation closes first, and Escape returns focus", async ({ page }) => {
-  await page.goto("/library"); const manager = page.getByRole("button", { name: "Manage Categories", exact: true }); await manager.click();
+  await page.goto("/library"); const manager = page.getByRole("button", { name: "Library actions", exact: true }); await manager.click(); await page.getByRole("button", { name: "Manage collections", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Manage Categories", exact: true }); const close = dialog.getByRole("button", { name: "Close category manager", exact: true });
   await expect(close).toBeFocused(); await page.keyboard.press("Shift+Tab"); await expect(dialog.getByRole("textbox", { name: "New category name", exact: true })).toBeFocused();
   await page.keyboard.press("Tab"); await expect(close).toBeFocused();
@@ -26,7 +26,7 @@ test("reader shortcuts leave controls and editable content alone; crop has a tru
   await page.keyboard.press("ArrowRight"); await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 1", exact: true })).toBeVisible();
   await page.evaluate(() => document.getElementById("editable-fixture")?.remove());
   await layout.focus(); const surface = page.getByRole("region", { name: "Reading surface", exact: true });
-  for (let step = 0; step < 10 && !await surface.evaluate((element) => document.activeElement === element); step += 1) await page.keyboard.press("Tab");
+  for (let step = 0; step < 12 && !await surface.evaluate((element) => document.activeElement === element); step += 1) await page.keyboard.press("Tab");
   await expect(surface).toBeFocused(); await page.keyboard.press("ArrowRight"); await expect(page.locator('[id^="reader-page-"]').getByRole("img", { name: "Page 2", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await expect(page.getByRole("button", { name: "Crop blank borders", exact: true })).toBeVisible(); await expect(page.getByText("Removes detected blank edges. Pages that cannot be checked stay intact.", { exact: true })).toBeVisible();

@@ -2,7 +2,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { progressBackend } from "./backendIdentity";
 import { getProgressHead, getProgressOperations, type ProgressIntent } from "./progressStorage";
-import { projectChapterProgress, readProgressHistory, resolveProgressConflict, saveProgressIntent, synchronizeProgress, writeChapterProgress } from "./progressSync";
+import { holdChapterSync, projectChapterProgress, readProgressHistory, resolveProgressConflict, saveProgressIntent, synchronizeProgress, writeChapterProgress } from "./progressSync";
 import * as storage from "./progressStorage";
 import { getCachedChapter, getReadingHistory, saveCachedChapter } from "./offlineCache";
 import { rememberedLibrary, assertLibrarySession } from "./librarySession";
@@ -11,7 +11,7 @@ vi.mock("./librarySession", () => ({ rememberedLibrary: vi.fn(() => ({ marker: "
 vi.mock("./progressGuard", () => ({ supportsConditionalProgress: vi.fn(), rejectedConditionalInput: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({
-  active: { serverBaseUrl: "http://localhost:4567", mockMode: false, connectionStatus: "connected", errorMessage: "", experience: { incognito: false, duplicateReadLibraries: {} as Record<string, boolean> } },
+  active: { activeProfileId: "reader", serverBaseUrl: "http://localhost:4567", mockMode: false, connectionStatus: "connected", errorMessage: "", experience: { incognito: false, duplicateReadLibraries: {} as Record<string, boolean> } },
   read: vi.fn(), update: vi.fn(), remove: vi.fn(), peers: vi.fn(), modes: [] as string[],
 }));
 vi.mock("../../stores/useSettingsStore", () => ({
@@ -443,4 +443,82 @@ it('a primary reset cancels its duplicate read while retaining a coalesced bookm
   await synchronizeProgress(first);
   expect(peer).toMatchObject({ isRead: false, lastPageRead: 2, isBookmarked: true });
   expect(mocks.update.mock.calls.filter(([, input]) => input.id === 13).map(([, input]) => input.patch)).toEqual([{ isBookmarked: true }]);
+});
+
+it("reconciles a committed migration patch after a lost response without cleanup, duplicate marking or replay",async()=>{
+  mocks.active.experience.duplicateReadLibraries[first.key]=true;
+  Object.assign(mocks.active.experience,{downloads:{removeAfterMarkedRead:true}});
+  mocks.update.mockImplementationOnce(async()=>{
+    servers.get(first.serverBaseUrl)!.isRead=true;
+    throw Error("Response lost");
+  });
+  try {
+    const result=await writeChapterProgress(first,12,{isRead:true},{fallback:chapter,migration:{check:()=>{}},
+      recoveryBaseline:{isRead:false,isBookmarked:false,lastPageRead:0,lastReadAt:""}});
+    expect(result.acknowledged).toBe(true);
+    await synchronizeProgress(first);
+    expect(await getProgressOperations(first)).toHaveLength(0);
+    expect(mocks.peers).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+  }finally{Reflect.deleteProperty(mocks.active.experience,"downloads");}
+});
+it("does not send an unguarded migration position or overwrite a newer reading session",async()=>{
+  const transfer={fallback:chapter,migration:{check:()=>{}},
+    recoveryBaseline:{isRead:false,isBookmarked:false,lastPageRead:0,lastReadAt:""}};
+  await expect(writeChapterProgress(first,12,{lastPageRead:1},transfer)).rejects.toThrow("guard page");
+  servers.get(first.serverBaseUrl)!.lastPageRead=2;
+  await expect(writeChapterProgress(first,12,{lastPageRead:1},transfer)).rejects.toThrow("position changed");
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+
+it("does not send an existing queued edit through an open KOReader review", async () => {
+  await saveProgressIntent(first, reading(1));
+  const release = holdChapterSync(first,12);
+  try {
+    await synchronizeProgress(first);
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(await getProgressOperations(first)).toHaveLength(1);
+  } finally { release(); }
+  await synchronizeProgress(first);
+  expect(mocks.update).toHaveBeenCalledTimes(1);
+});
+
+it.each([true,false])("position review retains tracker consent only for the original library (same=%s)",async same=>{
+  await saveProgressIntent(first, reading(3));
+  const original = rememberedLibrary(first.serverBaseUrl);
+  try {
+    if (!same) vi.mocked(rememberedLibrary).mockReturnValue({ ...original!,marker:"22222222-2222-4222-8222-222222222222" });
+    await resolveProgressConflict(first,12,true);
+    const target = progressBackend(first.serverBaseUrl);
+    const due = await storage.getPendingTracking(target);
+    expect(due).toHaveLength(same ? 1 : 0);
+    if(same) expect(due[0]).toMatchObject({ trackingProfile:"reader",trackingOrigin:"reader" });
+    expect(servers.get(first.serverBaseUrl)!.isRead).toBe(true);
+  } finally { vi.mocked(rememberedLibrary).mockReturnValue(original); }
+});
+
+it.each([false,true])("a recovered read only updates the reviewed chapter (lost reply=%s)",async lost=>{
+  mocks.active.experience.duplicateReadLibraries[first.key]=true;
+  Object.assign(mocks.active.experience,{downloads:{removeAfterMarkedRead:true,cleanupTarget:"both"}});
+  if(lost)mocks.update.mockImplementationOnce(async()=>{
+    Object.assign(servers.get(first.serverBaseUrl)!,{isRead:true,lastPageRead:3});
+    throw Error("Reply lost");
+  });
+  try {
+    const saved=await saveProgressIntent(first,{kind:"explicit",chapter,baseline:{isRead:false,lastPageRead:0},
+      recoveryKey:"fixture",patch:{isRead:true,lastPageRead:3},
+      recoveryBaseline:{isRead:false,isBookmarked:false,lastPageRead:0,lastReadAt:""}});
+    expect(saved.accepted).toBe(true);
+    expect((await getProgressOperations(first))[0].cleanupTarget).toBe("none");
+    await synchronizeProgress(first);
+    await synchronizeProgress(first);
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.peers).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(await storage.getPendingTracking(first)).toEqual([]);
+    const ops=await getProgressOperations(first);
+    if(lost)expect(ops[0]?.status).toBe("blocked");
+    else expect(ops).toHaveLength(0);
+  } finally {Reflect.deleteProperty(mocks.active.experience,"downloads");}
 });

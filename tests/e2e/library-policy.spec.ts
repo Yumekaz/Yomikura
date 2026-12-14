@@ -98,3 +98,130 @@ test("returning clients keep the shared schedule and observe one check", async (
     await expect(secondPage.getByRole("combobox", { name: "Library automatic checks" })).toContainText("Every 6 hours");
   } finally { await other.close(); }
 });
+
+// Exercise touchstart/move/end on the rendered surface, not component internals.
+async function pull(page: Page, distance = 140, horizontal = 0, endY = distance, endX = horizontal) {
+  await page.locator("#main-content").evaluate((element, [dy, dx, lastY, lastX]) => {
+    const fire = (type: string, x: number, y: number) => {
+      const touch = new Touch({ identifier: 7, target: element, clientX: x, clientY: y });
+      element.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === "touchend" ? [] : [touch], changedTouches: [touch] }));
+    };
+    fire("touchstart", 100, 160);
+    fire("touchmove", 100 + dx, 160 + dy);
+    fire("touchend", 100 + lastX, 160 + lastY);
+  }, [distance, horizontal, endY, endX]);
+}
+
+test("collection pulls stay scoped and wheel overscroll requires confirmation", async ({ page }) => {
+  const data = await fixture(page);
+  await page.goto("/library");
+  await page.getByRole("group", {name:"Library views"}).getByRole("button", {name:"Default", exact:true}).click();
+  await expect(page.getByRole("button", { name: "Check collection · Default" })).toBeVisible();
+  await pull(page, 35);
+  await pull(page, 140, 190);
+  await pull(page, 140, 0, 40);
+  await pull(page, 140, 0, 140, 210);
+  await page.locator("#main-content").dispatchEvent("wheel", { deltaY: -220, deltaMode: 0 });
+  await expect(page.locator(".pull-refresh")).toHaveAttribute("data-offer", "true");
+  expect(data.writes).toEqual([]);
+  await pull(page);
+  await expect.poll(() => data.writes).toEqual([{url:first, operation:"UpdateLibrary", patch:{categories:[0]}}]);
+  await expect(page.getByRole("complementary", {name:"Library update activity"})).toBeVisible();
+  await pull(page);
+  await expect(page.getByText("A library check is already running.")).toBeVisible();
+  expect(data.writes).toHaveLength(1);
+});
+
+test("a renamed collection cannot launch a stale or global update", async ({ page }) => {
+  const data = await fixture(page);
+  await page.goto("/library");
+  const strip = page.getByRole("group", {name:"Library views"});
+  await strip.getByRole("button", {name:"Reading · Collection", exact:true}).click();
+  data.libraries.get(first)!.categories.nodes[1].name = "Changed";
+  await page.getByRole("button", { name: "Check collection · Reading" }).click();
+  await expect(page.getByText(/Couldn’t confirm the refresh/)).toBeVisible();
+  expect(data.writes).toEqual([]);
+});
+
+test("smart shelf prompts, cancel never writes, and Updates pulls check the library", async ({ page }) => {
+  const data = await fixture(page);
+  await page.goto("/library");
+  await page.getByRole("button", {name:"Plan to Read",exact:true}).click();
+  await pull(page);
+  await expect(page.getByText("Check the whole library?")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel",exact:true }).click();
+  expect(data.writes).toEqual([]);
+  await page.goto("/updates");
+  await expect(page.getByRole("button", {name:"Check for updates",exact:true})).toBeEnabled();
+  await pull(page);
+  await expect.poll(() => data.writes).toEqual([{url:first,operation:"UpdateLibrary",patch:{}}]);
+});
+
+test("refresh gestures can be turned off without disabling the update button",async ({ page })=>{
+  const data = await fixture(page);
+  await page.goto("/library");
+  await page.getByRole("button", { name: "Library actions", exact:true }).click();
+  await page.getByRole("checkbox", { name:"Pull to refresh" }).uncheck();
+  await page.goto("/updates");
+  const check = page.getByRole("button",{name:"Check for updates",exact:true});
+  await expect(check).toBeEnabled();
+  await pull(page);
+  await expect(page.locator(".pull-refresh")).toBeHidden();
+  await check.click();
+  await expect.poll(()=>data.writes.length).toBe(1);
+});
+
+test("a named collection sends only its own ID, including after a cancelled pull", async ({page}) => {
+  const data = await fixture(page);
+  await page.goto("/library");
+  await page.getByRole("group", {name:"Library views"}).getByRole("button", {name:"Reading · Collection",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Check collection · Reading"})).toBeVisible();
+  await pull(page, 45);
+  await pull(page);
+  await expect.poll(()=>data.writes.map(w=>w.patch)).toEqual([{categories:[1]}]);
+});
+
+test("history and single-source refresh do not start library jobs", async ({page}) => {
+  const data = await fixture(page);
+  await page.goto("/history");
+  await expect(page.getByRole("button",{name:"Refresh history"})).toBeVisible();
+  await pull(page);
+  await expect(page.getByText("History refreshed.")).toBeVisible();
+  await page.goto("/browse/1");
+  await expect(page.locator(".catalog-book").first()).toBeVisible();
+  await pull(page);
+  await expect(page.getByText("Catalog refreshed.")).toBeVisible();
+  expect(data.writes).toEqual([]);
+});
+
+test("browser wheel offers one compact action and dismisses it after confirmation", async ({page}) => {
+  const data = await fixture(page);
+  await page.goto("/updates");
+  await expect(page.getByRole("button", {name:"Check for updates", exact:true})).toBeEnabled();
+  await page.locator("#main-content").dispatchEvent("wheel", { deltaY:-220, deltaMode:0 });
+  const bubble = page.locator(".pull-refresh");
+  await expect(bubble).toBeVisible();
+  expect(data.writes).toEqual([]);
+  await bubble.click();
+  await expect.poll(() => data.writes.map(w => w.patch)).toEqual([{}]);
+  await expect(bubble).toBeHidden();
+});
+
+test("desktop smooth pulls refresh on release without a click, unlike wheel ticks or a reversal", async ({page}) => {
+  const data = await fixture(page);
+  await page.goto("/library");
+  await page.getByRole("group", {name:"Library views"}).getByRole("button", {name:"Default", exact:true}).click();
+  await page.evaluate(() => Object.defineProperty(window, "isTauri", {value:true, configurable:true}));
+  const wheel = (deltaY: number) => page.locator("#main-content").dispatchEvent("wheel",{deltaY,deltaMode:0});
+  for (const delta of [-100,-100,-100,-100]) await wheel(delta);
+  await page.waitForTimeout(260);
+  for (const delta of [-10,-32,-44,-62,20]) await wheel(delta);
+  await page.waitForTimeout(260);
+  expect(data.writes).toEqual([]);
+  for (const delta of [-10,-32,-44,-62]) await wheel(delta);
+  const bubble = page.locator(".pull-refresh");
+  await expect(bubble).toHaveCSS("width","36px");
+  await expect(bubble).toHaveCSS("height","36px");
+  await expect(bubble).toHaveText("");
+  await expect.poll(()=>data.writes.map(w=>w.patch)).toEqual([{categories:[0]}]);
+});

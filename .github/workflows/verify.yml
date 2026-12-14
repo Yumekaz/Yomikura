@@ -74,6 +74,9 @@ on:
         description: Verify the signed candidate through a runner-only HTTPS update feed
         type: boolean
         default: false
+      staging_expected_sha256:
+        description: Optional exact installer SHA-256 for the signed update rehearsal
+        type: string
       staging_update_work:
         description: Select the staged Windows updater journey
         type: choice
@@ -346,6 +349,15 @@ jobs:
       - name: Native unit tests
         working-directory: src-tauri
         run: cargo test --lib --locked -- --test-threads=1
+      - name: Windows lifecycle journal and path tests
+        shell: pwsh
+        run: |
+          $env:YOMIKURA_TEST_PATH_ROOT = $env:RUNNER_TEMP
+          $lifecycleTests = Join-Path $env:RUNNER_TEMP 'yomikura-lifecycle-tests.exe'
+          rustc --edition=2021 --test src-tauri/src/lifecycle/main.rs -o $lifecycleTests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $lifecycleTests --test-threads=1
+          exit $LASTEXITCODE
       - name: Run Rust Clippy
         working-directory: src-tauri
         run: cargo clippy --all-targets --all-features -- -D warnings
@@ -1192,6 +1204,7 @@ jobs:
         shell: pwsh
         env:
           YOMIKURA_STAGING_WORK: ${{ matrix.work }}
+          YOMIKURA_EXPECTED_INSTALLER_SHA256: ${{ inputs.staging_expected_sha256 }}
           YOMIKURA_TESTED_COMMIT: ${{ steps.installer-source.outputs.commit || github.sha }}
         run: |
           $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'

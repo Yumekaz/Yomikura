@@ -44,7 +44,12 @@ export function useRangeSelection<T extends string | number>(ids: readonly T[], 
     setSelected(new Set());
   };
 
-  return { selected, visible, allVisible, toggle, toggleVisible, remove, clear };
+  const replaceVisible = (range: readonly T[]) => {
+    anchor.current = undefined;
+    const shown = new Set(ids);
+    setSelected(current => new Set([...current].filter(id => !shown.has(id)).concat(range.filter(id => shown.has(id)))));
+  };
+  return { selected, visible, allVisible, toggle, toggleVisible, remove, clear, replaceVisible };
 }
 
 export function rangeKey(event: React.KeyboardEvent) {

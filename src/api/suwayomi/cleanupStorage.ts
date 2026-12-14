@@ -1,6 +1,6 @@
 import type { ChapterProgressIdentity, ProgressBackend } from "./backendIdentity";
 import { openDeviceDatabase } from "./deviceDatabase";
-export interface CleanupJob { key: string; backend: ProgressBackend; chapter: ChapterProgressIdentity; epoch: number; sequence: number; completedAt: number; kind: "automatic" | "manual" }
+export interface CleanupJob { target?: "device"|"server"|"both"; key: string; backend: ProgressBackend; chapter: ChapterProgressIdentity; epoch: number; sequence: number; completedAt: number; kind: "automatic" | "manual" }
 export const CLEANUP_CHANGED = "yomikura-download-cleanup-changed";
 const request = <T>(value: IDBRequest<T>) => new Promise<T>((resolve, reject) => { value.onsuccess = () => resolve(value.result); value.onerror = () => reject(value.error); });
 async function transaction<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => Promise<T>) {

@@ -1,9 +1,11 @@
+import { quickOwner } from "../../app/quickDraft";
+import { flushSync } from "react-dom";
 import { ThemedSelect } from "../ui/ThemedSelect";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { BookOpen, Server, ShieldCheck, ArrowRight, Loader2, Sparkles, FolderOpen, HardDrive, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Search, BookOpen, Server, Globe, Check, CircleCheck, ArrowUpRight, ArrowLeft, ArrowRight, Loader2, Sparkles, RefreshCw, AlertTriangle, CloudOff, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Link, NavLink, Outlet, useHref, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { primaryNav, utilityNav, type NavItem } from "../../app/navigation";
+import { desktopNav, tabItems, settingsNav, type NavItem } from "../../app/navigation";
 import { useSettingsStore, isTauri } from "../../stores/useSettingsStore";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { PwaUpdateNotice } from "./PwaUpdateNotice";
@@ -17,27 +19,40 @@ import { getCachedChapters, normalizeCacheServerUrl } from "../../api/suwayomi/o
 import { useProgressSynchronization } from "../../hooks/useProgressSynchronization";
 import { useDownloadCleanup } from "../../hooks/useDownloadCleanup";
 import { ProgressSyncStatus } from "../ProgressSyncStatus";
-import { ReaderShortcutHelp } from "../../features/reader/ReaderShortcutHelp";
 import { readerShortcutAllowed } from "../../features/reader/readerKeyboard";
 import { LibraryUpdateNotice } from "../library/LibraryUpdateNotice";
+import { IncognitoBanner, IncognitoSwitch } from "../IncognitoReading";
 import { ReadingModeNotice } from "../ReadingModeNotice";
 import { BrandLogo, SidebarCompanion, SanctuaryArt } from "../Brand";
 import { applyPalette } from "../../theme/palettes";
-import { DesktopDownloadLink } from "../onboarding/DesktopDownloadLink";
+import type { FolderChoice } from "../onboarding/ReadingRoom";
 import { DEFAULT_SERVER_BASE_URL, validateServerBaseUrl } from "../../config/server";
 import { LIBRARY_SESSION_EVENT } from "../../api/suwayomi/librarySession";
 import { pendingLibraryRestore, LIBRARY_RESTORE_EVENT } from "../../api/suwayomi/restoreIdentity";
 import { RestoreRecoveryPanel } from "../settings/RestoreRecoveryPanel";
 import { hasLibraryMetadata } from "../../api/suwayomi/libraryMetadata";
 import { rememberedLibrary } from "../../api/suwayomi/librarySession";
+import { probeServerConnection } from "../../api/suwayomi/connection";
 import { readLibraryIdentity } from "../../api/suwayomi/libraryIdentity";
 import { REMOTE_LIBRARY_MOVES_KEY } from "../../api/suwayomi/remoteLibraryLocations";
 import { allowManagedEngineSession, managedLibraryPortHints } from "../../api/suwayomi/managedLibraryLocations";
 import { ExtensionUpdateNotice, ExtensionUpdatesBadge } from "../../features/extensions/ExtensionUpdateNotice";
 
+// The setup screens share one lazy import. The native lifecycle owner stays mounted.
+const loadRoom = () => import("../onboarding/ReadingRoom");
+const PageMark = lazy(() => loadRoom().then(room => ({ default: room.PageMark })));
+const RoomChoices = lazy(() => loadRoom().then(room => ({ default: room.RoomChoices })));
+const DesktopChoices = lazy(() => loadRoom().then(room => ({ default: room.DesktopChoices })));
+const SetupSteps = lazy(() => loadRoom().then(room => ({ default: room.SetupSteps })));
+const RoomSummary = lazy(() => loadRoom().then(room => ({ default: room.RoomSummary })));
+const ReaderShortcutHelp = lazy(async () => ({ default: (await import("../../features/reader/ReaderShortcutHelp")).ReaderShortcutHelp }));
+const QuickOpen = lazy(() => import("../../app/QuickOpen"));
+const LibrarySignIn = lazy(() => import("../settings/DesktopSignIn"));
 const StartupAttempts = lazy(() => import("../settings/StartupAttempts"));
 
 function ProfileSwitcher({ onSwitch }: { onSwitch?: () => void }) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const { profiles, activeProfileId, setActiveProfileId } = useSettingsStore();
   const queryClient = useQueryClient();
 
@@ -50,6 +65,7 @@ function ProfileSwitcher({ onSwitch }: { onSwitch?: () => void }) {
         aria-label="Server profile"
         value={activeProfileId}
         onValueChange={(value) => {
+          if (value !== activeProfileId && pathname.startsWith("/browse/")) navigate("/browse/sources", { replace: true });
           setActiveProfileId(value);
           queryClient.clear();
           onSwitch?.();
@@ -73,14 +89,8 @@ function BackendHealthBadge() {
   let textColor = "text-slate-400";
   let statusText = "Not connected";
 
-  if (mockMode) {
-    dotColor = "bg-yomi-jade";
-    statusText = "Demo library";
-  } else if (connectionStatus === "connected") {
-    dotColor = "bg-yomi-jade";
-    textColor = "text-yomi-mint";
-    statusText = "Ready to read";
-  } else if (connectionStatus === "testing") {
+  if (mockMode || connectionStatus === "connected") return null;
+  if (connectionStatus === "testing") {
     dotColor = "bg-blue-400 animate-pulse";
     textColor = "text-blue-400";
     statusText = "Connecting...";
@@ -98,7 +108,7 @@ function BackendHealthBadge() {
   );
 }
 
-function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRevision?: number }) {
+function AppShell({ libraryRevision = 0, restoreRevision = 0 }: { libraryRevision?: number; restoreRevision?: number }) {
   useEffect(() => () => {
     useDownloadStore.getState().pauseForShutdown();
   }, []);
@@ -127,7 +137,18 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const [quick, setQuick] = useState<{ key: string; owner: string }>();
+  const openQuick = useCallback(() => setQuick({ key: location.key, owner: quickOwner() }), [location.key]);
+  useEffect(() => { setQuick(undefined); }, [location.key, activeProfileId, serverBaseUrl, mockMode, libraryRevision]);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const navigation = useSettingsStore(state => state.experience.navigation);
+  const [railCollapsed, setRailCollapsed] = useState(() => {
+    try { return localStorage.getItem("yomikura-compact-rail") === "true"; } catch { return false; }
+  });
+  const toggleRail = () => {
+    setRailCollapsed(!railCollapsed);
+    try { localStorage.setItem("yomikura-compact-rail", String(!railCollapsed)); } catch { /* The rail can still be changed for this session. */ }
+  };
   const pureBlack = useSettingsStore((state) => state.experience.pureBlack);
   const [setupActive, setSetupActive] = useState(false);
   const [wasOffline, setWasOffline] = useState(connectionStatus === "error");
@@ -164,7 +185,18 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   useEffect(() => {
     if (location.pathname.startsWith("/reader/") || showShortcuts) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "?" && !e.repeat && readerShortcutAllowed(e)) {
+      if (e.repeat || e.isComposing || e.keyCode === 229 || e.defaultPrevented ||
+        !document.querySelector(".yomi-app-shell") || document.querySelector(
+          '.yomi-privacy-curtain, [aria-modal="true"], dialog[open], .yomi-app-shell [role="combobox"][aria-expanded="true"], .yomi-toolbar-button[aria-expanded="true"], .source-picker, .yomi-selection-bar, .yomi-settings-backdrop'
+        )) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.getModifierState("AltGraph")) {
+        if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],[role="textbox"],[role="combobox"],[role="menu"],[role="listbox"],[role="slider"]')) return;
+        const destination = desktopNav[Number(e.key) - 1];
+        if (!destination && e.key.toLowerCase() !== "k") return;
+        e.preventDefault();
+        if (destination) navigate(destination.path);
+        else openQuick();
+      } else if (e.key === "?" && readerShortcutAllowed(e)) {
         e.preventDefault();
         setShowShortcuts(true);
       }
@@ -172,20 +204,24 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [location.pathname, showShortcuts]);
+  }, [openQuick, location.pathname, showShortcuts, navigate]);
 
+  const setupWasActive = useRef(false);
   useEffect(() => {
+    const leavingSetup = setupWasActive.current && !setupActive;
+    setupWasActive.current = setupActive;
     // Demo mode is an explicit user choice. A healthy local server must not
     // silently switch the application back to live data on the next load.
-    if (hasHydrated && !mockMode && !ownsLocalProfile) {
+    // Explicit first-run setup owns its connection and library marker.
+    if (hasHydrated && !mockMode && !ownsLocalProfile && !setupActive && !leavingSetup) {
       void testConnection();
     }
-  }, [activeProfileId, hasHydrated, mockMode, ownsLocalProfile, serverBaseUrl, testConnection]);
+  }, [activeProfileId, hasHydrated, mockMode, ownsLocalProfile, serverBaseUrl, setupActive, testConnection]);
 
   useEffect(() => {
     if (!hasHydrated || (!mockMode && connectionStatus !== "connected")) return;
     void useDownloadStore.getState().restoreDownloadJobs();
-  }, [connectionStatus, hasHydrated, mockMode, serverBaseUrl, libraryRevision]);
+  }, [connectionStatus, hasHydrated, mockMode, serverBaseUrl, libraryRevision, restoreRevision]);
 
   // Effect to apply dynamic theme and accent color variables
   useEffect(() => {
@@ -235,7 +271,7 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   const showOnboarding = !restoringLibrary && !mockMode && !isSettingsRoute && !isGuideRoute && (setupActive || isUnconnected && !canOpenOffline && !ownsLocalProfile);
 
   if (!hasHydrated || checkingOfflineCache) {
-    return <div className="yomi-route-loading" role="status" aria-label={checkingOfflineCache ? "Loading saved chapters" : "Loading saved settings"}><span className="yomi-skeleton h-8 w-40" /><span className="yomi-skeleton h-24 w-full" /></div>;
+    return <div className="yomi-launch" role="status" aria-label={checkingOfflineCache ? "Loading saved chapters" : "Loading saved settings"}><img src="yomikura-logo.png" alt="" /></div>;
   }
 
   if (showOnboarding) {
@@ -261,29 +297,38 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
   }
 
   return (
-    <>{backgroundStartup}<div className="yomi-app-shell text-slate-100">
+    <>{backgroundStartup}<div data-rail={navigation.right ? "right" : "left"} className={"yomi-app-shell text-slate-100" + (railCollapsed ? " yomi-rail-compact" : "")}>
       <a href={mainContentHref} className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-ink-950">{t("skip_content")}</a>
       <aside className="yomi-sidebar">
-        <BrandLockup />
-        
+        <div className="yomi-rail-heading">
+          <BrandLockup />
+          <button type="button" className="yomi-icon-button" aria-controls="yomikura-rail-links" aria-expanded={!railCollapsed}
+            aria-label={t(railCollapsed ? "nav_expand" : "nav_collapse")} data-tooltip="" onClick={toggleRail}>
+            {railCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+          </button>
+        </div>
+
         {/* Profile Switcher */}
         <div className="yomi-profile-switcher">
           <ProfileSwitcher />
         </div>
 
-        <nav className="yomi-primary-nav" aria-label="Primary navigation">
-          {primaryNav.map((item) => (
+        <nav className="yomi-primary-nav" id="yomikura-rail-links" aria-label={t("nav_primary")}>
+          {desktopNav.map((item) => (
             <ShellNavLink key={item.path} item={item} />
           ))}
         </nav>
+        {navigation.quick && <QuickButton open={openQuick} />}
         <div className="yomi-sidebar-footer">
           <SidebarCompanion />
-          {utilityNav.map((item) => <ShellNavLink key={item.path} item={item} />)}
+          <IncognitoSwitch />
+          <ShellNavLink item={settingsNav} />
           <BackendHealthBadge />
         </div>
       </aside>
       <main id="main-content" className="yomi-main" tabIndex={-1}>
-        <div className="px-4 pt-2 lg:px-0">
+        <IncognitoBanner />
+        <div className="yomi-shell-notices px-4 pt-2 lg:px-0">
           <UpdateNotificationBanner />
           {!isGuideRoute && <ExtensionUpdateNotice />}
         </div>
@@ -301,6 +346,8 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
           <div className="yomi-offline-notice">
             <CloudOff aria-hidden="true" />
             <div role="status"><strong>{t("reading_offline")}</strong><p>{t(hasSavedPages ? "offline_saved" : isHistoryRoute ? "offline_history" : "offline_unreachable")}</p></div>
+            {!ownsLocalProfile && !isSettingsRoute && /sign in|sign-in/i.test(errorMessage ?? "") &&
+              <Link className="yomi-text-link" to="/settings/connection#library-login">Sign in</Link>}
             <button type="button" className="yomi-button yomi-button-secondary" disabled={connectionStatus === "testing"} onClick={() => void testConnection()}>{t(connectionStatus === "testing" ? "reconnecting" : "reconnect")}</button>
           </div>
         )}
@@ -309,8 +356,11 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
           <Outlet />
         </ErrorBoundary>
       </main>
-      <MobileNav />
-      {showShortcuts && <ReaderShortcutHelp onClose={() => setShowShortcuts(false)} />}
+      <MobileNav openQuick={openQuick} />
+      {quick?.key === location.key && <Suspense fallback={null}>
+        <QuickOpen owner={quick.owner} close={() => setQuick(undefined)} />
+      </Suspense>}
+      {showShortcuts && <Suspense fallback={null}><ReaderShortcutHelp onClose={() => setShowShortcuts(false)} /></Suspense>}
     </div></>
   );
 }
@@ -348,19 +398,81 @@ export function WelcomeOnboarding({
   onConnected: () => void;
   background?: boolean;
 }) {
-  const { serverDataPath, setServerDataPath, managedLibraryProfileId, activeProfileId } = useSettingsStore();
-  const [currentStep, setCurrentStep] = useState<"storage" | "backend" | "ready">(isTauri() ? "storage" : "ready");
+  const { serverDataPath, setServerDataPath, managedLibraryProfileId, activeProfileId, portableMode } = useSettingsStore();
+  const { themeMode, colorPalette, experience, setThemeMode, setColorPalette, updateExperience, highContrastMode } = useSettingsStore();
+  const inTauri = isTauri();
+  const [showAppearance, setShowAppearance] = useState(true);
+  const [showCompletion, setShowCompletion] = useState(false);
+  const [connectExisting, setConnectExisting] = useState(!inTauri);
+  const [folder, setFolder] = useState<FolderChoice>({ kind: "default" });
+  const [previewPaper, setPreviewPaper] = useState(() =>
+    !background && !serverDataPath && colorPalette === "ember" && themeMode === "dark" && !experience.pureBlack && !highContrastMode
+  );
+  const appearance = previewPaper ? "light" : themeMode === "dark" && experience.pureBlack ? "black" : themeMode;
+  const [currentStep, setCurrentStep] = useState<"storage" | "backend" | "ready">(inTauri ? "storage" : "ready");
   const [javaStatus, setJavaStatus] = useState<"checking" | "downloading" | "installed" | "missing">("checking");
-  const [serverStatus, setServerStatus] = useState<"idle" | "preparing" | "starting" | "running" | "cancelled" | "error">("idle");
+  const [serverStatus, setServerStatus] = useState<"idle" | "preparing" | "starting" | "confirming" | "running" | "cancelled" | "error">("idle");
   const [stopping, setStopping] = useState(false);
   const [localError, setLocalError] = useState("");
   const [checkingFolder, setCheckingFolder] = useState(false);
   const [inputUrl, setInputUrl] = useState(serverBaseUrl === DEFAULT_SERVER_BASE_URL ? "" : serverBaseUrl);
   const [testStatus, setTestStatus] = useState<"idle" | "testing" | "success" | "error">("idle");
+  const [checkedAddress, setCheckedAddress] = useState<string>();
+  const [checkingAddress, setCheckingAddress] = useState(false);
   const [retryEpoch, setRetryEpoch] = useState(0);
+  useEffect(() => {
+    if (!background || !inTauri) return;
+    const restart = () => setRetryEpoch(value => value + 1);
+    window.addEventListener("yomikura:restart-after-reset", restart);
+    return () => window.removeEventListener("yomikura:restart-after-reset", restart);
+  }, [background, inTauri]);
   const stopAttempt = useRef<() => Promise<void>>(async () => {});
 
-  const inTauri = isTauri();
+  const showAppearanceStep = showAppearance && (currentStep !== "backend" || showCompletion);
+  const step = showAppearanceStep ? "appearance" : showCompletion ? "complete" : currentStep === "backend" ? "opening" : "library";
+  const [detected, setDetected] = useState(false);
+  const addressEdited = useRef(false);
+  const busy = checkingFolder || checkingAddress || testStatus === "testing";
+
+  useEffect(() => {
+    if (inTauri || background || step !== "library" || inputUrl || addressEdited.current || busy) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 4000);
+    void loadRoom().then(room => room.detectHostedLibrary(controller.signal)).then((origin) => {
+      if (!origin || controller.signal.aborted || addressEdited.current) return;
+      setInputUrl(origin);
+      setDetected(true);
+    });
+    return () => { controller.abort(); window.clearTimeout(timeout); };
+  }, [inTauri, background, step, inputUrl, busy]);
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
+  useEffect(() => {
+    if (step === previousStep.current) return;
+    previousStep.current = step;
+    if (!background) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      headingRef.current?.focus({ preventScroll: true });
+    }
+  }, [background, step]);
+
+  const previewPalette = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    if (previewPaper) applyPalette(element, colorPalette, false);
+    else if (element.dataset.palette) {
+      element.removeAttribute("style");
+      delete element.dataset.palette;
+    }
+  }, [colorPalette, previewPaper]);
+
+  const finishAppearance = (applyPaper: boolean) => {
+    if (applyPaper && previewPaper) {
+      setThemeMode("light");
+      setPreviewPaper(false);
+    }
+    setShowAppearance(false);
+  };
 
   const friendlyStartupError = (error: string) => {
     const normalized = error.toLowerCase();
@@ -507,6 +619,7 @@ export function WelcomeOnboarding({
             try { ok = await testConnection(expectedLibraryId); } catch { /* Retry while startup is in progress. */ }
           }
           if (ok && isSelectedAttempt()) {
+            setServerStatus("confirming");
             await invoke("complete_backend_start", { attempt });
             if (!isSelectedAttempt()) return true;
             if (pausedRestore) {
@@ -519,7 +632,8 @@ export function WelcomeOnboarding({
             finishTimer = setTimeout(() => {
               if (isSelectedAttempt()) {
                 transitioningToReady = true;
-                onConnected();
+                if (background || pausedRestore) onConnected();
+                else setShowCompletion(true);
               }
             }, 1000);
             return true;
@@ -580,6 +694,13 @@ export function WelcomeOnboarding({
     }
   };
 
+  // Recheck the initiating profile after a native picker, validation or hosted probe.
+  const stillChoosingLibrary = () => {
+    const current = useSettingsStore.getState();
+    return headingRef.current?.isConnected && current.activeProfileId === activeProfileId &&
+      current.serverBaseUrl === serverBaseUrl && !current.mockMode;
+  };
+
   const prepareLibraryFolder = async (resolveFolder: () => Promise<string | null>, portableMode = false) => {
     setCheckingFolder(true);
     setLocalError("");
@@ -587,8 +708,9 @@ export function WelcomeOnboarding({
       const path = await resolveFolder();
       if (!path) return;
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("validate_library_folder", { dataPath: path });
-      onBeginSetup();
+      await invoke("validate_library_folder", { dataPath: path, forStartup: true });
+      if (!stillChoosingLibrary()) return;
+      flushSync(onBeginSetup);
       chooseLocalProfile();
       setServerDataPath(path, { portableMode, portableReturnPath: null });
       setCurrentStep("backend");
@@ -600,50 +722,105 @@ export function WelcomeOnboarding({
     }
   };
 
-  const handleSelectCustomFolder = () => prepareLibraryFolder(async () => {
-    const { invoke } = await import("@tauri-apps/api/core");
-    return invoke<string | null>("select_directory");
-  });
+  const selectLocation = async (kind: FolderChoice["kind"]) => {
+    setLocalError("");
+    if (kind !== "custom") {
+      setFolder({ kind });
+      return true;
+    }
+    setCheckingFolder(true);
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const selected = await invoke<import("../../hooks/useStorageLocations").DiskLocation | null>("choose_library_location");
+      if (!selected || !stillChoosingLibrary()) return false;
+      setFolder({ kind, path: selected.path, availableBytes: selected.availableBytes });
+      return true;
+    } catch (error) {
+      setLocalError(String(error));
+      return false;
+    } finally {
+      setCheckingFolder(false);
+    }
+  };
 
-  const handleSelectDefaultFolder = () => prepareLibraryFolder(async () => {
+  const startLibrary = () => prepareLibraryFolder(async () => {
+    if (folder.kind === "custom") return folder.path;
+    if (folder.kind === "portable") {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return invoke<string>("get_portable_data_path");
+    }
     const { appLocalDataDir } = await import("@tauri-apps/api/path");
     const localData = await appLocalDataDir();
     return `${localData.replace(/[\\/]+$/, "")}/server-data`.replace(/\\/g, "/");
-  });
+  }, folder.kind === "portable");
 
-  const handleSelectPortableFolder = () => prepareLibraryFolder(async () => {
-    const { invoke } = await import("@tauri-apps/api/core");
-    return invoke<string>("get_portable_data_path");
-  }, true);
+  const needsSignIn = testStatus === "error" && /sign in to the selected library|sign in again/i.test(localError);
+  const draft = validateServerBaseUrl(inputUrl);
+  const selectedAddress = validateServerBaseUrl(serverBaseUrl);
+  const resetConnectionFeedback = () => {
+    setDetected(false);
+    setCheckedAddress(undefined);
+    setTestStatus("idle");
+    setLocalError("");
+  };
 
-  const handleTestAndSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inputUrl.trim()) return;
+  const handleCheckAddress = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (detected) return;
+    if (checkingAddress || testStatus === "testing") return;
+    resetConnectionFeedback();
+    setCheckingAddress(true);
+    try {
+      const address = await probeServerConnection(inputUrl);
+      if (stillChoosingLibrary()) setCheckedAddress(address);
+    } catch {
+      setTestStatus("error");
+      if (inTauri && /^https:\/\//i.test(inputUrl) && validateServerBaseUrl(inputUrl).valid)
+        setLocalError("For a protected HTTPS server, select this address and sign in.");
+    } finally {
+      setCheckingAddress(false);
+    }
+  };
+
+  const handleTestAndSave = async (protectedAddress?:string) => {
+    if ((!checkedAddress && !detected && !protectedAddress) || busy) return;
 
     setTestStatus("testing");
-    onBeginSetup();
     setLocalError("");
-    if (inTauri && managedLibraryProfileId === activeProfileId) {
-      const settings = useSettingsStore.getState();
-      settings.addProfile("Connected library", inputUrl.trim());
-      const profiles = useSettingsStore.getState().profiles;
-      const added = profiles[profiles.length - 1];
-      if (added) settings.setActiveProfileId(added.id);
-    }
-    setServerBaseUrl(inputUrl.trim());
-
     try {
+      const address = protectedAddress ?? checkedAddress ?? await probeServerConnection(inputUrl);
+      if (!stillChoosingLibrary()) {
+        setTestStatus("idle");
+        return;
+      }
+      // After an asynchronous probe, Zustand can re-render the shell before
+      // React commits setupActive. Claim setup before switching the endpoint.
+      flushSync(onBeginSetup);
+      const settings = useSettingsStore.getState();
+      const existing = settings.profiles.find(profile => {
+        const url = validateServerBaseUrl(profile.url);
+        return url.valid && url.normalizedUrl === address && profile.id !== managedLibraryProfileId;
+      });
+      if (existing) settings.setActiveProfileId(existing.id);
+      else if (inTauri && managedLibraryProfileId === activeProfileId || activeProfileId !== "default" || serverBaseUrl !== DEFAULT_SERVER_BASE_URL && !!serverBaseUrl)
+        settings.addProfile("Connected library", address);
+      else setServerBaseUrl(address);
+      if (protectedAddress) {
+        setLocalError("Sign in to the selected library.");
+        setTestStatus("error");
+        return;
+      }
       const ok = await testConnection();
       if (ok) {
         setTestStatus("success");
-        onConnected();
+        setShowCompletion(true);
       } else {
         setTestStatus("error");
-        setLocalError(errorMessage || "Failed to reach Suwayomi server.");
+        setLocalError(useSettingsStore.getState().errorMessage || errorMessage || "Failed to reach Suwayomi server.");
       }
-    } catch (err: any) {
+    } catch (err) {
       setTestStatus("error");
-      setLocalError(err.message || "Connection failed.");
+      setLocalError(err instanceof Error ? err.message : "Connection failed.");
     }
   };
 
@@ -695,74 +872,167 @@ export function WelcomeOnboarding({
   }
 
   return (
-    <div className="yomi-onboarding">
-      <div className="yomi-welcome-art" aria-hidden="true"><SanctuaryArt /><div><span>YOMIKURA</span><p>Stories feel brighter here.</p></div></div>
-      <div className="yomi-setup-panel">
-        {/* Brand Logo */}
-        <div className="yomi-welcome-logo">
-          <BrandLogo />
+    <Suspense fallback={<div className="yomi-launch" role="status">Opening setup…</div>}>
+    <div className="yomi-onboarding" ref={previewPalette}>
+      <div className="yomi-welcome-art" aria-hidden="true">
+        <SanctuaryArt appearance={appearance} pureBlack={experience.pureBlack} />
+        <div className="room-caption">
+          <div><svg viewBox="0 0 40 41" fill="currentColor"><path d="M19 39l1-12-11 3 1-4L1 19l4-1-1-7 7 4 2-3 3 7-1-14 3 2L21 0l3 8 4-2-4 14 6-8 1 4 8-3-3 7 3 1-11 6 1 4-8-4v12Z" /></svg></div>
+          Stories feel brighter here.
         </div>
+      </div>
+      <main className="yomi-setup-panel" data-setup-step={step} id="main-content" aria-labelledby="welcome-title">
+        <header>
+          <div className="room-brand"><BrandLogo />Yomikura</div>
+          {step !== "complete" && step !== "opening" && !showCompletion &&
+            <button type="button" aria-label="Try demo · Explore Demo Library" disabled={busy} onClick={() => setMockMode(true)}>
+              <BookOpen aria-hidden="true" />Try demo
+            </button>}
+        </header>
 
-        <h1 className="yomi-welcome-brand">
-          Yomikura
-        </h1>
-        
-        {(currentStep === "storage" || currentStep === "ready") && (
-          <div className="yomi-welcome-ready">
-            <h2>Your next story starts here.</h2>
-            <p>{inTauri ? "We’ll prepare your private library and everything it needs. Choose your books and start reading." : "The desktop app prepares your private library for you. Pick your sources, find a story, and make yourself at home."}</p>
-            {inTauri ? <>
-              <button type="button" disabled={checkingFolder} onClick={() => void handleSelectDefaultFolder()} className="yomi-button yomi-button-primary yomi-welcome-primary">Set up my library<ArrowRight aria-hidden="true" /></button>
-              <span className="yomi-welcome-hint">A one-time download. We’ll take care of the setup.</span>
-              <details className="yomi-setup-options"><summary>Choose where to keep my library</summary><p>Choose an empty folder or an existing Yomikura library. You can use another drive or keep your library beside the app.</p><div><button type="button" disabled={checkingFolder} className="yomi-button yomi-button-secondary" onClick={() => void handleSelectCustomFolder()}><FolderOpen aria-hidden="true" />Choose a folder</button><button type="button" disabled={checkingFolder} className="yomi-button yomi-button-secondary" onClick={() => void handleSelectPortableFolder()}><HardDrive aria-hidden="true" />Portable mode</button></div></details>
-              {localError && <p className="yomi-setup-error" role="alert">{localError}</p>}
-            </> : <><DesktopDownloadLink /><span className="yomi-welcome-hint">Install once. Your library opens right in the app.</span></>}
-            <details className="yomi-connect-details">
-              <summary>Connect an existing library</summary>
-              <p>Already have a Suwayomi library? Connect it here to read in your browser or on another device.</p>
-              <form onSubmit={handleTestAndSave}>
-                <label htmlFor="welcome-library-address">Library address</label>
-                <input id="welcome-library-address" type="url" required placeholder="Paste your library’s address" value={inputUrl} onChange={(event) => setInputUrl(event.target.value)} className="yomi-field" />
-                <button type="submit" disabled={testStatus === "testing"} className="yomi-button yomi-button-secondary">{testStatus === "testing" ? <><Loader2 className="animate-spin" />Connecting…</> : <><Server />Connect & Save</>}</button>
-                {testStatus === "error" && <p role="alert">We couldn’t reach your library. Check its address and connection, then try again.</p>}
-              </form>
-              {inTauri && testStatus === "error" && /^https:\/\//i.test(inputUrl) && <Link to="/settings/connection" className="yomi-text-link">Sign in from connection settings</Link>}
-              {testStatus === "error" && localError && <details className="yomi-error-details"><summary>Technical details</summary><pre>{localError}</pre></details>}
-            </details>
-            <Link to="/setup" className="yomi-button yomi-button-secondary">Read the browser setup guide<ArrowRight aria-hidden="true" /></Link>
-            <div className="yomi-demo-choice"><span>Just looking around?</span><button type="button" onClick={() => setMockMode(true)}>Explore Demo Library<ArrowRight aria-hidden="true" /></button></div>
-          </div>
+        {step === "appearance" && (
+          <section>
+            <PageMark page={1} />
+            <h1 id="welcome-title" ref={headingRef} tabIndex={-1}>Make yourself <em>at home.</em></h1>
+            <p className="room-intro">Choose the light and colors for your reading room.</p>
+            <RoomChoices appearance={appearance} palette={colorPalette} onPalette={setColorPalette} onLight={(mode) => {
+              setPreviewPaper(false);
+              setThemeMode(mode === "black" ? "dark" : mode);
+              updateExperience({ pureBlack: mode === "black" });
+            }} />
+            <div className="yomi-setup-cta">
+              {!showCompletion && <button type="button" onClick={() => finishAppearance(false)}>Skip to library setup</button>}
+              <button type="button" className="yomi-button yomi-button-primary" onClick={() => finishAppearance(true)}>
+                {showCompletion ? "Back to summary" : "Continue"} <ArrowRight aria-hidden="true" />
+              </button>
+            </div>
+          </section>
         )}
 
-        {currentStep === "backend" && (
-          <div className="yomi-local-setup" aria-live="polite">
+        {step === "library" && (
+          <section>
+            <PageMark page={2} />
+            <h1 id="welcome-title" ref={headingRef} tabIndex={-1}>{inTauri ? "Set up" : "Connect"} your <em>library.</em></h1>
+            <p className="room-intro">{inTauri ? "Start a new library here or bring one you already use." :
+              "Connect to your Suwayomi server to access your books, reading progress and downloads."}</p>
+            {inTauri && <DesktopChoices remote={connectExisting} busy={busy} folder={folder} onFolder={selectLocation}
+              onRemote={(remote) => {
+                resetConnectionFeedback();
+                if (remote && !inputUrl.trim()) setInputUrl(DEFAULT_SERVER_BASE_URL);
+                setConnectExisting(remote);
+              }} />}
+            {connectExisting ? (
+              <form id="welcome-connect-form" onSubmit={handleCheckAddress}>
+                <label htmlFor="welcome-library-address">{inTauri ? "Library address" : "Server address"}</label>
+                <div className="room-address">
+                  <Globe aria-hidden="true" />
+                  <input id="welcome-library-address" type="url" required autoComplete="off" spellCheck={false}
+                    placeholder="http://127.0.0.1:4567" aria-invalid={testStatus === "error" || undefined}
+                    aria-describedby="welcome-address-status" value={inputUrl} disabled={busy}
+                    onChange={(event) => { addressEdited.current = true; setInputUrl(event.target.value); resetConnectionFeedback(); }} />
+                  {!detected && <button type="submit" disabled={busy || !inputUrl.trim() || (!!checkedAddress && testStatus !== "error")}>
+                    {checkingAddress ? "Checking…" : checkedAddress && testStatus !== "error" ? <><Check aria-hidden="true" />Found</> : "Check"}
+                  </button>}
+                </div>
+                <p id="welcome-address-status" role={testStatus === "error" ? "alert" : "status"}
+                  className={testStatus === "error" ? "yomi-setup-error" : checkedAddress || detected ? "room-found" : undefined}>
+                  {needsSignIn ? "Sign in to open this library." : testStatus === "error" ? "We couldn’t reach your library. Check the address and try again." :
+                    detected ? <><CircleCheck aria-hidden="true" />Suwayomi detected at this address</> : checkedAddress ? "Library found. You can use this address." : "Check your address before connecting."}
+                </p>
+                {testStatus === "error" && !needsSignIn && localError && <details className="yomi-error-details"><summary>Technical details</summary><pre>{localError}</pre></details>}
+              </form>
+            ) : localError && <p className="yomi-setup-error" role="alert">{localError}</p>}
+            {connectExisting && testStatus === "error" && draft.valid && (
+              selectedAddress.valid && draft.normalizedUrl === selectedAddress.normalizedUrl && activeProfileId !== managedLibraryProfileId
+                ? <Suspense fallback={null}><LibrarySignIn key={activeProfileId + serverBaseUrl} profileId={activeProfileId} address={serverBaseUrl}
+                    connected={() => {setTestStatus("success");setLocalError("");setShowCompletion(true);}} /></Suspense>
+                : !inTauri ? <a className="yomi-text-link" href={draft.normalizedUrl + "/"} target="_blank" rel="noreferrer">Open Suwayomi to sign in, then retry</a> : draft.normalizedUrl.startsWith("https://") && <button type="button" className="yomi-text-link"
+                    onClick={() => void handleTestAndSave(draft.normalizedUrl)}>Use this HTTPS address and sign in</button>
+            )}
+            <div className="yomi-setup-cta">
+              <button type="button" disabled={busy} onClick={() => setShowAppearance(true)}><ArrowLeft aria-hidden="true" />Back</button>
+              {connectExisting ? (
+                <button type="button" onClick={() => void handleTestAndSave()} disabled={(!checkedAddress && !detected) || busy} className="yomi-button yomi-button-primary">
+                  {testStatus === "testing" ? <><Loader2 className="animate-spin" aria-hidden="true" />Connecting…</> :
+                    <>{needsSignIn ? "Retry connection" : inTauri ? "Use this library" : "Connect to library"} <ArrowRight aria-hidden="true" /></>}
+                </button>
+              ) : (
+                <button type="button" disabled={busy} onClick={() => void startLibrary()} className="yomi-button yomi-button-primary">
+                  Set up my library <ArrowRight aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            {connectExisting && !busy && <div className="room-guide">Need help getting started?
+              <Link to={inTauri ? "/settings/connection" : "/setup"}>{inTauri ? "Open sign-in settings" : "View setup guide"} <ArrowUpRight aria-hidden="true" /></Link>
+            </div>}
+          </section>
+        )}
+
+        {step === "complete" && (
+          <section>
+            <PageMark page={3} />
+            <h1 id="welcome-title" ref={headingRef} tabIndex={-1}>You’re <em>all set.</em></h1>
+            <p className="room-intro">{testStatus === "success" ? "Your existing library is connected." : "Your private library is ready."}</p>
+            <RoomSummary palette={colorPalette} appearance={appearance} remote={testStatus === "success"} portable={portableMode} />
+            <div className="yomi-setup-cta">
+              <button type="button" onClick={() => setShowAppearance(true)}><ArrowLeft aria-hidden="true" />Change appearance</button>
+              <button type="button" className="yomi-button yomi-button-primary" onClick={onConnected}>Open my reading room <ArrowRight aria-hidden="true" /></button>
+            </div>
+            {testStatus !== "success" && <div className="room-guide">Have comics ready? <Link to="/browse/sources" onClick={onConnected}>Add books <ArrowRight aria-hidden="true" /></Link></div>}
+          </section>
+        )}
+
+        {step === "opening" && (
+          <section className="yomi-local-setup" aria-live="polite">
+            <PageMark page={2} />
             {javaStatus !== "missing" && serverStatus !== "error" && serverStatus !== "cancelled" ? <>
-              <span className="yomi-setup-emblem">{serverStatus === "running" ? <ShieldCheck aria-hidden="true" /> : <Loader2 className="animate-spin" aria-hidden="true" />}</span>
-              <h2>{serverStatus === "running" ? "Your library is ready." : "Making room for your stories…"}</h2>
-              <p>{javaStatus === "downloading" || serverStatus === "preparing" ? "Preparing the reading essentials." : "Opening your library as soon as it’s ready."}</p>
-              <ol className="yomi-setup-progress" aria-label="Library setup progress"><li data-complete={javaStatus === "installed"}><span aria-hidden="true">1</span>Prepare reading essentials</li><li data-complete={serverStatus === "running"}><span aria-hidden="true">2</span>Open your private library</li></ol>
+              <h1 id="welcome-title" ref={headingRef} tabIndex={-1}>{serverStatus === "running" ? "Your library is ready." : <>Preparing your <em>reading room.</em></>}</h1>
+              <p className="room-intro">{serverStatus === "running" ? "Your library passed its readiness check." :
+                javaStatus === "downloading" ? "Downloading and installing Java for Yomikura…" :
+                "First setup can take a few minutes. Keep Yomikura open while we get everything ready."}</p>
+              <SetupSteps java={javaStatus} server={serverStatus} />
               {serverStatus === "starting" && <button type="button" disabled={stopping} className="yomi-button yomi-button-secondary" onClick={() => void cancelStartup()}>Cancel startup</button>}
             </> : <>
-              <span className="yomi-setup-emblem"><AlertTriangle aria-hidden="true" /></span><h2>{serverStatus === "cancelled" ? "Library startup paused." : "Your library couldn’t start."}</h2><p>{serverStatus === "cancelled" ? "Try again when you’re ready to open your local library." : friendlyStartupError(localError)}</p>
-              <div className="yomi-setup-actions"><button type="button" className="yomi-button yomi-button-primary" onClick={() => void triggerRetry()}><RefreshCw aria-hidden="true" />Try again</button><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void chooseAnotherStorage()}>Choose another folder</button></div>
+              <span className="yomi-setup-emblem"><AlertTriangle aria-hidden="true" /></span>
+              <div className="yomi-setup-intro">
+                <h1 id="welcome-title" ref={headingRef} tabIndex={-1}>{serverStatus === "cancelled" ? "Library startup paused." : "Your library couldn’t start."}</h1>
+                <p>{serverStatus === "cancelled" ? "Try again when you’re ready to open your local library." : friendlyStartupError(localError)}</p>
+              </div>
+              <div className="yomi-setup-cta"><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void chooseAnotherStorage()}>Choose another folder</button><button type="button" className="yomi-button yomi-button-primary" onClick={() => void triggerRetry()}><RefreshCw aria-hidden="true" />Try again</button></div>
               <Suspense fallback={null}><StartupAttempts dataPath={serverDataPath} stage={javaStatus === "missing" ? "java" : "startup"} /></Suspense>
               <details className="yomi-error-details"><summary>Help with setup</summary><p>Retry when your connection is available. For a managed or work computer, a different folder may help.</p><button type="button" className="yomi-button yomi-button-secondary" onClick={() => void openDiagnosticLogs()}>Open setup logs</button><pre>{localError}</pre><a href="https://adoptium.net/temurin/releases/?version=21&package=jre" target="_blank" rel="noreferrer">Manual runtime download</a></details>
-              <button type="button" className="yomi-quiet-button" onClick={() => setMockMode(true)}>Explore the demo while you wait</button>
+              <button type="button" className="yomi-onboarding-link" onClick={() => setMockMode(true)}>Explore the demo while you wait</button>
             </>}
-          </div>
+          </section>
         )}
 
-        {/* Footer legal disclaimer */}
-        <p className="yomi-welcome-footer">
-          Your books. Your reading room.
-        </p>
-      </div>
+        <footer className="yomi-welcome-footer">
+          <span>Your books. Your reading room.</span>
+          <span className="room-pages" aria-hidden="true">
+            {[1, 2, 3].map((n) => <i key={n} data-active={n === (step === "appearance" ? 1 : step === "complete" ? 3 : 2)} />)}
+          </span>
+        </footer>
+      </main>
     </div>
+    </Suspense>
   );
 }
 
+function SidebarNavIcon({ icon: Icon, selected }: { icon: NavItem["icon"]; selected: boolean }) {
+  const glyph = useRef<SVGSVGElement>(null);
+  const previous = useRef(selected);
+  useLayoutEffect(() => {
+    if (previous.current === selected) return;
+    previous.current = selected;
+    if (glyph.current) glyph.current.dataset.navMotion = selected ? "enter" : "leave";
+  }, [selected]);
+  return <Icon ref={glyph} aria-hidden="true" />;
+}
+
 function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
+  const settingsBackdrop = item.path === "/settings" && !pathname.startsWith("/settings") ? location : undefined;
   const isDiscovery = item.path === "/browse/sources" && (/^\/browse(?:\/|$)/.test(pathname) || /^\/extensions(?:\/|$)/.test(pathname));
   const Icon = item.icon;
   const { t } = useTranslation();
@@ -773,11 +1043,19 @@ function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => 
         `yomi-nav-link group ${isActive || isDiscovery ? "is-active" : ""}`
       }
       to={item.path}
+      state={settingsBackdrop ? { settingsBackdrop } : undefined}
+      data-prefs={settingsBackdrop ? "" : undefined}
+      aria-label={label}
+      data-tooltip=""
+      data-tooltip-side="right"
+      data-nav-destination={item.label}
       onClick={onNavigate}
     >
       {({ isActive }) => (
         <>
-          <Icon className="h-[18px] w-[18px]" />
+          {onNavigate || item === settingsNav
+            ? <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+            : <SidebarNavIcon icon={Icon} selected={isActive || isDiscovery} />}
           <span>{label}</span>
           {item.path === "/browse/sources" && <ExtensionUpdatesBadge />}
         </>
@@ -786,16 +1064,26 @@ function ShellNavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => 
   );
 }
 
-function MobileNav() {
+function QuickButton({ open }: { open: () => void }) {
+  return <button type="button" className="yomi-nav-link w-full" aria-label="Quick Open" aria-haspopup="dialog"
+    aria-keyshortcuts="Alt+K" data-tooltip="Quick Open · Alt+K" data-tooltip-side="right" onClick={open}>
+    <Search aria-hidden="true" /><span>Quick Open</span><span className="ml-auto text-xs">Alt K</span>
+  </button>;
+}
+
+function MobileNav({ openQuick }: { openQuick: () => void }) {
   const { t } = useTranslation();
   const { pathname, key } = useLocation();
   const [menuRoute, setMenuRoute] = useState<string>();
   const open = menuRoute === key;
   const close = () => setMenuRoute(undefined);
   const modal = useModalFocus(open, close);
-  const moreActive = utilityNav.some(({ path }) => pathname === path || pathname.startsWith(path + "/"));
+  const navigation = useSettingsStore(state => state.experience.navigation);
+  const primaryNav = navigation.compact.map(key => tabItems[key]);
+  const utilityNav = [...desktopNav.filter(item => !primaryNav.includes(item)), settingsNav];
+  const moreActive = utilityNav.some(({ path }) => pathname === path || pathname.startsWith(path + "/") || path === "/browse/sources" && /^\/(browse|extensions)(\/|$)/.test(pathname));
   const destinationClass = "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[11px] font-medium leading-tight focus-visible:outline focus-visible:outline-2 focus-visible:outline-yomi-jade";
-  const activeClass = (active: boolean) => active ? "bg-yomi-jade/15 text-yomi-jade" : "text-slate-400 hover:text-slate-200";
+  const activeClass = (active: boolean) => active ? "bg-yomi-jade/15 text-[var(--text-strong)]" : "text-[var(--text-muted)] hover:text-[var(--text-strong)]";
 
   useEffect(() => {
     const wide = window.matchMedia("(min-width: 1024px)");
@@ -806,8 +1094,8 @@ function MobileNav() {
 
   return <>
     <nav
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-white/5 bg-ink-900/95 backdrop-blur-xl px-2 py-2 lg:hidden"
-      aria-label="Mobile navigation"
+      className="yomi-compact-navigation fixed inset-x-0 bottom-0 z-30 border-t px-2 pt-2 lg:hidden"
+      aria-label={t("nav_mobile")}
     >
       <div className="grid grid-cols-5 gap-1">
         {primaryNav.map((item) => {
@@ -824,18 +1112,18 @@ function MobileNav() {
               aria-current={active ? "page" : undefined}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
-              <span className="max-w-full break-words">{label}</span>
+              {(navigation.labels || active) && <span className="max-w-full break-words">{label}</span>}
             </Link>
           );
         })}
-        <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? "compact-destinations" : undefined}
+        <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={t("more")} aria-controls={open ? "compact-destinations" : undefined}
           className={`${destinationClass} ${activeClass(open || moreActive)}`} onClick={() => setMenuRoute(key)}>
           <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-          <span>{t("more")}</span>
+          {(navigation.labels || open || moreActive) && <span>{t("more")}</span>}
         </button>
       </div>
     </nav>
-    {open && <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 lg:hidden"
+    {open && <div className="yomi-more-shade fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 lg:hidden"
       onClick={(event) => { if (event.currentTarget === event.target) close(); }}>
       <div {...modal} id="compact-destinations" role="dialog" aria-modal="true" aria-labelledby="compact-destinations-title"
         className="yomi-surface max-h-[calc(100dvh-1.5rem)] w-full max-w-sm space-y-3 overflow-auto overscroll-contain p-4 shadow-panel">
@@ -844,6 +1132,8 @@ function MobileNav() {
           <button type="button" className="yomi-button yomi-button-secondary" onClick={close}>{t("close")}</button>
         </div>
         <ProfileSwitcher onSwitch={close} />
+        <IncognitoSwitch />
+        <QuickButton open={() => { close(); openQuick(); }} />
         <div>{utilityNav.map((item) => <ShellNavLink key={item.path} item={item} onNavigate={close} />)}</div>
       </div>
     </div>}

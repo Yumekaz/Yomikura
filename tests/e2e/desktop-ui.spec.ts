@@ -1,3 +1,4 @@
+import { goToReaderPage } from "../../scripts/fixtures/reader-controls.mjs";
 import { chooseOption } from "./fixtures/themedSelect";
 import { expect, test } from "@playwright/test";
 
@@ -27,10 +28,29 @@ test("default onboarding uses the Ink and Ember identity", async ({ page }) => {
   await page.goto("/library");
   const demoButton = page.getByRole("button", { name: "Explore Demo Library" });
   await expect(demoButton).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("link", { name: "Download Yomikura Desktop", exact: true })).toHaveCSS("background-color", "rgb(182, 60, 45)");
+  await page.getByRole("button", { name: "Skip to library setup" }).click();
+  await expect(page.getByRole("link", { name: "Download Yomikura Desktop" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Connect to library", exact: true })).toHaveCSS("background-color", "rgb(173, 57, 43)");
   await expect(demoButton).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  const brandAccent = await page.locator("html").evaluate((element) => getComputedStyle(element).getPropertyValue("--yomi-signature").trim());
-  expect(brandAccent).toBe("240, 153, 118");
+  const brandAccent = await page.locator(".yomi-onboarding").evaluate((element) => getComputedStyle(element).getPropertyValue("--yomi-signature").trim());
+  expect(brandAccent).toBe("145, 60, 44");
+});
+
+test("System Light uses the day painting with the saved Pure Black preference", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await enterDemo(page);
+  await page.goto("/settings/appearance");
+  await page.getByRole("button", { name: "System", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Pure black in dark mode" }).check();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("button", { name: "Connect your library" }).click();
+
+  const artwork = page.locator(".yomi-sanctuary-art img");
+  await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.currentSrc)).toContain("/identity/sanctuary-ember-day.webp");
+  await expect(artwork).toHaveCSS("filter", "none");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.currentSrc)).toContain("/identity/sanctuary-ember.webp");
+  await expect(artwork).toHaveCSS("filter", "brightness(0.72)");
 });
 
 test("desktop shell keeps one clear navigation hierarchy", async ({ page }) => {
@@ -49,7 +69,7 @@ test("desktop shell keeps one clear navigation hierarchy", async ({ page }) => {
       bodyBackground: getComputedStyle(document.body).backgroundColor,
     };
   });
-  expect(layout.sidebarWidth).toBe(216);
+  expect(layout.sidebarWidth).toBe(240);
   expect(layout.overflow).toBeLessThanOrEqual(0);
   expect(layout.bodyBackground).toBe("rgb(17, 15, 13)");
 });
@@ -59,7 +79,7 @@ test("demo mode explains its boundary and exits directly into server setup", asy
   await expect(page.locator(".yomi-demo-notice")).toBeVisible();
   await page.getByRole("button", { name: "Connect your library" }).click();
   await expect(page).toHaveURL(/\/library$/);
-  await expect(page.getByRole("heading", { name: "Your next story starts here.", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Make yourself at home.", exact: true })).toBeVisible();
   await expect(page.locator(".yomi-demo-notice")).toHaveCount(0);
 });
 
@@ -121,11 +141,18 @@ test("reader opens a demo chapter and exposes a usable page", async ({ page }) =
   await expect(firstPage).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => firstPage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await expect(firstPage).toHaveCSS("opacity", "1");
-  await page.getByRole("button", { name: "Zoom in", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Reset reader zoom", exact: true })).toHaveText("120%");
+  const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+  const reset = page.getByRole("button", { name: "Reset reader zoom", exact: true });
+  await zoomIn.hover();
+  const hint = page.getByRole("tooltip");
+  await expect(hint).toHaveText("Zoom in");
+  const [hintBox, resetBox] = await Promise.all([hint.boundingBox(), reset.boundingBox()]);
+  expect(hintBox!.x + hintBox!.width <= resetBox!.x || hintBox!.x >= resetBox!.x + resetBox!.width).toBe(true);
+  await zoomIn.click();
+  await expect(reset).toHaveText("120%");
   await page.screenshot({ path: ".cache/reader-release-review/reader-demo-zoom.png" });
   await page.getByRole("button", { name: "Reset reader zoom", exact: true }).click();
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   await expect(page.getByRole("region", { name: "Reading surface", exact: true })).toHaveAttribute("aria-busy", "false");
   await page.mouse.move(640, 350); await page.mouse.wheel(0, 100000);
   const ending = page.getByRole("region", { name: "Chapter end", exact: true });
@@ -147,7 +174,27 @@ test("updates accepts ISO chapter dates without showing 1970", async ({ page }) 
   await page.goto("/updates");
   await expect(page.getByRole("heading", { name: "Updates" })).toBeVisible();
   await expect(page.getByText("1/1/1970")).toHaveCount(0);
-  await expect(page.getByText("Chapter 1: The Journey Begins")).toBeVisible();
+  await page.getByRole("button", { name: "Show chapters for The Paper Garden" }).click();
+  const chapter = page.getByRole("article", { name: "The Paper Garden", exact: true })
+    .getByRole("group", { name: "Chapter 1: The Journey Begins", exact: true });
+  await expect(chapter.getByRole("link", { name: "Read Chapter 1: The Journey Begins", exact: true })).toBeVisible();
+  await chapter.getByRole("button", { name: "Download Chapter 1: The Journey Begins", exact: true }).click();
+  await expect(chapter.getByRole("img", { name: "Saved on this device", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "On device", exact: true }).click();
+  await expect(page.locator(".yomi-update-book")).toHaveCount(1);
+  const saved = page.locator(".yomi-update-book-actions a");
+  await expect(saved).toHaveAttribute("href", "/reader/20001");
+  await saved.click();
+  await expect(page).toHaveURL(/\/reader\/20001$/);
+  await goToReaderPage(page, 2);
+  await page.getByRole("link", { name: "Back to manga details", exact: true }).click();
+  await expect(page.locator(".yomi-chapter-row")).toContainText("Page 2 of 2");
+  await page.goto("/history");
+  await expect(page.locator(".yomi-history-row").filter({ hasText: "The Paper Garden" })).toContainText("Page 2 of 2");
+  await page.getByRole("button", { name: "On device", exact: true }).click();
+  await expect(page.locator(".yomi-history-row")).toHaveCount(1);
+  await expect(page.locator(".journal-resume")).toHaveAttribute("href", "/reader/20001");
+  await expect(page.getByRole("button", { name: /Open next chapter/ })).toHaveCount(0);
 });
 
 test("settings search opens an addressable section", async ({ page }) => {
@@ -189,10 +236,14 @@ test("an interrupted local download resumes after reload", async ({ page }) => {
 
 test("library view and sort preferences survive reload", async ({ page }) => {
   await enterDemo(page);
+  await page.getByRole("button", { name: "Display", exact: true }).click();
   await page.getByRole("button", { name: "List view" }).click();
+  await page.keyboard.press("Escape");
   await chooseOption(page.getByLabel("Sort library"), "unread");
   await page.reload();
+  await page.getByRole("button", { name: "Display", exact: true }).click();
   await expect(page.getByRole("button", { name: "List view" })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
   await expect(page.getByLabel("Sort library")).toHaveAttribute("data-value", "unread");
   await expect(page.getByText("[Demo] Moonlit Courier", { exact: true })).toBeVisible();
 });
@@ -208,13 +259,14 @@ test("the automatic device backup schedule persists", async ({ page }) => {
 test("chapter filtering and bulk actions are discoverable", async ({ page }) => {
   await enterDemo(page);
   await page.goto("/manga/10002");
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await expect(page.getByLabel("Filter chapter status")).toBeVisible();
   await expect(page.getByLabel("Filter scanlator")).toBeVisible();
   await page.getByRole("button", { name: "Select chapters", exact: true }).click();
   await page.getByRole("button", { name: "Select visible" }).click();
   await expect(page.getByText("1 selected", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Mark read" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Bookmark" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Bookmark", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Download", exact: true })).toBeVisible();
 });
 

@@ -1,25 +1,34 @@
-import { useState, useMemo, useEffect } from "react";
+import { useQuickDraft } from "../../app/quickDraft";
+import { bookPolicy } from "../manga/chapterPolicy";
+import { bookSequence } from "../reader/readerSequencePolicy";
+import { ThemedSelect } from "../../components/ui/ThemedSelect";
+import { groupLibrary, isGroup, librarySearch, type Grouping } from "./libraryFacets";
+import { SettingsLink } from "../../components/SettingsLink";
+import { LibraryRefresh } from "../../components/library/RefreshActions";
+import { lazy, Suspense, useState, useMemo, useEffect } from "react";
+import { useProgressBackend } from "../../hooks/useProgressSynchronization";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus, RotateCcw, Search, ServerCrash, Settings } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
-import { useSettingsStore } from "../../stores/useSettingsStore";
+import { Plus, RotateCcw, Search, ServerCrash, Settings } from "lucide-react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 import { useDownloadStore } from "../../stores/useDownloadStore";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { fetchAllLibrary } from "../../api/library/fetchAllLibrary";
 import { LibraryFilters } from "./LibraryFilters";
 import { LibraryGrid, LibraryManga } from "./LibraryGrid";
-import { CategoryDialog } from "./CategoryDialog";
+
 import { BulkCategoryModal } from "../../components/library/BulkCategoryModal";
 import { LibraryList } from "./LibraryList";
 import { ContinueReading } from "./ContinueReading";
 import { invalidateChapterState } from "../../api/suwayomi/chapterState";
-import { progressBackend, type ProgressBackend } from "../../api/suwayomi/backendIdentity";
-import { writeChapterProgress } from "../../api/suwayomi/progressSync";
+import { libraryInventoryKey, progressBackend, type ProgressBackend } from "../../api/suwayomi/backendIdentity";
+import { readProgressHistory, writeChapterProgress } from "../../api/suwayomi/progressSync";
 import { useFeedback } from "../../components/ui/FeedbackProvider";
 import { availabilityCounts, deviceChapterCounts, isAvailabilityFilter, matchesAvailability } from "./downloadAvailability";
 import { EMPTY_LIBRARY_FILTERS, normalizeLibraryFilters, type LibraryFilterSet } from "../../stores/experiencePreferences";
 import { activeLibraryFilterCount, compareLibraryBooks, inCompletedCollection, inReadingCollection, librarySortScope, libraryTraits, matchesLibraryPreferences, validLibrarySort } from "./libraryPreferences";
+import { getProgressHeads } from "../../api/suwayomi/progressStorage";
 import { fetchBookmarkMembership } from "../../api/library/fetchBookmarkMembership";
 import { parseHistoryTimestamp } from "../history/historyModel";
 import { isMetadataSnapshot, markMetadataSnapshot } from "../../api/suwayomi/libraryMetadata";
@@ -27,7 +36,11 @@ import { isSelectedLibrary } from "../../api/suwayomi/libraryUpdateState";
 import { useBookListView } from "../../app/BookNavigation";
 import { useRangeSelection } from "../../hooks/useRangeSelection";
 import { LibraryMetadataFilters } from "./LibraryMetadataFilters";
+import { libraryCardReading } from "./libraryCardReading";
 import { filterLibraryMetadata, hasMetadataFilters, metadataFilters, type LibraryMetadataFilters as MetadataFilters } from "./libraryMetadataSearch";
+
+const CategoryDialog = lazy(async () => ({ default: (await import("./CategoryDialog")).CategoryDialog }));
+const FirstShelf = lazy(() => import("./FirstShelf"));
 
 interface BulkCategorySelection {
   backend: ProgressBackend;
@@ -38,14 +51,23 @@ interface BulkCategorySelection {
 export default function LibraryPage() {
   const { t } = useTranslation();
   const { notify } = useFeedback();
-  const { serverBaseUrl, testConnection, mockMode, libraryViewMode, setLibraryViewMode, librarySortMode, setLibrarySortMode, librarySortDescending, setLibrarySortDescending, experience, updateExperience } = useSettingsStore();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { connectionStatus, activeProfileId, serverBaseUrl, testConnection, mockMode, libraryViewMode, setLibraryViewMode, librarySortMode, setLibrarySortMode, librarySortDescending, setLibrarySortDescending, experience, updateExperience } = useSettingsStore();
   const backendKey = useMemo(() => progressBackend(serverBaseUrl, mockMode).key, [serverBaseUrl, mockMode]);
   const { cachedChapters, cachedChapterIds, loadCachedChapters, downloadChapter } = useDownloadStore();
   const queryClient = useQueryClient();
 
-  const [{ searchQuery, activeCategoryId }, setView] = useBookListView({ searchQuery: "", activeCategoryId: null as string | number | null });
+  const backend = useProgressBackend();
+  const shelfKey = JSON.stringify([activeProfileId, backendKey, backend?.libraryId]);
+  const searchScope = JSON.stringify([activeProfileId, backendKey]);
+  const [{ searchQuery, searchProfile, activeCategoryId, grouping, shuffleSeed, toolsFor, compact }, setView] = useBookListView({
+    searchProfile: searchScope, shuffleSeed: Date.now(), grouping: "collections" as Grouping, compact: false, toolsFor: "", searchQuery: "", activeCategoryId: null as string | number | null });
+  if (searchProfile !== searchScope) setView({ searchQuery: "", activeCategoryId: null, searchProfile: searchScope });
+  useQuickDraft(searchQuery => setView({ searchQuery }));
   const [searchParams, setSearchParams] = useSearchParams();
   const metadata = useMemo(() => metadataFilters(searchParams), [searchParams]);
+  const detailFilters = Object.values(metadata).filter(Boolean).length;
   const metadataActive = hasMetadataFilters(metadata);
   const changeMetadata = (patch: Partial<MetadataFilters>) => setSearchParams((current) => {
     const next = new URLSearchParams(current);
@@ -55,23 +77,32 @@ export default function LibraryPage() {
     }
     return next;
   }, { replace: true, preventScrollReset: true });
-  const filterChoices = normalizeLibraryFilters(experience.libraryFilters[backendKey]);
+  const canScope = mockMode || !!backend?.libraryId;
+  const separate = canScope && experience.perCategoryFilters && /^\d+$/.test(String(activeCategoryId));
+  const filterKey = separate ? librarySortScope(shelfKey, activeCategoryId) : backendKey;
+  const filterChoices = normalizeLibraryFilters(experience.libraryFilters[filterKey]);
   if (experience.downloadedOnly) filterChoices.downloaded = "include";
   const activeFilterCount = activeLibraryFilterCount(filterChoices);
-  const changeFilters = (value: LibraryFilterSet) => updateExperience((current) => ({ downloadedOnly: current.downloadedOnly && value.downloaded === "include", libraryFilters: { ...current.libraryFilters, [backendKey]: { ...value, downloaded: current.downloadedOnly && value.downloaded === "include" ? current.libraryFilters[backendKey]?.downloaded ?? "any" : value.downloaded } } }));
-  const sortScope = librarySortScope(backendKey, activeCategoryId);
+  const changeFilters = (value: LibraryFilterSet) => updateExperience(current => {
+    const downloadedOnly = current.downloadedOnly && value.downloaded === "include";
+    const downloaded = downloadedOnly ? current.libraryFilters[filterKey]?.downloaded ?? "any" : value.downloaded;
+    return { downloadedOnly, libraryFilters: { ...current.libraryFilters, [filterKey]: { ...value, downloaded } } };
+  });
+  const sortScope = librarySortScope(backendKey, isGroup(activeCategoryId) ? "smart:" + grouping : activeCategoryId);
   const savedSort = experience.perCategorySort ? experience.categorySorts[sortScope] : undefined;
   const sortMode = validLibrarySort(savedSort?.mode) ? savedSort.mode : validLibrarySort(librarySortMode) ? librarySortMode : "title";
   const sortDescending = savedSort?.descending ?? librarySortDescending;
   const changeSortMode = (mode: typeof librarySortMode) => experience.perCategorySort ? updateExperience((current) => ({ categorySorts: { ...current.categorySorts, [sortScope]: { mode, descending: sortDescending } } })) : setLibrarySortMode(mode);
   const changeSortDirection = (descending: boolean) => experience.perCategorySort ? updateExperience((current) => ({ categorySorts: { ...current.categorySorts, [sortScope]: { mode: sortMode, descending } } })) : setLibrarySortDescending(descending);
   const clearLibraryFilters = () => {
-    setView({ searchQuery: "", activeCategoryId: null }); changeFilters({ ...EMPTY_LIBRARY_FILTERS });
+    setView({ searchQuery: "", activeCategoryId: separate && (activeFilterCount || metadataActive || searchQuery) ? activeCategoryId : null });
+    if (activeFilterCount) changeFilters({ ...EMPTY_LIBRARY_FILTERS });
     if (metadataActive) changeMetadata({ creator: "", genre: "", source: "", tracking: "" });
   };
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
 
   // Bulk Select States
+  const [downloadLimit, setDownloadLimit] = useState("0");
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [bulkCategories, setBulkCategories] = useState<BulkCategorySelection | null>(null);
 
@@ -83,11 +114,11 @@ export default function LibraryPage() {
   const sdk = useMemo(() => {
     const cleanUrl = serverBaseUrl.replace(/\/$/, "");
     return createGraphqlClient(`${cleanUrl}/api/graphql`, undefined, mockMode ? "demo" : "live");
-  }, [serverBaseUrl, mockMode]);
+  }, [serverBaseUrl, mockMode, backend?.libraryId]);
 
   // Fetch Categories
   const { data: catData, isLoading: catLoading } = useQuery({
-    queryKey: ["categories", serverBaseUrl, mockMode],
+    queryKey: ["categories", serverBaseUrl, mockMode, backend?.libraryId],
     queryFn: () => sdk.GetCategories(),
     retry: (attempt) => cachedChapters.length === 0 && attempt < 2,
     enabled: !!serverBaseUrl,
@@ -101,7 +132,7 @@ export default function LibraryPage() {
     isError: libError,
     refetch: refetchLibrary,
   } = useQuery({
-    queryKey: ["library", serverBaseUrl, mockMode],
+    queryKey: libraryInventoryKey(serverBaseUrl, mockMode, backend?.libraryId, activeProfileId),
     structuralSharing: false,
     retry: (attempt) => cachedChapters.length === 0 && attempt < 2,
     queryFn: async () => {
@@ -156,40 +187,59 @@ export default function LibraryPage() {
     });
   };
   const downloadedFallback = isOfflineMode && !libData;
-  const bookmarks = useQuery({ queryKey: ["library-bookmarks", backendKey], queryFn: ({ signal }) => fetchBookmarkMembership(sdk, signal), enabled: filterChoices.bookmarked !== "any" && !isOfflineMode, retry: false });
+  const demoProgress = useQuery({
+    queryKey: mockMode ? ["progress-local", backendKey] : ["demo-progress-inactive"],
+    queryFn: () => getProgressHeads(progressBackend(serverBaseUrl, true)),
+    enabled: mockMode, retry: false,
+  });
+  const serverBookmarks = useQuery({ queryKey: ["library-bookmarks", backendKey, shelfKey], queryFn: ({ signal }) => fetchBookmarkMembership(sdk, signal), enabled: !mockMode && filterChoices.bookmarked !== "any" && !isOfflineMode, retry: false });
+  const bookmarks = mockMode ? demoProgress : serverBookmarks;
+  const bookmarkedIds = useMemo(() => mockMode
+    ? new Set(demoProgress.data?.filter((head) => head.patch.isBookmarked).map((head) => head.chapter.mangaId))
+    : serverBookmarks.data, [mockMode, demoProgress.data, serverBookmarks.data]);
   const localDownloadCounts = useMemo(() => deviceChapterCounts(cachedChapters), [cachedChapters]);
-  const downloadCounts = useMemo(() => ({ ...availabilityCounts(downloadedFallback
+  const downloadCounts = useMemo(() => {
+    const totals: Record<string,number> = {"":0,"smart:reading":0,"smart:completed":0,"smart:plan_to_read":0};
+    for (const c of categories) totals[c.id] = 0;
+    for (const book of libData?.mangas.nodes ?? []) {
+      if (!book) continue;
+      totals[""]++;
+      if (inReadingCollection(book)) totals["smart:reading"]++;
+      if (!book.lastReadChapter) totals["smart:plan_to_read"]++;
+      if (inCompletedCollection(book)) totals["smart:completed"]++;
+      const ids = book.categories?.nodes?.map(c => c.id) ?? [];
+      for (const id of ids.length ? ids : [0]) totals[id] = (totals[id] ?? 0) + 1;
+    }
+    return { ...(downloadedFallback ? {} : totals), ...availabilityCounts(downloadedFallback
     ? [...new Set(cachedChapters.map((chapter) => chapter.mangaId))].map((id) => ({ id, downloadCount: 0 }))
-    : (libData?.mangas.nodes ?? []).filter((manga): manga is NonNullable<typeof manga> => !!manga), localDownloadCounts), ...(isOfflineMode ? { "smart:on_server": undefined } : {}) }), [isOfflineMode, downloadedFallback, cachedChapters, libData, localDownloadCounts]);
+    : (libData?.mangas.nodes ?? []).filter((manga): manga is NonNullable<typeof manga> => !!manga), localDownloadCounts), ...(isOfflineMode ? { "smart:on_server": undefined } : {}) };
+  }, [categories,isOfflineMode, downloadedFallback, cachedChapters, libData, localDownloadCounts]);
+
+  const needsBookmarks = filterChoices.bookmarked !== "any" && !downloadedFallback;
+  const bookmarksUnavailable = needsBookmarks && (isOfflineMode || !bookmarkedIds || bookmarks.isError);
+  const groups = useMemo(() => groupLibrary(libData?.mangas.nodes ?? [], grouping), [libData, grouping]);
+  const matchesSearch = useMemo(() => searchQuery.trim() ? librarySearch(searchQuery, categories) : undefined, [searchQuery, categories]);
 
   // Extract and filter mangas
   const mangas: LibraryManga[] = useMemo(() => {
+    if (bookmarksUnavailable || (isOfflineMode && filterChoices.completed !== "any")) return [];
     if (downloadedFallback) {
-      if (metadataActive) return [];
-      const uniqueMangaMap = new Map<number | string, { id: number | string; title: string }>();
-      for (const ch of cachedChapters) {
-        if (!uniqueMangaMap.has(ch.mangaId)) {
-          uniqueMangaMap.set(ch.mangaId, {
-            id: ch.mangaId,
-            title: ch.mangaTitle,
-          });
-        }
+      if (metadataActive || (activeCategoryId !== null && !isAvailabilityFilter(activeCategoryId))) return [];
+      const byId = new Map<number, LibraryManga & { bookmarked: boolean }>();
+      for (const chapter of cachedChapters) {
+        const id = chapter.mangaId;
+        const book = byId.get(id) ?? { id, title: chapter.mangaTitle, thumbnailUrl: undefined,
+          unreadCount: 0, totalChapters: 0, hasStartedReading: false, bookmarked: false };
+        book.totalChapters = (book.totalChapters ?? 0) + 1;
+        if (chapter.isRead) book.hasStartedReading = true;
+        else book.unreadCount++;
+        if (chapter.isBookmarked) book.bookmarked = true;
+        byId.set(id, book);
       }
-      let filtered = Array.from(uniqueMangaMap.values()).map((m) => ({
-        id: m.id,
-        title: m.title,
-        thumbnailUrl: undefined,
-        unreadCount: cachedChapters.filter((chapter) => chapter.mangaId === m.id && !chapter.isRead).length,
-        hasStartedReading: cachedChapters.some((chapter) => chapter.mangaId === m.id && chapter.isRead),
-        totalChapters: cachedChapters.filter((chapter) => chapter.mangaId === m.id).length,
-      }));
-      filtered = filtered.filter((manga) => matchesLibraryPreferences({ downloaded: true, unread: manga.unreadCount > 0, started: manga.hasStartedReading, bookmarked: cachedChapters.some((chapter) => chapter.mangaId === manga.id && chapter.isBookmarked), completed: false }, filterChoices));
-      if (isAvailabilityFilter(activeCategoryId)) filtered = filtered.filter((manga) => matchesAvailability(activeCategoryId, (localDownloadCounts.get(String(manga.id)) ?? 0) > 0, false));
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        filtered = filtered.filter((m) => m.title.toLowerCase().includes(q));
-      }
-      return filtered;
+      return [...byId.values()].filter(book => activeCategoryId !== "smart:on_server" &&
+        (!matchesSearch || matchesSearch(book)) &&
+        matchesLibraryPreferences({ downloaded: true, unread: book.unreadCount > 0, started: book.hasStartedReading,
+          bookmarked: book.bookmarked, completed: false }, filterChoices));
     }
 
     if (!libData?.mangas?.nodes) return [];
@@ -197,14 +247,20 @@ export default function LibraryPage() {
     const uniqueById = new Map<string | number, NonNullable<typeof libData.mangas.nodes[number]>>();
     for (const node of libData.mangas.nodes) {
       if (!node || uniqueById.has(node.id)) continue;
-      uniqueById.set(node.id, node);
+      // Each demo title has a single chapter. The mock server never receives local edits.
+      const saved = mockMode && demoProgress.data?.find(({ chapter }) =>
+        chapter.mangaId === node.id && chapter.mangaTitle === node.title);
+      uniqueById.set(node.id, saved ? { ...node, unreadCount: saved.patch.isRead ? 0 : 1 } : node);
     }
 
     let filtered = filterLibraryMetadata(Array.from(uniqueById.values()), metadata);
 
     // Apply front-end category filtering
     if (activeCategoryId !== null && activeCategoryId !== undefined) {
-      if (activeCategoryId === "smart:reading") {
+      if (isGroup(activeCategoryId)) {
+        const group = groups.buckets.get(String(activeCategoryId));
+        filtered = filtered.filter(book => group?.members.has(book.id));
+      } else if (activeCategoryId === "smart:reading") {
         filtered = filtered.filter(inReadingCollection);
       } else if (activeCategoryId === "smart:plan_to_read") {
         filtered = filtered.filter((m) => m.lastReadChapter === null || m.lastReadChapter === undefined);
@@ -225,11 +281,12 @@ export default function LibraryPage() {
     }
 
     // Apply front-end search filter
-    filtered = filtered.filter((manga) => matchesLibraryPreferences(libraryTraits(manga, localDownloadCounts.get(String(manga.id)) ?? 0, bookmarks.data?.has(Number(manga.id)) ?? false), filterChoices));
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      filtered = filtered.filter((m) => m.title.toLowerCase().includes(q));
-    }
+    filtered = filtered.filter(manga => {
+      if (filterChoices.completed !== "any" && (!manga.status || manga.status === "UNKNOWN")) return false;
+      const copies = localDownloadCounts.get(String(manga.id)) ?? 0;
+      return matchesLibraryPreferences(libraryTraits(manga, copies, bookmarkedIds?.has(manga.id) ?? false), filterChoices);
+    });
+    if (matchesSearch) filtered = filtered.filter(matchesSearch);
 
     return filtered.map((m) => ({
       id: m.id,
@@ -240,17 +297,38 @@ export default function LibraryPage() {
       totalChapters: m.chapters?.totalCount,
       lastReadAt: parseHistoryTimestamp(m.latestReadChapter?.lastReadAt),
       latestUpdateAt: parseHistoryTimestamp(m.latestUploadedChapter?.uploadDate),
+      fetchedAt: parseHistoryTimestamp(m.latestFetchedChapter?.fetchedAt),
       addedAt: parseHistoryTimestamp(m.inLibraryAt),
     }));
-  }, [libData, searchQuery, downloadedFallback, cachedChapters, activeCategoryId, localDownloadCounts, bookmarks.data, metadata, metadataActive, JSON.stringify(filterChoices)]);
+  }, [libData, groups, matchesSearch, bookmarksUnavailable, isOfflineMode, downloadedFallback, cachedChapters, activeCategoryId, localDownloadCounts, mockMode, demoProgress.data, bookmarkedIds, metadata, metadataActive, JSON.stringify(filterChoices)]);
+
+  const gridReading = !experience.incognito && libraryViewMode === "grid" && !isSelectMode;
+  const { data: readingHistory } = useQuery({
+    queryKey: ["history", "local", serverBaseUrl, mockMode],
+    queryFn: () => readProgressHistory(progressBackend(serverBaseUrl, mockMode)),
+    enabled: gridReading && !!serverBaseUrl,
+  });
+  const cardReading = useMemo(() => gridReading
+    ? libraryCardReading(downloadedFallback ? mangas : libData?.mangas.nodes ?? [], readingHistory ?? [], mockMode)
+    : undefined, [gridReading, downloadedFallback, mangas, libData, readingHistory, mockMode]);
 
   const displayMangas = useMemo(() => {
-    return [...mangas].sort((a, b) => compareLibraryBooks(a, b, sortMode, sortDescending));
-  }, [sortDescending, sortMode, mangas]);
+    return [...mangas].sort((a, b) => compareLibraryBooks(a, b, sortMode, sortDescending, shuffleSeed));
+  }, [sortDescending, sortMode, mangas, shuffleSeed]);
 
   const visibleIds = useMemo(() => displayMangas.map(({ id }) => id), [displayMangas]);
   const { selected: selectedMangaIds, visible: visibleSelection, allVisible, toggle, toggleVisible, remove, clear } = useRangeSelection(visibleIds,
-    JSON.stringify([searchQuery, activeCategoryId, filterChoices, metadata, sortMode, sortDescending]));
+    JSON.stringify([shelfKey, searchQuery, activeCategoryId, filterChoices, metadata, sortMode, sortDescending, shuffleSeed]));
+
+  // A range must never carry over to another profile with overlapping book IDs.
+  const [selectionOwner, setSelectionOwner] = useState(shelfKey);
+  if (selectionOwner !== shelfKey) {
+    setSelectionOwner(shelfKey);
+    setIsSelectMode(false);
+    setBulkCategories(null);
+    setDownloadLimit("0");
+    clear();
+  }
 
   const handleToggleSelectManga = (mangaId: string | number, extend = false) => {
     setIsSelectMode(true);
@@ -259,6 +337,7 @@ export default function LibraryPage() {
 
   const handleClearSelection = () => {
     setIsSelectMode(false);
+    setDownloadLimit("0");
     clear();
   };
 
@@ -269,33 +348,65 @@ export default function LibraryPage() {
 
   const bulkDownloadSelected = async () => {
     const backend = progressBackend(serverBaseUrl, mockMode);
+    const device = isTauri() || backend.isDemo;
+    const limit = Number(downloadLimit);
     finishVisibleSelection();
-    
+    setDownloadLimit("0");
+    let requested = 0, failures = 0;
+    const pending = new Set<number>();
+    if (!device) {
+      try {
+        const { downloadStatus } = await sdk.GetDownloadStatus();
+        for (const job of downloadStatus.queue) pending.add(job.chapter.id);
+      } catch {
+        notify("Couldn’t check the download queue. No requests sent.", "error");
+        return;
+      }
+    }
     for (const mangaId of visibleSelection) {
       if (!isSelectedLibrary(backend)) return;
       try {
-        const details = await sdk.GetMangaDetails({ id: parseInt(String(mangaId)) });
-        const nodes = details.manga?.chapters?.nodes ?? [];
-        const targetChapters = nodes.filter(n => !n.isRead && !n.isDownloaded);
-        
-        for (const ch of targetChapters) {
-          await downloadChapter(parseInt(String(ch.id)), details.manga?.title, backend);
+        const details = await sdk.GetMangaDetails({ id: Number(mangaId) });
+        const book = details.manga;
+        if (!book || book.id !== Number(mangaId) || !book.inLibrary || isMetadataSnapshot(details)) {
+          failures++;
+          continue;
         }
-      } catch (err) {
-        console.error("Bulk download failed for manga:", mangaId, err);
+        if (!device && String(book.sourceId) === "0") continue;
+        const nodes = book.chapters.nodes;
+        const policy = bookPolicy(useSettingsStore.getState().chapterPolicies, backend, mangaId);
+        const ordered = limit ? bookSequence(nodes.map(ch => ({ ...ch, uploadDate: String(ch.uploadDate ?? "") })), { ...policy, filter: "unread" }, cachedChapterIds) : nodes;
+        let sent = 0;
+        for (const ch of ordered) {
+          if (!isSelectedLibrary(backend)) return;
+          const { cachedChapterIds: saved, activeDownloads } = useDownloadStore.getState();
+          const active = activeDownloads[ch.id]?.status;
+          if (ch.isRead || pending.has(ch.id) || (device ? saved.has(ch.id) || active === "queued" || active === "downloading" : ch.isDownloaded)) continue;
+          await downloadChapter(ch.id, book.title, backend);
+          pending.add(ch.id);
+          requested++;
+          if (++sent === limit) break;
+        }
+      } catch {
+        failures++;
       }
     }
+    if (!isSelectedLibrary(backend)) return;
+    if (failures) notify("Couldn’t finish requesting downloads for " + failures + " title(s). Check Downloads before retrying.", "error");
+    else notify(requested ? "Download requests sent. Check Downloads for progress." : "No eligible unread chapters to download.", "info");
   };
 
   const bulkMarkReadStatus = async (isRead: boolean) => {
+    const currentProfile = () => activeProfileId === useSettingsStore.getState().activeProfileId;
     const backend = progressBackend(serverBaseUrl, mockMode);
     let failed = 0;
     finishVisibleSelection();
     
     for (const mangaId of visibleSelection) {
-      if (!isSelectedLibrary(backend)) return;
+      if (!currentProfile() || !isSelectedLibrary(backend)) return;
       try {
         const details = await sdk.GetMangaDetails({ id: parseInt(String(mangaId)) });
+        if (!currentProfile() || !isSelectedLibrary(backend)) return;
         const nodes = details.manga?.chapters?.nodes ?? [];
         const targetChapters = nodes.filter(n => n.isRead !== isRead);
         
@@ -323,13 +434,13 @@ export default function LibraryPage() {
         <p className="mt-2 max-w-md text-sm text-slate-500">
           Set up a connection in Settings to bring your books into Yomikura.
         </p>
-        <Link
+        <SettingsLink
           to="/settings/connection"
           className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-yomi-jade px-4 text-sm font-semibold text-ink-950 transition hover:bg-yomi-jade/90"
         >
           <Settings className="h-4 w-4" />
           Open settings
-        </Link>
+        </SettingsLink>
       </div>
     );
   }
@@ -350,13 +461,13 @@ export default function LibraryPage() {
             <RotateCcw className="h-4 w-4" />
             {t("retry")}
           </button>
-          <Link
+          <SettingsLink
             to="/settings/connection"
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-white/10 px-4 text-sm font-semibold text-red-200 transition hover:bg-white/5"
           >
             <Settings className="h-4 w-4" />
             Server settings
-          </Link>
+          </SettingsLink>
         </div>
       </div>
     );
@@ -364,6 +475,19 @@ export default function LibraryPage() {
 
   const count = displayMangas.length;
   const filtersApplied = searchQuery.trim() || metadataActive || activeCategoryId !== null || activeFilterCount > 0;
+  // Only a complete live inventory can establish a first shelf.
+  const inventory = libData?.mangas.nodes;
+  if (inventory && inventory.length <= 1 && inventory.length === count && toolsFor !== shelfKey &&
+      !isLoading && !libError && !isOfflineMode && !mockMode && connectionStatus === "connected" &&
+      backend?.libraryId && !filtersApplied && !isSelectMode && !isCategoryDialogOpen && !bulkCategories &&
+      (!count || libraryViewMode === "grid")) {
+    const book = inventory[0];
+    return <Suspense fallback={<div className="yomi-launch" role="status">Opening library…</div>}>
+      <LibraryRefresh />
+      <FirstShelf key={shelfKey} book={book} reading={book && cardReading?.get(book.id)} tools={() => setView({ toolsFor: shelfKey })} />
+    </Suspense>;
+  }
+  const search = <label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={isOfflineMode ? "Search titles…" : "Search title or creator…"} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label>;
   const countLabel = filtersApplied ? count === 1 ? "library_shown_one" : "library_shown_many"
     : downloadedFallback ? count === 1 ? "library_saved_one" : "library_saved_many"
     : count === 1 ? "library_collection_one" : "library_collection_many";
@@ -373,22 +497,36 @@ export default function LibraryPage() {
       <header className="yomi-library-header">
         <div>
           <h1>{t("library")}</h1>
-          <p>{isOfflineMode && activeCategoryId === "smart:on_server" ? t("library_server_offline") : t(countLabel, { count })}</p>
+          <p className="sr-only">{isOfflineMode && activeCategoryId === "smart:on_server" ? t("library_server_offline") : t(countLabel, { count })}</p>
         </div>
-        <div className="yomi-library-header-actions"><label className="yomi-search"><Search aria-hidden="true" /><input type="search" aria-label={t("search_library")} placeholder={t("search_library") + "..."} value={searchQuery} onChange={(event) => setView({ searchQuery: event.target.value })} /></label><Link className="yomi-button yomi-button-primary" to="/browse/sources"><Plus aria-hidden="true" />{t("add_books")}</Link></div>
+        {!isSelectMode && search}
+        <Link className="yomi-button yomi-button-primary" to="/browse/sources" aria-label={t("add_books")}><Plus aria-hidden="true" /><span>{t("add_books")}</span></Link>
       </header>
-      {!isSelectMode && !searchQuery && !metadataActive && activeCategoryId === null && <ContinueReading offline={isOfflineMode} cachedChapterIds={cachedChapterIds} books={downloadedFallback ? [...new Map(cachedChapters.map((chapter) => [Number(chapter.mangaId), { id: Number(chapter.mangaId), title: chapter.mangaTitle }])).values()] : (libData?.mangas.nodes ?? []).map((manga) => ({ id: Number(manga.id), title: manga.title, thumbnailUrl: manga.thumbnailUrl }))} />}
-      {/* Filters Bar */}
+      {!isSelectMode && !String(activeCategoryId).startsWith("smart:") && !searchQuery && !metadataActive && !activeFilterCount && !experience.incognito && <ContinueReading key={shelfKey} compact={compact} toggle={() => setView({ compact: !compact })} offline={isOfflineMode} cachedChapterIds={cachedChapterIds} books={downloadedFallback ? mangas : libData?.mangas.nodes ?? []} />}
       <LibraryFilters
+        search={search} count={count}
+        bookDetails={<LibraryMetadataFilters value={metadata} books={libData?.mangas.nodes} onChange={changeMetadata} offline={isOfflineMode} />}
+        detailFilters={detailFilters}
+        onClearDetails={() => changeMetadata({ creator: "", genre: "", source: "", tracking: "" })}
+        onPickBook={() => {
+          const choice = displayMangas[Math.floor(Math.random() * displayMangas.length)];
+          if (choice) navigate("/manga/" + choice.id, { state: { bookList: location.pathname + location.search } });
+        }}
         filterChoices={filterChoices}
         onFilterChoicesChange={changeFilters}
         perCategorySort={experience.perCategorySort}
         onPerCategorySortChange={(enabled) => updateExperience({ perCategorySort: enabled })}
+        filtered={!!searchQuery.trim() || metadataActive || activeFilterCount > 0}
         serverAvailable={!isOfflineMode}
-        downloadCounts={downloadCounts}
+        downloadCounts={{ ...downloadCounts, ...groups.counts }}
+        groupViews={groups.views}
+        grouping={grouping}
+        onGroupChange={grouping => setView({ grouping, activeCategoryId: null })}
+        canScope={canScope}
+        shuffle={() => setView({ shuffleSeed: shuffleSeed + 1 })}
         categories={categories}
         activeCategoryId={activeCategoryId}
-        onCategorySelect={(activeCategoryId) => setView({ activeCategoryId })}
+        onCategorySelect={(activeCategoryId) => setView({ activeCategoryId, grouping: activeCategoryId && !isGroup(activeCategoryId) ? "collections" : grouping })}
         onManageCategories={() => isOfflineMode ? notify("Reconnect to change your collections. Your saved collections remain available.", "info") : setIsCategoryDialogOpen(true)}
         isSelectMode={isSelectMode}
         selectedCount={visibleSelection.length}
@@ -405,7 +543,7 @@ export default function LibraryPage() {
         onSortModeChange={changeSortMode}
         onSortDirectionChange={changeSortDirection}
       />
-      {!isSelectMode && <LibraryMetadataFilters value={metadata} books={libData?.mangas.nodes} onChange={changeMetadata} offline={isOfflineMode} />}
+
 
       {/* Main Grid Area */}
       <div className="flex-1 overflow-visible">
@@ -422,44 +560,54 @@ export default function LibraryPage() {
             </button>
           </div>
         )}
-        {isOfflineMode && filterChoices.completed !== "any" ? <div className="yomi-route-empty"><h2>Connect to check publication status</h2><p>Saved chapters don’t include a book’s current publication status.</p><button className="yomi-button yomi-button-secondary" onClick={() => changeFilters({ ...filterChoices, completed: "any" })}>Clear publication filter</button></div> : filterChoices.bookmarked !== "any" && !isOfflineMode && bookmarks.isError ? <div className="yomi-route-empty"><h2>Bookmarks couldn’t be checked</h2><p>Your filter is kept. Reconnect and try again.</p><button className="yomi-button yomi-button-secondary" onClick={() => void bookmarks.refetch()}>Retry bookmarks</button></div> : isLoading || filterChoices.bookmarked !== "any" && !isOfflineMode && bookmarks.isPending ? (
-          <div className="flex min-h-[400px] w-full items-center justify-center">
-            <Loader2 className="h-8 w-8 animate-spin text-yomi-jade/60" />
+        {needsBookmarks && isOfflineMode ? (
+          <div className="yomi-route-empty">
+            <h2>Connect to check bookmarks</h2>
+            <button className="yomi-button yomi-button-secondary" onClick={() => changeFilters({ ...filterChoices, bookmarked: "any" })}>Clear bookmark filter</button>
+          </div>
+        ) : isOfflineMode && filterChoices.completed !== "any" ? <div className="yomi-route-empty"><h2>Connect to check publication status</h2><p>Saved chapters don’t include a book’s current publication status.</p><button className="yomi-button yomi-button-secondary" onClick={() => changeFilters({ ...filterChoices, completed: "any" })}>Clear publication filter</button></div> : needsBookmarks && bookmarks.isError ? <div className="yomi-route-empty"><h2>Bookmarks couldn’t be checked</h2><p>Your filter is kept. Reconnect and try again.</p><button className="yomi-button yomi-button-secondary" onClick={() => void bookmarks.refetch()}>Retry bookmarks</button></div> : isLoading || needsBookmarks && bookmarks.isPending ? (
+          <div className="yomi-launch yomi-library-loading" role="status" aria-label="Loading library">
+            <img src="yomikura-logo.png" alt="" />
           </div>
         ) : (
-          libraryViewMode === "grid" ? <LibraryGrid mangas={displayMangas} filtered={!!searchQuery || metadataActive || activeCategoryId !== null || activeFilterCount > 0} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} /> : <LibraryList mangas={displayMangas} filtered={!!searchQuery || metadataActive || activeCategoryId !== null || activeFilterCount > 0} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} />
+          libraryViewMode === "grid" ? <LibraryGrid mangas={displayMangas} reading={cardReading} offlineChapterIds={isOfflineMode ? cachedChapterIds : undefined} filtered={!!filtersApplied} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} /> : <LibraryList mangas={displayMangas} filtered={!!filtersApplied} onClearFilters={clearLibraryFilters} serverBaseUrl={serverBaseUrl} isSelectMode={isSelectMode} selectedMangaIds={selectedMangaIds} onToggleSelectManga={handleToggleSelectManga} />
         )}
       </div>
 
       {/* Floating Batch Actions Bar */}
       {isSelectMode && (
-        <div className="fixed bottom-20 inset-x-4 lg:left-72 lg:right-8 z-40 bg-ink-950/95 border border-yomi-jade/30 rounded-xl px-5 py-3.5 shadow-glow flex items-center justify-between gap-4 animate-fade-in-up backdrop-blur-md">
-          <div className="ml-auto flex items-center gap-2 w-full sm:w-auto justify-around sm:justify-end [&_button:disabled]:opacity-50">
+        <div className="shelf-bulk">
+          <div className="shelf-bulk-actions">
+            <ThemedSelect className="yomi-field" aria-label="Unread chapters per book" value={downloadLimit} onValueChange={setDownloadLimit}>
+              <option value="0">All unread</option><option value="1">Next unread</option>
+              <option value="3">Next 3 unread</option><option value="5">Next 5 unread</option>
+              <option value="10">Next 10 unread</option>
+            </ThemedSelect>
             <button
               onClick={bulkDownloadSelected}
-              disabled={!visibleSelection.length}
-              className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
+              disabled={isOfflineMode || !visibleSelection.length}
+              className="yomi-button yomi-button-secondary"
             >
               Download
             </button>
             <button
               onClick={openBulkCategories}
               disabled={!visibleSelection.length}
-              className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
+              className="yomi-button yomi-button-secondary"
             >
               Categories
             </button>
             <button
               onClick={() => bulkMarkReadStatus(true)}
               disabled={!visibleSelection.length}
-              className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
+              className="yomi-button yomi-button-secondary"
             >
               Mark Read
             </button>
             <button
               onClick={() => bulkMarkReadStatus(false)}
               disabled={!visibleSelection.length}
-              className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 px-3 py-2 text-xs font-bold text-slate-200 transition"
+              className="yomi-button yomi-button-secondary"
             >
               Mark Unread
             </button>
@@ -468,11 +616,11 @@ export default function LibraryPage() {
       )}
 
       {/* Categories management dialog */}
-      <CategoryDialog
-        isOpen={isCategoryDialogOpen}
+      {isCategoryDialogOpen && <Suspense fallback={null}><CategoryDialog
+        isOpen
         onClose={() => setIsCategoryDialogOpen(false)}
         categories={categories}
-      />
+      /></Suspense>}
 
       {/* Bulk category modal */}
       {bulkCategories && isSelectedLibrary(bulkCategories.backend) && <BulkCategoryModal

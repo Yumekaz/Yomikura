@@ -1,15 +1,20 @@
+import { useDesktopAuthRevision } from "../api/suwayomi/desktopAuth";
+import { backupOwner } from "../api/suwayomi/backupOwner";
 import { useEffect, useRef } from "react";
 import { createGraphqlClient } from "../api/graphql/client";
 import { useSettingsStore } from "../stores/useSettingsStore";
 import { backupErrorMessage, listLibraryBackups, readLibraryBackup } from "../api/suwayomi/backupStorage";
 import { createLibraryBackup } from "../api/suwayomi/libraryBackups";
 import { normalizeCacheServerUrl } from "../api/suwayomi/offlineCache";
-import { establishLibraryIdentity, verifyLibraryIdentity } from "../api/suwayomi/libraryIdentity";
+import { readLibraryIdentity, verifyLibraryIdentity } from "../api/suwayomi/libraryIdentity";
+import { pendingLibraryRestore } from "../api/suwayomi/restoreIdentity";
 import { rememberedLibrary } from "../api/suwayomi/librarySession";
 
 const MINUTE = 60_000;
 
 export function useScheduledBackup() {
+  const auth = useDesktopAuthRevision();
+  const profile = useSettingsStore(s=>s.activeProfileId);
   const running = useRef(new Map<string, Promise<void>>());
   const { backupIntervalHours, connectionStatus, mockMode, serverBaseUrl, setScheduledBackupResult } = useSettingsStore();
   let libraryId: string | undefined;
@@ -18,14 +23,18 @@ export function useScheduledBackup() {
   useEffect(() => {
     const server = normalizeCacheServerUrl(serverBaseUrl);
     let active = true;
-    const isCurrent = () => active && !useSettingsStore.getState().mockMode && normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) === server;
+    const owner = backupOwner();
+    const isCurrent = () => active && backupOwner()===owner && !useSettingsStore.getState().mockMode && normalizeCacheServerUrl(useSettingsStore.getState().serverBaseUrl) === server;
     setScheduledBackupResult("idle", "", 0);
     if (mockMode || !server) return;
     const intervalMs = backupIntervalHours * 60 * MINUTE;
 
     const perform = async () => {
       if (!isCurrent() || !backupIntervalHours || connectionStatus !== "connected") return;
-      const identity = await establishLibraryIdentity(server);
+      if (pendingLibraryRestore(server)) return;
+      const identity = await readLibraryIdentity(server);
+      if (!isCurrent()) return;
+      if (!libraryId || !identity || libraryId!==identity.marker || rememberedLibrary(server)?.marker!==libraryId) throw Error("Reconnect to the original library before backing up.");
       const latest = (await listLibraryBackups(server)).find((backup) => backup.purpose === "scheduled" && backup.libraryId === identity.marker);
       let savedAt = 0;
       if (latest) {
@@ -42,7 +51,7 @@ export function useScheduledBackup() {
         return;
       }
       setScheduledBackupResult("running", "", savedAt);
-      const backup = await createLibraryBackup(createGraphqlClient(`${server}/api/graphql`, { libraryId: identity.marker }, "live"), server, "scheduled");
+      const backup = await createLibraryBackup(createGraphqlClient(`${server}/api/graphql`, { libraryId: identity.marker }, "live"), server, "scheduled", {expectedMarker:identity.marker, check:()=>{if(!isCurrent() || rememberedLibrary(server)?.marker!==libraryId || pendingLibraryRestore(server))throw Error("Library changed.");}});
       if (isCurrent()) setScheduledBackupResult("success", "", backup.createdAt);
     };
 
@@ -62,5 +71,5 @@ export function useScheduledBackup() {
     void runIfDue();
     const timer = backupIntervalHours ? window.setInterval(() => void runIfDue(), Math.min(intervalMs, 15 * MINUTE)) : undefined;
     return () => { active = false; window.clearInterval(timer); };
-  }, [backupIntervalHours, connectionStatus, mockMode, serverBaseUrl, setScheduledBackupResult, libraryId]);
+  }, [backupIntervalHours, connectionStatus, mockMode, serverBaseUrl, setScheduledBackupResult, libraryId,auth,profile]);
 }

@@ -1,6 +1,7 @@
+import { expectReaderPage, goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
-import { readerPageButton, selectReaderSetting } from './reader-benchmark.mjs';
+import { selectReaderSetting } from './reader-benchmark.mjs';
 
 export async function verifyReaderDisplay({ page, appOrigin, benchmark }) {
   const readerSettings = appOrigin + '/settings/reader';
@@ -17,8 +18,7 @@ export async function verifyReaderDisplay({ page, appOrigin, benchmark }) {
   await page.getByRole('slider', { name: 'Vertical reading side padding', exact: true }).press('End');
 
   await page.goto(route);
-  const spread = readerPageButton(page, 2);
-  await spread.click();
+  await goToReaderPage(page, 2);
   const artwork = page.locator('[id^="reader-page-"]');
   const surface = page.getByRole('region', { name: 'Reading surface', exact: true });
   const image = artwork.getByRole('img', { name: 'Page 2', exact: true });
@@ -43,7 +43,7 @@ export async function verifyReaderDisplay({ page, appOrigin, benchmark }) {
 
   await surface.press('ArrowRight');
   await expect(artwork).toHaveAttribute('data-reader-half', '0');
-  await expect(spread).toHaveAttribute('aria-current', 'page');
+  await expectReaderPage(page, 2);
   const left = await geometry();
   assert.ok(left.sourceLeft >= 115 && left.sourceLeft <= 140, 'Crop only the fixture’s blank left margin');
 
@@ -54,7 +54,7 @@ export async function verifyReaderDisplay({ page, appOrigin, benchmark }) {
   await expect(artwork.getByRole('button', { name: 'Fit page', exact: true })).toBeVisible();
   await artwork.getByRole('button', { name: 'Fit page', exact: true }).click();
   await expect(artwork).toHaveAttribute('data-image-zoom', '1.00');
-  await expect(spread).toHaveAttribute('aria-current', 'page');
+  await expectReaderPage(page, 2);
 
   await layout.click();
   await selectReaderSetting(page, 'Reading mode', 'Long strip');
@@ -63,17 +63,17 @@ export async function verifyReaderDisplay({ page, appOrigin, benchmark }) {
   await expect(halves).toHaveCount(2);
   await expect(halves.first()).toHaveAttribute('data-reader-half', '0');
   await expect(halves.last()).toHaveAttribute('data-reader-half', '1');
-  await expect(spread).toHaveAttribute('aria-current', 'page');
+  await expectReaderPage(page, 2);
   await zoom.click();
   await expect.poll(async () => Number(await halves.first().getAttribute('data-image-zoom'))).toBeGreaterThan(1);
   assert.equal(await surface.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
-  await expect(spread).toHaveAttribute('aria-current', 'page');
+  await expectReaderPage(page, 2);
 
   await page.goto(readerSettings);
   await page.getByRole('checkbox', { name: 'Reverse split halves in long strip', exact: true }).check();
   await expect(page.getByRole('checkbox', { name: 'Reverse split halves in paged reading', exact: true })).toBeChecked();
   await page.goto(route);
-  await spread.click();
+  await goToReaderPage(page, 2);
   await expect(halves.first()).toHaveAttribute('data-reader-half', '1');
   await expect(halves.last()).toHaveAttribute('data-reader-half', '0');
   await expect(halves.last().getByRole('img', { name: 'Page 2', exact: true })).toHaveCSS('filter', /brightness\(1\.5\)/);

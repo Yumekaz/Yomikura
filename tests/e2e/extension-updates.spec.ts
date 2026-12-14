@@ -11,7 +11,7 @@ async function extensionFixture(page: Page) {
     { pkgName: "second", name: "Second source", isInstalled: true, hasUpdate: true },
     { pkgName: "available", name: "Available source", isInstalled: false, hasUpdate: true },
   ].map((extension) => ({ ...extension, lang: "en", isNsfw: false, isObsolete: false, contentWarning: "SAFE", versionName: "2.0", versionCodeLong: "2", iconUrl: "", extensionStore: { name: "Chosen publisher", indexUrl: "https://publisher.example/store.json" } }));
-  const state = { extensions, checks: 0, actions: [] as any[], failCheck: false };
+  const state = { extensions, checks: 0, actions: [] as any[], failCheck: false, denySecond: false };
   await page.route("**/api/graphql", async (route) => {
     const { operationName, variables = {} } = route.request().postDataJSON();
     let data: unknown;
@@ -25,6 +25,9 @@ async function extensionFixture(page: Page) {
     else if (operationName === "ToggleExtensionInstall") {
       state.actions.push(variables.input);
       const extension = extensions.find((item) => item.pkgName === variables.input.id)!;
+      if (state.denySecond && extension.pkgName === "second") {
+        return route.fulfill({json:{errors:[{message:"Exception while fetching data: Unauthorized"}]}});
+      }
       if (variables.input.patch.update) Object.assign(extension, { hasUpdate: false, versionCodeLong: "3", versionName: "3.0" });
       data = { updateExtension: { extension } };
     } else return route.fallback();
@@ -79,4 +82,17 @@ test("source update controls fit a compact light reading room and remain accessi
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const violations = (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical");
   expect(violations).toEqual([]);
+});
+
+test("a denied GraphQL operation retains verified successes and does not try an install", async ({page}) => {
+  const state = await extensionFixture(page);
+  state.denySecond = true;
+  await page.goto("/library");
+  await page.getByRole("link", {name:"Review updates"}).click();
+  await page.getByRole("button", {name:"Update all (2)"}).click();
+  const report = page.getByRole("alert").filter({hasText:"Extension updates need attention"});
+  await expect(report).toContainText("1 updated · 0 unchanged · 0 recovered · 1 unverified");
+  await expect(report).toContainText("Second source · Sign in");
+  expect(state.actions).toEqual([{id:"first",patch:{update:true}},{id:"second",patch:{update:true}}]);
+  expect(state.extensions[1].hasUpdate).toBe(true);
 });

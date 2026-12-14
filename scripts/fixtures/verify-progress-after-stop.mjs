@@ -1,3 +1,4 @@
+import { goToReaderPage, openReaderPagePreviews } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from '@playwright/test';
@@ -36,9 +37,8 @@ export async function verifyProgressAfterStop({ clients, chapterId, origin, read
       const outcome = { client: name, stopAt };
       outcomes.push(outcome);
       await page.goto(reader);
-      const first = page.getByRole('button', { name: 'Go to page 1', exact: true });
-      await first.click({ timeout: 45000 });
-      await expect(first).toHaveAttribute('aria-current', 'page');
+      await goToReaderPage(page, 1, { timeout: 45000 });
+      await expect(page.getByRole('button', { name: 'Go to page 1', exact: true })).toHaveAttribute('aria-current', 'page');
       await waitFor('page 1 acknowledged before the test', async () => (await readServerPage()) === 1);
       await delay(1500);
 
@@ -78,7 +78,7 @@ export async function verifyProgressAfterStop({ clients, chapterId, origin, read
 
       await page.route(endpoint, interrupt);
       try {
-        await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+        await goToReaderPage(page, 2);
         await waitFor(`page 2 writer reached the ${stopAt} interruption`, () => intercepted, 30000);
         await interruption;
         if (interruptionError) throw interruptionError;
@@ -97,6 +97,7 @@ export async function verifyProgressAfterStop({ clients, chapterId, origin, read
       }
 
       await page.goto(reader);
+      await openReaderPagePreviews(page);
       await expect(marker).toBeVisible({ timeout: 45000 });
       outcome.readerAfterRestart = Number((await marker.getAttribute('aria-label')).match(/\d+$/)[0]);
       if (stopAt === 'pending') {

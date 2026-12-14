@@ -1,10 +1,11 @@
+import { openReaderPagePreviews } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { expect } from '@playwright/test';
-import { savedChapter } from './download-repair-journey.mjs';
+import { saveChapterOnDevice, savedChapter } from './download-repair-journey.mjs';
 import { sha256, startSuwayomi, stopSuwayomi, waitForFixture } from './hosted-suwayomi.mjs';
 import { addFixtureBooks, fixtureChapter, fixtureLocalBooks } from './library-recovery-journey.mjs';
 import { fixtureGraphql } from './runtime-compatibility.mjs';
@@ -134,8 +135,7 @@ async function verifyOfflineTools(fixture, book, stop) {
   const { page, backend, appOrigin, desktop } = fixture;
   const chapter = book.chapters.find(({ name }) => name === 'Chapter 1');
   await page.goto(appOrigin + '/manga/' + book.id);
-  const save = page.getByRole('button', { name: desktop ? 'Save Chapter 1 for offline reading' : 'Save Chapter 1 on this device', exact: true });
-  await save.click();
+  await saveChapterOnDevice(page, { name: "Chapter 1", desktop });
   await expect(page.getByRole('button', { name: 'Remove offline download of Chapter 1', exact: true })).toBeVisible({ timeout: 60000 });
   const record = await savedChapter(page, { id: chapter.id, backend });
   const [first, second] = await Promise.all(['paper-garden-page.webp', 'moonlit-courier-page.webp'].map(async (name) => sha256(await readFile(path.join(fixture.source, 'public/demo', name)))));
@@ -152,6 +152,7 @@ async function verifyOfflineTools(fixture, book, stop) {
 
 async function verifySavedPageExports(fixture, record, first) {
   const { page, backend, desktop } = fixture;
+  await openReaderPagePreviews(page);
   const oldPosition = page.getByRole('button', { name: 'Go to page 1', exact: true });
   await expect(oldPosition).toHaveAttribute('aria-current', 'page');
   const actions = page.getByRole('button', { name: 'Page actions', exact: true });

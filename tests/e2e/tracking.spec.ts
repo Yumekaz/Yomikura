@@ -6,6 +6,7 @@ import { finishTrackerChapter, installTrackerFixture, largeRemoteId, progressSta
 
 test("linking searches one provider and binds the chosen work with its remote ID and privacy", async ({ page }, info) => {
   const state = trackerFixture(); await installTrackerFixture(page, [state]); await page.goto("/manga/42");
+  await page.getByRole("button", { name: "Book tracking", exact: true }).click();
   const provider = page.getByRole("region", { name: "First tracker", exact: true });
   await provider.getByRole("button", { name: "Link First tracker", exact: true }).click();
   await provider.getByRole("textbox", { name: "Search tracker works", exact: true }).fill("Exact work");
@@ -17,12 +18,13 @@ test("linking searches one provider and binds the chosen work with its remote ID
   await expect(provider.getByText("Linked", { exact: true })).toBeVisible();
   expect(state.searches).toEqual([{ trackerId: 1, query: "Exact work" }]);
   expect(state.bindings).toEqual([{ mangaId: 42, trackerId: 1, remoteId: largeRemoteId, private: true }]); expect(state.trackCalls).toBe(0);
-  await page.reload(); await expect(provider.getByRole("link", { name: "Chosen work", exact: true })).toBeVisible();
+  await page.reload(); await page.getByRole("button", { name: "Book tracking", exact: true }).click(); await expect(provider.getByRole("link", { name: "Chosen work", exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("tracker-binding-verified.png") });
 });
 
 test("manual tracker editing preserves zero and fractions and unlinking retains the remote entry", async ({ page }) => {
   const state = trackerFixture({ linked: true }); await installTrackerFixture(page, [state]); await page.goto("/manga/42");
+  await page.getByRole("button", { name: "Book tracking", exact: true }).click();
   const provider = page.getByRole("region", { name: "First tracker", exact: true });
   await provider.getByRole("button", { name: "Edit", exact: true }).click();
   await chooseOption(provider.getByRole("combobox", { name: "Tracker score", exact: true }), "0");
@@ -39,6 +41,7 @@ test("manual tracker editing preserves zero and fractions and unlinking retains 
 
 test("a server-ignored tracker edit remains an error with its form available", async ({ page }) => {
   const state = trackerFixture({ linked: true }); state.ignoreEdits = true; await installTrackerFixture(page, [state]); await page.goto("/manga/42");
+  await page.getByRole("button", { name: "Book tracking", exact: true }).click();
   const provider = page.getByRole("region", { name: "First tracker", exact: true }); await provider.getByRole("button", { name: "Edit", exact: true }).click();
   await chooseOption(provider.getByRole("combobox", { name: "Tracker score", exact: true }), "0");
   await provider.getByRole("button", { name: "Save tracker changes", exact: true }).click();
@@ -111,6 +114,7 @@ test("a manual tracker position edit wins over an earlier delayed reading acknow
   try {
     await finishTrackerChapter(page); await expect.poll(() => state.held).toBe(true);
     await page.getByRole("link", { name: "Back to manga details", exact: true }).click();
+    await page.getByRole("button", { name: "Book tracking", exact: true }).click();
     const provider = page.getByRole("region", { name: "First tracker", exact: true });
     await provider.getByRole("button", { name: "Edit", exact: true }).click(); await provider.getByRole("spinbutton", { name: "Chapters read", exact: true }).fill("0");
     await provider.getByRole("button", { name: "Save tracker changes", exact: true }).click();

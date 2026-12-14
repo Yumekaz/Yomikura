@@ -67,3 +67,35 @@ it("confirms a fully removed package through a complete catalogue", async () => 
   await expect(performVerifiedExtensionAction(removed, "fixture", "uninstall", { pause: noWait }))
     .resolves.toEqual({ extension: null, outcome: "changed" });
 });
+
+it.each([401,403])("stops after an HTTP %i denial instead of attempting automatic recovery", async status => {
+  const server = sdk();
+  server.ToggleExtensionInstall.mockImplementationOnce(async () => {
+    server.set(snapshot("1", true, false));
+    throw {response:{status}};
+  });
+  await expect(performVerifiedExtensionAction(server,"fixture","update",{pause:noWait}))
+    .rejects.toThrow(status === 401 ? "Sign in" : "permissions");
+  expect(server.ToggleExtensionInstall).toHaveBeenCalledTimes(1);
+});
+
+it.each(["Unauthorized", "Forbidden"])("does not recover an update denied by GraphQL over HTTP 200 (%s)", async message => {
+  const server = sdk();
+  server.ToggleExtensionInstall.mockImplementationOnce(async () => {
+    server.set(snapshot("1", true, false));
+    throw { response: { status: 200, errors: [{message: "Exception while fetching data: " + message}] } };
+  });
+  await expect(performVerifiedExtensionAction(server, "fixture", "update", {pause:noWait}))
+    .rejects.toThrow(message === "Unauthorized" ? "Sign in" : "permissions");
+  expect(server.ToggleExtensionInstall).toHaveBeenCalledTimes(1);
+});
+
+it("preserves direct-read permission errors through the verification loop", async () => {
+  const server = sdk();
+  const read = vi.fn().mockResolvedValueOnce({extension:snapshot("1", true)})
+    .mockRejectedValue({response:{status:403}});
+  await expect(performVerifiedExtensionAction({...server,GetExtensionState:read}, "fixture", "update", {pause:noWait}))
+    .rejects.toThrow("permissions");
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(server.ToggleExtensionInstall).toHaveBeenCalledTimes(1);
+});

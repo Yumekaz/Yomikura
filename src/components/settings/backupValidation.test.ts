@@ -19,7 +19,9 @@ describe("backup validation", () => {
     const file = (bytes: number[]) => new File([new Uint8Array(bytes)], "library.tachibk");
     const gzip = Array.from(new Uint8Array(18));
     gzip.splice(0, 3, 0x1f, 0x8b, 0x08);
-    expect(await validateBackupFile(file(gzip))).toBeNull();
+    expect(await validateBackupFile(file(gzip))).toMatch(/damaged/);
+    const fixture = new Blob(["fixture"]).stream().pipeThrough(new CompressionStream("gzip"));
+    expect(await validateBackupFile(file([...new Uint8Array(await new Response(fixture).arrayBuffer())]))).toBeNull();
     expect(await validateBackupFile(file([0x1f, 0x8b, 0x08]))).toMatch(/gzip/);
     expect(await validateBackupFile(file([0x50, 0x4b]))).toMatch(/gzip/);
   });

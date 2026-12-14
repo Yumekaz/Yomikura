@@ -1,3 +1,6 @@
+import { queryVariants, rankCandidates, titleKey } from "./migrationSearch";
+import { useProgressBackend } from "../../hooks/useProgressSynchronization";
+import { currentAuthRevision, useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
 import { LibraryCover } from "../library/LibraryCover";
 import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { ThemedSelect } from "../ui/ThemedSelect";
@@ -14,19 +17,26 @@ import { useSettingsStore } from "../../stores/useSettingsStore";
 import { canReplaceMigration, DEFAULT_MIGRATION_DATA, executeMangaMigration, MigrationError, prepareMangaMigration, type MigrationData, type MigrationResult, type MigrationReview, type ReviewedMigration } from "./mangaMigration";
 import { MigrationReviewPanel } from "./MigrationReviewPanel";
 
-type Target = { id: number; title: string };
+type Target = { id: number; title: string; sourceId?:string };
 export interface SourceMigrationModalProps {
   isOpen: boolean; onClose: (result?: MigrationResult) => void; mangaId: number; mangaTitle: string; sourceName: string;
-  initialTarget?: Target;
+  originSource?:string; initialTarget?: Target;
   initialMode?: "copy" | "replace";
   initialTargetSource?: string;
   onReview?: (plan: ReviewedMigration) => string | undefined;
 }
 type Phase = "search" | "results" | "preparing" | "review" | "executing" | "done" | "error";
 
-export default function SourceMigrationDialog({ isOpen, onClose, mangaId, mangaTitle, sourceName, initialTarget, initialMode = "copy", initialTargetSource = "", onReview }: SourceMigrationModalProps) {
+export default function SourceMigrationDialog({ isOpen, onClose, mangaId, mangaTitle, sourceName, originSource, initialTarget, initialMode = "copy", initialTargetSource = "", onReview }: SourceMigrationModalProps) {
   const { serverBaseUrl, mockMode } = useSettingsStore();
-  const backend = useMemo(() => progressBackend(serverBaseUrl, mockMode), [serverBaseUrl, mockMode]);
+  const profile=useSettingsStore(state=>state.activeProfileId);
+  const auth=useDesktopAuthRevision();
+  const backend=useProgressBackend() ?? progressBackend(serverBaseUrl,mockMode);
+  const pending=useRef<AbortController>();
+  const [variants,setVariants]=useState(false);
+  const [extra,setExtra]=useState("");
+  const scope=JSON.stringify([profile,auth,backend.key,backend.libraryId]);
+  const opened=useRef(scope);
   const sdk = useMemo(() => createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live"), [backend]);
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<Phase>("search");
@@ -47,17 +57,18 @@ export default function SourceMigrationDialog({ isOpen, onClose, mangaId, mangaT
   const titleId = useId();
   const detailId = useId();
   const busy = phase === "executing";
-  const close = useCallback(() => { if (!busy) { generation.current += 1; onClose(result ?? undefined); } }, [busy, onClose, result]);
+  const close = useCallback(() => { if (!busy) { pending.current?.abort(); generation.current += 1; onClose(result ?? undefined); } }, [busy, onClose, result]);
 
   const { data: sources, isLoading: loadingSources, isError: sourcesError, refetch: retrySources } = useQuery({
-    queryKey: ["sources", backend.key], queryFn: ({ signal }) => fetchAllSources(sdk, signal), enabled: isOpen,
+    queryKey: ["sources", backend.key, backend.libraryId,profile,auth], queryFn: ({ signal }) => fetchAllSources(sdk, signal), enabled: isOpen,
   });
   const prepare = useCallback(async (destination: Target, expectedSource?: string) => {
+    if(scope!==opened.current || auth!==currentAuthRevision() || profile!==useSettingsStore.getState().activeProfileId)return;
     const request = ++generation.current;
-    setTarget(destination); setPhase("preparing"); setReplace(false);
+    setTarget(destination); setPhase("preparing"); setData(DEFAULT_MIGRATION_DATA); setReplace(false);
     setReviewMessage("");
     try {
-      const next = await prepareMangaMigration(backend, mangaId, destination.id, { expectedSourceTitle: mangaTitle, expectedTargetSource: expectedSource });
+      const next = await prepareMangaMigration(backend, mangaId, destination.id, { expectedSourceTitle: mangaTitle, expectedTargetTitle:destination.title, expectedOrigin:originSource, expectedTargetSource: expectedSource??destination.sourceId });
       if (request !== generation.current) return;
       setReview(next);
       const matched = new Set(next.rows.filter((row) => row.status === "matched").map((row) => Number(row.source.id)));
@@ -67,13 +78,14 @@ export default function SourceMigrationDialog({ isOpen, onClose, mangaId, mangaT
     } catch (error) {
       if (request === generation.current) { setFailure({ message: error instanceof MigrationError ? error.message : getErrorMessage(error), original: "unchanged" }); setPhase("error"); }
     }
-  }, [backend, mangaId, mangaTitle, initialMode]);
+  }, [backend, mangaId, mangaTitle, initialMode,profile,auth,originSource]);
   useEffect(() => {
     if (!isOpen) return;
+    if (scope!==opened.current) {onClose();return;}
     generation.current += 1;
     setPhase("search"); setSourceId(initialTargetSource); setQuery(mangaTitle); setReview(undefined); setResult(undefined); setReplace(false); setData(DEFAULT_MIGRATION_DATA); setSearching(false); setResults([]);
     if (initialTarget) void prepare(initialTarget);
-    return () => { generation.current += 1; };
+    return () => { pending.current?.abort(); generation.current += 1; };
   }, [isOpen, mangaTitle, initialTarget?.id, initialTargetSource, prepare]);
   useEffect(() => {
     if (!isOpen || !dialog.current) return;
@@ -82,17 +94,27 @@ export default function SourceMigrationDialog({ isOpen, onClose, mangaId, mangaT
     return () => previous?.focus();
   }, [isOpen]);
   const search = async () => {
+    if(!query.trim() || !sourceId || searching)return;
     const request = ++generation.current;
-    setSearching(true);
+    const controller=new AbortController();pending.current=controller;setSearching(true);
     try {
-      const response = await sdk.FetchSourceManga({ input: { source: sourceId, page: 1, type: FetchSourceMangaType.Search, query: query.trim() } });
-      if (request === generation.current) { setResults(response.fetchSourceManga?.mangas ?? []); setPhase("results"); }
+      const terms=variants?queryVariants(query):[query.trim()];
+      const found:typeof results=[];
+      for(const term of terms) {
+        if(request!==generation.current || profile!==useSettingsStore.getState().activeProfileId || auth!==currentAuthRevision())return;
+        const response=await sdk.FetchSourceManga({input:{source:sourceId,page:1,type:FetchSourceMangaType.Search,
+          query:(term+" "+extra.trim()).trim()}},undefined,AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]));
+        found.push(...response.fetchSourceManga?.mangas??[]);
+      }
+      if (request===generation.current && !controller.signal.aborted && profile===useSettingsStore.getState().activeProfileId && auth===currentAuthRevision()) {
+        setResults(rankCandidates(found,mangaTitle)); setPhase("results");
+      }
     } catch (error) {
       if (request === generation.current) { setFailure({ message: getErrorMessage(error), original: "unchanged" }); setPhase("error"); }
     } finally { if (request === generation.current) setSearching(false); }
   };
   const execute = async () => {
-    if (!review || busy) return;
+    if (!review || busy || scope!==opened.current) return;
     const mode = replace ? "replace" : "copy";
     if (onReview) {
       const message = onReview({ review, selected, mode, data });
@@ -142,12 +164,18 @@ export default function SourceMigrationDialog({ isOpen, onClose, mangaId, mangaT
           </label>
           {sourcesError && <p role="alert" className="text-xs text-red-300">Sources could not be loaded. <button type="button" onClick={() => void retrySources()} className="underline">Retry sources</button></p>}
           <label className="block text-xs font-semibold text-slate-400">Search query<input value={query} onChange={(event) => setQuery(event.target.value)} disabled={searching} className="yomi-field mt-2 w-full" /></label>
+          <label className="block text-sm">Additional terms (optional)<input className="yomi-field mt-2 w-full" value={extra} disabled={searching} onChange={e=>setExtra(e.target.value)}/></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={variants} disabled={searching} onChange={e=>setVariants(e.target.checked)}/>Try title variants on this source</label>
+          {variants && <p className="text-xs text-slate-300">Up to three searches · {queryVariants(query).join(" · ")}</p>}
+          {searching && <button type="button" className="yomi-text-link" onClick={()=>{generation.current++;pending.current?.abort();setSearching(false);}}>Stop search</button>}
           <button type="submit" disabled={!sourceId || !query.trim() || searching} className="yomi-button yomi-button-primary w-full">{searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}Search matching titles</button>
         </form>}
         {phase === "results" && <div className="space-y-3">
           <div className="flex items-center justify-between gap-3"><p className="text-sm font-semibold text-slate-300">Choose a title to review its chapters</p><button type="button" className="text-xs text-yomi-jade underline" onClick={() => setPhase("search")}>Change search</button></div>
+          <p className="text-xs text-slate-300">Exact normalized titles appear first. Check the edition and chapters before copying.</p>
           {results.map((manga) => <button type="button" key={manga.id} disabled={manga.id === mangaId} onClick={() => void prepare({ id: manga.id, title: manga.title }, sourceId)} className="flex w-full items-center gap-3 rounded-lg border border-white/10 bg-ink-950/40 p-3 text-left disabled:opacity-40">
-            <LibraryCover cache={false} loading="lazy" src={manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl) : "placeholder-cover.svg"} alt="" className="h-12 w-9 rounded-md object-cover" /><span className="text-sm text-slate-200">{manga.title}{manga.id === mangaId ? " (current title)" : ""}</span>
+            <LibraryCover cache={false} loading="lazy" src={manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl) : "identity/missing-cover.webp"} alt="" className="h-12 w-9 rounded-md object-cover" /><span className="text-sm text-slate-200">{manga.title}{manga.id === mangaId ? " (current title)" : ""}</span>
+            {manga.id!==mangaId && titleKey(manga.title)===titleKey(mangaTitle) && <small aria-hidden="true">Title match</small>}
           </button>)}
           {!results.length && <p className="p-6 text-center text-sm text-slate-400">No matching titles found. Refine the search query.</p>}
         </div>}
@@ -155,10 +183,10 @@ export default function SourceMigrationDialog({ isOpen, onClose, mangaId, mangaT
         {phase === "review" && review && <>
           {reviewMessage && <p className="text-sm text-amber-200" role="alert">{reviewMessage}</p>}
           <MigrationReviewPanel review={review} selected={selected} onSelected={(next) => { setSelected(next); setReplace(false); }} replace={replace} onReplace={setReplace} canReplace={canReplace} data={data} onData={(next) => { setData(next); setReplace(false); }} onShowEntry={close}
-            approveLabel={onReview ? "Add to migration batch" : undefined} onExecute={() => void execute()} onRefresh={() => void prepare({ id: review.target.id, title: review.target.title }, initialTarget ? undefined : sourceId)} onSearch={() => setPhase("search")} />
+            approveLabel={onReview ? "Add to migration batch" : undefined} onExecute={() => void execute()} onRefresh={() => void prepare({ id: review.target.id, title: review.target.title }, String(review.target.sourceId))} onSearch={() => setPhase("search")} />
         </>}
-        {phase === "done" && result && <div className="space-y-4 py-6 text-center"><CheckCircle className="mx-auto h-10 w-10 text-yomi-jade" /><h3 className="text-base font-semibold text-white">Selected progress and categories verified</h3><p className="text-sm text-slate-300">{result.mode === "copy" ? "The original is kept in your library." : "The destination is in your library and the original has left the library. Its source entry and downloads were retained."}</p><button type="button" onClick={close} className="yomi-button yomi-button-primary">Close</button></div>}
-        {phase === "error" && <div role="alert" className="space-y-4 py-6 text-center"><AlertTriangle className="mx-auto h-9 w-9 text-amber-300" /><h3 className="text-base font-semibold text-white">Migration needs attention</h3><p className="text-sm text-slate-300">{failure.message}</p><p className="text-xs text-slate-400">{failure.original === "unknown" ? "The original's library membership could not be confirmed. Reconnect and check both entries before retrying." : "This migration stopped before removing the original. Confirmed copies remain available."}</p><div className="flex flex-wrap justify-center gap-3">{target && <button type="button" onClick={() => void prepare(target, initialTarget ? undefined : sourceId || undefined)} className="yomi-button yomi-button-secondary">Refresh mapping</button>}<button type="button" onClick={() => setPhase("search")} className="yomi-button yomi-button-secondary">Change search</button></div></div>}
+        {phase === "done" && result && <div className="space-y-4 py-6 text-center"><CheckCircle className="mx-auto h-10 w-10 text-yomi-jade" /><h3 className="text-base font-semibold text-white">Selected progress and categories verified</h3><p className="text-sm text-slate-300">{!!result.requested && <span>{result.requested} offline {result.requested===1?"save":"saves"} requested. Check Downloads for progress. </span>}{result.mode === "copy" ? "The original is kept in your library." : "The destination is in your library and the original has left the library. Its source entry and downloads were retained."}</p><button type="button" onClick={close} className="yomi-button yomi-button-primary">Close</button></div>}
+        {phase === "error" && <div role="alert" className="space-y-4 py-6 text-center"><AlertTriangle className="mx-auto h-9 w-9 text-amber-300" /><h3 className="text-base font-semibold text-white">Migration needs attention</h3><p className="text-sm text-slate-300">{failure.message}</p><p className="text-xs text-slate-400">{failure.original === "unknown" ? "The original's library membership could not be confirmed. Open Settings → Advanced → Migration recovery and check both entries." : "This migration stopped before removing the original. Confirmed copies remain available."}</p><div className="flex flex-wrap justify-center gap-3">{target && <button type="button" onClick={() => void prepare(target, initialTarget ? undefined : sourceId || undefined)} className="yomi-button yomi-button-secondary">Refresh mapping</button>}<button type="button" onClick={() => setPhase("search")} className="yomi-button yomi-button-secondary">Change search</button></div></div>}
       </div>
     </div>
   </div>;

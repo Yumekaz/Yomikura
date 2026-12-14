@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./fixtures/reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -223,7 +224,7 @@ async function verifyReaderLayout(chapterId) {
   await expect.poll(() => surface.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(200);
   await surface.evaluate((node) => { node.scrollTop = 200; });
   await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBeGreaterThan(180);
-  await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+  await goToReaderPage(page, 2);
   await expect(art(2)).toHaveCSS('opacity', '1');
   await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBe(0);
   report.checks.push('Fit Width displayed the top of the tall page and reset the reader scroll after choosing a different page.');
@@ -475,6 +476,11 @@ async function verifyInstalledJourney() {
   let installer = bootstrap;
   if (bootstrap) {
     report.candidateSha256 = createHash('sha256').update(await readFile(candidate)).digest('hex');
+    const expectedCandidateHash = process.env.YOMIKURA_EXPECTED_INSTALLER_SHA256;
+    if (expectedCandidateHash) {
+      assert.match(expectedCandidateHash, /^[a-f0-9]{64}$/);
+      assert.equal(report.candidateSha256, expectedCandidateHash, 'Signed staging candidate bytes do not match the pin.');
+    }
     feed = await startStagingFeed(candidate);
   } else {
     const directory = path.join(process.env.RUNNER_TEMP, 'yomikura-clean-installer');
@@ -492,6 +498,7 @@ async function verifyInstalledJourney() {
   await launch();
   const desktopOrigin = new URL(page.url()).origin;
   const begin = Date.now();
+  await page.getByRole("button", { name: "Skip to library setup" }).click();
   const setup = page.getByRole('button', { name: 'Set up my library', exact: true });
   const interruptedSetup = libraryJourney === 'runtime-interruption';
   const patched = ['patched-chapter-metadata', 'patched-local-covers', 'runtime-interruption'].includes(libraryJourney) ? await patchedSuwayomi() : undefined;
@@ -518,9 +525,11 @@ async function verifyInstalledJourney() {
     report.runtimeInterruption = await verifyInterruptedRuntimeSetup({ page, setup, rootDir: serverData, pidFile, runtime: patched });
   } else {
     if (libraryJourney === 'storage-search-calendar') {
-      await page.getByText('Choose where to keep my library', { exact: true }).click();
+      await page.getByRole('button', { name: 'Default library folder Change' }).click();
       await page.getByRole('button', { name: 'Portable mode', exact: true }).click();
+      await setup.click();
     } else await setup.click();
+    await page.getByRole("button", { name: "Open my reading room" }).click({ timeout: 480000 });
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 480000 });
   }
   report.setupMs = Date.now() - begin;
@@ -874,7 +883,7 @@ async function verifyInstalledJourney() {
     return;
   }
   if (libraryJourney === 'reset-navigation') {
-    const { connectedFixtureAddress, verifyCompactNavigation, verifyPreservingResets, verifyNativeWipe } = await import('./fixtures/reset-navigation-journey.mjs');
+    const { connectedFixtureAddress, verifyCompactNavigation, verifyPreservingResets, verifyBlockedNativeWipe } = await import('./fixtures/reset-navigation-journey.mjs');
     const fixture = { page, appOrigin: desktopOrigin, backend: origin, rootDir: serverData, source: process.cwd(), desktop: true };
     report.compactNavigation = await verifyCompactNavigation(fixture);
     console.log('Compact navigation ' + JSON.stringify(report.compactNavigation));
@@ -884,55 +893,19 @@ async function verifyInstalledJourney() {
     const config = path.join(process.env.APPDATA, 'app.yomikura');
     const backups = path.join(data, 'library-backups');
     const custom = await mkdtemp(path.join(process.env.RUNNER_TEMP, 'retained-library-'));
-    const locked = path.join(config, 'reader-export-directory.json');
     await mkdir(backups, { recursive: true });
-    const sentinels = {
-      deleted: [path.join(serverData, 'owned-library-sentinel.txt'), path.join(backups, 'owned-backup-sentinel.txt')],
-      retained: [path.join(custom, 'custom-library-sentinel.txt'), path.join(config, 'unrelated-config.txt'), path.join(data, 'unrelated-data.txt')],
-    };
-    for (const file of [...sentinels.deleted, ...sentinels.retained]) await writeFile(file, 'reset sentinel', { flag: 'wx' });
+    const sentinels = [
+      path.join(serverData, 'owned-library-sentinel.txt'),
+      path.join(backups, 'owned-backup-sentinel.txt'),
+      path.join(custom, 'custom-library-sentinel.txt'),
+      path.join(config, 'unrelated-config.txt'),
+      path.join(data, 'unrelated-data.txt'),
+    ];
+    for (const file of sentinels) await writeFile(file, 'reset sentinel', { flag: 'wx' });
     const registrations = path.join(config, 'managed-storage-path.txt');
     await writeFile(registrations, (await readFile(registrations, 'utf8')).trimEnd() + '\n' + custom);
-    await writeFile(locked, JSON.stringify(custom), { flag: 'wx' });
-    let restartedPid;
-    const holdFile = async (work) => {
-      const holder = spawn('pwsh', ['-NoProfile', '-NonInteractive', '-Command', String.raw`
-        $ErrorActionPreference = 'Stop'
-        $handle = [IO.File]::Open($env:YOMIKURA_TEST_FILE, 'Open', 'Read', 'Read')
-        try { [Console]::WriteLine('LOCKED'); [void][Console]::ReadLine() }
-        finally { $handle.Dispose() }`], {
-        windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env, YOMIKURA_TEST_FILE: locked },
-      });
-      let output = '';
-      holder.stdout.on('data', (chunk) => { output += chunk; });
-      try {
-        await waitFor('the disposable native file lock', () => output.includes('LOCKED'), 10000);
-        await work();
-      } finally {
-        holder.stdin.end('\n');
-        await waitFor('the disposable file lock to release', () => holder.exitCode !== null, 5000);
-      }
-    };
-    report.nativeWipe = await verifyNativeWipe({ page, appOrigin: desktopOrigin, saved, sentinels, holdFile, restartAfter: async (confirm) => {
-      await confirm();
-      await waitFor('Yomikura to exit for a reset', () => app.exitCode !== null);
-      await browser.close().catch(() => {});
-      await attach();
-      restartedPid = await waitFor('the restarted fixture executable', async () => {
-        const pid = Number(await ps(String.raw`
-          $name = [IO.Path]::GetFileNameWithoutExtension($env:YOMIKURA_FIXTURE_EXE)
-          $processes = @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object {
-            $_.Path -eq $env:YOMIKURA_FIXTURE_EXE -and $_.Id -ne [int]$env:YOMIKURA_PRE_WIPE_PID
-          })
-          if ($processes.Count -eq 1) { $processes[0].Id }`, {
-          YOMIKURA_FIXTURE_EXE: executable, YOMIKURA_PRE_WIPE_PID: String(app.pid),
-        }));
-        return Number.isSafeInteger(pid) && pid > 0 ? pid : false;
-      });
-      return page;
-    } });
-    await closeWindow(restartedPid);
+    report.nativeWipe = await verifyBlockedNativeWipe({ page, appOrigin: desktopOrigin, saved, sentinels });
+    await closeWindow();
     return;
   }
   if (libraryJourney === 'updates-pins-page-tools') {
@@ -1204,7 +1177,7 @@ async function verifyInstalledJourney() {
   const originalHashes = await savedPageHashes();
   assert.ok(originalHashes.length >= 4, 'The release should retain all four fixture pages before restart');
   await page.getByRole('link', { name: 'Resume', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Go to page 3', exact: true }).click();
+  await goToReaderPage(page, 3);
   const pageThree = () => page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 3', exact: true });
   await expect(pageThree()).toHaveCSS('opacity', '1');
   const readerPath = new URL(page.url()).pathname;

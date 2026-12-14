@@ -7,6 +7,8 @@ import type { TrackerRecordFieldsFragment } from "./generated/graphql";
 // stale server time.
 const recentDemoTimestamp = () => new Date(Date.now() - 13 * 60_000).toISOString();
 const demoCover = (name: string) => new URL(`demo/${name}.webp`, typeof document === "undefined" ? "http://localhost/" : document.baseURI).href;
+const lastPage = { hasNextPage: false, endCursor: null };
+const demoChapter = { name: "Chapter 1: The Journey Begins", chapterNumber: 1 };
 const demoMembership = new Map<number, boolean>();
 const demoCategoryMembership = new Map<number, number[]>();
 const demoCategoryNodes = (id: number) => (demoCategoryMembership.get(id) ?? [1]).map((id) => ({ id }));
@@ -30,8 +32,9 @@ const mockImpl: any = {
   async YomikuraLibraryIdentity() {
     return { metas: { nodes: [{ key: "yomikura.library.identity.v1", value: "11111111-1111-4111-8111-111111111111" }] } };
   },
+  async RuntimeInfo() { return {aboutServer:{version:"v2.4.2373"}}; },
   async ConnectionTest() {
-    return { __typename: "Query" };
+    return { __typename: "Query", aboutServer: { name:"Suwayomi-Server", version:"v2.4.2373" } };
   },
 
   async GetCategories() {
@@ -45,7 +48,7 @@ const mockImpl: any = {
   async GetLibrary() {
     return {
       mangas: {
-        pageInfo: { hasNextPage: false, endCursor: null },
+        pageInfo: { ...lastPage },
         nodes: [
           {
             id: 10001,
@@ -66,7 +69,10 @@ const mockImpl: any = {
             downloadCount: 0,
             sourceId: "mock-source", status: "COMPLETED", chapters: { totalCount: 2 }, inLibraryAt: "1780272000001",
             author: "Yomikura", artist: "Yomikura", genre: ["Demo", "Fantasy", "Indie"], source: { name: "Yomikura Playground" }, trackRecords: { totalCount: 0 },
-            lastReadChapter: { id: 20002 },
+            lastReadChapter: {
+              id: 20002, ...demoChapter,
+              lastReadAt: recentDemoTimestamp(), lastPageRead: 0, pageCount: 2, isRead: false,
+            },
             categories: { nodes: demoCategoryNodes(10002) },
           },
         ],
@@ -106,10 +112,12 @@ const mockImpl: any = {
             {
               node: {
                 id: isGarden ? 20001 : 20002,
-                name: "Chapter 1: The Journey Begins",
-                chapterNumber: 1,
+                ...demoChapter,
                 isRead: false,
                 isBookmarked: false,
+                pageCount: 2,
+                lastPageRead: 0,
+                sourceOrder: 1,
                 isDownloaded: false,
                 uploadDate: "2026-06-01",
                 scanlator: "Yomikura",
@@ -126,9 +134,9 @@ const mockImpl: any = {
     return {
       chapter: {
         id,
-        name: "Chapter 1: The Journey Begins",
+        name: demoChapter.name,
         isBookmarked: false,
-        scanlator: null,
+        scanlator: "Yomikura",
         uploadDate: recentDemoTimestamp(),
         chapterNumber: 1,
         isRead: false,
@@ -156,7 +164,7 @@ const mockImpl: any = {
   async GetMigrationChapters({ mangaId }: any) {
     const { manga } = await mockImpl.GetMangaDetails({ id: mangaId });
     const nodes = manga.chapters.nodes.map((node: any) => ({ ...node, mangaId, pageCount: 2, lastPageRead: 0, sourceOrder: 1 }));
-    return { chapters: { totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes } };
+    return { chapters: { totalCount: nodes.length, pageInfo: { ...lastPage }, nodes } };
   },
   async GetReadingChapters({ mangaId }: any) {
     const { chapters } = await mockImpl.GetMigrationChapters({ mangaId });
@@ -190,7 +198,7 @@ const mockImpl: any = {
     return {
       extensions: {
         totalCount: 2,
-        pageInfo: { hasNextPage: false, endCursor: null },
+        pageInfo: { ...lastPage },
         nodes: [
           {
             pkgName: "mock.playground.manga",
@@ -269,45 +277,45 @@ const mockImpl: any = {
     };
   },
 
-  async GetUpdates() {
-    return {
-      chapters: {
-        pageInfo: { hasNextPage: false, endCursor: null },
-        edges: [
-          {
-            node: {
-              id: 20001,
-              name: "Chapter 1: The Journey Begins",
-              chapterNumber: 1,
-              isRead: false,
-              lastPageRead: 0,
-              uploadDate: "2026-06-01T10:00:00Z",
-              fetchedAt: recentDemoTimestamp(),
-              scanlator: "Yomikura",
-              mangaId: 10001,
-              manga: {
-                id: 10001,
-                title: "[Demo] The Paper Garden",
-                inLibraryAt: String(Date.now() - 86400000),
-                thumbnailUrl: demoCover("paper-garden"),
-              },
-            },
-          },
-        ],
-      },
-    };
+  async GetUpdates({ includeResume }: { includeResume?: boolean } = {}) {
+    const { mangas } = await mockImpl.GetLibrary() as Awaited<ReturnType<Sdk["GetLibrary"]>>;
+    const nodes = mangas.nodes.filter(({ id }) => demoMembership.get(id) ?? true).map((book, index) => {
+      const id = book.id === 10001 ? 20001 : 20002;
+      const date = new Date(Date.now() - (index + 1) * 3_600_000).toISOString();
+      return {
+        id,
+        ...demoChapter,
+        isRead: false,
+        isBookmarked: !!demoBookmarks.get(id),
+        lastPageRead: 0,
+        pageCount: 2,
+        isDownloaded: false,
+        uploadDate: date,
+        fetchedAt: date,
+        scanlator: "Yomikura",
+        mangaId: book.id,
+        manga: {
+          id: book.id,
+          title: book.title,
+          categories: book.categories,
+          inLibraryAt: String(Date.now() - 86_400_000),
+          thumbnailUrl: book.thumbnailUrl,
+          lastReadChapter: includeResume ? book.lastReadChapter : undefined,
+        },
+      };
+    });
+    return { chapters: { pageInfo: { ...lastPage }, nodes } };
   },
 
   async GetHistory() {
     return {
       chapters: {
-        pageInfo: { hasNextPage: false, endCursor: null },
+        pageInfo: { ...lastPage },
         edges: [
           {
             node: {
               id: 20002,
-              name: "Chapter 1: The Journey Begins",
-              chapterNumber: 1,
+              ...demoChapter,
               isRead: false,
               lastPageRead: 0,
               lastReadAt: recentDemoTimestamp(),
@@ -429,7 +437,7 @@ const mockImpl: any = {
   },
   async GetBookmarkedLibraryChapters() {
     const nodes = [...demoBookmarks].filter(([, marked]) => marked).map(([id]) => ({ id, mangaId: id === 20001 ? 10001 : 10002 }));
-    return { chapters: { nodes, totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null } } };
+    return { chapters: { nodes, totalCount: nodes.length, pageInfo: { ...lastPage } } };
   },
   async GetMangaNotes({ id }: any) {
     return { manga: { id, meta: [...(demoNotes.get(id) ?? [])].map(([key, value]) => ({ key, value })) } };
@@ -452,12 +460,6 @@ const mockImpl: any = {
   },
   async StopDownloader() {
     return { stopDownloader: { downloadStatus: { state: "STOPPED" } } };
-  },
-  async ClearDownloader() {
-    return { clearDownloader: { downloadStatus: { state: "STOPPED" } } };
-  },
-  async DequeueChapterDownload() {
-    return { dequeueChapterDownload: { downloadStatus: { state: "STOPPED" } } };
   },
   async EnqueueChapterDownload() {
     return { enqueueChapterDownload: { downloadStatus: { state: "STARTED", queue: [] } } };
@@ -567,8 +569,9 @@ mockImpl.GetMangaDetails = async (variables: unknown) => {
   const { manga } = await demoMangaDetails(variables);
   return { manga: { ...manga, categories: { ...manga.categories, nodes: manga.categories.edges.map((edge: any) => edge.node) }, chapters: { ...manga.chapters, nodes: manga.chapters.edges.map((edge: any) => ({ ...edge.node, isBookmarked: demoBookmarks.get(edge.node.id) ?? false })) } } };
 };
-for (const name of ["GetUpdates", "GetHistory"]) {
-  const original = mockImpl[name];
-  mockImpl[name] = async (...args: unknown[]) => { const result = await original(...args); return { chapters: { ...result.chapters, nodes: result.chapters.edges.map((edge: any) => edge.node) } }; };
-}
+const demoHistory = mockImpl.GetHistory;
+mockImpl.GetHistory = async (...args: unknown[]) => {
+  const { chapters } = await demoHistory(...args);
+  return { chapters: { ...chapters, nodes: chapters.edges.map((edge: any) => edge.node) } };
+};
 export const mockSdk: Sdk = mockImpl as unknown as Sdk;

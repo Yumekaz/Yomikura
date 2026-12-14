@@ -1,3 +1,4 @@
+import { normalizeNavigation, type NavigationPreferences } from "./navigationPreferences";
 import { PALETTES } from "../theme/palettes";
 import { normalizeDownloadExperience } from "./downloadExperience";
 import { FIT_MODES, normalizeReaderExperience, READER_MODES } from "./readerExperience";
@@ -19,6 +20,7 @@ const toggles = ["showReadingSpirit", "cropBorders", "highContrastMode", "reduce
 type Settings = ReturnType<typeof useSettingsStore.getState>;
 type PortableKeys = keyof typeof options | typeof toggles[number] | "customKeybinds" | "imageFilters";
 export type RecoveryPreferences = Partial<Pick<Settings, PortableKeys>> & {
+  navigation?: NavigationPreferences;
   reader: ReturnType<typeof normalizeReaderExperience>;
   downloads: Pick<ReturnType<typeof normalizeDownloadExperience>, "unmeteredOnly" | "preloadUnmeteredOnly" | "connectionCost" | "pageConcurrency" | "preloadPages" | "splitTallImages">;
 };
@@ -46,6 +48,7 @@ export function parseRecoveryPreferences(value: unknown): RecoveryPreferences {
   const { unmeteredOnly, preloadUnmeteredOnly, connectionCost, pageConcurrency, preloadPages, splitTallImages } = normalizeDownloadExperience(input.downloads);
   return {
     ...optionsAndToggles,
+    ...(input.navigation && typeof input.navigation === "object" && !Array.isArray(input.navigation) ? {navigation:normalizeNavigation(input.navigation)} : {}),
     ...(Object.keys(customKeybinds).length ? { customKeybinds } : {}),
     ...(isImageAdjustment(grayscale) && isImageAdjustment(invert) && isImageAdjustment(brightness) && isImageAdjustment(contrast)
       ? { imageFilters: { grayscale, invert, brightness, contrast } } : {}),

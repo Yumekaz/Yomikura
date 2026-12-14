@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./fixtures/reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
@@ -246,7 +247,7 @@ try {
     await native.page.getByRole('button', { name: 'Save Chapter 1 for offline reading', exact: true }).click({ timeout: 60000 });
     await expect(native.page.getByRole('button', { name: 'Remove offline download of Chapter 1', exact: true })).toBeVisible({ timeout: 90000 });
     await native.page.goto(`${native.base}/reader/${chapter.id}`);
-    await native.page.getByRole('button', { name: 'Go to page 2', exact: true }).click({ timeout: 45000 });
+    await goToReaderPage(native.page, 2, { timeout: 45000 });
     await expect(pageImage(native.page, 2)).toHaveCSS('opacity', '1');
     await waitFor('page 2 acknowledged by Suwayomi', async () => (await chapterState(chapter.id)).lastPageRead === 1);
     await graphql('mutation($id:Int!){updateChapter(input:{id:$id,patch:{isBookmarked:true}}){chapter{id}}}', { id: chapter.id });

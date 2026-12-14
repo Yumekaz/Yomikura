@@ -37,3 +37,38 @@ test("keyboard Settings search opens and focuses exact controls in both language
   await expect(spanish).toHaveAttribute("aria-expanded", "false");
   await expect(spanish).toBeFocused();
 });
+
+test("Discover and direct settings share one frame and preserve the source shortcut", async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem("yomikura-settings", JSON.stringify({state:{mockMode:true},version:0})));
+  await page.goto("/browse/sources");
+  const launch = page.locator('a[href="/settings/browse"]').first();
+  await launch.click();
+  const frame = page.locator(".yomi-settings-window");
+  await expect(frame).toHaveCount(1);
+  await expect(frame).toHaveAttribute("role","dialog");
+  await expect(frame.locator('[aria-current="page"]#settings-tab-browse')).toBeVisible();
+  await frame.locator("#settings-tab-reader").click();
+  await expect(frame.locator(".yomi-settings-content")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/browse\/sources$/);
+  await expect(launch).toBeFocused();
+  await page.goto("/settings/reader#reader-page-scaling");
+  await expect(frame).toHaveCount(1);
+  await expect(page.locator("#reader-page-scaling")).toBeFocused();
+  await expect(frame.locator(".prefs-side")).toBeVisible();
+  await frame.locator(".prefs-head button:visible").last().click();
+  await expect(page).toHaveURL(/\/library$/);
+});
+
+test("compact search returns to the selected panel without creating another settings root", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(() => localStorage.setItem("yomikura-settings", JSON.stringify({state:{mockMode:true},version:0})));
+  await page.goto("/settings");
+  await page.getByRole("button",{name:"Find a setting"}).click();
+  const input = page.getByRole("combobox",{name:"Search settings"});
+  await input.fill("smart fit");
+  await input.press("Enter");
+  await expect(page.locator(".yomi-settings")).toHaveCount(1);
+  await expect(page.locator("#reader-page-scaling")).toBeFocused();
+  await expect(page.locator(".prefs-side")).toBeHidden();
+});

@@ -79,3 +79,27 @@ describe("atomic tracker retry state", () => {
     await expect(dismissTracking(backend, [older])).rejects.toThrow("changed while"); expect(await getPendingTracking(backend)).toHaveLength(1);
   });
 });
+
+it("retains origin and profile across an offline bookmark and a staged manual edit",async()=>{
+  await enqueueProgress(backend,{...reading(),kind:"explicit",trackingProfile:"one",trackingOrigin:"manual",trackCompletion:true});
+  await enqueueProgress(backend,{...reading(),kind:"explicit",patch:{isBookmarked:true}});
+  await acknowledge();
+  const heads=await getPendingTracking(backend);
+  expect(heads).toMatchObject([{trackingProfile:"one",trackingOrigin:"manual"}]);
+  await suppressEarlierTracking(backend,heads,true);
+  expect(await getPendingTracking(backend)).toMatchObject([{trackingHoldThrough:heads[0].sequence}]);
+  await suppressEarlierTracking(backend,heads);
+  expect(await getPendingTracking(backend)).toEqual([]);
+});
+
+it("records work identity once and refuses a retry for a different binding",async()=>{
+  const {reserveTrackingBindings}=await import("./progressStorage");
+  await complete(1);
+  const pending=await getPendingTracking(backend);
+  await acquireTrackingLease(backend,"lease");
+  expect(await reserveTrackingBindings(backend,pending,"lease","first")).toBe(true);
+  expect(await reserveTrackingBindings(backend,pending,"lease","second")).toBe(false);
+  expect(await reserveTrackingBindings(backend,pending,"lease","first")).toBe(true);
+  expect((await getPendingTracking(backend))[0].trackingBindings).toBe("first");
+  await releaseTrackingLease(backend,"lease");
+});

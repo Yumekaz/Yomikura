@@ -5,7 +5,7 @@ use reqwest::header::{
 use reqwest::{Client, RequestBuilder, Response, StatusCode, Url};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::State;
 
 const JSON: &str = "application/json";
@@ -26,14 +26,168 @@ struct Session {
     credential: Credential,
 }
 
+// UI Login is available on the supported single-library server releases.
+// Keep the refresh token native and only ever send it to the original GraphQL URL.
+struct UiLogin {
+    access: tauri::async_runtime::Mutex<HeaderValue>,
+    refresh: String,
+    renewal: tauri::async_runtime::Mutex<Option<(Instant, Result<(), String>)>>,
+}
+impl UiLogin {
+    // Share a completed renewal (including a temporary failure) with requests
+    // already in flight. A later intentional retry may try again immediately.
+    async fn renew<F, Fut>(
+        &self,
+        started: Instant,
+        sent: &HeaderValue,
+        exchange: F,
+    ) -> Result<(), String>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<HeaderValue, String>>,
+    {
+        let mut last = self.renewal.lock().await;
+        if *self.access.lock().await != *sent {
+            return Ok(());
+        }
+        if let Some((when, result)) = &*last {
+            if started <= *when {
+                return result.clone();
+            }
+        }
+        let result = match exchange().await {
+            Ok(token) => {
+                *self.access.lock().await = token;
+                Ok(())
+            }
+            Err(message) => Err(message),
+        };
+        *last = Some((Instant::now(), result.clone()));
+        result
+    }
+}
+
+const LOGIN: &str = include_str!("../../src/api/graphql/queries/uiLogin.graphql");
+const REFRESH: &str = include_str!("../../src/api/graphql/queries/uiRefresh.graphql");
+const ABOUT: &str = include_str!("../../src/api/graphql/queries/uiServer.graphql");
+const RETRY: &str = "Suwayomi sign-in is temporarily unavailable. Check the connection and retry.";
+fn supported_server(value: &serde_json::Value) -> bool {
+    value["name"] == "Suwayomi-Server"
+        && matches!(
+            value["version"].as_str().map(|v| v.trim_start_matches('v')),
+            Some("2.4.2373" | "2.3.2243")
+        )
+}
+
+fn bearer(value: &serde_json::Value) -> Result<HeaderValue, String> {
+    let token = value
+        .as_str()
+        .filter(|v| !v.is_empty() && v.len() <= 16384)
+        .ok_or(RETRY)?;
+    let mut header = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| RETRY)?;
+    header.set_sensitive(true);
+    Ok(header)
+}
+
+async fn ui_exchange(
+    client: &Client,
+    url: &Url,
+    document: &str,
+    input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let body = serde_json::json!({"query":document, "variables":{"input":input}});
+    let response = graphql_request(client, url.clone(), body.to_string())
+        .send()
+        .await
+        .map_err(connection_error)?;
+    if response.status() == StatusCode::UNAUTHORIZED {
+        return Err(SIGN_IN_NEEDED.into());
+    }
+    if !response.status().is_success() {
+        return Err(RETRY.into());
+    }
+    let bytes = read_bytes(response, 65536).await?;
+    serde_json::from_slice(&bytes).map_err(|_| RETRY.into())
+}
+
+async fn ui_login(
+    client: &Client,
+    url: &Url,
+    username: &str,
+    password: &str,
+    check: impl Fn() -> Result<(), String>,
+) -> Result<Credential, String> {
+    let about = ui_exchange(client, url, ABOUT, serde_json::Value::Null).await?;
+    if !supported_server(&about["data"]["aboutServer"]) {
+        return Err("UI Login needs a supported single-library Suwayomi version.".into());
+    }
+    let probe = ui_exchange(client, url, LIBRARY_PROBE, serde_json::Value::Null).await?;
+    if !denied_graphql_request(probe.to_string().as_bytes()) {
+        return Err(
+            "The server did not request UI Login. Check the address and login mode.".into(),
+        );
+    }
+    check()?;
+    let response = ui_exchange(
+        client,
+        url,
+        LOGIN,
+        serde_json::json!({"username":username,"password":password}),
+    )
+    .await?;
+    let data = &response["data"]["login"];
+    let refresh = data["refreshToken"]
+        .as_str()
+        .filter(|v| !v.is_empty() && v.len() <= 16384)
+        .ok_or(
+            "Sign-in was not confirmed. Check your server's login mode, username and password.",
+        )?;
+    Ok(Credential::Ui(UiLogin {
+        access: tauri::async_runtime::Mutex::new(bearer(&data["accessToken"])?),
+        refresh: refresh.into(),
+        renewal: tauri::async_runtime::Mutex::new(None),
+    }))
+}
+
+fn read_only(body: Option<&str>) -> bool {
+    let Some(body) = body else { return true };
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .is_some_and(|data| {
+            data["query"].as_str().is_some_and(|query| {
+                query.trim_start().starts_with("query ") && !query.contains("mutation")
+            })
+        })
+}
+
+fn rejected_refresh(result: &serde_json::Value) -> bool {
+    result["errors"].as_array().is_some_and(|errors| {
+        errors.iter().any(|e| {
+            let text = e["message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            text.contains("unauthorized")
+                || text.contains("expired")
+                || text.contains("invalid token")
+                || text.contains("signature verification")
+                || text.contains("signature resulted invalid")
+                || text.contains("token intended for different audience")
+                || text.contains("cannot use access token")
+        })
+    })
+}
+
 enum Credential {
+    Ui(UiLogin),
     Basic(HeaderValue),
     SimpleLogin(HeaderValue),
 }
 
 impl Credential {
-    fn apply(&self, request: RequestBuilder) -> RequestBuilder {
+    async fn apply(&self, request: RequestBuilder) -> RequestBuilder {
         match self {
+            Self::Ui(login) => request.header(AUTHORIZATION, login.access.lock().await.clone()),
             Self::Basic(value) => request.header(AUTHORIZATION, value.clone()),
             Self::SimpleLogin(value) => request.header(COOKIE, value.clone()),
         }
@@ -351,6 +505,7 @@ async fn simple_session_ended(session: &Session) -> bool {
     session
         .credential
         .apply(session.client.get(root))
+        .await
         .send()
         .await
         .is_ok_and(|response| login_challenge(&response, &login))
@@ -380,6 +535,7 @@ pub(crate) async fn sign_in_suwayomi(
     server_base_url: String,
     username: String,
     password: String,
+    ui_login_mode: Option<bool>,
 ) -> Result<SignedIn, String> {
     let generation = state.webview.lock().map_err(|_| NOT_AVAILABLE)?.generation;
     let base = base_url(&server_base_url)?;
@@ -416,7 +572,16 @@ pub(crate) async fn sign_in_suwayomi(
         .lock()
         .map_err(|_| NOT_AVAILABLE)?
         .check_generation(generation)?;
-    let credential = if basic_challenge(&challenge) {
+    let credential = if ui_login_mode.unwrap_or(false) {
+        ui_login(&client, &url, &username, &password, || {
+            state
+                .webview
+                .lock()
+                .map_err(|_| NOT_AVAILABLE)?
+                .check_generation(generation)
+        })
+        .await?
+    } else if basic_challenge(&challenge) {
         basic_sign_in(&client, &root, &username, &password).await?
     } else if login_challenge(&challenge, &login) {
         simple_sign_in(&client, login, &username, &password).await?
@@ -432,6 +597,7 @@ pub(crate) async fn sign_in_suwayomi(
     });
     let response = credential
         .apply(graphql_request(&client, url, body.to_string()))
+        .await
         .send()
         .await
         .map_err(connection_error)?;
@@ -482,6 +648,95 @@ pub(crate) fn clear_suwayomi_session(
     Ok(())
 }
 
+// Accept archive bytes only. The native side chooses the endpoint-bound
+// GraphQL document, multipart map, filename and field names.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ArchiveRequest {
+    session_id: String,
+    server_base_url: String,
+    flags: Option<ArchiveSections>,
+}
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ArchiveSections {
+    include_manga: bool,
+    include_categories: bool,
+    include_chapters: bool,
+    include_history: bool,
+    include_tracking: bool,
+    include_client_data: bool,
+    include_server_settings: bool,
+}
+
+fn archive_form(bytes: &[u8], flags: Option<ArchiveSections>) -> Result<(String, Vec<u8>), String> {
+    if !(18..=512 * 1024 * 1024).contains(&bytes.len()) || !bytes.starts_with(&[31, 139, 8]) {
+        return Err("Choose a valid .tachibk backup within 512 MiB.".into());
+    }
+    let docs =
+        include_str!("../../src/api/graphql/mutations/backups.graphql").replace("\r\n", "\n");
+    let (operation, variables) = match flags {
+        None => ("query ValidateBackup", serde_json::json!({"backup":null})),
+        Some(ref f) => {
+            if (!f.include_manga && (f.include_chapters || f.include_history || f.include_tracking))
+                || !(f.include_manga
+                    || f.include_categories
+                    || f.include_client_data
+                    || f.include_server_settings)
+            {
+                return Err("Review the selected backup sections.".into());
+            }
+            (
+                "mutation RestoreBackup",
+                serde_json::json!({"backup":null,"flags":f}),
+            )
+        }
+    };
+    let query = docs
+        .split("\n\n")
+        .map(str::trim)
+        .find(|d| d.starts_with(operation))
+        .ok_or("Backup document unavailable.")?;
+    let operations = serde_json::json!({"query":query,"variables":variables});
+    let boundary = format!("yomikura-{}", uuid::Uuid::new_v4());
+    let prefix=format!("--{boundary}\r\nContent-Disposition: form-data; name=\"operations\"\r\n\r\n{operations}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"map\"\r\n\r\n{{\"0\":[\"variables.backup\"]}}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"0\"; filename=\"library.tachibk\"\r\nContent-Type: application/gzip\r\n\r\n");
+    let mut form = Vec::with_capacity(bytes.len() + prefix.len() + 64);
+    form.extend_from_slice(prefix.as_bytes());
+    form.extend_from_slice(bytes);
+    form.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    Ok((format!("multipart/form-data; boundary={boundary}"), form))
+}
+
+#[tauri::command]
+pub(crate) async fn upload_library_backup(
+    state: State<'_, RemoteLibraryAuth>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<LibraryResponse, String> {
+    let description = request
+        .headers()
+        .get("x-yomikura-backup")
+        .and_then(|v| v.to_str().ok())
+        .filter(|value| value.len() <= 8192)
+        .ok_or(NOT_AVAILABLE)?;
+    let input: ArchiveRequest = serde_json::from_str(description).map_err(|_| NOT_AVAILABLE)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Invalid backup upload.".into());
+    };
+    let url = graphql_url(&base_url(&input.server_base_url)?)?;
+    let form = archive_form(bytes, input.flags)?;
+    reply(
+        request_library(
+            &state,
+            input.session_id,
+            input.server_base_url,
+            url.into(),
+            None,
+            Some(form),
+        )
+        .await,
+    )
+}
+
 #[tauri::command]
 pub(crate) async fn request_suwayomi(
     state: State<'_, RemoteLibraryAuth>,
@@ -489,6 +744,29 @@ pub(crate) async fn request_suwayomi(
     server_base_url: String,
     url: String,
     body: Option<String>,
+) -> Result<LibraryResponse, String> {
+    reply(request_library(&state, session_id, server_base_url, url, body, None).await)
+}
+
+fn reply(result: Result<LibraryResponse, String>) -> Result<LibraryResponse, String> {
+    match result {
+        Err(message) if message == SIGN_IN_NEEDED => Ok(LibraryResponse {
+            status: StatusCode::UNAUTHORIZED.as_u16(),
+            content_type: JSON.to_owned(),
+            bytes: Vec::new(),
+            session_expired: true,
+        }),
+        response => response,
+    }
+}
+
+async fn request_library(
+    state: &RemoteLibraryAuth,
+    session_id: String,
+    server_base_url: String,
+    url: String,
+    body: Option<String>,
+    mut upload: Option<(String, Vec<u8>)>,
 ) -> Result<LibraryResponse, String> {
     let session = state
         .webview
@@ -498,66 +776,215 @@ pub(crate) async fn request_suwayomi(
         .get(&session_id)
         .cloned()
         .ok_or_else(|| SIGN_IN_NEEDED.to_string())?;
-    let graphql = body.is_some();
+    let is_upload = upload.is_some();
+    let graphql = body.is_some() || is_upload;
     let target = check_destination(&session.base, &server_base_url, &url, graphql)?;
-    let request = if let Some(body) = body {
-        if body.len() > MAX_REQUEST_BYTES {
-            return Err("The protected library request exceeded the size limit.".into());
+    let current = || -> Result<(), String> {
+        if !state
+            .webview
+            .lock()
+            .map_err(|_| NOT_AVAILABLE)?
+            .sessions
+            .contains_key(&session_id)
+        {
+            return Err(SIGN_IN_NEEDED.into());
         }
-        graphql_request(&session.client, target, body)
-    } else {
-        session.client.get(target)
+        Ok(())
     };
-    let response = session
-        .credential
-        .apply(request)
-        .send()
-        .await
-        .map_err(connection_error)?;
-    let status = response.status();
-    let basic_expired =
-        matches!(&session.credential, Credential::Basic(_)) && basic_challenge(&response);
-    let content_type = response
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("application/octet-stream")
-        .to_owned();
-    let bytes = if status.is_success() {
-        read_bytes(response, MAX_RESPONSE_BYTES).await?
-    } else {
-        Vec::new()
-    };
-    let simple_expired = matches!(&session.credential, Credential::SimpleLogin(_))
-        && (matches!(
-            status,
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
-        ) || graphql && denied_graphql_request(&bytes))
-        && simple_session_ended(&session).await;
-    let mut webview = state.webview.lock().map_err(|_| NOT_AVAILABLE)?;
-    if !webview.sessions.contains_key(&session_id) {
-        return Err(SIGN_IN_NEEDED.into());
-    }
-    if basic_expired || simple_expired {
-        webview.sessions.remove(&session_id);
+    let started = Instant::now();
+    let mut renewed = false;
+    loop {
+        let request = if let Some((content_type, form)) = upload.take() {
+            session
+                .client
+                .post(target.clone())
+                .header(ACCEPT, GRAPHQL_ACCEPT)
+                .header(CONTENT_TYPE, content_type)
+                .timeout(Duration::from_secs(120))
+                .body(form)
+        } else if let Some(body) = body.as_ref() {
+            if body.len() > MAX_REQUEST_BYTES {
+                return Err("The protected library request exceeded the size limit.".into());
+            }
+            graphql_request(&session.client, target.clone(), body.clone())
+        } else {
+            session.client.get(target.clone())
+        };
+        let (request, sent) = if let Credential::Ui(login) = &session.credential {
+            let access = login.access.lock().await.clone();
+            (request.header(AUTHORIZATION, access.clone()), Some(access))
+        } else {
+            (session.credential.apply(request).await, None)
+        };
+        current()?;
+        let response = request.send().await.map_err(connection_error)?;
+        let status = response.status();
+        let basic_expired =
+            matches!(&session.credential, Credential::Basic(_)) && basic_challenge(&response);
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let bytes = if status.is_success() {
+            read_bytes(response, MAX_RESPONSE_BYTES).await?
+        } else {
+            Vec::new()
+        };
+        let mut ui_expired = false;
+        if let (Credential::Ui(login), Some(sent)) = (&session.credential, sent) {
+            if status == StatusCode::UNAUTHORIZED || graphql && denied_graphql_request(&bytes) {
+                if !renewed {
+                    let result = login
+                        .renew(started, &sent, || async {
+                            current()?;
+                            let result = ui_exchange(
+                                &session.client,
+                                &graphql_url(&session.base)?,
+                                REFRESH,
+                                serde_json::json!({"refreshToken":login.refresh}),
+                            )
+                            .await?;
+                            if rejected_refresh(&result) {
+                                return Err(SIGN_IN_NEEDED.into());
+                            }
+                            bearer(&result["data"]["refreshToken"]["accessToken"])
+                        })
+                        .await;
+                    match result {
+                        Ok(()) => {}
+                        Err(message) if message == SIGN_IN_NEEDED => ui_expired = true,
+                        Err(message) => return Err(message),
+                    }
+                    if !ui_expired {
+                        current()?;
+                        if is_upload || !read_only(body.as_deref()) {
+                            return Err(
+                                "Connection renewed. Review the change before trying again.".into(),
+                            );
+                        }
+                        renewed = true;
+                        continue;
+                    }
+                } else {
+                    ui_expired = true;
+                }
+            }
+        }
+        let simple_expired = matches!(&session.credential, Credential::SimpleLogin(_))
+            && (matches!(
+                status,
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+            ) || graphql && denied_graphql_request(&bytes))
+            && simple_session_ended(&session).await;
+        let mut webview = state.webview.lock().map_err(|_| NOT_AVAILABLE)?;
+        if !webview.sessions.contains_key(&session_id) {
+            return Err(SIGN_IN_NEEDED.into());
+        }
+        if ui_expired || basic_expired || simple_expired {
+            webview.sessions.remove(&session_id);
+            return Err(SIGN_IN_NEEDED.into());
+        }
         return Ok(LibraryResponse {
-            status: StatusCode::UNAUTHORIZED.as_u16(),
-            content_type: JSON.to_owned(),
-            bytes: Vec::new(),
-            session_expired: true,
+            status: status.as_u16(),
+            content_type,
+            bytes,
+            session_expired: false,
         });
     }
-    Ok(LibraryResponse {
-        status: status.as_u16(),
-        content_type,
-        bytes,
-        session_expired: false,
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_native_renewal_retains_a_transient_failure_only_for_its_wave() {
+        tauri::async_runtime::block_on(async {
+            let sent = HeaderValue::from_static("fixture");
+            let login = UiLogin {
+                access: tauri::async_runtime::Mutex::new(sent.clone()),
+                refresh: String::new(),
+                renewal: tauri::async_runtime::Mutex::new(None),
+            };
+            let started = Instant::now();
+            assert!(login
+                .renew(started, &sent, || async { Err(RETRY.into()) })
+                .await
+                .is_err());
+            let duplicate = login
+                .renew(started, &sent, || async { panic!("duplicate refresh") })
+                .await;
+            assert_eq!(duplicate.unwrap_err(), RETRY);
+            login
+                .renew(Instant::now() + Duration::from_millis(1), &sent, || async {
+                    Ok(HeaderValue::from_static("new"))
+                })
+                .await
+                .unwrap();
+            login
+                .renew(started, &sent, || async {
+                    panic!("old response should reuse the new access")
+                })
+                .await
+                .unwrap();
+        });
+    }
+
+    #[test]
+    fn archive_parts_are_fixed_and_distinct() {
+        let mut bytes = vec![31, 139, 8];
+        bytes.extend([0; 18]);
+        let (_, form) = archive_form(&bytes, None).unwrap();
+        let text = String::from_utf8_lossy(&form);
+        assert!(text.contains("query ValidateBackup") && !text.contains("mutation RestoreBackup"));
+        assert!(text.contains("variables.backup"));
+        let flags = ArchiveSections {
+            include_manga: false,
+            include_categories: true,
+            include_history: false,
+            include_tracking: false,
+            include_chapters: false,
+            include_client_data: false,
+            include_server_settings: false,
+        };
+        let (_, form) = archive_form(&bytes, Some(flags)).unwrap();
+        let text = String::from_utf8_lossy(&form);
+        assert!(text.contains("mutation RestoreBackup") && !text.contains("query ValidateBackup"));
+        assert!(text.contains(r#""includeManga":false"#));
+        assert!(archive_form(b"not an archive", None).is_err());
+        assert!(serde_json::from_str::<ArchiveSections>(r#"{"includeManga":true}"#).is_err());
+    }
+    #[test]
+    fn ui_login_limits_and_renewal() {
+        assert!(supported_server(
+            &serde_json::json!({"name":"Suwayomi-Server","version":"2.4.2373"})
+        ));
+        assert!(!supported_server(
+            &serde_json::json!({"name":"Suwayomi-Server","version":"3.0.0"})
+        ));
+        assert!(bearer(&serde_json::json!("fixture"))
+            .unwrap()
+            .is_sensitive());
+        assert!(rejected_refresh(
+            &serde_json::json!({"errors":[{"message":"The Token’s Signature resulted invalid when verified"}]})
+        ));
+        assert!(read_only(None));
+        assert!(read_only(Some(
+            r#"{"query":"query Books { mangas { totalCount } }"}"#
+        )));
+        assert!(!read_only(Some(
+            r#"{"query":"mutation Change { update }"}"#
+        )));
+        assert!(!read_only(Some("unknown")));
+        assert!(rejected_refresh(
+            &serde_json::json!({"errors":[{"message":"Token expired"}]})
+        ));
+        assert!(!rejected_refresh(
+            &serde_json::json!({"errors":[{"message":"Unavailable"}]})
+        ));
+    }
 
     #[test]
     fn full_page_load_clears_sessions_and_invalidates_inflight_sign_in() {

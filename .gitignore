@@ -21,3 +21,5 @@ new_mihon_pics/
 .reader-source/
 site-dist/
 public/licenses/THIRD_PARTY_NPM.txt
+
+src-tauri/installer/.generated/

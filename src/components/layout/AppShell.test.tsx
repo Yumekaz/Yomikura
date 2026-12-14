@@ -19,7 +19,6 @@ vi.mock("../../stores/useDownloadStore", () => ({
 }));
 vi.mock("../UpdateNotificationBanner", () => ({ UpdateNotificationBanner: () => null }));
 vi.mock("../library/LibraryUpdateNotice", () => ({ LibraryUpdateNotice: () => null }));
-vi.mock("../onboarding/DesktopDownloadLink", () => ({ DesktopDownloadLink: () => <a href="https://github.com/Yumekaz/Yomikura/releases/latest">Download Yomikura Desktop</a> }));
 
 const server = "http://offline.example:4567";
 const chapter: CachedChapter = {
@@ -66,6 +65,14 @@ afterEach(async () => {
   client.clear();
 });
 
+async function openConnectionForm() {
+  const librarySetup = () => [...view!.container.querySelectorAll("button")]
+    .find((button) => button.textContent === "Skip to library setup");
+  await waitForRender(() => expect(librarySetup()).toBeDefined());
+  await act(async () => librarySetup()!.click());
+  return view!.container.querySelector<HTMLFormElement>("#welcome-connect-form")!;
+}
+
 describe("offline shell access", () => {
   it("recovers to the library in the same shell after an outlet throws", async () => {
     function BrokenRoute(): never { throw new Error("Fixture route failed"); }
@@ -83,12 +90,10 @@ describe("offline shell access", () => {
   it("keeps onboarding mounted while a first connection establishes its library marker", async () => {
     vi.mocked(getCachedChapters).mockResolvedValue([]);
     await open("/library");
-    await waitForRender(() => expect(view!.container.querySelector(".yomi-connect-details")).not.toBeNull());
-    const details = view!.container.querySelector<HTMLDetailsElement>(".yomi-connect-details")!;
-    details.open = true;
+    const form = await openConnectionForm();
+    expect(form).not.toBeNull();
     await act(async () => window.dispatchEvent(new Event(LIBRARY_SESSION_EVENT)));
-    expect(view!.container.querySelector(".yomi-connect-details")).toBe(details);
-    expect(details.open).toBe(true);
+    expect(view!.container.querySelector("#welcome-connect-form")).toBe(form);
   });
   it("takes a new reader from the demo to library setup instead of technical settings", async () => {
     vi.mocked(getCachedChapters).mockResolvedValue([]);
@@ -97,7 +102,7 @@ describe("offline shell access", () => {
     const connect = [...view!.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Connect your library"));
     expect(connect).toBeDefined();
     await act(async () => connect!.click());
-    await waitForRender(() => expect(view!.container.querySelector(".yomi-connect-details")).not.toBeNull());
+    await waitForRender(() => expect(view!.container.querySelector("#welcome-title")?.textContent).toBe("Make yourself at home."));
     expect(useSettingsStore.getState().mockMode).toBe(false);
     expect(view!.container.querySelector('[data-testid="route"]')).toBeNull();
   });
@@ -135,14 +140,14 @@ describe("offline shell access", () => {
   it("preserves onboarding when there are no cached chapters", async () => {
     vi.mocked(getCachedChapters).mockResolvedValue([]);
     await open("/library");
-    await waitForRender(() => expect(view!.container.querySelector("h1")?.textContent?.trim()).toBe("Yomikura"));
+    await waitForRender(() => expect(view!.container.querySelector("#welcome-title")?.textContent).toBe("Make yourself at home."));
     expect(view!.container.querySelector('[data-testid="route"]')).toBeNull();
   });
 
   it("does not unlock offline routes for metadata with no pages", async () => {
     vi.mocked(getCachedChapters).mockResolvedValue([{ ...chapter, pageCount: 0, pages: [] }]);
     await open("/library");
-    await waitForRender(() => expect(view!.container.querySelector("h1")?.textContent?.trim()).toBe("Yomikura"));
+    await waitForRender(() => expect(view!.container.querySelector("#welcome-title")?.textContent).toBe("Make yourself at home."));
     expect(view!.container.querySelector('[data-testid="route"]')).toBeNull();
   });
 
@@ -152,28 +157,25 @@ describe("offline shell access", () => {
     await waitForRender(() => expect(view!.container.querySelector('[data-testid="route"]')).not.toBeNull());
     await act(async () => { useSettingsStore.setState({ serverBaseUrl: "http://other.example:4567" }); });
     expect(view!.container.querySelector('[data-testid="route"]')).toBeNull();
-    await waitForRender(() => expect(view!.container.querySelector("h1")?.textContent?.trim()).toBe("Yomikura"));
+    await waitForRender(() => expect(view!.container.querySelector("#welcome-title")?.textContent).toBe("Make yourself at home."));
     expect(getCachedChapters).toHaveBeenCalledWith("http://other.example:4567");
   });
 
   it("keeps onboarding recoverable if cache lookup fails", async () => {
     vi.mocked(getCachedChapters).mockRejectedValue(new Error("Storage unavailable"));
     await open("/library");
-    await waitForRender(() => expect(view!.container.querySelector("h1")?.textContent?.trim()).toBe("Yomikura"));
+    await waitForRender(() => expect(view!.container.querySelector("#welcome-title")?.textContent).toBe("Make yourself at home."));
   });
   it("keeps the connection form open through a background connection retry", async () => {
     vi.mocked(getCachedChapters).mockResolvedValue([]);
     await open("/library");
-    await waitForRender(() => expect(view!.container.querySelector(".yomi-connect-details")).not.toBeNull());
-    const details = view!.container.querySelector<HTMLDetailsElement>(".yomi-connect-details")!;
-    const input = details.querySelector("input");
-    details.open = true;
+    const form = await openConnectionForm();
+    const input = form.querySelector("input");
     await act(async () => useSettingsStore.setState({ connectionStatus: "testing" }));
-    expect(view!.container.querySelector(".yomi-connect-details")).toBe(details);
-    expect(details.open).toBe(true);
-    expect(details.querySelector("input")).toBe(input);
+    expect(view!.container.querySelector("#welcome-connect-form")).toBe(form);
+    expect(form.querySelector("input")).toBe(input);
     await act(async () => useSettingsStore.setState({ connectionStatus: "error" }));
-    expect(details.open).toBe(true);
+    expect(view!.container.querySelector("#welcome-connect-form")).toBe(form);
   });
 
   it("ignores a previous profile's cache lookup that finishes after switching", async () => {
@@ -182,7 +184,7 @@ describe("offline shell access", () => {
     vi.mocked(getCachedChapters).mockImplementation(async (url) => url === server ? previousLookup : []);
     await open("/reader/12");
     await act(async () => { useSettingsStore.setState({ serverBaseUrl: "http://other.example:4567" }); });
-    await waitForRender(() => expect(view!.container.querySelector("h1")?.textContent?.trim()).toBe("Yomikura"));
+    await waitForRender(() => expect(view!.container.querySelector("#welcome-title")?.textContent).toBe("Make yourself at home."));
     await act(async () => resolvePrevious([chapter]));
     expect(view!.container.querySelector('[data-testid="route"]')).toBeNull();
   });
@@ -190,13 +192,13 @@ describe("offline shell access", () => {
   it("does not query every server's cache when the configured URL is empty", async () => {
     useSettingsStore.setState({ serverBaseUrl: "" });
     await open("/library");
-    await waitForRender(() => expect(view!.container.querySelector("h1")?.textContent?.trim()).toBe("Yomikura"));
+    await waitForRender(() => expect(view!.container.querySelector("#welcome-title")?.textContent).toBe("Make yourself at home."));
     expect(getCachedChapters).not.toHaveBeenCalled();
   });
 
   it("keeps server-only routes behind onboarding when disconnected", async () => {
     await open("/browse/search");
-    await waitForRender(() => expect(view!.container.querySelector("h1")?.textContent?.trim()).toBe("Yomikura"));
+    await waitForRender(() => expect(view!.container.querySelector("#welcome-title")?.textContent).toBe("Make yourself at home."));
   });
   it("leaves local reading history accessible without downloaded chapter pages", async () => {
     vi.mocked(getCachedChapters).mockResolvedValue([]);

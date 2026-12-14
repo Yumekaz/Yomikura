@@ -1,3 +1,4 @@
+import { backupOwner, checkBackupOwner } from "./backupOwner";
 import { createGraphqlClient } from "../graphql/client";
 import { captureNoteExport, importNoteExport, parseNoteExport } from "../../features/manga/notePortability";
 import { addMissingBookNotes, bookNoteScope } from "../../features/manga/bookNoteStorage";
@@ -18,20 +19,23 @@ const pageCache = "yomikura-page-cache";
 
 function captureRecoveryPreferences() {
   const settings = useSettingsStore.getState();
-  return parseRecoveryPreferences({ ...settings, reader: settings.experience.reader, downloads: settings.experience.downloads });
+  return parseRecoveryPreferences({ ...settings, navigation:settings.experience.navigation, reader: settings.experience.reader, downloads: settings.experience.downloads });
 }
 
-function applyRecoveryPreferences({ reader, downloads, customKeybinds, ...settings }: RecoveryPreferences) {
+function applyRecoveryPreferences({ reader, downloads, navigation, customKeybinds, ...settings }: RecoveryPreferences) {
   return useSettingsStore.setState((current) => ({
     ...settings,
     ...(customKeybinds ? { customKeybinds: { ...current.customKeybinds, ...customKeybinds } } : {}),
-    experience: { ...current.experience, reader, downloads: { ...current.experience.downloads, ...downloads } },
+    experience: { ...current.experience, ...(navigation && {navigation}), reader, downloads: { ...current.experience.downloads, ...downloads } },
   }));
 }
 
+const owners = new WeakMap<ProgressBackend,string>();
 export function recoveryBackend() {
   const { serverBaseUrl, mockMode } = useSettingsStore.getState();
-  return progressBackend(serverBaseUrl, mockMode);
+  const backend=progressBackend(serverBaseUrl, mockMode);
+  owners.set(backend,backupOwner());
+  return backend;
 }
 
 export async function captureDeviceRecovery(backend: ProgressBackend, includePages: boolean, includeSourceKeys = false) {
@@ -63,6 +67,7 @@ export async function captureDeviceRecovery(backend: ProgressBackend, includePag
       chapters.push({ ...identity, sourceOrder: chapter.sourceOrder, pages, lastPageRead: chapter.lastPageRead ?? 0, isRead: chapter.isRead ?? false });
     }
   }
+  if(owners.has(backend))checkBackupOwner(owners.get(backend)!);
   if (!isCurrentProgressBackend(backend)) throw new Error("The selected library changed during export. Start the export again.");
   const manifest: RecoveryManifest = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), libraryId, preferences, notes, progress, chapters };
   if (includeSourceKeys) {
@@ -102,10 +107,13 @@ export function restoreDevicePreferences(id: string, undo = false) {
 }
 
 async function confirmRecoveryLibrary(backend: ProgressBackend, libraryId: RecoveryManifest["libraryId"]) {
+  const owner=owners.get(backend);
+  if(owner)checkBackupOwner(owner);
   if (!libraryId || backend.isDemo || backend.libraryId !== libraryId || !isCurrentProgressBackend(backend)) {
     throw new Error("Connect to the library that created this recovery file. Its device records are still staged.");
   }
   await assertLibrarySession(backend.serverBaseUrl, libraryId);
+  if(owner)checkBackupOwner(owner);
   if (!isCurrentProgressBackend(backend)) throw new Error("The selected library changed. Reconnect before continuing recovery.");
 }
 
@@ -161,7 +169,7 @@ export function restoreDeviceRecords(id: string, backend: ProgressBackend) {
       await confirmRecoveryLibrary(backend, libraryId);
       await addMissingBookNotes(drafts);
     } else if (manifest.notes.length) {
-      const result = await importNoteExport(JSON.stringify({ format: "yomikura-notes", version: 1, notes: manifest.notes }), backend);
+      const result = await importNoteExport(JSON.stringify({ format: "yomikura-notes", version: 1, notes: manifest.notes }), backend, () => { const owner=owners.get(backend); if(owner)checkBackupOwner(owner); });
       unmatched += result.unmatched;
     }
 
@@ -236,6 +244,7 @@ export function applyRecoveredProgress(id: string, chapterId: number, backend: P
     const { entry, snapshot, identity, archiveId } = await previewRecoveredProgress(id, chapterId, backend);
     if (!chapterIdentityMatches(reviewed.identity, identity) || JSON.stringify(snapshot) !== JSON.stringify(reviewed.snapshot)) throw new Error("Server progress changed during review. Open the current update again.");
     const recoveryKey = JSON.stringify([archiveId, backend.libraryId, identity.chapterId]);
+    if(owners.has(backend))checkBackupOwner(owners.get(backend)!);
     const saved = await saveProgressIntent(backend, { kind: "explicit", chapter: identity, baseline: snapshot,
       patch: entry.patch, expectedSequence: reviewed.sequence, recoveryKey, recoveryBaseline: snapshot }).catch((error: unknown) => {
       if (error instanceof AlreadyRecoveredProgress) return undefined;

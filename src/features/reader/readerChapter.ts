@@ -1,3 +1,4 @@
+import {buildSuwayomiPageUrl} from "../../api/suwayomi/pageUrls";
 import { createGraphqlClient, type SuwayomiSdk } from "../../api/graphql/client";
 import type { ProgressBackend } from "../../api/suwayomi/backendIdentity";
 import { chapterIdentityMatches } from "../../api/suwayomi/backendIdentity";
@@ -7,11 +8,14 @@ import { getProgressHead, progressHeadVersion } from "../../api/suwayomi/progres
 
 type LiveChapterDetails = Awaited<ReturnType<SuwayomiSdk["GetChapter"]>>["chapter"];
 type ChapterDetails = Omit<LiveChapterDetails, "url" | "realUrl" | "manga"> & {
-  url?: string; realUrl?: string | null; localPath?: string; manga: { title: string; sourceId?: unknown };
+  url?: string; realUrl?: string | null; localPath?: string; manga: { title: string; sourceId?: unknown; genre?: readonly string[] | null };
 };
 export type ReaderChapterDetails = Awaited<ReturnType<typeof loadReaderChapterDetails>>;
 export type ReaderChapter = {
   progressLibraryId?: string | null;
+  stripHint?: NonNullable<import("../../api/suwayomi/progressStorage").ProgressHead["stripHint"]>;
+  remoteTime?: number;
+  koConnected?:boolean;
   syncedPosition?: boolean;
   syncConflict?: { deviceName: string; pageIndex: number };
   id: number; name: string; chapterNumber: number; mangaId: number; mangaTitle: string;
@@ -46,10 +50,25 @@ export async function loadReaderChapterDetails(backend: ProgressBackend, id: num
     offline = true;
   }
   const saved = await projectChapterProgress(backend, details, { offline, observedVersion });
-  return { ...saved, beforePageLoad };
+  return { ...saved, beforePageLoad, offline };
 }
 
-export async function loadReaderChapterPages(backend: ProgressBackend, id: number, details: ReaderChapterDetails, signal?: AbortSignal) {
+export async function loadReaderChapterPages(backend: ProgressBackend, id: number, details: ReaderChapterDetails, signal?: AbortSignal, incognito=false) {
+  // FetchChapterPages may apply a KOReader pull inside Suwayomi. Never invoke
+  // that mutation in Incognito. Account state may change after loading details.
+  // Preserve unsent edits until the previous position is reconciled.
+  const pending = !incognito && details.beforePageLoad ? await getProgressHead(backend, id) : undefined;
+  if(!backend.isDemo && (incognito || pending && pending.sequence > pending.acknowledgedSequence)) {
+    const copy=await getCachedChapter(backend.serverBaseUrl,id,false,backend.libraryId??"");
+    signal?.throwIfAborted();
+    if(copy?.pages.length && chapterIdentityMatches(progressChapterIdentity(details),cachedIdentity(copy)))return readerChapter(details,copy.pages);
+    if(!details.offline && Number.isSafeInteger(details.pageCount) && details.pageCount>0 && details.pageCount<=100000) {
+      return readerChapter(details,Array.from({length:details.pageCount},(_,pageIndex)=>buildSuwayomiPageUrl({
+        serverBaseUrl:backend.serverBaseUrl,mangaId:details.mangaId,chapterSourceOrder:details.sourceOrder,pageIndex,
+      })));
+    }
+    throw Error(!incognito ? "Resolve pending reading progress before opening this chapter." : "Save this chapter first to open it privately without a KOReader sync.");
+  }
   let failure: unknown;
   try {
     const observedVersion = progressHeadVersion(await getProgressHead(backend, id).catch(() => undefined));
@@ -65,6 +84,7 @@ export async function loadReaderChapterPages(backend: ProgressBackend, id: numbe
       // that observation, while still honoring newer or pending local writes.
       const fresh = await projectChapterProgress(backend, { ...details, ...server }, { observedVersion, beforePageLoad: details.beforePageLoad });
       const reader = readerChapter(fresh, result.pages);
+      reader.koConnected=!!details.beforePageLoad;
       const conflict = result.syncConflict;
       if (conflict && Number.isInteger(conflict.remotePage) && conflict.remotePage >= 0
         && conflict.remotePage < reader.pages.length && conflict.remotePage !== reader.lastPageRead) {
@@ -83,7 +103,7 @@ export async function loadReaderChapterPages(backend: ProgressBackend, id: numbe
 
 function readerChapter(details: ReaderChapterDetails, pages: string[]): ReaderChapter {
   const uploadDate = typeof details.uploadDate === "string" || typeof details.uploadDate === "number" ? details.uploadDate : undefined;
-  return { id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId,
+  return { koConnected:!!details.beforePageLoad,remoteTime: details.lastReadAt == null ? undefined : Number(details.lastReadAt), id: details.id, name: details.name, chapterNumber: details.chapterNumber, mangaId: details.mangaId,
     mangaTitle: details.manga?.title ?? "Unknown Manga", sourceOrder: details.sourceOrder, pages, uploadDate, localPath: progressChapterIdentity(details).localPath,
     isRead: details.isRead, isBookmarked: details.isBookmarked, sourceUrl: details.realUrl,
     lastPageRead: Math.max(0, Math.min(details.lastPageRead, pages.length - 1)),
@@ -91,9 +111,9 @@ function readerChapter(details: ReaderChapterDetails, pages: string[]): ReaderCh
   };
 }
 
-export async function loadReaderChapter(backend: ProgressBackend, id: number, signal?: AbortSignal) {
+export async function loadReaderChapter(backend: ProgressBackend, id: number, signal?: AbortSignal, incognito=false) {
   const details = await loadReaderChapterDetails(backend, id, signal);
-  const chapter = await loadReaderChapterPages(backend, id, details, signal);
+  const chapter = await loadReaderChapterPages(backend, id, details, signal, incognito);
   if (!chapter.pages.length) throw new Error("Suwayomi did not return pages for the next chapter.");
   return chapter;
 }

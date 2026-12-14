@@ -1,32 +1,26 @@
-import type { ComponentType } from "react";
 import type { TranslationKey } from "../locales/translations";
 import {
-  Clock3,
+  Newspaper,
   Compass,
   Library,
   History,
   Settings,
   Download,
-  ChartNoAxesCombined,
+  type LucideIcon,
 } from "lucide-react";
 
 export type NavItem = {
   label: TranslationKey;
   path: string;
-  icon: ComponentType<{ className?: string }>;
+  icon: LucideIcon;
 };
 
-export const primaryNav: NavItem[] = [
-  { label: "library", path: "/library", icon: Library },
-  { label: "discover", path: "/browse/sources", icon: Compass },
-  { label: "updates", path: "/updates", icon: Clock3 },
-  { label: "downloads", path: "/downloads", icon: Download },
-];
+const library: NavItem = { label: "library", path: "/library", icon: Library };
+const discover: NavItem = { label: "discover", path: "/browse/sources", icon: Compass };
+const updates: NavItem = { label: "updates", path: "/updates", icon: Newspaper };
+const downloads: NavItem = { label: "downloads", path: "/downloads", icon: Download };
+const history: NavItem = { label: "history", path: "/history", icon: History };
+export const settingsNav: NavItem = { label: "settings", path: "/settings", icon: Settings };
 
-export const browseNav: NavItem[] = [];
-
-export const utilityNav: NavItem[] = [
-  { label: "history", path: "/history", icon: History },
-  { label: "statistics", path: "/statistics", icon: ChartNoAxesCombined },
-  { label: "settings", path: "/settings", icon: Settings },
-];
+export const tabItems = { library, discover, updates, downloads, history };
+export const desktopNav = [library, updates, history, discover, downloads];

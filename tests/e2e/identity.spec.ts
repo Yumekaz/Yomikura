@@ -19,6 +19,19 @@ async function noSeriousViolations(page: Page) {
   expect(result.violations.filter((item) => ["critical", "serious"].includes(item.impact ?? "")).map((item) => ({ id: item.id, targets: item.nodes.map((node) => node.target) }))).toEqual([]);
 }
 
+async function expectPaletteArtToFit(page: Page) {
+  const cards = page.locator(".yomi-palette-card");
+  await expect(cards).toHaveCount(4);
+  for (const card of await cards.all()) {
+    await expect(card.locator(".prefs-landscape")).toBeVisible();
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+  for (const image of await page.locator(".prefs-scene img, .yomi-palette-spirit").all()) {
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((el:HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  }
+}
+
 async function openCompactSettings(page: Page) {
   await page.getByRole("navigation", { name: "Mobile navigation", exact: true }).getByRole("button", { name: "More", exact: true }).click();
   const destinations = page.getByRole("dialog", { name: "More destinations", exact: true });
@@ -37,6 +50,7 @@ for (const palette of ["ember", "sakura", "forest", "moonstone"]) for (const mod
     await page.screenshot({ path: `${evidence}/library-${palette}-${mode}.png` });
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Appearance and theme", exact: true })).toBeVisible();
+    await expectPaletteArtToFit(page);
     await noSeriousViolations(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `${evidence}/appearance-${palette}-${mode}.png` });
@@ -80,6 +94,7 @@ test("identity remains usable on a phone with reduced motion", async ({ page }) 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await demo(page, "sakura", "light");
   await openCompactSettings(page);
+  await expectPaletteArtToFit(page);
   await noSeriousViolations(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await page.screenshot({ path: `${evidence}/appearance-mobile.png` });
@@ -100,7 +115,7 @@ for (const mode of ["dark", "light"]) test(`first launch has a coherent ${mode} 
   await page.addInitScript((mode) => { localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { mockMode: false, themeMode: mode, colorPalette: "ember" } })); }, mode);
   await page.route("**/api/graphql", (route) => route.abort());
   await page.goto("/library");
-  await expect(page.getByRole("button", { name: "Explore Demo Library", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try demo · Explore Demo Library", exact: true })).toBeVisible();
   await expect(page.getByText(/localhost|127\.0\.0\.1|OpenJDK/).filter({ visible: true })).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   await noSeriousViolations(page);

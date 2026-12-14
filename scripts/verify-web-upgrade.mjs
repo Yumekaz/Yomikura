@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./fixtures/reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, readdir, rename, writeFile } from 'node:fs/promises';
@@ -251,7 +252,7 @@ try {
   const chapterId = Number(readerPath.split('/').at(-1));
   assert.ok(Number.isSafeInteger(chapterId) && chapterId > 0);
   const chapterState = async () => (await graphql('query($id:Int!){chapter(id:$id){id name mangaId sourceOrder chapterNumber lastPageRead isRead}}', { id: chapterId })).chapter;
-  await first.getByRole('button', { name: 'Go to page 3', exact: true }).click();
+  await goToReaderPage(first, 3);
   await expect.poll(async () => (await chapterState()).lastPageRead).toBe(2);
   const deviceCopy = { pages: await seedDeviceCopy(first, await chapterState(), hashes), hashes };
   await writeDraft(first, bookPath, originalNote);
@@ -275,7 +276,7 @@ try {
   await writeDraft(updated, bookPath, newerNote);
   await updatedReader.goto(origin + readerPath);
   await expect(pageImage(updatedReader, 3)).toHaveCSS('opacity', '1');
-  await updatedReader.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+  await goToReaderPage(updatedReader, 2);
   await expect.poll(async () => (await chapterState()).lastPageRead).toBe(1);
   const [rolledBack, restoredReader] = await replaceOpenTabs(jar, candidate, released, [updated, updatedReader], readerPath, 2, 'rollback');
   await expect(await openNote(rolledBack, bookPath)).toHaveValue(newerNote);

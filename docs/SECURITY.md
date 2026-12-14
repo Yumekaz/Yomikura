@@ -13,7 +13,10 @@ The Yomikura UI does not execute extension APKs or scrape content providers dire
 ## Connection Security
 
 - Accepts `http://localhost`, LAN IPs, or HTTPS for Suwayomi URLs. Explicitly rejects unsupported schemes, embedded credentials, query strings, and fragments before connection testing.
-- CORS guidance for web mode when the UI and server origins differ.
+- Desktop connects to protected remote libraries over HTTPS. Basic Auth, Simple Login and UI Login use a native session. The webview retains an opaque handle for subsequent requests.
+- Browser and PWA users can sign in through their server for cookie-based access. Built-in UI Login requires the same secure origin as the library, including a secure loopback development context. It supports a configured reverse-proxy path. Cross-origin connections depend on browser and server policy.
+- Yomikura keeps UI Login tokens in memory only. Sign-out, profile changes and reloads end the local login. Browser-managed cookies and password manager entries have their own lifetime. Signing out does not erase offline copies, notes or pending changes. Use separate OS or browser profiles on a shared device.
+- Server profile exports contain names, addresses and IDs. Addresses may disclose private hostnames. Review a file before sharing it. The managed desktop profile stays in place when replacing remote profiles.
 - NSFW metadata filtering based on extension index flags.
 
 ## Data Storage

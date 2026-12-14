@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { copyFile, mkdir } from 'node:fs/promises';
@@ -65,7 +66,7 @@ export async function verifyReaderChapterActions({ page, appOrigin, backend, roo
     await expect(currentChapter(1)).toBeVisible();
     await expect(sourceChapter).toHaveAttribute('href', url(1));
     await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
-    await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+    await goToReaderPage(page, 2);
     const reader = page.getByRole('region', { name: 'Reading surface', exact: true });
     await expect(reader).toHaveAttribute('aria-busy', 'false', { timeout: 30000 });
     await expect(page.getByText('2 of 2 pages', { exact: true })).toBeVisible();

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { chapterIdentityMatches, progressBackend } from "./backendIdentity";
-import { acknowledgeProgress, acquireProgressLease, AlreadyRecoveredProgress, bindLegacyLocalProgress, enqueueProgress, getProgressHead, getProgressOperations, markProgressOperation, releaseProgressLease, type ProgressIntent } from "./progressStorage";
+import { observeChapterProgress, writeStripHint, acknowledgeProgress, acquireProgressLease, AlreadyRecoveredProgress, bindLegacyLocalProgress, enqueueProgress, getProgressHead, getProgressOperations, markProgressOperation, releaseProgressLease, type ProgressIntent } from "./progressStorage";
 
 const server = progressBackend("http://localhost:4567");
 const second = progressBackend("http://localhost:4568");
@@ -39,6 +39,31 @@ describe("progress operation identity", () => {
 });
 
 describe("durable ordered progress", () => {
+  it.each([true, false])("preserves acknowledged bookmarks only for the demo's local record (demo=%s)", async (isDemo) => {
+    const backend = progressBackend("http://localhost:4567", isDemo);
+    await acquireProgressLease(backend, "test");
+    const save = async (intent: ProgressIntent) => {
+      await enqueueProgress(backend, intent);
+      const [operation] = await getProgressOperations(backend);
+      expect(await acknowledgeProgress(operation, "test", operation.patch)).toBe(true);
+    };
+    await save(reading(3));
+    await save({ ...reading(0), kind: "explicit", patch: { isBookmarked: true } });
+    if (isDemo) expect((await getProgressHead(backend, chapter.chapterId))?.patch).toEqual({
+      isBookmarked: true, lastPageRead: 3, isRead: true,
+    });
+    for (const marked of [true, false]) {
+      await save({ ...reading(0), kind: "explicit", patch: { isBookmarked: marked } });
+      await save(reading(1));
+      const head = await getProgressHead(backend, chapter.chapterId);
+      expect(head?.patch.isBookmarked).toBe(isDemo ? marked : undefined);
+      expect(head?.dirtyFields).not.toContain("isBookmarked");
+    }
+    await save({ ...reading(0), kind: "explicit", patch: { isBookmarked: true } });
+    await save({ ...reading(1, 1), chapter: { ...chapter, mangaId: 99 } });
+    expect((await getProgressHead(backend, chapter.chapterId))?.patch.isBookmarked).toBeUndefined();
+  });
+
   it("binds a Local file to matching queued records without changing their order or sync state", async () => {
     const backend = { ...server, libraryId: "11111111-1111-4111-8111-111111111111" };
     await enqueueProgress(backend, { ...reading(0), kind: "explicit", libraryId: backend.libraryId });
@@ -179,4 +204,53 @@ describe("durable ordered progress", () => {
     vi.stubGlobal("indexedDB", { open: () => { throw new DOMException("full", "QuotaExceededError"); } });
     await expect(enqueueProgress(server, reading(2))).rejects.toThrow("full");
   });
+});
+
+describe("device-only long-strip position", () => {
+  async function setup() {
+    const backend = progressBackend("http://localhost:4567", true);
+    await acquireProgressLease(backend, "owner");
+    const { head } = await enqueueProgress(backend, reading(1));
+    const hint = { epoch: 0, sequence: head.sequence, revision: 0, hash: "fixture", page: 1, fraction: .7, stamp: 100 };
+    const [job] = await getProgressOperations(backend);
+    return { backend, job, hint };
+  }
+
+  it("survives its own ACK and rejects stale samples without creating progress work", async () => {
+    const { backend, job, hint } = await setup();
+    await writeStripHint(backend, 12, hint, () => true);
+    expect(await acknowledgeProgress(job, "owner", job.patch, 100)).toBe(true);
+    await writeStripHint(backend, 12, { ...hint, stamp: 90, fraction: .2 }, () => true);
+    await writeStripHint(backend, 12, { ...hint, stamp: 120, fraction: .8 }, () => false);
+    expect((await getProgressHead(backend, 12))?.stripHint).toEqual(hint);
+    expect(await getProgressOperations(backend)).toEqual([]);
+  });
+
+  it("retires stale fractions on newer same-page server observations before offline reuse", async () => {
+    const { backend, job, hint } = await setup();
+    await acknowledgeProgress(job, "owner", job.patch, 100);
+    await writeStripHint(backend, 12, hint, () => true);
+    await observeChapterProgress(backend, chapter, { ...job.patch, lastReadAt: 101 });
+    await writeStripHint(backend, 12, { ...hint, stamp: 150 }, () => true);
+    const head = await getProgressHead(backend, 12);
+    expect(head?.stripHint).toBeUndefined();
+    expect(head?.lastAcknowledged?.lastReadAt).toBe(100);
+    expect(head?.patch).toEqual(job.patch);
+  });
+
+  it("rejects old tabs after unread reset and an identical subsequent page number", async () => {
+    const { backend, hint } = await setup();
+    await enqueueProgress(backend, { ...reading(0), kind: "explicit" });
+    await enqueueProgress(backend, reading(1, 1));
+    await writeStripHint(backend, 12, hint, () => true);
+    expect((await getProgressHead(backend, 12))?.stripHint).toBeUndefined();
+  });
+});
+
+it("keeps the original cleanup location through offline progress coalescing",async()=>{
+  await enqueueProgress(server,{...reading(3),deleteAfterAck:true,cleanupTarget:"device"});
+  await enqueueProgress(server,{kind:"explicit",chapter,baseline:{isRead:true,lastPageRead:3},patch:{isBookmarked:true},cleanupTarget:"both"});
+  const pending=await getProgressOperations(server);
+  expect(pending).toHaveLength(1);
+  expect(pending[0]).toMatchObject({deleteAfterAck:true,cleanupTarget:"device"});
 });

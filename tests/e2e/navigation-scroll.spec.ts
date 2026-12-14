@@ -1,24 +1,38 @@
+import { goToReaderPage } from "../../scripts/fixtures/reader-controls.mjs";
 import { expect, test } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("yomikura-settings", JSON.stringify({ version: 0, state: { mockMode: true, serverBaseUrl: "http://127.0.0.1:4567", connectionStatus: "connected", autoDeleteReadChapters: false, autoDownloadCount: 0 } })));
 });
-test("new settings navigation starts at the top and Back restores the prior book position", async ({ page }) => {
+test("desktop Settings stays local to the current book and returns focus on close", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
   await page.goto("/manga/10001"); await expect(page.getByText("My notes", { exact: false })).toBeVisible();
-  await page.evaluate(() => window.scrollTo({ top: 300, behavior: "instant" }));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(150);
-  await page.evaluate(() => new Promise(requestAnimationFrame));
-  const position = await page.evaluate(() => window.scrollY);
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeInViewport(); await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
-  await page.goBack(); await expect(page.getByRole("heading", { name: "[Demo] The Paper Garden", exact: true })).toHaveCount(1);
-  await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - position)).toBeLessThan(3);
+  const overview = page.locator(".yomi-manga-detail");
+  const scrollPosition = () => overview.evaluate(element => element.scrollTop);
+  await overview.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await expect.poll(scrollPosition).toBeGreaterThan(0);
+  const position = await scrollPosition();
+  const settings = page.getByRole("link", { name: "Settings", exact: true });
+  await settings.click();
+  const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+  await expect(dialog).toBeInViewport();
+  await expect(dialog.getByRole("combobox", { name: "Search settings" })).toBeFocused();
+  await expect.poll(scrollPosition).toBe(position);
+  await dialog.getByRole("button", { name: "Reader", exact: true }).click();
+  await expect(dialog.getByRole("combobox", { name: "Reader background" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(settings).toBeFocused();
+  await expect(page.getByRole("heading", { name: "[Demo] The Paper Garden", exact: true })).toHaveCount(1);
+  await expect.poll(scrollPosition).toBe(position);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 test("switching settings sections starts at their heading after a long preferences page", async ({ page }) => {
   await page.goto("/settings/reader"); await expect(page.getByRole("combobox", { name: "Reader background", exact: true })).toBeVisible();
-  await page.mouse.move(850, 500); await page.mouse.wheel(0, 2200); await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(400);
+  const scroll = () => page.locator(".yomi-settings-content").evaluate(el => el.scrollTop);
+  await page.mouse.move(850, 500); await page.mouse.wheel(0, 2200); await expect.poll(scroll).toBeGreaterThan(400);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Appearance", exact: true })).toBeInViewport(); await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.getByRole("button", { name: "Appearance", exact: true })).toBeInViewport(); await expect.poll(scroll).toBe(0);
 });
 
 test("the book Back control restores the library's active search", async ({ page }) => {
@@ -34,7 +48,7 @@ test("the book Back control restores the library's active search", async ({ page
 
 test("the book Back control restores a filtered History list", async ({ page }) => {
   await page.goto("/reader/20001");
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   await page.getByRole("link", { name: "Back to manga details", exact: true }).click();
   await page.getByRole("link", { name: "History", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search reading history", exact: true });

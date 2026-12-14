@@ -12,7 +12,7 @@ const STORE = "backups";
 const NATIVE_FOLDER = "library-backups";
 
 export type BackupPurpose = "manual" | "scheduled" | "safety";
-export type ManualBackupScope = "library" | "host";
+export type ManualBackupScope = "library" | "host" | import("./backupUpload").RestoreFlags;
 export type LibraryBackup = {
   id: string;
   serverBaseUrl: string;
@@ -26,6 +26,7 @@ export type LibraryBackup = {
   libraryId?: string;
   /** Device drafts travel beside the server archive, without changing its format. */
   notesSnapshot?: string;
+  sections?: import("./backupUpload").RestoreFlags;
 };
 type BrowserBackup = LibraryBackup & { blob: Blob; verified: boolean };
 
@@ -40,8 +41,12 @@ export class LibraryBackupError extends Error {
 
 export async function verifyLibraryBackupArchive(bytes: Uint8Array) {
   validateLibraryBackupBytes(bytes);
+  return verifyArchiveStream(new Blob([new Uint8Array(bytes)]));
+}
+
+export async function verifyArchiveStream(file: Blob) {
   try {
-    const reader = new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+    const reader = file.stream().pipeThrough(new DecompressionStream("gzip")).getReader();
     let expandedSize = 0;
     try {
       while (true) {
@@ -104,7 +109,7 @@ function metadata(record: LibraryBackup): LibraryBackup {
   return {
     id: record.id, serverBaseUrl: record.serverBaseUrl, fileName: record.fileName,
     purpose: record.purpose, createdAt: record.createdAt, size: record.size,
-    sha256: record.sha256, storage: record.storage, notesSnapshot: record.notesSnapshot, libraryId: record.libraryId,
+    sha256: record.sha256, storage: record.storage, sections: record.sections, notesSnapshot: record.notesSnapshot, libraryId: record.libraryId,
   };
 }
 
@@ -154,11 +159,12 @@ export async function saveLibraryBackup(
   const suffix = globalThis.crypto?.randomUUID?.() ?? `${createdAt.toString(36)}-${Math.random().toString(36).slice(2)}`;
   const id = `backup-${suffix}`;
   let notesSnapshot: string;
-  try { notesSnapshot = await captureNoteExport(progressBackend(server)); }
+  try { notesSnapshot = await captureNoteExport({...progressBackend(server), libraryId}); }
   catch (error) { throw new LibraryBackupError("Device notes could not be included in the safety snapshot. Check note storage or export your notes separately before retrying.", { cause: error }); }
   const record: LibraryBackup = {
     id, serverBaseUrl: server, purpose, createdAt, size: bytes.length,
-    fileName: `yomikura-${scope ?? purpose}-${new Date(createdAt).toISOString().replace(/[:.]/g, "-")}-${suffix.slice(-8)}.tachibk`,
+    ...(typeof scope === "object" && {sections:scope}),
+    fileName: `yomikura-${typeof scope === "object" ? "custom" : scope ?? purpose}-${new Date(createdAt).toISOString().replace(/[:.]/g, "-")}-${suffix.slice(-8)}.tachibk`,
     sha256: await checksum(bytes), storage: isTauri() ? "native" : "browser",
     notesSnapshot, libraryId,
   };
@@ -201,7 +207,7 @@ export async function saveLibraryBackup(
   return record;
 }
 
-export async function listLibraryBackups(serverBaseUrl: string): Promise<LibraryBackup[]> {
+export async function listLibraryBackups(serverBaseUrl: string, unreadable?:()=>void): Promise<LibraryBackup[]> {
   const server = normalizeCacheServerUrl(serverBaseUrl);
   if (!server) return [];
   try {
@@ -212,12 +218,20 @@ export async function listLibraryBackups(serverBaseUrl: string): Promise<Library
       records = [];
       for (const entry of await fs.readDir(NATIVE_FOLDER, options)) {
         if (!entry.isFile || entry.isSymlink || !/^backup-[a-z0-9-]+\.json$/.test(entry.name)) continue;
-        const record = validateRecord(JSON.parse(await fs.readTextFile(`${NATIVE_FOLDER}/${entry.name}`, options)));
-        if (record.storage === "native" && entry.name === `${record.id}.json` && record.serverBaseUrl === server) records.push(metadata(record));
+        try {
+          const record = validateRecord(JSON.parse(await fs.readTextFile(`${NATIVE_FOLDER}/${entry.name}`,options)));
+          if (record.storage!=="native" || entry.name!==`${record.id}.json`) throw Error();
+          if (record.serverBaseUrl===server) records.push(metadata(record));
+        } catch { unreadable?.(); }
       }
     } else {
       const stored = await databaseRequest<BrowserBackup[]>("readonly", (store) => store.index("serverBaseUrl").getAll(server));
-      records = stored.filter((record) => record.verified === true).map((record) => metadata(validateRecord(record)));
+      records = [];
+      for (const record of stored) {
+        if (!record.verified) continue;
+        try { records.push(metadata(validateRecord(record))); }
+        catch { unreadable?.(); }
+      }
     }
     return records.sort((a, b) => b.createdAt - a.createdAt);
   } catch (error) {

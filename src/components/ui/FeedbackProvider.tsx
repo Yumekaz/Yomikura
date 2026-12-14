@@ -137,6 +137,12 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({ confirm, notify, requestText }), [confirm, notify, requestText]);
 
+  useEffect(() => {
+    const blocked = () => notify("Yomikura is still working. Finish maintenance or review a pending restore in Backups before quitting.", "info");
+    window.addEventListener("yomikura:quit-blocked", blocked);
+    return () => window.removeEventListener("yomikura:quit-blocked", blocked);
+  }, [notify]);
+
   const ToastIcon = toast?.tone === "success" ? CheckCircle2 : toast?.tone === "error" ? AlertTriangle : Info;
 
   return (

@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./app/App";
+import type { TooltipTrigger } from "./components/ui/Tooltip";
 import "./fonts.css";
 import "./styles.css";
 import { applyPalette, legacyPalette, paletteFor } from "./theme/palettes";
@@ -21,6 +22,11 @@ try {
 } catch { applyPalette(document.documentElement, "ember", true); }
 
 const runningInTauri = "__TAURI_INTERNALS__" in window;
+
+if (runningInTauri) {
+  void import("./app/desktopQuit").then(({registerQuitCheckpoint}) => registerQuitCheckpoint())
+    .catch(() => console.warn("Desktop close coordination is unavailable."));
+}
 
 // Only the website uses a service worker. Windows already retires any worker
 // controlling this navigation before starting the app. Clean up leftover
@@ -48,10 +54,39 @@ if ("serviceWorker" in navigator && runningInTauri) {
   });
 }
 
+const Tooltip = React.lazy(() => import("./components/ui/Tooltip").catch((error) => {
+  console.warn("Could not load tooltips", error);
+  return { default: () => null };
+}));
+
+function AppTooltips() {
+  const [trigger, setTrigger] = React.useState<TooltipTrigger | null>(null);
+  React.useEffect(() => {
+    const activate = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest("[data-tooltip]")) return;
+      if (event instanceof PointerEvent && event.pointerType === "touch") return;
+      const keyboard = event.type === "focusin";
+      if (keyboard && !target.matches(":focus-visible")) return;
+      removeListeners();
+      setTrigger(keyboard ? "focus" : "pointer");
+    };
+    const removeListeners = () => {
+      document.removeEventListener("pointerover", activate, true);
+      document.removeEventListener("focusin", activate, true);
+    };
+    document.addEventListener("pointerover", activate, true);
+    document.addEventListener("focusin", activate, true);
+    return removeListeners;
+  }, []);
+  return trigger && <React.Suspense fallback={null}><Tooltip initialTrigger={trigger} /></React.Suspense>;
+}
+
 const mountApp = () => ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <BrowserRouter basename={new URL(document.baseURI).pathname}>
       <App />
+      <AppTooltips />
     </BrowserRouter>
   </React.StrictMode>,
 );

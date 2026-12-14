@@ -22,11 +22,11 @@ export function openLibraryMetadata() {
     db.createObjectStore("covers", { keyPath: "key" });
   });
 }
-async function read<T>(store: string, key: string): Promise<T | undefined> {
+async function read<T>(store: string, key: string): Promise<{ value: T; savedAt?: number } | undefined> {
   const db = await openLibraryMetadata();
-  try { return await new Promise<T | undefined>((resolve, reject) => {
+  try { return await new Promise<{ value: T; savedAt?: number } | undefined>((resolve, reject) => {
     const request = db.transaction(store).objectStore(store).get(key);
-    request.onsuccess = () => resolve(request.result?.value); request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
   }); } finally { db.close(); }
 }
 async function write(store: string, scope: string, suffix: string, value: unknown) {
@@ -42,7 +42,7 @@ async function write(store: string, scope: string, suffix: string, value: unknow
 }
 export async function readMetadata<T>(scope: string | undefined, key: string) {
   if (!scope || typeof indexedDB === "undefined") return undefined;
-  return read<T>("snapshots", JSON.stringify([scope, key]));
+  return (await read<T>("snapshots", JSON.stringify([scope, key])))?.value;
 }
 export async function saveMetadata(scope: string | undefined, key: string, value: unknown) {
   if (scope && typeof indexedDB !== "undefined") await write("snapshots", scope, key, value);
@@ -50,9 +50,12 @@ export async function saveMetadata(scope: string | undefined, key: string, value
 export async function hasLibraryMetadata(server: string) {
   try { return !!await readMetadata(metadataScope(server), "library"); } catch { return false; }
 }
-export async function readCover(scope: string | undefined, url: string) {
+export async function readCoverRecord(scope: string | undefined, url: string) {
   if (!scope || typeof indexedDB === "undefined") return undefined;
   try { return await read<Blob>("covers", JSON.stringify([scope, url])); } catch { return undefined; }
+}
+export async function readCover(scope: string | undefined, url: string) {
+  return (await readCoverRecord(scope, url))?.value;
 }
 export async function saveCover(scope: string | undefined, url: string, blob: Blob) {
   if (!scope || typeof indexedDB === "undefined" || !blob.type.startsWith("image/") || blob.size > 2 * 1024 * 1024) return;

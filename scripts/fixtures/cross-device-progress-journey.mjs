@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { copyFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -57,7 +58,7 @@ export async function verifyCrossDeviceProgress({ page, appOrigin, backend, root
     await openPagedReader(other, backend, id);
     await expect(progressStatus(other)).toHaveCount(0);
     holdRequest = true;
-    await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+    await goToReaderPage(page, 2);
     await expect(page.getByText('2 of 4 pages', { exact: true })).toBeVisible();
     if (conditional) {
       await expect.poll(() => !!seen, { timeout: 15000 }).toBe(true);
@@ -67,7 +68,7 @@ export async function verifyCrossDeviceProgress({ page, appOrigin, backend, root
       assert.equal((await remote()).lastPageRead, 0);
     }
 
-    await other.getByRole('button', { name: 'Go to page 3', exact: true }).click();
+    await goToReaderPage(other, 3);
     await expect(other.getByText('3 of 4 pages', { exact: true })).toBeVisible();
     await expect.poll(async () => (await remote()).lastPageRead, { timeout: 20000 }).toBe(2);
     const committed = await remote();

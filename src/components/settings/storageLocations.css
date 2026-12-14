@@ -1,0 +1,22 @@
+.storage-map {
+  color: var(--text); border: 1px solid var(--line); background: var(--ink-900);
+  border-radius: 15px; padding: clamp(16px, 3vw, 26px); margin-bottom: 24px;
+}
+.storage-map header, .storage-map p { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.storage-map h2 { font: 570 25px/1.2 var(--font-display); letter-spacing: -.03em; color: var(--text-strong); }
+.storage-map header button { font-size: 13px; font-weight: 600; color: rgb(var(--yomi-signature)); min-height: 40px; }
+.storage-map header button:hover { text-decoration: underline; }
+.storage-map dl { margin: 12px 0 0; }
+.storage-place {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px;
+  border-top: 1px solid var(--line); padding-block: 16px;
+}
+.storage-place dt, .storage-map strong { font-size: 14px; color: var(--text-strong); font-weight: 600; }
+.storage-place dd { margin: 0; grid-column: 1 / -1; overflow-wrap: anywhere; font-size: 13px; }
+.storage-place small { display: block; color: var(--text-muted); font-size: 12px; line-height: 1.55; }
+.storage-place .storage-free { grid-area: 1 / 2; font-variant-numeric: tabular-nums; }
+.storage-map p { background: var(--ink-950); padding: 14px; border-radius: 10px; font-size: 13px; }
+@media(max-width: 560px) {
+  .storage-place { grid-template-columns: minmax(0, 1fr); }
+  .storage-place .storage-free { grid-area: auto; }
+}

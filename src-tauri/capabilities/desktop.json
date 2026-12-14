@@ -9,6 +9,7 @@
     "main"
   ],
   "permissions": [
-    "updater:default"
+    "updater:allow-download",
+    "updater:allow-install"
   ]
 }

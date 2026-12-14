@@ -1,6 +1,7 @@
 export type MigrationChapter = {
   id: number | string;
   name: string;
+  scanlator?: string | null;
   chapterNumber: number;
   isRead: boolean;
   isBookmarked: boolean;
@@ -27,13 +28,25 @@ export const hasChapterState = (chapter: MigrationChapter) => chapter.isRead || 
 /** Refuse ambiguous numbers/names rather than assigning progress to the first search result. */
 export function reviewChapterMigration(source: MigrationChapter[], target: MigrationChapter[]): ChapterMapping[] {
   const targets = target.filter((chapter) => Number.isSafeInteger(Number(chapter.id)));
+  const byNumber=new Map<number,MigrationChapter[]>(), byName=new Map<string,MigrationChapter[]>();
+  for(const candidate of targets) {
+    const name=titleKey(candidate.name);
+    if (!byNumber.has(candidate.chapterNumber)) byNumber.set(candidate.chapterNumber,[]);
+    byNumber.get(candidate.chapterNumber)!.push(candidate);
+    if (!byName.has(name)) byName.set(name,[]);
+    byName.get(name)!.push(candidate);
+  }
   const proposals = source.map((chapter) => {
-    const numbered = validNumber(chapter.chapterNumber) ? targets.filter((candidate) => candidate.chapterNumber === chapter.chapterNumber) : [];
+    const numbered = validNumber(chapter.chapterNumber) ? byNumber.get(chapter.chapterNumber) ?? [] : [];
     const name = titleKey(chapter.name);
-    const named = name ? targets.filter((candidate) => titleKey(candidate.name) === name) : [];
-    const exact = numbered.filter((candidate) => named.includes(candidate));
+    const named = name ? byName.get(name) ?? [] : [];
+    const exact = numbered.filter((candidate) => titleKey(candidate.name) === name);
     const candidates = exact.length ? exact : numbered.length ? numbered : named;
-    return { chapter, candidates };
+    if (!exact.length && numbered.length && named.length)
+      return {chapter,candidates:[...numbered,...named]};
+    const edition = chapter.scanlator?.trim().toLowerCase();
+    const same = edition && candidates.length>1 ? candidates.filter(c=>c.scanlator?.trim().toLowerCase()===edition) : [];
+    return {chapter,candidates:same.length===1?same:candidates};
   });
   const claims = new Map<number, number>();
   for (const item of proposals) if (item.candidates.length === 1) {
@@ -50,7 +63,8 @@ export function reviewChapterMigration(source: MigrationChapter[], target: Migra
         const samePages = !!chapter.pageCount && chapter.pageCount === match.pageCount;
         const validPosition = Number.isSafeInteger(chapter.lastPageRead) && chapter.lastPageRead >= 0 && chapter.lastPageRead < (match.pageCount ?? 0);
         const validTargetPosition = Number.isSafeInteger(match.lastPageRead) && match.lastPageRead >= 0 && match.lastPageRead < (match.pageCount ?? 0);
-        if (samePages && validPosition) {
+        const sameEdition = titleKey(chapter.scanlator??"")===titleKey(match.scanlator??"");
+        if (sameEdition && samePages && validPosition) {
           if (!validTargetPosition || chapter.lastPageRead > match.lastPageRead) patch.lastPageRead = chapter.lastPageRead;
         }
         else if (!chapter.isRead) positionSkipped = true;

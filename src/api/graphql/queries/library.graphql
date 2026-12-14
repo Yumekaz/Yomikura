@@ -4,6 +4,7 @@ query GetCategories {
       id
       name
       order
+      default
     }
   }
 }
@@ -39,6 +40,12 @@ query GetLibrary(
       latestUploadedChapter { uploadDate }
       lastReadChapter {
         id
+        name
+        chapterNumber
+        lastReadAt
+        lastPageRead
+        pageCount
+        isRead
       }
       categories {
         nodes {

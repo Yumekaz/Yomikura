@@ -13,13 +13,33 @@ export function matchesLibraryPreferences(traits: LibraryTraits, filters: Librar
 export function activeLibraryFilterCount(filters: LibraryFilterSet): number {
   return Object.values(filters).filter((choice) => choice !== "any").length;
 }
-export const LIBRARY_SORTS = ["title", "unread", "status", "last_read", "latest_update", "date_added", "total_chapters"] as const;
+export const LIBRARY_SORTS = ["title", "unread", "status", "last_read", "latest_update", "date_added", "total_chapters", "last_fetched", "shuffle"] as const;
 export type LibrarySort = typeof LIBRARY_SORTS[number];
 export function validLibrarySort(value: unknown): value is LibrarySort { return LIBRARY_SORTS.includes(value as LibrarySort); }
 export function librarySortScope(backendKey: string, categoryId: string | number | null): string { return JSON.stringify([backendKey, categoryId === null ? "all" : String(categoryId)]); }
-export interface SortableLibraryBook { title: string; unreadCount: number; hasStartedReading: boolean; totalChapters?: number; lastReadAt?: number; latestUpdateAt?: number; addedAt?: number }
-export function compareLibraryBooks(a: SortableLibraryBook, b: SortableLibraryBook, mode: LibrarySort, descending: boolean) {
+export interface SortableLibraryBook {
+  id?: string | number; title: string; unreadCount: number; hasStartedReading: boolean;
+  totalChapters?: number; lastReadAt?: number; latestUpdateAt?: number; addedAt?: number; fetchedAt?: number;
+}
+function sortValue(book: SortableLibraryBook, mode: LibrarySort, seed: number) {
+  switch (mode) {
+    case "unread": return book.unreadCount;
+    case "total_chapters": return book.totalChapters;
+    case "last_read": return book.lastReadAt || undefined;
+    case "latest_update": return book.latestUpdateAt || undefined;
+    case "last_fetched": return book.fetchedAt || undefined;
+    case "date_added": return book.addedAt || undefined;
+    case "status": return book.hasStartedReading ? book.unreadCount ? 0 : 1 : 2;
+    case "shuffle": {
+      const key = Number(book.id) ^ seed;
+      const mixed = Math.imul(key ^ (key >>> 16), 0x45d9f3b);
+      return Math.imul(mixed ^ (mixed >>> 16), 0x45d9f3b) >>> 0;
+    }
+  }
+}
+export function compareLibraryBooks(a: SortableLibraryBook, b: SortableLibraryBook, mode: LibrarySort, descending: boolean, seed = 0) {
   const direction = descending ? -1 : 1;
-  const number = (book: SortableLibraryBook) => mode === "unread" ? book.unreadCount : mode === "last_read" ? book.lastReadAt ?? 0 : mode === "latest_update" ? book.latestUpdateAt ?? 0 : mode === "date_added" ? book.addedAt ?? 0 : mode === "total_chapters" ? book.totalChapters ?? 0 : book.hasStartedReading ? book.unreadCount ? 0 : 1 : 2;
-  return mode === "title" ? a.title.localeCompare(b.title) * direction : (number(a) - number(b)) * direction || a.title.localeCompare(b.title);
+  const x = sortValue(a, mode, seed), y = sortValue(b, mode, seed);
+  if (x !== y) return x == null ? 1 : y == null ? -1 : (x - y) * direction;
+  return a.title.localeCompare(b.title) * (mode === "title" ? direction : 1) || String(a.id).localeCompare(String(b.id));
 }

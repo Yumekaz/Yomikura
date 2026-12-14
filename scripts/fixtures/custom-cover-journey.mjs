@@ -75,8 +75,13 @@ export async function verifyCustomCovers({ page, appOrigin, backend, rootDir, so
   const expectedPixels = await page.evaluate(pixels, image.toString('base64'));
   assert.match(expectedPixels, /^[a-f0-9]{64}$/);
   const matches = (img) => expect.poll(() => img.evaluate(pixels)).toBe(expectedPixels);
-  const reset = () => page.getByRole('button', { name: 'Reset cover', exact: true });
-  const exportCover = () => page.getByRole('button', { name: 'Export cover', exact: true });
+  const preview = page.getByRole('dialog', { name: 'Cover preview', exact: true });
+  const openPreview = async () => {
+    await page.getByRole('button', { name: 'Preview cover', exact: true }).click();
+    await expect(preview).toBeVisible();
+  };
+  const reset = () => preview.getByRole('button', { name: 'Restore original', exact: true });
+  const exportCover = () => preview.getByRole('button', { name: 'Download cover', exact: true });
   const result = {};
   try {
     for (const [title, url] of [[localTitle, localRoute], [remoteTitle, `/manga/${remoteId}`]]) {
@@ -84,7 +89,8 @@ export async function verifyCustomCovers({ page, appOrigin, backend, rootDir, so
       await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
       await expect(cover()).toHaveAttribute('src', /\/api\//);
       const originalCover = await cover().getAttribute('src');
-      await page.getByLabel('Cover image', { exact: true }).setInputFiles(selected);
+      await openPreview();
+      await preview.getByLabel('Cover image', { exact: true }).setInputFiles(selected);
       await matches(cover());
       await expect(reset()).toBeVisible();
       await page.reload();
@@ -102,6 +108,7 @@ export async function verifyCustomCovers({ page, appOrigin, backend, rootDir, so
       await page.reload();
       await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
       await matches(cover());
+      await openPreview();
       let exported;
       if (desktop) {
         await exportCover().click();

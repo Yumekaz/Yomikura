@@ -86,16 +86,21 @@ test("reader journey survives search, offline save, history, and reload", async 
   await expect(page.locator(".yomi-reader-top").getByText("Chapter 1: The Journey Begins", { exact: true })).toBeVisible();
 });
 
-test("desktop shell and long-reader interaction stay within regression baselines", async ({ page }) => {
+test("desktop shell and long-reader interaction stay within regression baselines", async ({ page }, testInfo) => {
   await enterDemo(page);
   const navigationMs = await page.evaluate(() => {
     const entry = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
     return entry?.domContentLoadedEventEnd ?? 0;
   });
+  expect(navigationMs).toBeGreaterThan(0);
   expect(navigationMs).toBeLessThan(5_000);
 
   await page.goto("/reader/20002");
-  await expect(page.locator("img").first()).toBeVisible({ timeout: 15_000 });
+  const artwork = page.locator('[id^="reader-page-"] img').first();
+  await expect(artwork).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0),
+    { timeout: 15_000 }).toBe(true);
+  const readerReadyMs = await page.evaluate(() => performance.now());
   for (let step = 0; step < 12; step += 1) {
     await page.mouse.wheel(0, 900);
   }
@@ -107,6 +112,9 @@ test("desktop shell and long-reader interaction stay within regression baselines
       renderedImages: document.images.length,
       heapBytes: memory.memory?.usedJSHeapSize ?? 0,
     };
+  });
+  await testInfo.attach("reader-baseline", {
+    body: JSON.stringify({ navigationMs, readerReadyMs, ...baseline }), contentType: "application/json",
   });
   expect(baseline.domNodes).toBeLessThan(2_000);
   expect(baseline.renderedImages).toBeLessThan(40);

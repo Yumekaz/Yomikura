@@ -20,8 +20,10 @@ test("checks the custom request documents together with the SDK operations", asy
   const schema = buildSchema(await readFile(new URL("../schemas/suwayomi/2.4.2373.graphql", import.meta.url), "utf8"));
   const results = checkOperations(schema, await readOperations("src/api/graphql"));
   for (const name of [
+    "BackupSchedule", "SaveBackupSchedule", "CreateBackup", "ValidateBackup", "RestoreBackup", "GetRestoreStatus",
+    "ConnectionTest", "LibraryLoginServer", "LibraryLogin", "RenewLibraryLogin",
     "YomikuraProtectedLibrary", "YomikuraLibraryIdentity", "YomikuraCreateLibraryIdentity",
-    "ValidateBackup", "RestoreBackup", "ProgressUpdateCapability", "FetchChapters",
+    "ProgressUpdateCapability", "FetchChapters",
     "RecoverySourceBook", "RecoverySourceChapter", "RecoveryMatchBook", "RecoveryMatchChapter",
   ]) assert.deepEqual(results[name], [], name);
 });

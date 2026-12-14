@@ -43,10 +43,10 @@ export default function ReaderChapterActions({ chapter, backend, bookmarked, isA
 
   return <>
     <button type="button" className="yomi-icon-button" aria-label={t("reader_bookmark_chapter")} aria-pressed={bookmarked}
-      title={t(bookmarked ? "reader_remove_chapter_bookmark" : "reader_bookmark_chapter")} disabled={saving} onClick={() => void toggle()}>
+      data-tooltip={t(bookmarked ? "reader_remove_chapter_bookmark" : "reader_bookmark_chapter")} disabled={saving} onClick={() => void toggle()}>
       <Bookmark aria-hidden="true" className={bookmarked ? "fill-current text-yomi-jade" : undefined} />
     </button>
     {url && <a href={url} target="_blank" rel="noopener noreferrer" className="yomi-icon-button" aria-label={t("reader_open_source_chapter")}
-      title={t("reader_open_source_chapter")} onClick={checkLink} onAuxClick={checkLink}><ExternalLink aria-hidden="true" /></a>}
+      data-tooltip="" onClick={checkLink} onAuxClick={checkLink}><ExternalLink aria-hidden="true" /></a>}
   </>;
 }

@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -5,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { expect } from "@playwright/test";
 import { waitForFixture } from "./hosted-suwayomi.mjs";
 import { addFixtureBooks, fixtureChapter, fixtureLocalBooks } from "./library-recovery-journey.mjs";
-import { savedChapter } from "./download-repair-journey.mjs";
+import { saveChapterOnDevice, savedChapter } from "./download-repair-journey.mjs";
 import { fixtureGraphql } from "./runtime-compatibility.mjs";
 
 export async function prepareScheduleServer(rootDir) {
@@ -202,7 +203,7 @@ export async function verifyStripPerformance(fixture, { baseline = false } = {})
       if (!baseline) assert.ok(initial.length <= 2, `Slow prefetch fetched ${initial.length} pages before scrolling: ${initial}`);
       const jump = index === 1 ? failedIndex : 10;
       const startedJump = Date.now();
-      await goToPage(page, jump).click();
+      await goToReaderPage(page, jump + 1);
       if (index === 1) {
         const error = artwork(page, chapter.id, jump);
         const retry = error.getByRole("button", { name: "Retry", exact: true });
@@ -224,8 +225,7 @@ export async function verifyStripPerformance(fixture, { baseline = false } = {})
 
   try {
     await page.goto(appOrigin + "/manga/" + id);
-    const save = page.getByRole("button", { name: desktop ? "Save Chapter 1 for offline reading" : "Save Chapter 1 on this device", exact: true });
-    await save.click();
+    await saveChapterOnDevice(page, { name: "Chapter 1", desktop });
     await expect(page.getByRole("button", { name: "Remove offline download of Chapter 1", exact: true })).toBeVisible({ timeout: 90000 });
     const cached = await savedChapter(page, { id: first.id, backend });
     assert.ok(cached.hashes.length === pageCount && cached.hashes.every(Boolean));

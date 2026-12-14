@@ -1,3 +1,4 @@
+import {useUpdateScope} from "../../features/updates/updateScope";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bell, X } from "lucide-react";
@@ -22,7 +23,9 @@ function subscribeToNotices(listener: () => void) {
 
 export default function NewChapterNotice({ backend, completed }: { backend: ProgressBackend; completed?: number }) {
   const preferences = useSettingsStore((state) => state.experience.chapterNotices);
-  const key = chapterNoticeKey(backend);
+  const scope=useUpdateScope(backend);
+  const ready=useSettingsStore(state=>state.connectionStatus==="connected" && !state.experience.incognito && !state.experience.privacyCurtain);
+  const key = chapterNoticeKey(backend,scope.profile);
   const snapshot = useSyncExternalStore(subscribeToNotices, () => {
     try { return localStorage.getItem(key); } catch { return null; }
   });
@@ -30,6 +33,7 @@ export default function NewChapterNotice({ backend, completed }: { backend: Prog
   const savingData = useSyncExternalStore(subscribeToDataSaver, dataSaver);
   const [, setClock] = useState(0);
   const [dismissed, setDismissed] = useState<number>();
+  useEffect(()=>setDismissed(undefined),[key]);
 
   useEffect(() => {
     if (!pending) return;
@@ -45,17 +49,22 @@ export default function NewChapterNotice({ backend, completed }: { backend: Prog
     };
   }, [pending]);
 
-  useQuery({
-    queryKey: ["chapter-notice", backend.key, backend.libraryId, completed],
-    queryFn: ({ signal }) => checkChapterNotice(backend, completed!, signal),
-    enabled: !!completed && completed > checked && !(preferences.respectDataSaver && savingData),
+  const quiet=quietForChapterNotices(preferences,new Date());
+  const shared=useSyncExternalStore(subscribeToNotices,()=>scope.sharedAllowed(false));
+  const allowed=shared && ready && scope.valid && preferences.enabled && !(preferences.respectDataSaver && savingData);
+  const result=useQuery({
+    queryKey: ["updates", backend.key, backend.libraryId, "chapter-notice",completed,scope.profile,scope.auth,scope.raw,
+      scope.scope.respectGroups ? scope.policies : null, quiet, allowed],
+    queryFn: ({ signal }) => checkChapterNotice(backend, completed!, signal,scope),
+    enabled: allowed && !!completed && (completed > checked || !!pending && completed===checked),
     refetchInterval: (query) => query.state.status === "error" ? 30_000 : false,
-    staleTime: Infinity,
+    staleTime:0,gcTime:0,
     retry: false,
   });
 
-  if (!pending || pending === dismissed || quietForChapterNotices(preferences, new Date())) return null;
+  if (!allowed || quiet || !pending || completed!==checked || pending === dismissed || !result.isFetchedAfterMount || result.isFetching || result.isError || !result.data?.found) return null;
   const dismiss = () => {
+    if (!scope.current()) return;
     setDismissed(pending);
     void changeChapterNotice(key, (previous) => previous.pending === pending ? { checked: previous.checked } : previous).catch(() => undefined);
   };

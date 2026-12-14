@@ -1,3 +1,4 @@
+import { openReaderPagePreviews } from "../../scripts/fixtures/reader-controls.mjs";
 import { chromium, expect, test, type BrowserContext } from "@playwright/test";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
@@ -111,6 +112,7 @@ test("device-cached reading survives a browser restart with an unavailable backe
     await expect(image).toHaveAttribute("src", /^blob:/);
     await expect(image).toBeInViewport();
     await expect(image).toHaveCSS("opacity", "1");
+    await openReaderPagePreviews(restartedPage);
     const preview = restartedPage.getByRole("button", { name: "Go to page 1", exact: true }).getByRole("img");
     await expect.poll(() => preview.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(320);
     await expect(preview).toHaveAttribute("src", /^blob:/);

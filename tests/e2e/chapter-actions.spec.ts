@@ -54,6 +54,7 @@ test("bookmark and mark-unread update the stored chapter list and saved copy", a
   await page.getByRole("checkbox", { name: "Select Chapter action fixture", exact: true }).check();
   await page.getByRole("button", { name: "Bookmark", exact: true }).click();
   await expect.poll(() => chapter.isBookmarked).toBe(true);
+  await page.getByRole("button", { name: "Chapter search and filters" }).click();
   await chooseOption(page.getByLabel("Filter chapter status"), "bookmarked");
   await expect(page.getByRole("link", { name: /^Chapter action fixture/ })).toBeVisible();
   await page.getByRole("button", { name: "Select chapters", exact: true }).click();

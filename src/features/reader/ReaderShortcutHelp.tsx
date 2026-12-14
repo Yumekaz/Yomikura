@@ -1,6 +1,6 @@
 import { useModalFocus } from "../../hooks/useModalFocus";
 import { useTranslation } from "../../hooks/useTranslation";
-import { useSettingsStore, type ReaderMode } from "../../stores/useSettingsStore";
+import { isTauri, useSettingsStore, type ReaderMode } from "../../stores/useSettingsStore";
 import { effectiveReaderKeys, readerActionLabels, readerKeyActions, readerKeyName } from "./readerKeyboard";
 
 export function ReaderShortcutHelp({ mode, onClose }: { mode?: ReaderMode; onClose: () => void }) {
@@ -16,6 +16,7 @@ export function ReaderShortcutHelp({ mode, onClose }: { mode?: ReaderMode; onClo
   });
   rows.push(["Zoom in, out, or reset", ["+ / =", "−", "0"]]);
   if (pageActions) rows.push(["Page actions", ["Menu key", "Shift + F10"]]);
+  if (mode && isTauri()) rows.push(["Toggle fullscreen",["F11"]]);
   rows.push(["Show shortcuts", ["?"]]);
   return <div className="fixed inset-0 z-[90] grid place-items-center bg-black/70 p-4" onMouseDown={(event) => {
     if (event.target === event.currentTarget) onClose();
@@ -25,6 +26,7 @@ export function ReaderShortcutHelp({ mode, onClose }: { mode?: ReaderMode; onClo
         <h2 id="reader-keyboard-dialog-title" className="text-lg font-semibold">{t("reader_shortcuts")}</h2>
         <button type="button" className="yomi-button yomi-button-secondary" onClick={onClose}>{t("close")}</button>
       </div>
+      {!mode && <p className="mt-3 text-sm text-slate-300">Outside the reader, press Alt + K for Quick Open or Alt + 1 through 5 for the main destinations in sidebar order.</p>}
       <p className="my-3 text-sm text-slate-400">{focused ? "Shortcuts are active when the reading surface has focus." : "Reader shortcuts are active throughout the reader. Focus the reading surface for zoom and page actions."} Press Tab to reach controls.</p>
       <dl className="divide-y divide-white/10 text-sm">
         {rows.map(([label, keys]) => (

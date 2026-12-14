@@ -17,6 +17,11 @@ export function progressBackend(serverBaseUrl: string, isDemo = false): Progress
   return { key: JSON.stringify([isDemo ? "demo" : "live", server]), serverBaseUrl: server, isDemo, libraryId: isDemo ? undefined : rememberedLibrary(server)?.marker };
 }
 
+/** Library and Downloads share this inventory. Insights shares only the invalidation prefix. */
+export function libraryInventoryKey(server: string, demo: boolean, libraryId?: string, profileId?: string | null) {
+  return ["library", server, demo, "inventory", libraryId, profileId] as const;
+}
+
 export interface ChapterProgressIdentity {
   chapterId: number;
   chapterName: string;

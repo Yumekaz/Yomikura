@@ -1,5 +1,7 @@
 # Release readiness
 
+Follow the [managed backend qualification and rollback policy](MANAGED_BACKEND.md) before changing the desktop server pin.
+
 This checklist describes what must be true before publishing a Yomikura release. It is focused on reliability and user trust rather than new product features.
 
 ## Required checks
@@ -13,6 +15,14 @@ The release verification command runs TypeScript checks, unit tests, a productio
 Tag-triggered builds repeat release verification and the browser interaction suite. The release workflow creates a draft and verifies the uploaded Windows installer and the extracted web ZIP against the tag's commit. Review the notes and platform evidence before promoting the draft through the workflow.
 
 Pushes to `codex/reading-room` also run Verify and upload the Windows installer as the `yomikura-windows-installer` workflow artifact after the installer smoke test. This test build does not create a GitHub release. Verify can also be manually dispatched against the branch. Artifacts expire after seven days.
+
+## Local candidate checks
+
+Record the full source revision, channel, toolchain, artifact digests and test environment together. Verify each package's SPDX inventory with the corresponding installer or ZIP and include the detached updater signature whenever the inventory lists one. Matching digests establish byte identity. Verify the updater signature and Windows publisher separately on the final distribution.
+
+Run the browser suite against a fresh extraction of the ZIP. Set `YOMIKURA_TEST_WEB_ROOT` to that same directory for the offline test server. Exercise root and nested installations, including an offline sibling during cache replacement. Keep simulated worker changes and asset-only fixture builds separate from the unchanged package.
+
+On desktop, check that Settings and the banner retire the same stale offer. Verify that a failed installer handoff resumes eligible device jobs and leaves manually paused jobs alone. A managed server follows the application pin. Only independently managed servers receive upstream upgrade suggestions.
 
 ## Installed-app checks
 
@@ -102,3 +112,23 @@ Use the runtime and package reports from the reviewed candidate when deciding wh
 An older installer can replace Yomikura even when reading progress uses a newer storage format. In the verified downgrade, v1.0.25 could open the app but its reader could not read the upgraded progress journal.
 
 Close the older app and reinstall the same newer Windows version over the existing installation. Keep Yomikura’s app data and Suwayomi library folder in place. In the test, this recovered the newer note and saved chapter offline and synchronized the pending reading position when the original server returned. The test kept Suwayomi at the same version throughout. [Windows recovery verification](https://github.com/Yumekaz/Yomikura/actions/runs/46610710434/job/142514927357)
+
+### Desktop and browser navigation checks
+
+Use disposable profiles and a known recoverable download on the exact candidate. Record the artifact digest, operating system, WebView version and result for each check.
+
+- Open a saved start screen and an explicit launcher shortcut. Verify that the shortcut wins. Check the right and left sidebar at mixed DPI and both sides of the compact breakpoint. Confirm that a repositioned tab keeps its accessible name with labels hidden.
+- Use keyboard search from a book and directly in Settings. Confirm that focus moves to the selected control and returns on close. Check reduced motion, forced colors, a screen reader and physical phone safe areas.
+- Hide to tray and reopen, then quit separately from the menu, the tray and the window during a device download. Verify the last durable page after restart. Check an owned server alongside an unrelated Java process. Repeat with Windows Hello enabled.
+- Exercise blocked maintenance, a pending managed restore, failed and delayed queue writes, cancellation and a second quit request. Verify that a stopped engine with an unresolved record can exit without clearing that record. Check the no-bridge confirmation during startup.
+- Deny settings storage during a reset, then verify the original profile and managed server remain available. Confirm recovery with storage restored. Check that switching profiles discards an in-flight support preview and that failed version lookup leaves the observed connection state intact.
+
+### Backup and device recovery checks
+
+Use independent disposable libraries, synthetic notes and known page hashes. Record the server tag, exact build and backup digests separately from the application logs.
+
+- Export library-only, custom and host archives. Verify the requested sections and restore into a clean target. Check that missing sources and trackers are visible before confirmation.
+- Change a server schedule, close every client and leave the server running. Verify a new file after the configured time, then recover its test collection on a clean server. Retain a separate known-good file while testing full or unwritable storage.
+- On the exact Windows build verify Basic Auth, Simple Login and UI Login through a reverse-proxy subpath. Test rejection, expiry, switching profiles, cancelled validation, loss of the restore reply and an oversized safety export. Verify that no upload is replayed.
+- Reopen a pending restore, try another tab, change the library at the same address and check that writes stay paused until review. Exercise the backup file association and a cancelled OS handoff.
+- Stage a device recovery file containing navigation preferences, notes, progress and downloaded pages. Interrupt a write and resume. Compare hashes, check that other editions retain their prior state and verify that no tracker request or download deletion was triggered.

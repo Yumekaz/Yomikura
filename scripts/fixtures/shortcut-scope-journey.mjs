@@ -1,14 +1,15 @@
+import { expectReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { fixtureChapter, fixtureLocalBooks } from './library-recovery-journey.mjs';
-import { readerPageButton, selectReaderSetting } from './reader-benchmark.mjs';
+import { selectReaderSetting } from './reader-benchmark.mjs';
 
 export async function verifyShortcutScope({ page, appOrigin, ...fixture }) {
   const name = 'Reader shortcut scope fixture';
   const book = (await fixtureLocalBooks({ ...fixture, page }, { [name]: ['Chapter 1'] })).get(name);
   const route = `${appOrigin}/reader/${book.chapters[0].id}`;
   const settings = `${appOrigin}/settings/reader`;
-  const position = (number) => expect(readerPageButton(page, number)).toHaveAttribute('aria-current', 'page');
+  const position = (number) => expectReaderPage(page, number);
   const help = page.getByRole('dialog', { name: 'Reader shortcuts', exact: true });
   const surface = page.getByRole('region', { name: 'Reading surface', exact: true });
   const keyHandled = (key, modifiers = {}) => page.evaluate(({ key, modifiers }) => {

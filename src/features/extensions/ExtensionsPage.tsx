@@ -264,7 +264,7 @@ export default function ExtensionsPage() {
                   onClick={() => updateAllExtensions(outdatedExtensions)}
                   disabled={updatingAll || activeExtensionPkgs.size > 0 || refreshingCatalog || !canCheck}
                   className="yomi-button yomi-button-secondary disabled:cursor-not-allowed disabled:opacity-60"
-                  title="Update all outdated extensions without losing library data"
+                  data-tooltip="Update all outdated extensions without losing library data"
                 >
                   {updatingAll ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -471,7 +471,7 @@ export default function ExtensionsPage() {
                       disabled={isCardBusy || updatingAll || !canCheck}
                       aria-label={`Update ${ext.name}`}
                       className="yomi-button yomi-button-secondary min-h-8 px-2.5 disabled:opacity-60"
-                      title="Update Extension"
+                      data-tooltip="Update Extension"
                     >
                       {isCardBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
                       <span>Update</span>
@@ -488,7 +488,7 @@ export default function ExtensionsPage() {
                         ? "danger"
                         : ""
                     } disabled:cursor-not-allowed disabled:opacity-60`}
-                    title={ext.isInstalled ? "Uninstall" : "Install"}
+                    data-tooltip={ext.isInstalled ? "Uninstall" : "Install"}
                     aria-label={ext.isInstalled ? `Uninstall ${ext.name}` : `Install ${ext.name}`}
                   >
                     {isCardBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : ext.isInstalled ? <Trash2 className="h-4 w-4" /> : <Download className="h-4 w-4" />}

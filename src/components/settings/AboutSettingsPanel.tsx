@@ -30,7 +30,7 @@ export function AboutSettingsPanel() {
         </div>
 
         <div className="mt-6 space-y-6">
-          {desktop ? <TauriUpdaterRow /> : <p className="text-xs text-slate-400">This web app updates when the host deploys a new build. Reload when Yomikura offers the update.</p>}
+          {desktop ? <TauriUpdaterRow /> : <p className="text-xs text-slate-400">This web app updates when the host deploys a new build. When an update is ready, close all Yomikura tabs and reopen the app.</p>}
           <SuwayomiServerUpdaterRow />
 
           <div className="rounded-xl border border-red-500/10 bg-red-500/5 p-5">

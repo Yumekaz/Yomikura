@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { copyFile, link, mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -70,7 +71,7 @@ export async function verifyHistorySearch({ page, appOrigin, backend, rootDir, s
   await page.goto(appOrigin + '/reader/' + ocean.id);
   const pageTwo = page.locator('[id^="reader-page-"]').getByRole('img', { name: 'Page 2', exact: true });
   await expect(pageTwo).toHaveCSS('opacity', '1', { timeout: 30000 });
-  await page.getByRole('button', { name: 'Go to page 1', exact: true }).click();
+  await goToReaderPage(page, 1);
   await expect.poll(async () => (await position()).lastPageRead, { timeout: 20000 }).toBe(0);
   await page.goto(appOrigin + '/settings/connection');
   const breakConnection = (route) => route.abort('connectionrefused');

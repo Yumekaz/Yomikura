@@ -73,6 +73,12 @@ test("a cold unavailable-library reload retains unsaved books, collections and c
   for (const title of ["Downloaded shelf book", "Unsaved shelf book"]) await expect(page.getByRole("link", { name: title, exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue offline", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Set up my library", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByRole("button", { name: "Bookmarked: No" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", {name: "Connect to check bookmarks"})).toBeVisible();
+  await expect(page.locator(".yomi-book")).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear bookmark filter" }).click();
   const unsavedCover = page.getByRole("link", { name: "Unsaved shelf book", exact: true }).locator("img");
   await expect(unsavedCover).toHaveAttribute("src", /^blob:/);
   await expect.poll(() => unsavedCover.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320);

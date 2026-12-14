@@ -1,4 +1,6 @@
-import { LibraryCover } from "../../components/library/LibraryCover";
+import { directoryKey, sourceVisible } from "./sourcePolicy";
+import { useQuickDraft } from "../../app/quickDraft";
+import { SettingsLink } from "../../components/SettingsLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6,17 +8,15 @@ import { AlertTriangle, ArrowLeft, Globe, Loader2, Search } from "lucide-react";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { createGraphqlClient } from "../../api/graphql/client";
 import { FetchSourceMangaType } from "../../api/graphql/generated/graphql";
-import { resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { classifySourceProblem, getErrorMessage } from "../../api/suwayomi/errors";
 import { useTranslation } from "../../hooks/useTranslation";
 import { buildSourceBrowsePath } from "./sourceBrowseRoute";
 import { fetchAllSources } from "../../api/library/fetchAllSources";
 import { useProgressBackend } from "../../hooks/useProgressSynchronization";
-import { BookLink, useBookListView } from "../../app/BookNavigation";
+import { useBookListView } from "../../app/BookNavigation";
 import { useSharedSearchDraft } from "../../app/sharedSearchDraft";
-import { SearchLibraryAction, SearchSourcePreferences, updateSearchMembership } from "./SearchResultActions";
+import { MangaCard, SearchSourcePreferences, updateSearchMembership } from "./SearchResultActions";
 
-const GLOBAL_SEARCH_CONCURRENCY = 6;
 const SOURCE_SEARCH_TIMEOUT_MS = 20_000;
 const SEARCH_CACHE_MS = 5 * 60 * 1000;
 
@@ -43,50 +43,17 @@ type SourceSearchOutcome = {
   error?: string;
 };
 
-// Compact MangaCard for horizontal scrolling lists
-function MangaCard({ manga, serverBaseUrl, onSaved }: { manga: MangaSearchResult; serverBaseUrl: string; onSaved: (added: number, removed?: number) => void }) {
-  const thumbnailUrl = manga.thumbnailUrl ? resolveBackendUrl(serverBaseUrl, manga.thumbnailUrl) : undefined;
-
-  return (
-    <div className="flex w-28 flex-shrink-0 flex-col sm:w-32">
-    <BookLink bookId={manga.id} className="group flex flex-col gap-1.5">
-      <div className="aspect-[2/3] w-full overflow-hidden rounded-lg bg-ink-900 shadow-md border border-white/5 relative">
-        {thumbnailUrl ? (
-          <LibraryCover cache={false}
-            src={thumbnailUrl}
-            alt={manga.title}
-            className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-            loading="lazy"
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = "none";
-            }}
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-xs text-slate-500 bg-ink-900">
-            No Cover
-          </div>
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-      </div>
-      <div className="flex flex-col px-0.5">
-        <span className="line-clamp-2 text-xs font-semibold text-slate-200 group-hover:text-yomi-jade transition-colors leading-tight">
-          {manga.title}
-        </span>
-      </div>
-    </BookLink>
-    <SearchLibraryAction book={manga} onSaved={onSaved} />
-    </div>
-  );
-}
 
 async function searchSourcesWithLimit({
   query,
+  concurrency,
   sdk,
   sources,
   signal,
   onResult,
 }: {
   query: string;
+  concurrency: number;
   sdk: ReturnType<typeof createGraphqlClient>;
   sources: SearchSource[];
   signal: AbortSignal;
@@ -119,7 +86,7 @@ async function searchSourcesWithLimit({
   }
 
   await Promise.all(
-    Array.from({ length: Math.min(GLOBAL_SEARCH_CONCURRENCY, sources.length) }, () => worker())
+    Array.from({ length: Math.min(concurrency, sources.length) }, () => worker())
   );
 }
 
@@ -157,7 +124,7 @@ function GlobalSourceSearchResults({
         </Link>
         </div>
       </div>
-      <div className="flex gap-4 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-white/10">
+      <div className="catalog-strip">
         {outcome.mangas.map((manga) => (
           <MangaCard key={manga.id} manga={manga} serverBaseUrl={serverBaseUrl} onSaved={onSaved} />
         ))}
@@ -170,11 +137,17 @@ export default function GlobalSearchPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { serverBaseUrl, experience, showNsfw, mockMode, connectionStatus } = useSettingsStore();
+  const { serverBaseUrl, activeProfileId, experience, showNsfw, mockMode, connectionStatus } = useSettingsStore();
   const canSearch = mockMode || connectionStatus === "connected";
   const backend = useProgressBackend();
   const queryClient = useQueryClient();
-  const activeQuery = searchParams.get("q")?.trim() ?? "";
+  const owner = JSON.stringify([activeProfileId, backend?.key]);
+  const [{ selectedSourceIds, selectedLanguage, hideNsfw, searchOwner, marker }, setView] = useBookListView({
+    selectedSourceIds: searchParams.getAll("source"), selectedLanguage: "all", hideNsfw: true, searchOwner: owner, marker: backend?.libraryId,
+  });
+  // Never automatically resubmit the last profile's URL or scope on another server.
+  const sameLibrary = searchOwner === owner && (!marker || marker === backend?.libraryId);
+  const activeQuery = sameLibrary ? searchParams.get("q")?.trim() ?? "" : "";
 
   const [searchInput, setSearchInput] = useState(activeQuery);
   const [incomingTitle, setIncomingTitle] = useState<"ready" | "empty">();
@@ -192,9 +165,19 @@ export default function GlobalSearchPage() {
     },
     enabled: !!sdk && canSearch,
   });
-  const sources = useMemo(() => sourceList.data?.sources.nodes.filter((source) => source.extension?.isInstalled !== false && (!experience.applyContentFilterToInstalled || showNsfw || !source.isNsfw)).map((source) => ({ ...source, id: String(source.id) })), [sourceList.data, experience.applyContentFilterToInstalled, showNsfw]);
+  const visibility = backend && experience.sourceVisibility[directoryKey(backend, activeProfileId)];
+  const sources = useMemo(() => sourceList.data?.sources.nodes.filter((source) => sourceVisible(source, visibility ?? []) && source.extension?.isInstalled !== false && (!experience.applyContentFilterToInstalled || showNsfw || !source.isNsfw)).map((source) => ({ ...source, id: String(source.id) })), [sourceList.data, experience.applyContentFilterToInstalled, showNsfw, visibility]);
 
-  const [{ selectedSourceIds, selectedLanguage, hideNsfw }, setView] = useBookListView({ selectedSourceIds: [] as string[], selectedLanguage: "all", hideNsfw: true });
+  useEffect(() => {
+    if (sameLibrary) {
+      // The first successful connection supplies a marker after the route mounts.
+      if (!marker && backend?.libraryId) setView({ marker: backend.libraryId });
+      return;
+    }
+    setSearchInput("");
+    setView({ selectedSourceIds: [], selectedLanguage: "all", hideNsfw: true, searchOwner: owner, marker: backend?.libraryId });
+    setSearchParams({}, { replace: true });
+  }, [owner, sameLibrary, marker, backend?.libraryId, setView, setSearchParams]);
   const [showSourceDropdown, setShowSourceDropdown] = useState(false);
   const [sourceSearchInput, setSourceSearchInput] = useState("");
 
@@ -206,26 +189,27 @@ export default function GlobalSearchPage() {
     );
   }, [sources, selectedSourceIds, selectedLanguage, hideNsfw]);
 
-  const searchKey = JSON.stringify([backend?.key, backend?.libraryId, activeQuery, scopedSources.map((source) => source.id)]);
+  const searchKey = JSON.stringify([owner, backend?.libraryId, activeQuery, scopedSources.map((source) => source.id)]);
+  const [retry, setRetry] = useState(0);
   const [search, setSearch] = useState<{ key: string; outcomes: SourceSearchOutcome[] }>();
   useEffect(() => {
     if (!sdk || !canSearch || !activeQuery || !scopedSources.length) return;
     const cacheKey = ["global-search-batch", searchKey];
     const cached = queryClient.getQueryState<SourceSearchOutcome[]>(cacheKey);
-    if (cached?.data && !cached.isInvalidated && Date.now() - cached.dataUpdatedAt < SEARCH_CACHE_MS) {
+    if (cached?.data && !cached.data.some(item => item.error) && !cached.isInvalidated && Date.now() - cached.dataUpdatedAt < SEARCH_CACHE_MS) {
       setSearch({ key: searchKey, outcomes: cached.data });
       return;
     }
     const controller = new AbortController();
     setSearch({ key: searchKey, outcomes: [] });
     void searchSourcesWithLimit({
-      query: activeQuery, sdk, sources: scopedSources, signal: controller.signal,
+      query: activeQuery, concurrency: experience.searchConcurrency, sdk, sources: scopedSources, signal: controller.signal,
       onResult: (outcome) => {
         setSearch((current) => current?.key === searchKey ? { key: searchKey, outcomes: [...current.outcomes, outcome] } : current);
       },
     });
     return () => controller.abort();
-  }, [activeQuery, canSearch, queryClient, scopedSources, sdk, searchKey]);
+  }, [activeQuery, canSearch, queryClient, scopedSources, sdk, searchKey, retry, experience.searchConcurrency]);
 
   useEffect(() => {
     if (search?.key === searchKey && search.outcomes.length && search.outcomes.length === scopedSources.length) {
@@ -289,7 +273,7 @@ export default function GlobalSearchPage() {
     e.preventDefault();
     const queryTrimmed = searchInput.trim();
     setIncomingTitle(undefined);
-    setSearchParams(queryTrimmed ? { q: queryTrimmed } : {});
+    setSearchParams({ q: queryTrimmed, source: selectedSourceIds });
   };
 
   useEffect(() => {
@@ -305,8 +289,14 @@ export default function GlobalSearchPage() {
     useSharedSearchDraft.setState(null, true);
   }, [draft, activeQuery]);
 
+  useQuickDraft(text => {
+    setSearchInput(text);
+    setIncomingTitle("ready");
+    input.current?.focus();
+  });
+
   return (
-    <div className="min-h-screen bg-transparent pb-24 text-slate-100">
+    <div className="search-results pb-24">
       {/* Top Sticky Header */}
       <div className="lg:sticky lg:top-0 z-20 border-b border-white/5 bg-ink-950/95 px-4 py-4 backdrop-blur-xl sm:px-6">
         <div className="max-w-5xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -314,7 +304,7 @@ export default function GlobalSearchPage() {
             <button
               onClick={() => navigate("/browse")}
               className="yomi-utility-button"
-              title="Back"
+              aria-label="Back" data-tooltip=""
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
@@ -352,32 +342,29 @@ export default function GlobalSearchPage() {
 
         {/* Filter Controls Row */}
         {sources && sources.length > 0 && (
-          <div className="max-w-5xl mx-auto mt-4 pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-3 text-xs relative">
+          <div className="search-summary relative">
             <div className="flex items-center gap-2 flex-wrap">
               {/* NSFW Toggle */}
               <button
                 type="button"
                 aria-pressed={hideNsfw}
                 onClick={() => setView({ hideNsfw: !hideNsfw })}
-                className={`rounded-lg border px-3 py-1.5 font-bold transition flex items-center gap-1.5 ${
-                  hideNsfw
-                    ? "bg-red-500/10 border-red-500/20 text-red-400 hover:bg-red-500/20"
-                    : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
-                }`}
+                className="yomi-button yomi-button-secondary"
               >
                 <span>{hideNsfw ? "NSFW: Filtered" : "NSFW: Visible"}</span>
               </button>
 
               {/* Source Filter Dropdown Button */}
-              <div className="relative">
+              <div className="relative" onKeyDown={event => {
+                if (event.key === "Escape" && showSourceDropdown) {
+                  setShowSourceDropdown(false);
+                  event.currentTarget.querySelector("button")?.focus();
+                }
+              }}>
                 <button
                   type="button"
-                  onClick={() => setShowSourceDropdown(!showSourceDropdown)}
-                  className={`rounded-lg border px-3 py-1.5 font-bold transition flex items-center gap-1.5 ${
-                    selectedSourceIds.length > 0
-                      ? "bg-yomi-jade/10 border-yomi-jade/30 text-yomi-jade hover:bg-yomi-jade/20"
-                      : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
-                  }`}
+                  aria-expanded={showSourceDropdown} onClick={() => setShowSourceDropdown(!showSourceDropdown)}
+                  className="yomi-button yomi-button-secondary"
                 >
                   <span>Sources: {selectedSourceIds.length > 0 ? `${selectedSourceIds.length}` : "All"}</span>
                 </button>
@@ -385,23 +372,23 @@ export default function GlobalSearchPage() {
                 {showSourceDropdown && (
                   <>
                     <div className="fixed inset-0 z-25" onClick={() => setShowSourceDropdown(false)} />
-                    <div className="absolute left-0 mt-2 w-72 rounded-xl bg-ink-900 border border-white/10 p-3 shadow-xl z-30 space-y-3 animate-fade-in">
+                    <div className="source-picker space-y-3">
                       <div className="flex items-center justify-between border-b border-white/5 pb-2">
-                        <span className="text-xs font-bold text-white">Filter Sources</span>
+                        <span className="font-bold">Filter Sources</span>
                         <button
                           type="button"
                           onClick={() => setView({ selectedSourceIds: [] })}
-                          className="text-xs text-yomi-jade hover:underline font-bold"
+                          className="yomi-text-link"
                         >
                           Reset
                         </button>
                       </div>
                       <input
                         type="text"
-                        placeholder="Search sources..."
+                        aria-label="Search sources" placeholder="Search sources..."
                         value={sourceSearchInput}
                         onChange={(e) => setSourceSearchInput(e.target.value)}
-                        className="w-full rounded-lg bg-ink-950 border border-white/10 px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-yomi-jade/40"
+                        className="yomi-field"
                       />
                       <div className="max-h-48 overflow-y-auto space-y-1 scrollbar-thin">
                         {sources
@@ -409,7 +396,7 @@ export default function GlobalSearchPage() {
                           .map((source) => {
                             const isChecked = selectedSourceIds.includes(source.id);
                             return (
-                              <label key={source.id} className="flex items-center gap-2 px-1.5 py-1 hover:bg-white/5 rounded cursor-pointer text-xs text-slate-300 select-none">
+                              <label key={source.id} className="flex items-center gap-2 p-1">
                                 <input
                                   type="checkbox"
                                   checked={isChecked}
@@ -420,7 +407,7 @@ export default function GlobalSearchPage() {
                                       setView({ selectedSourceIds: [...selectedSourceIds, source.id] });
                                     }
                                   }}
-                                  className="rounded border-white/15 bg-ink-950 text-yomi-jade focus:ring-0 h-3.5 w-3.5"
+
                                 />
                                 <span className="truncate flex-1">{source.name}</span>
                                 <span className="text-xs font-bold text-slate-500 uppercase">{source.lang === "localsourcelang" ? "Local" : source.lang}</span>
@@ -435,33 +422,17 @@ export default function GlobalSearchPage() {
             </div>
 
             {/* Language Selection Chips */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none max-w-full">
-              <button
-                type="button"
-                aria-pressed={selectedLanguage === "all"}
-                onClick={() => setView({ selectedLanguage: "all" })}
-                className={`rounded-full px-3 py-1 font-bold transition flex-shrink-0 ${
-                  selectedLanguage === "all"
-                    ? "bg-yomi-jade text-ink-950 shadow-glow"
-                    : "bg-white/5 text-slate-400 hover:bg-white/10"
-                }`}
-              >
-                All Languages
-              </button>
-              {Array.from(new Set(sources.map((s) => s.lang))).sort().map((lang) => {
+            <div className="flex gap-2 overflow-x-auto max-w-full">
+              {["all", ...Array.from(new Set(sources.map(source => source.lang))).sort().filter(lang => lang !== "all")].map(lang => {
                 const isSelected = selectedLanguage === lang;
-                const displayName = lang === "localsourcelang" ? "Local" : lang.toUpperCase();
+                const displayName = lang === "all" ? "All Languages" : lang === "localsourcelang" ? "Local" : lang.toUpperCase();
                 return (
                   <button
                     key={lang}
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => setView({ selectedLanguage: lang })}
-                    className={`rounded-full px-3 py-1 font-bold transition flex-shrink-0 ${
-                      isSelected
-                        ? "bg-yomi-jade/80 text-ink-950 shadow-glow"
-                        : "bg-white/5 text-slate-400 hover:bg-white/10"
-                    }`}
+                    className="yomi-button yomi-button-secondary"
                   >
                     {displayName}
                   </button>
@@ -474,7 +445,7 @@ export default function GlobalSearchPage() {
 
       {/* Main Results Container */}
       <div className="max-w-5xl mx-auto p-6 sm:p-10">
-        <div className={reportSearch ? "mb-6 flex flex-col gap-2 border-b border-white/5 pb-3 text-xs font-semibold uppercase tracking-wider text-slate-500 sm:flex-row sm:items-center sm:justify-between" : "sr-only"}>
+        <div className={reportSearch ? "search-summary" : "sr-only"}>
           <div className="flex items-center gap-2">
             {reportSearch && <Globe aria-hidden="true" className="h-4 w-4 text-yomi-jade" />}
             <span role="status" aria-atomic="true">{searchStatus}</span>
@@ -484,11 +455,11 @@ export default function GlobalSearchPage() {
           </span>}
         </div>
         {!activeQuery && (
-          <div className="yomi-route-empty"><div><Search aria-hidden="true" /><h2>{t("search_sources_ready")}</h2><p lang="en">Searches run in measured batches so one source does not overwhelm the rest.</p></div></div>
+          <div className="yomi-route-empty"><div><Search aria-hidden="true" /><h2>{t("search_sources_ready")}</h2><p lang="en">Search installed sources by title.</p></div></div>
         )}
 
         {activeQuery && canSearch && sourceList.isLoading && (
-          <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+          <div className="yomi-route-empty">
             <Loader2 className="h-8 w-8 animate-spin text-yomi-jade mb-3" />
             <span className="text-sm">Discovering installed sources...</span>
           </div>
@@ -506,15 +477,15 @@ export default function GlobalSearchPage() {
         )}
 
         {activeQuery && backend && !canSearch && (connectionStatus === "error"
-          ? <p role="alert" className="yomi-route-empty">Reconnect your library to search sources. <Link className="yomi-text-link" to="/settings/connection">Connection settings</Link></p>
+          ? <p role="alert" className="yomi-route-empty">Reconnect your library to search sources. <SettingsLink to="/settings/connection">Connection settings</SettingsLink></p>
           : <p role="status" className="yomi-route-empty">Waiting for your library to connect…</p>)}
 
         {activeQuery && canSearch && sources?.length === 0 && (
           <div className="flex flex-col items-center justify-center py-20 text-slate-500 text-center">
             <Globe className="h-12 w-12 text-slate-600 mb-4 opacity-50" />
-            <p className="font-semibold">No Sources Installed</p>
+            <p className="font-semibold">{sourceList.data?.sources.nodes.length ? "No visible sources" : "No Sources Installed"}</p>
             <p className="text-sm text-slate-600 mt-1 max-w-xs">
-              Go to the <Link to="/extensions" className="text-yomi-jade hover:underline">Extensions</Link> tab to install source extensions first.
+              {sourceList.data?.sources.nodes.length ? <Link to="/browse/sources" className="yomi-text-link">Review visibility in Discover</Link> : <Link to="/extensions" className="yomi-text-link">Open Extensions to install sources</Link>}
             </p>
           </div>
         )}
@@ -527,21 +498,22 @@ export default function GlobalSearchPage() {
           <div className="space-y-6">
 
             {searchingSources && !outcomes.length && (
-              <div className="flex flex-col items-center justify-center py-16 text-slate-400">
+              <div className="yomi-route-empty">
                 <Loader2 className="h-8 w-8 animate-spin text-yomi-jade mb-3" />
                 <span className="text-sm">Waiting for the first source…</span>
               </div>
             )}
 
             {failedOutcomes.length > 0 && (
-              <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-100">
-                <div className="flex items-start gap-3">
-                  <AlertTriangle className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-300" />
+              <div className="yomi-surface p-4 text-sm">
+                <div className="flex gap-3">
+                  <AlertTriangle className="shrink-0" />
                   <div>
                     <p className="font-semibold">{failedOutcomes.length === scopedSources.length ? "No sources completed this search." : "Some sources failed during search."}</p>
-                    <p className="mt-2 text-xs text-amber-100/70">
+                    <p className="mt-2 text-xs">
                       Failed: {failedReasons.join(", ")}
                       {failedOutcomes.length > 5 ? `, and ${failedOutcomes.length - 5} more` : ""}
+                      {!searchingSources && <button className="yomi-text-link ml-2" onClick={() => setRetry(n => n + 1)}>Retry search</button>}
                     </p>
                   </div>
                 </div>
@@ -549,11 +521,11 @@ export default function GlobalSearchPage() {
             )}
 
             {!searchingSources && emptyOutcomes.length > 0 && resultOutcomes.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-20 text-center text-slate-500">
+              <div className="yomi-route-empty">
                 <Search className="mb-4 h-12 w-12 text-slate-600" />
                 <p className="font-semibold text-slate-300">{t("search_sources_empty")}</p>
                 <p className="mt-2 max-w-md text-sm text-slate-500">
-                  Try another spelling, install another source, or search inside one source directly if this title has alternate names.
+                  Try another title or source.
                 </p>
               </div>
             )}

@@ -1,3 +1,4 @@
+import { goToReaderPage } from "../../scripts/fixtures/reader-controls.mjs";
 import { expect, test, type Page } from "@playwright/test";
 import { mockSdk } from "../../src/api/graphql/mockSdk";
 import { chapterConnection } from "./fixtures/chapterConnection";
@@ -26,13 +27,13 @@ async function allAt(page: Page, value: string) { await expect.poll(() => pages(
 
 test("webtoon zoom applies to the strip, preserves its cursor and resets both magnification directions", async ({ page }) => {
   const chapter = await prepare(page, "WEBTOON");
-  await page.getByRole("button", { name: "Go to page 2", exact: true }).click();
+  await goToReaderPage(page, 2);
   await expect(page.getByText("2 of 5 pages", { exact: true })).toBeVisible();
   const height = await pages(page).nth(1).locator(".yomi-reader-image-viewport").evaluate((node) => node.getBoundingClientRect().height);
   await page.getByRole("button", { name: "Zoom in", exact: true }).click(); await allAt(page, "1.20");
   await expect.poll(() => pages(page).nth(1).locator(".yomi-reader-image-viewport").evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThan(height);
   await expect(page.getByText("2 of 5 pages", { exact: true })).toBeVisible(); expect(chapter.isRead).toBe(false);
-  await page.getByRole("button", { name: "Go to page 4", exact: true }).click();
+  await goToReaderPage(page, 4);
   await expect(pages(page).getByRole("img", { name: "Page 4", exact: true })).toHaveCSS("opacity", "1"); await allAt(page, "1.20");
   await pages(page).getByRole("img", { name: "Page 4", exact: true }).dblclick(); await allAt(page, "1.00");
   await page.getByRole("button", { name: "Zoom out", exact: true }).click(); await allAt(page, "0.83");

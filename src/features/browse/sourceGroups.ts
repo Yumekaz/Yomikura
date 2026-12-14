@@ -7,7 +7,9 @@ export function groupReadingSources<T extends SourceSummary>(sources: T[], pinne
   const languages = new Map<string, T[]>();
   for (const source of sources) if (!pinIds.has(String(source.id))) {
     const lang = source.lang || "all";
-    languages.set(lang, [...(languages.get(lang) ?? []), source]);
+    const group = languages.get(lang);
+    if (group) group.push(source);
+    else languages.set(lang, [source]);
   }
   return { lastUsed: last ? [last] : [], pinned: pins, languages: [...languages].sort(([a], [b]) => a.localeCompare(b)).map(([language, items]) => ({ language, items: items.sort((a, b) => a.name.localeCompare(b.name)) })) };
 }

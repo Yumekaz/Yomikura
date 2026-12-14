@@ -1,14 +1,57 @@
-import { Check, SlidersHorizontal, X } from "lucide-react";
-import { useEffect, useRef } from "react";
-import { EMPTY_LIBRARY_FILTERS, nextFilterChoice, type LibraryFilterName, type LibraryFilterSet } from "../../stores/experiencePreferences";
-import { activeLibraryFilterCount } from "./libraryPreferences";
-const labels: Record<LibraryFilterName, string> = { downloaded: "Downloaded", unread: "Unread chapters", started: "Started reading", bookmarked: "Bookmarked", completed: "Completed series" };
-export function LibraryFilterChoices({ value, onChange, perCategorySort, onPerCategorySortChange }: { value: LibraryFilterSet; onChange: (value: LibraryFilterSet) => void; perCategorySort: boolean; onPerCategorySortChange: (enabled: boolean) => void }) {
-  const count = activeLibraryFilterCount(value);
-  const root = useRef<HTMLDetailsElement>(null);
-  useEffect(() => { const outside = (event: PointerEvent) => { if (root.current?.open && !root.current.contains(event.target as Node)) root.current.open = false; }; document.addEventListener("pointerdown", outside); return () => document.removeEventListener("pointerdown", outside); }, []);
-  return <details ref={root} className="yomi-library-filter-panel" onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape") { const details = event.currentTarget; details.open = false; details.querySelector("summary")?.focus(); event.stopPropagation(); } }}><summary><SlidersHorizontal aria-hidden="true" />Filters{count > 0 && <span>{count}</span>}</summary><div className="yomi-filter-choices"><div className="yomi-filter-intro"><p>Click once to include, again to exclude.</p><button type="button" onClick={() => onChange({ ...EMPTY_LIBRARY_FILTERS })}>Clear filters</button></div><div className="yomi-filter-grid" role="group" aria-label="Library inclusion filters">{(Object.keys(labels) as LibraryFilterName[]).map((key) => {
-    const choice = value[key], description = choice === "any" ? "any" : choice === "include" ? "included" : "excluded";
-    return <button type="button" role="checkbox" aria-checked={choice === "any" ? false : choice === "include" ? true : "mixed"} aria-label={`${labels[key]}: ${description}`} key={key} data-choice={choice} onClick={() => onChange({ ...value, [key]: nextFilterChoice(choice) })}><i aria-hidden="true">{choice === "include" ? <Check /> : choice === "exclude" ? <X /> : null}</i><span>{labels[key]}<small>{choice === "any" ? "Any" : choice === "include" ? "Include" : "Exclude"}</small></span></button>;
-  })}</div><p className="yomi-filter-note">Completed series refers to publication status. Started reading means at least one completed chapter.</p><label className="yomi-filter-sort-setting"><input type="checkbox" checked={perCategorySort} onChange={(event) => onPerCategorySortChange(event.target.checked)} />Remember a separate sort order for each collection</label></div></details>;
+import { useSettingsStore } from "../../stores/useSettingsStore";
+import { type ReactNode } from "react";
+import { EMPTY_LIBRARY_FILTERS, type LibraryFilterName, type LibraryFilterSet } from "../../stores/experiencePreferences";
+
+const choices = [
+  ["downloaded", "Downloaded", "Yes", "No"],
+  ["unread", "Read status", "Unread", "No unread"],
+  ["started", "Started reading", "Yes", "No"],
+  ["bookmarked", "Bookmarked", "Yes", "No"],
+  ["completed", "Publication completed", "Yes", "No"],
+] as const satisfies readonly [LibraryFilterName, string, string, string][];
+const options = ["any", "include", "exclude"] as const;
+
+export function LibraryFilterChoices({ canScope, value, onChange, detailFilters, onClearDetails, perCategorySort, onPerCategorySortChange, children }: {
+  canScope: boolean;
+  value: LibraryFilterSet;
+  onChange: (value: LibraryFilterSet) => void;
+  detailFilters: number;
+  onClearDetails: () => void;
+  perCategorySort: boolean;
+  onPerCategorySortChange: (enabled: boolean) => void;
+  children: ReactNode;
+}) {
+  const { experience, updateExperience } = useSettingsStore();
+  return <>
+    <header className="yomi-toolbar-panel-heading">
+      <strong>Filters</strong>
+      <button type="button" className="yomi-text-link" disabled={!detailFilters && Object.values(value).every((choice) => choice === "any")}
+        onClick={() => { onChange({ ...EMPTY_LIBRARY_FILTERS }); onClearDetails(); }}>Clear filters</button>
+    </header>
+    <div className="yomi-library-filter-columns">
+      <div className="yomi-library-filter-states">
+        {choices.map(([key, label, include, exclude]) => <fieldset key={key}>
+          <legend>{label}</legend>
+          <div className="yomi-toolbar-segment">
+            {options.map((option, index) => <button type="button" aria-pressed={value[key] === option} key={option}
+              aria-label={label + ": " + ["Any", include, exclude][index]}
+              onClick={() => onChange({ ...value, [key]: option })}>{["Any", include, exclude][index]}</button>)}
+          </div>
+        </fieldset>)}
+      </div>
+      <div className="yomi-library-book-filters">
+        <strong>Book details</strong>
+        {children}
+      </div>
+    </div>
+    <details className="px-4 py-3 text-xs leading-6 text-slate-300">
+      <summary className="cursor-pointer">Search tips</summary>
+      <p>Try <code>creator:"Mira Lee" -genre:Horror</code> or <code>collection:Favorites genre:Fantasy|Drama</code>.</p>
+      <p>Use title, author, artist, source, status or tracking with a colon. Repeat a field to require both. Quote names with spaces.</p>
+    </details>
+    <label className="yomi-filter-sort-setting"><input type="checkbox" disabled={!canScope} checked={canScope && experience.perCategoryFilters}
+      onChange={e => updateExperience({ perCategoryFilters: e.target.checked })} />Remember separate reading and download filters for each collection</label>
+    <label className="yomi-filter-sort-setting"><input type="checkbox" checked={perCategorySort}
+      onChange={(event) => onPerCategorySortChange(event.target.checked)} />Remember a separate sort order for each collection</label>
+  </>;
 }

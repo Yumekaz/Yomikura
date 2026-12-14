@@ -20,6 +20,7 @@ query GetChapter($id: Int!, $checkKoReader: Boolean! = false) {
     manga {
       title
       sourceId
+      genre
     }
   }
 }

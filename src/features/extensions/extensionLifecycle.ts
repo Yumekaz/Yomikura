@@ -22,6 +22,17 @@ export type VerifiedExtensionResult = {
 };
 
 export class ExtensionVerificationError extends Error {}
+function checkPermission(error: unknown) {
+  if (error instanceof ExtensionVerificationError) throw error;
+  const response = (error as { response?: { status?: number; errors?: { message?: string }[] } })?.response;
+  const denied = (pattern: RegExp) => response?.errors?.some(e => pattern.test(e.message ?? ""));
+  const unauthorized = response?.status === 401 || denied(/\b(unauthorized|unauthenticated)\b/i);
+  if (unauthorized || response?.status === 403 || denied(/\b(forbidden|permission denied|access denied)\b/i)) {
+    throw new ExtensionVerificationError(unauthorized
+      ? "Sign in to this server before managing extensions. Refresh the catalogue to check the installed version."
+      : "The server denied access. Check your extension permissions and refresh the catalogue.");
+  }
+}
 const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 function versionCode(extension: ExtensionSnapshot) {
@@ -37,6 +48,7 @@ async function readExtension(sdk: ExtensionSdk, pkgName: string, allowMissing = 
       if (extension?.pkgName !== pkgName) throw new Error("Missing extension state");
       return extension;
     } catch (error) {
+      checkPermission(error);
       if (!allowMissing) throw error;
       // Uninstalling an obsolete or externally installed package can remove
       // the row. A complete catalogue is the evidence for that absence.
@@ -56,7 +68,8 @@ export async function performVerifiedExtensionAction(
     if (options?.isCurrent?.() === false) throw new ExtensionVerificationError("The selected library changed. Reopen Extensions to review its installed packages.");
   };
   check();
-  const before = await readExtension(sdk, pkgName, action === "uninstall").catch(() => {
+  const before = await readExtension(sdk, pkgName, action === "uninstall").catch(error => {
+    checkPermission(error);
     throw new ExtensionVerificationError("The installed state could not be read. Refresh the catalogue and retry.");
   });
   check();
@@ -73,13 +86,13 @@ export async function performVerifiedExtensionAction(
   const toggle = async (operation: Action) => {
     check();
     await sdk.ToggleExtensionInstall({ input: { id: pkgName, patch: { [operation]: true } } }, undefined, AbortSignal.timeout(60000))
-      .catch(() => undefined); // A failed response still needs an installed-state check.
+      .catch(checkPermission); // Reconcile interrupted responses, never retry a denied operation.
   };
   const verify = async (matches: (extension: ExtensionSnapshot | null) => boolean) => {
     let last: ExtensionSnapshot | null | undefined;
     for (let attempt = 0; attempt < 6; attempt += 1) {
       check();
-      last = await readExtension(sdk, pkgName, action === "uninstall").catch(() => undefined);
+      last = await readExtension(sdk, pkgName, action === "uninstall").catch(error => { checkPermission(error); return undefined; });
       check();
       if (last !== undefined && matches(last)) return { confirmed: true, last };
       if (attempt < 5) await pause(650 * (attempt + 1));

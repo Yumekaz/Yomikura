@@ -105,10 +105,6 @@ export type ClearCachedImagesInput = {
   downloadedThumbnails?: boolean | null | undefined;
 };
 
-export type ClearDownloaderInput = {
-  clientMutationId?: string | null | undefined;
-};
-
 export enum ContentWarning {
   Mixed = 'MIXED',
   Nsfw = 'NSFW',
@@ -144,9 +140,9 @@ export type DeleteDownloadedChapterInput = {
   id: number;
 };
 
-export type DequeueChapterDownloadInput = {
+export type DequeueChapterDownloadsInput = {
   clientMutationId?: string | null | undefined;
-  id: number;
+  ids: Array<number>;
 };
 
 export type DoubleFilterInput = {
@@ -276,6 +272,12 @@ export enum KoreaderSyncConflictStrategy {
   KeepRemote = 'KEEP_REMOTE',
   Prompt = 'PROMPT'
 }
+
+export type LoginInput = {
+  clientMutationId?: string | null | undefined;
+  password: string;
+  username: string;
+};
 
 export type LoginTrackerCredentialsInput = {
   clientMutationId?: string | null | undefined;
@@ -475,6 +477,21 @@ export type PartialSettingsTypeInput = {
   webUIUpdateCheckInterval?: number | null | undefined;
 };
 
+export type PullKoSyncProgressInput = {
+  chapterId: number;
+  clientMutationId?: string | null | undefined;
+};
+
+export type PushKoSyncProgressInput = {
+  chapterId: number;
+  clientMutationId?: string | null | undefined;
+};
+
+export type RefreshTokenInput = {
+  clientMutationId?: string | null | undefined;
+  refreshToken: string;
+};
+
 export type RemoveExtensionStoreInput = {
   clientMutationId?: string | null | undefined;
   indexUrl: string;
@@ -546,6 +563,16 @@ export type SourcePreferenceChangeInput = {
 export type StartDownloaderInput = {
   clientMutationId?: string | null | undefined;
 };
+
+export type StartSyncInput = {
+  clientMutationId?: string | null | undefined;
+};
+
+export enum StartSyncResult {
+  Success = 'SUCCESS',
+  SyncDisabled = 'SYNC_DISABLED',
+  SyncInProgress = 'SYNC_IN_PROGRESS'
+}
 
 export type StopDownloaderInput = {
   clientMutationId?: string | null | undefined;
@@ -626,6 +653,17 @@ export type StringFilterInput = {
   startsWithInsensitiveAll?: Array<string> | null | undefined;
   startsWithInsensitiveAny?: Array<string> | null | undefined;
 };
+
+export enum SyncState {
+  CreatingBackup = 'CREATING_BACKUP',
+  Downloading = 'DOWNLOADING',
+  Error = 'ERROR',
+  Merging = 'MERGING',
+  Restoring = 'RESTORING',
+  Started = 'STARTED',
+  Success = 'SUCCESS',
+  Uploading = 'UPLOADING'
+}
 
 export type TrackProgressInput = {
   clientMutationId?: string | null | undefined;
@@ -921,6 +959,20 @@ export type GetRestoreStatusQueryVariables = Exact<{
 
 export type GetRestoreStatusQuery = { restoreStatus: { state: BackupRestoreState, mangaProgress: number, totalManga: number } | null };
 
+export type BackupScheduleFieldsFragment = { backupInterval: number, backupTime: string, backupTTL: number, autoBackupIncludeManga: boolean, autoBackupIncludeCategories: boolean, autoBackupIncludeChapters: boolean, autoBackupIncludeHistory: boolean, autoBackupIncludeTracking: boolean, autoBackupIncludeClientData: boolean, autoBackupIncludeServerSettings: boolean };
+
+export type BackupScheduleQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type BackupScheduleQuery = { aboutServer: { name: string, version: string }, settings: { backupInterval: number, backupTime: string, backupTTL: number, autoBackupIncludeManga: boolean, autoBackupIncludeCategories: boolean, autoBackupIncludeChapters: boolean, autoBackupIncludeHistory: boolean, autoBackupIncludeTracking: boolean, autoBackupIncludeClientData: boolean, autoBackupIncludeServerSettings: boolean } };
+
+export type SaveBackupScheduleMutationVariables = Exact<{
+  input: SetSettingsInput;
+}>;
+
+
+export type SaveBackupScheduleMutation = { setSettings: { settings: { backupInterval: number, backupTime: string, backupTTL: number, autoBackupIncludeManga: boolean, autoBackupIncludeCategories: boolean, autoBackupIncludeChapters: boolean, autoBackupIncludeHistory: boolean, autoBackupIncludeTracking: boolean, autoBackupIncludeClientData: boolean, autoBackupIncludeServerSettings: boolean } } };
+
 export type GetSourcesQueryVariables = Exact<{
   first?: number | null | undefined;
   after?: unknown;
@@ -934,12 +986,12 @@ export type GetCleanupChapterContextQueryVariables = Exact<{
 }>;
 
 
-export type GetCleanupChapterContextQuery = { chapter: { id: number, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, isRead: boolean, isBookmarked: boolean, isDownloaded: boolean, mangaId: number, manga: { title: string, categories: { nodes: Array<{ id: number }> } } } };
+export type GetCleanupChapterContextQuery = { chapter: { id: number, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, isRead: boolean, isBookmarked: boolean, isDownloaded: boolean, mangaId: number, manga: { title: string, sourceId: unknown, categories: { nodes: Array<{ id: number }> } } } };
 
 export type ConnectionTestQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ConnectionTestQuery = { __typename: 'Query' };
+export type ConnectionTestQuery = { __typename: 'Query', aboutServer: { name: string, version: string } };
 
 export type GetServerDownloadPreferencesQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -956,7 +1008,7 @@ export type SetServerDownloadPreferencesMutation = { setSettings: { settings: { 
 export type GetDownloadStatusQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetDownloadStatusQuery = { downloadStatus: { state: DownloaderState, queue: Array<{ position: number, progress: number, state: DownloadState, tries: number, chapter: { id: number, name: string, chapterNumber: number }, manga: { id: number, title: string, thumbnailUrl: string | null } }> } };
+export type GetDownloadStatusQuery = { downloadStatus: { state: DownloaderState, queue: Array<{ position: number, progress: number, state: DownloadState, tries: number, chapter: { id: number, name: string, chapterNumber: number, uploadDate: unknown }, manga: { id: number, title: string, thumbnailUrl: string | null, sourceId: unknown, source: { name: string } | null } }> } };
 
 export type StartDownloaderMutationVariables = Exact<{
   input: StartDownloaderInput;
@@ -972,26 +1024,19 @@ export type StopDownloaderMutationVariables = Exact<{
 
 export type StopDownloaderMutation = { stopDownloader: { downloadStatus: { state: DownloaderState } } | null };
 
-export type ClearDownloaderMutationVariables = Exact<{
-  input: ClearDownloaderInput;
-}>;
-
-
-export type ClearDownloaderMutation = { clearDownloader: { downloadStatus: { state: DownloaderState } } | null };
-
-export type DequeueChapterDownloadMutationVariables = Exact<{
-  input: DequeueChapterDownloadInput;
-}>;
-
-
-export type DequeueChapterDownloadMutation = { dequeueChapterDownload: { downloadStatus: { state: DownloaderState } } | null };
-
 export type MoveServerDownloadMutationVariables = Exact<{
   input: ReorderChapterDownloadInput;
 }>;
 
 
 export type MoveServerDownloadMutation = { reorderChapterDownload: { downloadStatus: { queue: Array<{ state: DownloadState, position: number, chapter: { id: number } }> } } | null };
+
+export type CancelServerSeriesMutationVariables = Exact<{
+  input: DequeueChapterDownloadsInput;
+}>;
+
+
+export type CancelServerSeriesMutation = { dequeueChapterDownloads: { downloadStatus: { queue: Array<{ chapter: { id: number } }> } } | null };
 
 export type GetExtensionStoresQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1013,10 +1058,45 @@ export type GetExtensionStateQueryVariables = Exact<{
 
 export type GetExtensionStateQuery = { extension: { pkgName: string, isInstalled: boolean, hasUpdate: boolean, versionName: string, versionCodeLong: unknown, isObsolete: boolean, extensionStore: { indexUrl: string } | null } };
 
+export type SyncControlsFragment = { syncYomiEnabled: boolean, syncDataManga: boolean, syncDataChapters: boolean, syncDataCategories: boolean, syncDataHistory: boolean, syncDataTracking: boolean, syncInterval: unknown, koreaderSyncChecksumMethod: KoreaderSyncChecksumMethod, koreaderSyncStrategyForward: KoreaderSyncConflictStrategy, koreaderSyncStrategyBackward: KoreaderSyncConflictStrategy, koreaderSyncPercentageTolerance: number };
+
+export type ExternalSyncStatusQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ExternalSyncStatusQuery = { settings: { syncYomiEnabled: boolean, syncDataManga: boolean, syncDataChapters: boolean, syncDataCategories: boolean, syncDataHistory: boolean, syncDataTracking: boolean, syncInterval: unknown, koreaderSyncChecksumMethod: KoreaderSyncChecksumMethod, koreaderSyncStrategyForward: KoreaderSyncConflictStrategy, koreaderSyncStrategyBackward: KoreaderSyncConflictStrategy, koreaderSyncPercentageTolerance: number }, koSyncStatus: { isLoggedIn: boolean }, lastSyncStatus: { startDate: unknown, endDate: unknown, state: SyncState } | null };
+
+export type SaveSyncControlsMutationVariables = Exact<{
+  input: SetSettingsInput;
+}>;
+
+
+export type SaveSyncControlsMutation = { setSettings: { settings: { syncYomiEnabled: boolean, syncDataManga: boolean, syncDataChapters: boolean, syncDataCategories: boolean, syncDataHistory: boolean, syncDataTracking: boolean, syncInterval: unknown, koreaderSyncChecksumMethod: KoreaderSyncChecksumMethod, koreaderSyncStrategyForward: KoreaderSyncConflictStrategy, koreaderSyncStrategyBackward: KoreaderSyncConflictStrategy, koreaderSyncPercentageTolerance: number } } };
+
+export type RequestLibrarySyncMutationVariables = Exact<{
+  input: StartSyncInput;
+}>;
+
+
+export type RequestLibrarySyncMutation = { startSync: { result: StartSyncResult } };
+
+export type SendReaderPositionMutationVariables = Exact<{
+  input: PushKoSyncProgressInput;
+}>;
+
+
+export type SendReaderPositionMutation = { pushKoSyncProgress: { success: boolean, chapter: { id: number, mangaId: number, lastPageRead: number, isRead: boolean } | null } | null };
+
+export type CheckReaderPositionMutationVariables = Exact<{
+  input: PullKoSyncProgressInput;
+}>;
+
+
+export type CheckReaderPositionMutation = { pullKoSyncProgress: { chapter: { id: number, mangaId: number, lastPageRead: number, isRead: boolean, lastReadAt: unknown } | null, syncConflict: { deviceName: string, remotePage: number } | null } | null };
+
 export type GetCategoriesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetCategoriesQuery = { categories: { nodes: Array<{ id: number, name: string, order: number }> } };
+export type GetCategoriesQuery = { categories: { nodes: Array<{ id: number, name: string, order: number, default: boolean }> } };
 
 export type GetLibraryQueryVariables = Exact<{
   filter?: MangaFilterInput | null | undefined;
@@ -1025,7 +1105,7 @@ export type GetLibraryQueryVariables = Exact<{
 }>;
 
 
-export type GetLibraryQuery = { mangas: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, title: string, author: string | null, artist: string | null, genre: Array<string>, thumbnailUrl: string | null, unreadCount: number, downloadCount: number, status: MangaStatus, inLibraryAt: unknown, sourceId: unknown, source: { name: string } | null, trackRecords: { totalCount: number }, chapters: { totalCount: number }, latestReadChapter: { lastReadAt: unknown } | null, latestFetchedChapter: { fetchedAt: unknown } | null, latestUploadedChapter: { uploadDate: unknown } | null, lastReadChapter: { id: number } | null, categories: { nodes: Array<{ id: number }> } }> } };
+export type GetLibraryQuery = { mangas: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, title: string, author: string | null, artist: string | null, genre: Array<string>, thumbnailUrl: string | null, unreadCount: number, downloadCount: number, status: MangaStatus, inLibraryAt: unknown, sourceId: unknown, source: { name: string } | null, trackRecords: { totalCount: number }, chapters: { totalCount: number }, latestReadChapter: { lastReadAt: unknown } | null, latestFetchedChapter: { fetchedAt: unknown } | null, latestUploadedChapter: { uploadDate: unknown } | null, lastReadChapter: { id: number, name: string, chapterNumber: number, lastReadAt: unknown, lastPageRead: number, pageCount: number, isRead: boolean } | null, categories: { nodes: Array<{ id: number }> } }> } };
 
 export type GetBookmarkedLibraryChaptersQueryVariables = Exact<{
   after?: unknown;
@@ -1115,7 +1195,7 @@ export type GetMigrationMangaQueryVariables = Exact<{
 }>;
 
 
-export type GetMigrationMangaQuery = { manga: { id: number, title: string, sourceId: unknown, inLibrary: boolean, categories: { nodes: Array<{ id: number }> } } };
+export type GetMigrationMangaQuery = { manga: { id: number, title: string, sourceId: unknown, url: string, inLibrary: boolean, trackRecords: { nodes: Array<{ id: number, mangaId: number, trackerId: number, remoteId: unknown, private: boolean, title: string, lastChapterRead: number, status: number, score: number, tracker: { name: string, isLoggedIn: boolean, isTokenExpired: boolean } }> }, categories: { nodes: Array<{ id: number }> } } };
 
 export type GetMigrationChaptersQueryVariables = Exact<{
   mangaId: number;
@@ -1123,7 +1203,7 @@ export type GetMigrationChaptersQueryVariables = Exact<{
 }>;
 
 
-export type GetMigrationChaptersQuery = { chapters: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, mangaId: number, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, isRead: boolean, isBookmarked: boolean, lastPageRead: number }> } };
+export type GetMigrationChaptersQuery = { chapters: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, mangaId: number, name: string, chapterNumber: number, sourceOrder: number, url: string, scanlator: string | null, lastReadAt: unknown, isDownloaded: boolean, pageCount: number, isRead: boolean, isBookmarked: boolean, lastPageRead: number }> } };
 
 export type RefreshMigrationTargetMutationVariables = Exact<{
   input: FetchMangaAndChaptersInput;
@@ -1131,6 +1211,13 @@ export type RefreshMigrationTargetMutationVariables = Exact<{
 
 
 export type RefreshMigrationTargetMutation = { fetchMangaAndChapters: { manga: { id: number }, chapters: Array<{ id: number }> } | null };
+
+export type MigrationCandidatesQueryVariables = Exact<{
+  after?: unknown;
+}>;
+
+
+export type MigrationCandidatesQuery = { mangas: { totalCount: number, pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, title: string, description: string | null, sourceId: unknown, trackRecords: { nodes: Array<{ trackerId: number, remoteId: unknown }> } }> } };
 
 export type ProgressUpdateCapabilityQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1148,7 +1235,7 @@ export type GetChapterQueryVariables = Exact<{
 }>;
 
 
-export type GetChapterQuery = { koSyncStatus?: { isLoggedIn: boolean }, chapter: { id: number, url: string, realUrl: string | null, name: string, chapterNumber: number, isRead: boolean, isBookmarked: boolean, scanlator: string | null, uploadDate: unknown, lastPageRead: number, lastReadAt: unknown, pageCount: number, sourceOrder: number, mangaId: number, manga: { title: string, sourceId: unknown } } };
+export type GetChapterQuery = { koSyncStatus?: { isLoggedIn: boolean }, chapter: { id: number, url: string, realUrl: string | null, name: string, chapterNumber: number, isRead: boolean, isBookmarked: boolean, scanlator: string | null, uploadDate: unknown, lastPageRead: number, lastReadAt: unknown, pageCount: number, sourceOrder: number, mangaId: number, manga: { title: string, sourceId: unknown, genre: Array<string> } } };
 
 export type GetReadingChaptersQueryVariables = Exact<{
   mangaId: number;
@@ -1201,6 +1288,20 @@ export type RuntimeVersionQueryVariables = Exact<{ [key: string]: never; }>;
 
 
 export type RuntimeVersionQuery = { aboutServer: { version: string } };
+
+export type GetSavedChaptersQueryVariables = Exact<{
+  after?: unknown;
+}>;
+
+
+export type GetSavedChaptersQuery = { chapters: { pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, scanlator: string | null, isDownloaded: boolean, mangaId: number, manga: { title: string, sourceId: unknown } }> } };
+
+export type GetRemovalChapterQueryVariables = Exact<{
+  id: number;
+}>;
+
+
+export type GetRemovalChapterQuery = { chapter: { id: number, isRead: boolean, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, scanlator: string | null, isDownloaded: boolean, mangaId: number, manga: { title: string, sourceId: unknown } } };
 
 export type GetServerSettingsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1369,15 +1470,35 @@ export type LoginTrackerOAuthMutationVariables = Exact<{
 
 export type LoginTrackerOAuthMutation = { loginTrackerOAuth: { isLoggedIn: boolean, tracker: { id: number, isLoggedIn: boolean, isTokenExpired: boolean } } };
 
+export type LibraryLoginMutationVariables = Exact<{
+  input: LoginInput;
+}>;
+
+
+export type LibraryLoginMutation = { login: { accessToken: string, refreshToken: string } };
+
+export type RenewLibraryLoginMutationVariables = Exact<{
+  input: RefreshTokenInput;
+}>;
+
+
+export type RenewLibraryLoginMutation = { refreshToken: { accessToken: string } };
+
+export type LibraryLoginServerQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type LibraryLoginServerQuery = { aboutServer: { name: string, version: string } };
+
 export type GetUpdatesQueryVariables = Exact<{
   filter?: ChapterFilterInput | null | undefined;
   order?: Array<ChapterOrderInput> | ChapterOrderInput | null | undefined;
   first?: number | null | undefined;
   after?: unknown;
+  includeResume?: boolean;
 }>;
 
 
-export type GetUpdatesQuery = { chapters: { pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, name: string, chapterNumber: number, isRead: boolean, lastPageRead: number, pageCount: number, isDownloaded: boolean, uploadDate: unknown, fetchedAt: unknown, scanlator: string | null, mangaId: number, manga: { id: number, inLibraryAt: unknown, title: string, thumbnailUrl: string | null } }> } };
+export type GetUpdatesQuery = { chapters: { pageInfo: { hasNextPage: boolean, endCursor: unknown }, nodes: Array<{ id: number, name: string, chapterNumber: number, isRead: boolean, lastPageRead: number, pageCount: number, isBookmarked: boolean, isDownloaded: boolean, uploadDate: unknown, fetchedAt: unknown, scanlator: string | null, mangaId: number, manga: { id: number, inLibraryAt: unknown, title: string, thumbnailUrl: string | null, categories: { nodes: Array<{ id: number }> }, lastReadChapter?: { id: number, name: string, chapterNumber: number, lastReadAt: unknown, lastPageRead: number, pageCount: number, isRead: boolean } | null } }> } };
 
 export type GetHistoryQueryVariables = Exact<{
   filter?: ChapterFilterInput | null | undefined;
@@ -1398,6 +1519,35 @@ export type FindHistoryBookIdsQueryVariables = Exact<{
 
 export type FindHistoryBookIdsQuery = { mangas: { nodes: Array<{ id: number }>, pageInfo: { hasNextPage: boolean, endCursor: unknown } } };
 
+export const BackupScheduleFieldsFragmentDoc = gql`
+    fragment BackupScheduleFields on SettingsType {
+  backupInterval
+  backupTime
+  backupTTL
+  autoBackupIncludeManga
+  autoBackupIncludeCategories
+  autoBackupIncludeChapters
+  autoBackupIncludeHistory
+  autoBackupIncludeTracking
+  autoBackupIncludeClientData
+  autoBackupIncludeServerSettings
+}
+    `;
+export const SyncControlsFragmentDoc = gql`
+    fragment SyncControls on SettingsType {
+  syncYomiEnabled
+  syncDataManga
+  syncDataChapters
+  syncDataCategories
+  syncDataHistory
+  syncDataTracking
+  syncInterval
+  koreaderSyncChecksumMethod
+  koreaderSyncStrategyForward
+  koreaderSyncStrategyBackward
+  koreaderSyncPercentageTolerance
+}
+    `;
 export const RecoveryBookFieldsFragmentDoc = gql`
     fragment RecoveryBookFields on MangaType {
   id
@@ -1745,6 +1895,26 @@ export const GetRestoreStatusDocument = gql`
   }
 }
     `;
+export const BackupScheduleDocument = gql`
+    query BackupSchedule {
+  aboutServer {
+    name
+    version
+  }
+  settings {
+    ...BackupScheduleFields
+  }
+}
+    ${BackupScheduleFieldsFragmentDoc}`;
+export const SaveBackupScheduleDocument = gql`
+    mutation SaveBackupSchedule($input: SetSettingsInput!) {
+  setSettings(input: $input) {
+    settings {
+      ...BackupScheduleFields
+    }
+  }
+}
+    ${BackupScheduleFieldsFragmentDoc}`;
 export const GetSourcesDocument = gql`
     query GetSources($first: Int = 2000, $after: Cursor) {
   sources(first: $first, after: $after) {
@@ -1783,6 +1953,7 @@ export const GetCleanupChapterContextDocument = gql`
     mangaId
     manga {
       title
+      sourceId
       categories {
         nodes {
           id
@@ -1795,6 +1966,10 @@ export const GetCleanupChapterContextDocument = gql`
 export const ConnectionTestDocument = gql`
     query ConnectionTest {
   __typename
+  aboutServer {
+    name
+    version
+  }
 }
     `;
 export const GetServerDownloadPreferencesDocument = gql`
@@ -1836,11 +2011,16 @@ export const GetDownloadStatusDocument = gql`
         id
         name
         chapterNumber
+        uploadDate
       }
       manga {
         id
         title
         thumbnailUrl
+        sourceId
+        source {
+          name
+        }
       }
     }
   }
@@ -1864,24 +2044,6 @@ export const StopDownloaderDocument = gql`
   }
 }
     `;
-export const ClearDownloaderDocument = gql`
-    mutation ClearDownloader($input: ClearDownloaderInput!) {
-  clearDownloader(input: $input) {
-    downloadStatus {
-      state
-    }
-  }
-}
-    `;
-export const DequeueChapterDownloadDocument = gql`
-    mutation DequeueChapterDownload($input: DequeueChapterDownloadInput!) {
-  dequeueChapterDownload(input: $input) {
-    downloadStatus {
-      state
-    }
-  }
-}
-    `;
 export const MoveServerDownloadDocument = gql`
     mutation MoveServerDownload($input: ReorderChapterDownloadInput!) {
   reorderChapterDownload(input: $input) {
@@ -1889,6 +2051,19 @@ export const MoveServerDownloadDocument = gql`
       queue {
         state
         position
+        chapter {
+          id
+        }
+      }
+    }
+  }
+}
+    `;
+export const CancelServerSeriesDocument = gql`
+    mutation CancelServerSeries($input: DequeueChapterDownloadsInput!) {
+  dequeueChapterDownloads(input: $input) {
+    downloadStatus {
+      queue {
         chapter {
           id
         }
@@ -1957,6 +2132,67 @@ export const GetExtensionStateDocument = gql`
   }
 }
     `;
+export const ExternalSyncStatusDocument = gql`
+    query ExternalSyncStatus {
+  settings {
+    ...SyncControls
+  }
+  koSyncStatus {
+    isLoggedIn
+  }
+  lastSyncStatus {
+    startDate
+    endDate
+    state
+  }
+}
+    ${SyncControlsFragmentDoc}`;
+export const SaveSyncControlsDocument = gql`
+    mutation SaveSyncControls($input: SetSettingsInput!) {
+  setSettings(input: $input) {
+    settings {
+      ...SyncControls
+    }
+  }
+}
+    ${SyncControlsFragmentDoc}`;
+export const RequestLibrarySyncDocument = gql`
+    mutation RequestLibrarySync($input: StartSyncInput!) {
+  startSync(input: $input) {
+    result
+  }
+}
+    `;
+export const SendReaderPositionDocument = gql`
+    mutation SendReaderPosition($input: PushKoSyncProgressInput!) {
+  pushKoSyncProgress(input: $input) {
+    success
+    chapter {
+      id
+      mangaId
+      lastPageRead
+      isRead
+    }
+  }
+}
+    `;
+export const CheckReaderPositionDocument = gql`
+    mutation CheckReaderPosition($input: PullKoSyncProgressInput!) {
+  pullKoSyncProgress(input: $input) {
+    chapter {
+      id
+      mangaId
+      lastPageRead
+      isRead
+      lastReadAt
+    }
+    syncConflict {
+      deviceName
+      remotePage
+    }
+  }
+}
+    `;
 export const GetCategoriesDocument = gql`
     query GetCategories {
   categories {
@@ -1964,6 +2200,7 @@ export const GetCategoriesDocument = gql`
       id
       name
       order
+      default
     }
   }
 }
@@ -2013,6 +2250,12 @@ export const GetLibraryDocument = gql`
       }
       lastReadChapter {
         id
+        name
+        chapterNumber
+        lastReadAt
+        lastPageRead
+        pageCount
+        isRead
       }
       categories {
         nodes {
@@ -2256,6 +2499,25 @@ export const GetMigrationMangaDocument = gql`
     id
     title
     sourceId
+    url
+    trackRecords {
+      nodes {
+        id
+        mangaId
+        trackerId
+        remoteId
+        private
+        title
+        lastChapterRead
+        status
+        score
+        tracker {
+          name
+          isLoggedIn
+          isTokenExpired
+        }
+      }
+    }
     inLibrary
     categories {
       nodes {
@@ -2284,6 +2546,10 @@ export const GetMigrationChaptersDocument = gql`
       name
       chapterNumber
       sourceOrder
+      url
+      scanlator
+      lastReadAt
+      isDownloaded
       pageCount
       isRead
       isBookmarked
@@ -2300,6 +2566,34 @@ export const RefreshMigrationTargetDocument = gql`
     }
     chapters {
       id
+    }
+  }
+}
+    `;
+export const MigrationCandidatesDocument = gql`
+    query MigrationCandidates($after: Cursor) {
+  mangas(
+    filter: {inLibrary: {equalTo: true}}
+    first: 100
+    after: $after
+    order: [{by: ID, byType: ASC}]
+  ) {
+    totalCount
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      id
+      title
+      description
+      sourceId
+      trackRecords {
+        nodes {
+          trackerId
+          remoteId
+        }
+      }
     }
   }
 }
@@ -2345,6 +2639,7 @@ export const GetChapterDocument = gql`
     manga {
       title
       sourceId
+      genre
     }
   }
 }
@@ -2436,6 +2731,54 @@ export const RuntimeVersionDocument = gql`
     query RuntimeVersion {
   aboutServer {
     version
+  }
+}
+    `;
+export const GetSavedChaptersDocument = gql`
+    query GetSavedChapters($after: Cursor) {
+  chapters(
+    filter: {isDownloaded: {equalTo: true}}
+    first: 100
+    after: $after
+    order: [{by: ID, byType: ASC}]
+  ) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      id
+      name
+      chapterNumber
+      sourceOrder
+      pageCount
+      scanlator
+      isDownloaded
+      mangaId
+      manga {
+        title
+        sourceId
+      }
+    }
+  }
+}
+    `;
+export const GetRemovalChapterDocument = gql`
+    query GetRemovalChapter($id: Int!) {
+  chapter(id: $id) {
+    id
+    isRead
+    name
+    chapterNumber
+    sourceOrder
+    pageCount
+    scanlator
+    isDownloaded
+    mangaId
+    manga {
+      title
+      sourceId
+    }
   }
 }
     `;
@@ -2727,8 +3070,31 @@ export const LoginTrackerOAuthDocument = gql`
   }
 }
     `;
+export const LibraryLoginDocument = gql`
+    mutation LibraryLogin($input: LoginInput!) {
+  login(input: $input) {
+    accessToken
+    refreshToken
+  }
+}
+    `;
+export const RenewLibraryLoginDocument = gql`
+    mutation RenewLibraryLogin($input: RefreshTokenInput!) {
+  refreshToken(input: $input) {
+    accessToken
+  }
+}
+    `;
+export const LibraryLoginServerDocument = gql`
+    query LibraryLoginServer {
+  aboutServer {
+    name
+    version
+  }
+}
+    `;
 export const GetUpdatesDocument = gql`
-    query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $first: Int, $after: Cursor) {
+    query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $first: Int, $after: Cursor, $includeResume: Boolean! = false) {
   chapters(filter: $filter, order: $order, first: $first, after: $after) {
     pageInfo {
       hasNextPage
@@ -2741,6 +3107,7 @@ export const GetUpdatesDocument = gql`
       isRead
       lastPageRead
       pageCount
+      isBookmarked
       isDownloaded
       uploadDate
       fetchedAt
@@ -2748,9 +3115,23 @@ export const GetUpdatesDocument = gql`
       mangaId
       manga {
         id
+        categories {
+          nodes {
+            id
+          }
+        }
         inLibraryAt
         title
         thumbnailUrl
+        lastReadChapter @include(if: $includeResume) {
+          id
+          name
+          chapterNumber
+          lastReadAt
+          lastPageRead
+          pageCount
+          isRead
+        }
       }
     }
   }
@@ -2880,6 +3261,12 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     GetRestoreStatus(variables: GetRestoreStatusQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetRestoreStatusQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetRestoreStatusQuery>({ document: GetRestoreStatusDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetRestoreStatus', 'query', variables);
     },
+    BackupSchedule(variables?: BackupScheduleQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<BackupScheduleQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<BackupScheduleQuery>({ document: BackupScheduleDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'BackupSchedule', 'query', variables);
+    },
+    SaveBackupSchedule(variables: SaveBackupScheduleMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<SaveBackupScheduleMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<SaveBackupScheduleMutation>({ document: SaveBackupScheduleDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'SaveBackupSchedule', 'mutation', variables);
+    },
     GetSources(variables?: GetSourcesQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetSourcesQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetSourcesQuery>({ document: GetSourcesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetSources', 'query', variables);
     },
@@ -2904,14 +3291,11 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     StopDownloader(variables: StopDownloaderMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<StopDownloaderMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<StopDownloaderMutation>({ document: StopDownloaderDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'StopDownloader', 'mutation', variables);
     },
-    ClearDownloader(variables: ClearDownloaderMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<ClearDownloaderMutation> {
-      return withWrapper((wrappedRequestHeaders) => client.request<ClearDownloaderMutation>({ document: ClearDownloaderDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'ClearDownloader', 'mutation', variables);
-    },
-    DequeueChapterDownload(variables: DequeueChapterDownloadMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<DequeueChapterDownloadMutation> {
-      return withWrapper((wrappedRequestHeaders) => client.request<DequeueChapterDownloadMutation>({ document: DequeueChapterDownloadDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'DequeueChapterDownload', 'mutation', variables);
-    },
     MoveServerDownload(variables: MoveServerDownloadMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<MoveServerDownloadMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<MoveServerDownloadMutation>({ document: MoveServerDownloadDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'MoveServerDownload', 'mutation', variables);
+    },
+    CancelServerSeries(variables: CancelServerSeriesMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<CancelServerSeriesMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<CancelServerSeriesMutation>({ document: CancelServerSeriesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'CancelServerSeries', 'mutation', variables);
     },
     GetExtensionStores(variables?: GetExtensionStoresQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetExtensionStoresQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetExtensionStoresQuery>({ document: GetExtensionStoresDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetExtensionStores', 'query', variables);
@@ -2921,6 +3305,21 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     GetExtensionState(variables: GetExtensionStateQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetExtensionStateQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetExtensionStateQuery>({ document: GetExtensionStateDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetExtensionState', 'query', variables);
+    },
+    ExternalSyncStatus(variables?: ExternalSyncStatusQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<ExternalSyncStatusQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<ExternalSyncStatusQuery>({ document: ExternalSyncStatusDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'ExternalSyncStatus', 'query', variables);
+    },
+    SaveSyncControls(variables: SaveSyncControlsMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<SaveSyncControlsMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<SaveSyncControlsMutation>({ document: SaveSyncControlsDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'SaveSyncControls', 'mutation', variables);
+    },
+    RequestLibrarySync(variables: RequestLibrarySyncMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<RequestLibrarySyncMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<RequestLibrarySyncMutation>({ document: RequestLibrarySyncDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'RequestLibrarySync', 'mutation', variables);
+    },
+    SendReaderPosition(variables: SendReaderPositionMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<SendReaderPositionMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<SendReaderPositionMutation>({ document: SendReaderPositionDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'SendReaderPosition', 'mutation', variables);
+    },
+    CheckReaderPosition(variables: CheckReaderPositionMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<CheckReaderPositionMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<CheckReaderPositionMutation>({ document: CheckReaderPositionDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'CheckReaderPosition', 'mutation', variables);
     },
     GetCategories(variables?: GetCategoriesQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetCategoriesQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetCategoriesQuery>({ document: GetCategoriesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetCategories', 'query', variables);
@@ -2976,6 +3375,9 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     RefreshMigrationTarget(variables: RefreshMigrationTargetMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<RefreshMigrationTargetMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<RefreshMigrationTargetMutation>({ document: RefreshMigrationTargetDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'RefreshMigrationTarget', 'mutation', variables);
     },
+    MigrationCandidates(variables?: MigrationCandidatesQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<MigrationCandidatesQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<MigrationCandidatesQuery>({ document: MigrationCandidatesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'MigrationCandidates', 'query', variables);
+    },
     ProgressUpdateCapability(variables?: ProgressUpdateCapabilityQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<ProgressUpdateCapabilityQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<ProgressUpdateCapabilityQuery>({ document: ProgressUpdateCapabilityDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'ProgressUpdateCapability', 'query', variables);
     },
@@ -3005,6 +3407,12 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     RuntimeVersion(variables?: RuntimeVersionQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<RuntimeVersionQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<RuntimeVersionQuery>({ document: RuntimeVersionDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'RuntimeVersion', 'query', variables);
+    },
+    GetSavedChapters(variables?: GetSavedChaptersQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetSavedChaptersQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<GetSavedChaptersQuery>({ document: GetSavedChaptersDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetSavedChapters', 'query', variables);
+    },
+    GetRemovalChapter(variables: GetRemovalChapterQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetRemovalChapterQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<GetRemovalChapterQuery>({ document: GetRemovalChapterDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetRemovalChapter', 'query', variables);
     },
     GetServerSettings(variables?: GetServerSettingsQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetServerSettingsQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetServerSettingsQuery>({ document: GetServerSettingsDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetServerSettings', 'query', variables);
@@ -3053,6 +3461,15 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     LoginTrackerOAuth(variables: LoginTrackerOAuthMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<LoginTrackerOAuthMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<LoginTrackerOAuthMutation>({ document: LoginTrackerOAuthDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'LoginTrackerOAuth', 'mutation', variables);
+    },
+    LibraryLogin(variables: LibraryLoginMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<LibraryLoginMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<LibraryLoginMutation>({ document: LibraryLoginDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'LibraryLogin', 'mutation', variables);
+    },
+    RenewLibraryLogin(variables: RenewLibraryLoginMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<RenewLibraryLoginMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<RenewLibraryLoginMutation>({ document: RenewLibraryLoginDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'RenewLibraryLogin', 'mutation', variables);
+    },
+    LibraryLoginServer(variables?: LibraryLoginServerQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<LibraryLoginServerQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<LibraryLoginServerQuery>({ document: LibraryLoginServerDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'LibraryLoginServer', 'query', variables);
     },
     GetUpdates(variables?: GetUpdatesQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetUpdatesQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetUpdatesQuery>({ document: GetUpdatesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetUpdates', 'query', variables);

@@ -5,12 +5,22 @@ param(
   [string]$JavaHomePath = "",
   [string]$BackendJarCachePath = "",
   [int]$StartupTimeoutSeconds = 240,
-  [int]$MaxCombinedWorkingSetMb = 1536
+  [int]$MaxCombinedWorkingSetMb = 1536,
+  [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSha256
 )
 
 $ErrorActionPreference = "Stop"
+if ($ExpectedSha256 -and (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or
+    $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
+    $env:GITHUB_WORKFLOW -cne 'Windows lifecycle qualification')) {
+  throw 'Pinned lifecycle qualification smoke is limited to the hosted Windows workflow.'
+}
 . (Join-Path $PSScriptRoot "smoke-process-ownership.ps1")
+. (Join-Path $PSScriptRoot "qualification-uninstall-command.ps1")
 $installer = (Resolve-Path -LiteralPath $InstallerPath).Path
+if ($ExpectedSha256 -and ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $ExpectedSha256)) {
+  throw 'Installer SHA-256 does not match the qualification pin.'
+}
 if ((Get-Item -LiteralPath $installer).Length -lt 1MB) { throw "Installer is unexpectedly small: $installer" }
 
 $backendVersion = "2.4.2373"
@@ -357,6 +367,21 @@ $uninstaller = ([regex]::Match($uninstallCommand, '^\s*"([^"]+)"').Groups[1].Val
 if (-not $uninstaller) { $uninstaller = ($uninstallCommand -split '\s+')[0].Trim('"') }
 if (-not (Test-Path -LiteralPath $uninstaller)) { throw "Registered uninstaller was not found: $uninstaller" }
 
+$registeredExecutable = $uninstaller
+$registeredArguments = "/S"
+if ($ExpectedSha256 -or $entry.UninstallString -match '" run-uninstaller "') {
+  $record = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Yomikura'
+  $expected = Join-Path (Split-Path -Parent $appPath) 'yomikura-uninstall.exe'
+  $command = Resolve-QualificationUninstall $record.UninstallString (Split-Path -Parent $appPath)
+  if ($command.worker -ne $expected -or !(Test-Path -LiteralPath $command.worker -PathType Leaf)) {
+    throw 'Qualification requires the verified registered per-user uninstaller.'
+  }
+  $registeredExecutable = $command.executable
+  $registeredArguments = $command.prefix + '/S'
+  $uninstaller = $command.worker
+  Write-Host "Registered uninstaller SHA-256 $((Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash)"
+}
+
 Write-Host "Uninstalling $uninstaller"
 # Use fixtures owned by the GitHub runner. Preserve both the default library
 # location and the selected library, and preserve unrelated install-dir files.
@@ -386,7 +411,7 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_OS -eq 'Windows') {
     $preservedFixtures[$settingsPath] = (Get-FileHash -LiteralPath $settingsPath -Algorithm SHA256).Hash
   }
 }
-$uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
+$uninstallProcess = Start-Process -FilePath $registeredExecutable -ArgumentList $registeredArguments -Wait -PassThru
 if ($uninstallProcess.ExitCode -ne 0) { throw "Uninstaller exited with code $($uninstallProcess.ExitCode)" }
 Start-Sleep -Seconds 2
 if (Test-Path -LiteralPath $appPath) { throw "Application executable remains after uninstall: $appPath" }
@@ -398,6 +423,14 @@ foreach ($fixture in $preservedFixtures.GetEnumerator()) {
       (Get-FileHash -LiteralPath $fixture.Key -Algorithm SHA256).Hash -ne $fixture.Value) {
     throw "Uninstall removed or changed a retained file: $($fixture.Key)"
   }
+}
+if ($ExpectedSha256) {
+  try { $remaining = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Yomikura' }
+  catch [System.Management.Automation.ItemNotFoundException] { $remaining = $null }
+  foreach ($field in 'DisplayName','DisplayIcon','InstallLocation','UninstallString') {
+    if ($remaining -and $remaining.PSObject.Properties[$field]) { throw "Uninstall left behind $field." }
+  }
+  if (Test-Path -LiteralPath $uninstaller) { throw 'Registered uninstaller reported success but remained installed.' }
 }
 Write-Host "Installer lifecycle smoke test passed"
 exit 0

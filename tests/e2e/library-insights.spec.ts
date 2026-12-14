@@ -25,6 +25,7 @@ async function fixture(page: Page, options: { incomplete?: boolean; rejectOrder?
 }
 test("statistics use the entire library and keep server and device counts separate", async ({ page }) => {
   await fixture(page); await page.goto("/statistics"); const grid = page.locator("dl");
+  await expect(grid.locator("div").filter({ has: page.getByText("Unread chapters", {exact:true}) }).locator("dd")).toHaveText("40");
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Chapters read" }) }).locator("dd")).toHaveText("80");
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Saved on the server" }) }).locator("dd")).toHaveText("3");
   await expect(grid.locator("div").filter({ has: page.locator("dt", { hasText: "Saved on this device" }) }).locator("dd")).toHaveText("0");
@@ -41,12 +42,14 @@ test("an incomplete library never becomes a false statistics total", async ({ pa
   await fixture(page, { incomplete: true }); await page.goto("/statistics"); await expect(page.getByRole("alert")).toContainText("complete library couldn’t be loaded"); await expect(page.locator("dl")).toHaveCount(0);
 });
 test("updates show partial progress and truthful server availability", async ({ page }) => {
-  await fixture(page); await page.goto("/updates"); await expect(page.getByText("Page 4 of 20", { exact: true })).toBeVisible(); await expect(page.getByText("On server", { exact: true })).toBeVisible(); await expect(page.getByText("On this device", { exact: true })).toHaveCount(0);
+  await fixture(page); await page.goto("/updates");
+  await page.getByRole("button", { name: /Show chapters for/ }).click();
+  await expect(page.getByText("Page 4 of 20", { exact: true })).toBeVisible(); await expect(page.getByText("On server", { exact: true })).toBeVisible(); await expect(page.getByText("On this device", { exact: true })).toHaveCount(0);
 });
 
 test.describe("Updates across a local clock change", () => {
   test.use({ timezoneId: "America/New_York" });
-  test("local day labels roll over and empty filters preserve pagination and book results", async ({ page }) => {
+  test("local day labels roll over and empty filters preserve pagination", async ({ page }) => {
     await fixture(page);
     await page.clock.install({ time: new Date("2026-03-09T03:59:00Z") });
     await page.route("**/api/graphql", async (route) => {
@@ -62,10 +65,6 @@ test.describe("Updates across a local clock change", () => {
           entry(10002, "Late Saturday", "2026-03-08T04:40:00Z"),
         ];
         await route.fulfill({ json: { data: { chapters: { nodes, pageInfo: { hasNextPage: !older, endCursor: older ? null : "older" } } } } });
-      } else if (request.operationName === "GetLibraryUpdateResults") {
-        await route.fulfill({ json: { data: { libraryUpdateStatus: { jobsInfo: { isRunning: false, skippedMangasCount: 1 },
-          mangaUpdates: [{ manga: { id: 10002, title: "Late Saturday" }, status: "FAILED" }],
-        } } } });
       } else await route.fallback();
     });
     await page.goto("/updates");
@@ -77,33 +76,62 @@ test.describe("Updates across a local clock change", () => {
     await expect(group("Last 7 days")).toContainText("Late Saturday");
     await chooseOption(page.getByRole("combobox", { name: "Reading status", exact: true }), "read");
     await expect(page.getByRole("heading", { name: "No matching chapters in the loaded pages" })).toBeVisible();
-    await page.getByText("Library check results", { exact: true }).click();
-    await expect(page.getByRole("list", { name: "Results by book" })).toContainText("Failed");
-    await expect(page.getByText("1 book skipped by library rules.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Load older chapters", exact: true }).click();
     await expect(group("Older")).toContainText("Older finished title");
   });
 });
 test("category order has keyboard accessible controls and confirmed backend positions", async ({ page }) => {
-  const data = await fixture(page); await page.goto("/library"); await page.getByRole("button", { name: "Manage Categories", exact: true }).click();
+  const data = await fixture(page); await page.goto("/library"); await page.getByRole("button", { name: "Library actions", exact: true }).click(); await page.getByRole("button", { name: "Manage collections", exact: true }).click();
   const manager = page.getByRole("dialog", { name: "Manage Categories" }); await expect(manager.getByRole("button", { name: "Move Reading up", exact: true })).toBeDisabled();
   await manager.getByRole("button", { name: "Move Favorites up", exact: true }).click(); await expect.poll(() => data.moves).toEqual([{ id: 2, position: 1 }]); await expect(manager.getByRole("button", { name: "Move Favorites up", exact: true })).toBeDisabled();
   await expect(manager.getByRole("button", { name: "Delete category Default", exact: true })).toHaveCount(0);
 });
 test("a rejected category reorder leaves the saved order intact", async ({ page }) => {
-  await fixture(page, { rejectOrder: true }); await page.goto("/library"); await page.getByRole("button", { name: "Manage Categories", exact: true }).click(); await page.getByRole("button", { name: "Move Favorites up", exact: true }).click(); await expect(page.getByRole("alert")).toContainText("order wasn’t confirmed"); await expect(page.getByRole("button", { name: "Move Reading up", exact: true })).toBeDisabled();
+  await fixture(page, { rejectOrder: true }); await page.goto("/library"); await page.getByRole("button", { name: "Library actions", exact: true }).click(); await page.getByRole("button", { name: "Manage collections", exact: true }).click(); await page.getByRole("button", { name: "Move Favorites up", exact: true }).click(); await expect(page.getByRole("alert")).toContainText("order wasn’t confirmed"); await expect(page.getByRole("button", { name: "Move Reading up", exact: true })).toBeDisabled();
 });
 for (const light of [false, true]) test(`insights remain accessible in ${light ? "light" : "dark"} mode`, async ({ page }) => {
   await fixture(page, { light }); await page.goto("/upcoming"); await expect(page.getByText(/1 of 1 eligible books checked/)).toBeVisible();
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]); await page.setViewportSize({ width: 430, height: 932 });
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  const settingsLink = page.getByRole("link", { name: "Settings", exact: true });
+  await settingsLink.click();
+  const settingsWindow = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settingsWindow.getByRole("combobox", { name: "Search settings" }).fill("reading time");
+  await settingsWindow.getByRole("option", { name: "Statistics", exact: true }).click();
+  await expect(settingsWindow.getByRole("heading", { name: "Statistics", exact: true })).toBeVisible();
+  await expect(settingsWindow.getByText("Books in your library", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settingsLink).toBeFocused();
+  await expect(page).toHaveURL(/\/upcoming$/);
+
+  await page.setViewportSize({ width: 430, height: 932 });
   expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   const navigation = page.getByRole("navigation", { name: "Mobile navigation", exact: true });
   await expect(navigation.getByRole("link")).toHaveCount(4);
   await navigation.getByRole("button", { name: "More", exact: true }).click();
   const more = page.getByRole("dialog", { name: "More destinations", exact: true });
   expect((await new AxeBuilder({ page }).include("#compact-destinations").analyze()).violations).toEqual([]);
-  await more.getByRole("link", { name: "Statistics", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Your reading, in perspective.", exact: true })).toBeVisible();
+  await more.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Statistics", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Statistics", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Active reading time", exact: true })).toBeVisible();
+  await expect(page.getByText("Books in your library", { exact: true })).toBeVisible();
   expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('[aria-label="Mobile navigation"]').analyze()).violations).toEqual([]);
+});
+
+test("week navigation, day selection and Today preserve the calendar on Back",async({page})=>{
+  await fixture(page);
+  await page.goto("/upcoming");
+  await page.getByRole("button",{name:"Week view",exact:true}).click();
+  const dates=page.getByRole("group",{name:"Calendar dates"});
+  await expect(dates.getByRole("button")).toHaveCount(7);
+  await page.getByRole("button",{name:"Next week"}).click();
+  await dates.getByRole("button",{name:/Thursday, October 15, 2026, 1 estimated/}).click();
+  await page.getByRole("link",{name:/Weekly Lantern Estimated/}).click();
+  await page.goBack();
+  await expect(dates.getByRole("button")).toHaveCount(7);
+  await expect(dates.getByRole("button",{name:/Thursday, October 15/})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"Today",exact:true}).click();
+  await expect(dates.getByRole("button",{name:/Saturday, October 10/})).toHaveAttribute("aria-current","date");
 });

@@ -1,18 +1,26 @@
 import { useId, useState } from "react";
 import { makeSupportReport, readStartupAttempts, type SupportStage } from "../../api/suwayomi/supportReport";
 import { readRuntimeInfo } from "../../api/suwayomi/runtimeInfo";
-import { isTauri, useSettingsStore } from "../../stores/useSettingsStore";
+import { useDesktopAuthRevision } from "../../api/suwayomi/desktopAuth";
+import { managedProfileId, isTauri, useSettingsStore } from "../../stores/useSettingsStore";
 
 export default function SupportReport({ stage, dataPath }: { stage?: SupportStage; dataPath?: string }) {
+  const scope = useSettingsStore(state => JSON.stringify([state.serverBaseUrl,state.activeProfileId,
+    state.mockMode,state.connectionStatus,state.serverDataPath,managedProfileId(state)]));
+  const auth = useDesktopAuthRevision();
+  return <ScopedReport key={JSON.stringify([scope,auth,stage,dataPath])} stage={stage} dataPath={dataPath}/>;
+}
+
+function ScopedReport({stage,dataPath}: {stage?:SupportStage;dataPath?:string}) {
   const id = useId();
   const [report, setReport] = useState("");
   const [busy, setBusy] = useState(false);
 
   const preview = async () => {
-    const { serverBaseUrl, serverDataPath, connectionStatus, mockMode, managedLibraryProfileId, activeProfileId } = useSettingsStore.getState();
+    const { serverBaseUrl, serverDataPath, connectionStatus, mockMode, activeProfileId } = useSettingsStore.getState();
     const desktop = isTauri();
     const probeRuntime = !mockMode && connectionStatus === "connected" && !dataPath;
-    const ownsServer = managedLibraryProfileId ? activeProfileId === managedLibraryProfileId : activeProfileId === "default";
+    const ownsServer = activeProfileId === managedProfileId(useSettingsStore.getState());
     const path = dataPath ?? (desktop && ownsServer ? serverDataPath : "");
     setBusy(true);
     try {
@@ -20,7 +28,7 @@ export default function SupportReport({ stage, dataPath }: { stage?: SupportStag
         probeRuntime ? readRuntimeInfo(serverBaseUrl, AbortSignal.timeout(4000)).catch(() => undefined) : undefined,
         desktop && path ? readStartupAttempts(path).catch(() => undefined) : undefined,
       ]);
-      const connection = probeRuntime && !runtime ? "error" : connectionStatus;
+      const connection = connectionStatus;
       const reportStage = stage ?? (connection === "error" ? "connection" : "about");
       setReport(makeSupportReport({ desktop, stage: reportStage, connection, serverVersion: runtime?.version, attempts }));
     } finally {
@@ -40,7 +48,7 @@ export default function SupportReport({ stage, dataPath }: { stage?: SupportStag
   };
 
   return <div className="space-y-2 text-left">
-    <button type="button" className="yomi-button yomi-button-secondary" disabled={busy} aria-expanded={!!report}
+    <button id={stage ? undefined : "support-preview"} type="button" className="yomi-button yomi-button-secondary" disabled={busy} aria-expanded={!!report}
       aria-controls={report ? id : undefined} onClick={() => report ? setReport("") : void preview()}>
       {busy ? "Preparing report…" : report ? "Close report preview" : "Preview support report"}
     </button>

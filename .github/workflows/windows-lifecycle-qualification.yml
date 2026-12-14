@@ -1,0 +1,337 @@
+name: Windows lifecycle qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_source:
+        description: Full source commit SHA for the installer under test
+        required: true
+        type: string
+        default: e25e5f110b6bd1d4f89471a3f3ce06bf8c5e8846
+      verify_run:
+        description: Optional Verify run ID with an existing installer. Empty builds a new candidate.
+        type: string
+      expected_sha256:
+        description: Exact installer SHA-256. Required for imports. Leave empty to identify a new build.
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    name: Resolve and hash the test installer
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha256: ${{ steps.identity.outputs.sha256 }}
+      source: ${{ steps.identity.outputs.source }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate the artifact request
+        shell: pwsh
+        env:
+          SOURCE: ${{ inputs.candidate_source }}
+          SOURCE_RUN: ${{ inputs.verify_run }}
+          PIN: ${{ inputs.expected_sha256 }}
+        run: |
+          if ($env:SOURCE -cnotmatch '^[a-f0-9]{40}$') { throw 'Pass a full lower-case source commit SHA.' }
+          if ($env:SOURCE_RUN -and ($env:SOURCE_RUN -notmatch '^[0-9]+$' -or $env:PIN -cnotmatch '^[a-f0-9]{64}$')) {
+            throw 'An imported installer requires a numeric Verify run ID and an exact lower-case SHA-256.'
+          }
+          if ($env:PIN -and $env:PIN -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid installer SHA-256.' }
+      - name: Verify the existing artifact producer
+        if: inputs.verify_run != ''
+        id: producer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_RUN: ${{ inputs.verify_run }}
+        run: ./scripts/verify-installer-source.ps1
+      - uses: actions/download-artifact@v4
+        if: inputs.verify_run != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.verify_run }}
+          name: yomikura-windows-installer
+          path: ${{ runner.temp }}/q2-input
+      - uses: actions/checkout@v5
+        if: inputs.verify_run == ''
+        with:
+          ref: ${{ inputs.candidate_source }}
+          path: candidate-source
+      - uses: pnpm/action-setup@v4
+        if: inputs.verify_run == ''
+        with:
+          version: 11.1.2
+          package_json_file: candidate-source/package.json
+      - uses: actions/setup-node@v5
+        if: inputs.verify_run == ''
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: candidate-source/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+        if: inputs.verify_run == ''
+      - name: Build an unsigned, unpublished candidate
+        if: inputs.verify_run == ''
+        working-directory: candidate-source
+        shell: pwsh
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $overlay = Join-Path $env:RUNNER_TEMP 'q2-unsigned.json'
+          '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -LiteralPath $overlay
+          pnpm tauri build --bundles nsis --no-sign --config $overlay
+          exit $LASTEXITCODE
+      - name: Verify the source and exact installer bytes
+        id: identity
+        shell: pwsh
+        env:
+          EXPECTED_SOURCE: ${{ inputs.candidate_source }}
+          PRODUCER_SOURCE: ${{ steps.producer.outputs.commit }}
+          PIN: ${{ inputs.expected_sha256 }}
+          SOURCE_RUN: ${{ inputs.verify_run }}
+        run: |
+          $bundle = if ($env:SOURCE_RUN) { Join-Path $env:RUNNER_TEMP 'q2-input' } else { 'candidate-source/src-tauri/target/release/bundle/nsis' }
+          $source = if ($env:SOURCE_RUN) { $env:PRODUCER_SOURCE } else { git -C candidate-source rev-parse HEAD }
+          if ($source -cne $env:EXPECTED_SOURCE) { throw 'Installer producer source did not match the request.' }
+          $files = @(Get-ChildItem -LiteralPath $bundle -File -Filter '*_x64-setup.exe')
+          if ($files.Count -ne 1) { throw 'Expected one Windows x64 installer.' }
+          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $files[0].FullName).Hash.ToLowerInvariant()
+          if ($env:PIN -and $sha -cne $env:PIN) { throw "Exact candidate check failed. Actual SHA-256 $sha" }
+          $out = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'q2-package')
+          Copy-Item -LiteralPath $files[0].FullName -Destination (Join-Path $out.FullName 'candidate-setup.exe')
+          @{
+            source = $source; sha256 = $sha
+            acquisition = if ($env:SOURCE_RUN) { 'existing Verify artifact' } else { 'rebuild' }
+            baselineMatch = $sha -ceq 'e755ad6660abb5165b9d7e34eeef002eb20880c9cfc2c3ceeb4f047c2cc031b8'
+            bytes = $files[0].Length
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out.FullName 'identity.json')
+          "sha256=$sha" >> $env:GITHUB_OUTPUT
+          "source=$source" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: q2-test-input
+          path: ${{ runner.temp }}/q2-package
+          if-no-files-found: error
+          retention-days: 7
+
+  registered:
+    name: Registered lifecycle (${{ matrix.scenario }})
+    needs: candidate
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [Default, Passive, Update, Volumes, Recovery]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: q2-test-input
+          path: ${{ runner.temp }}/q2-package
+      - name: Exercise the exact installer
+        shell: pwsh
+        env:
+          HASH: ${{ needs.candidate.outputs.sha256 }}
+          SOURCE: ${{ needs.candidate.outputs.source }}
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          $fixture = @{
+            Scenario = $env:SCENARIO
+            InstallerPath = Join-Path $env:RUNNER_TEMP 'q2-package/candidate-setup.exe'
+            SourceRevision = $env:SOURCE
+            ExpectedSha256 = $env:HASH
+            EvidenceDirectory = '.cache/q2-evidence'
+          }
+          ./scripts/qualify-windows-lifecycle.ps1 @fixture
+      - name: Summarize the journal without retaining its contents
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath '.cache/q2-evidence/report.json') {
+            $catalog = Join-Path $env:LOCALAPPDATA 'app.yomikura/lifecycle/catalog.sqlite3'
+            python scripts/collect-windows-lifecycle-journal.py $catalog .cache/q2-evidence/journal-summary.json
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q2-evidence-${{ matrix.scenario }}
+          path: .cache/q2-evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  legacy-and-reader:
+    name: Public v1.0.25 upgrade and reader recovery
+    needs: candidate
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: q2-test-input
+          path: ${{ runner.temp }}/q2-package
+      - name: Check upgrade, registered removal, and reader-state recovery
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FROM_RELEASE: v1.0.25
+          YOMIKURA_QUALIFICATION_REINSTALL: '1'
+          YOMIKURA_EXPECTED_INSTALLER_SHA256: ${{ needs.candidate.outputs.sha256 }}
+          YOMIKURA_TESTED_COMMIT: ${{ needs.candidate.outputs.source }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name 'app.exe' -Value '--remote-debugging-port=9237 --remote-debugging-address=127.0.0.1' -PropertyType String -Force | Out-Null
+          $env:YOMIKURA_CANDIDATE_INSTALLER = Join-Path $env:RUNNER_TEMP 'q2-package/candidate-setup.exe'
+          node scripts/released-windows-upgrade.mjs
+          exit $LASTEXITCODE
+      - name: Collect synthetic evidence and redacted journal
+        if: always()
+        shell: pwsh
+        run: |
+          $source = '.cache/released-upgrade/v1.0.25'
+          $dest = New-Item -ItemType Directory -Path '.cache/q2-legacy-evidence' -Force
+          foreach ($f in 'result.json','releases.json','target-file-verified.json','download-verified.json','backend.log','backend-reconnect.log') {
+            $file = Join-Path $source $f
+            if (Test-Path -LiteralPath $file -PathType Leaf) { Copy-Item -LiteralPath $file -Destination $dest.FullName }
+          }
+          $catalog = Join-Path $env:LOCALAPPDATA 'app.yomikura/lifecycle/catalog.sqlite3'
+          python scripts/collect-windows-lifecycle-journal.py $catalog (Join-Path $dest.FullName 'journal-summary.json')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q2-evidence-Legacy
+          path: .cache/q2-legacy-evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  managed-smoke:
+    name: Managed Suwayomi runtime smoke
+    needs: candidate
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: q2-test-input
+          path: ${{ runner.temp }}/q2-package
+      - name: Verify the private Java runtime
+        id: private-runtime
+        shell: pwsh
+        run: ./scripts/verify-private-runtime.ps1 -Destination (Join-Path $env:RUNNER_TEMP 'q2-java')
+      - name: Install, launch the managed backend, and remove the application
+        shell: pwsh
+        env:
+          HASH: ${{ needs.candidate.outputs.sha256 }}
+          SOURCE: ${{ needs.candidate.outputs.source }}
+          JAVA: ${{ steps.private-runtime.outputs.java_home }}
+        run: |
+          $dest = New-Item -ItemType Directory -Path '.cache/q2-smoke-evidence' -Force
+          $exe = Join-Path $env:RUNNER_TEMP 'q2-package/candidate-setup.exe'
+          $arguments = @(
+            '-NoProfile', '-File', 'scripts/smoke-test-installer.ps1', '-InstallerPath', $exe,
+            '-ExpectedSha256', $env:HASH, '-PreseedRuntime', '-JavaHomePath', $env:JAVA,
+            '-PreservedStoragePath', (Join-Path $env:RUNNER_TEMP 'q2-synthetic-library'),
+            '-BackendJarCachePath', (Join-Path $env:RUNNER_TEMP 'q2-deps/suwayomi.jar')
+          )
+          & pwsh @arguments 2>&1 | Tee-Object -FilePath (Join-Path $dest.FullName 'smoke.log')
+          $code = $LASTEXITCODE
+          @{
+            installerSha256 = $env:HASH; source = $env:SOURCE
+            result = if ($code -eq 0) { 'PASS' } else { 'FAIL' }
+            exitCode = $code
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dest.FullName 'report.json')
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q2-evidence-Managed
+          path: .cache/q2-smoke-evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  interruption-fixture:
+    name: Native process interruption fixture
+    needs: candidate
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.candidate.outputs.source }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run native isolation and recovery fixtures from the candidate revision
+        shell: pwsh
+        run: |
+          $dest = New-Item -ItemType Directory -Path '.cache/q2-native-evidence' -Force
+          $env:YOMIKURA_TEST_PATH_ROOT = $env:RUNNER_TEMP
+          $tests = Join-Path $env:RUNNER_TEMP 'qualification-tests.exe'
+          rustc --test --edition=2021 src-tauri/src/lifecycle/main.rs -o $tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $tests --test-threads=1 --nocapture | Tee-Object -FilePath (Join-Path $dest.FullName 'native-tests.log')
+          $code = $LASTEXITCODE
+          @{
+            source = (git rev-parse HEAD); evidenceLayer = 'native-fixture'
+            result = if ($code -eq 0) { 'PASS' } else { 'FAIL' }
+            exitCode = $code
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dest.FullName 'report.json')
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q2-evidence-Native
+          path: .cache/q2-native-evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  summary:
+    name: Summarize qualification gates
+    if: always()
+    needs: [candidate, registered, legacy-and-reader, managed-smoke, interruption-fixture]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: q2-evidence-*
+          path: q2-evidence
+      - name: Record passed, failed, blocked and pending layers
+        env:
+          QUALIFICATION_SHA256: ${{ needs.candidate.outputs.sha256 }}
+          QUALIFICATION_SOURCE: ${{ needs.candidate.outputs.source || inputs.candidate_source }}
+        run: node scripts/windows-lifecycle-summary.mjs q2-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q2-qualification-summary
+          path: qualification-summary.json
+          if-no-files-found: warn
+          retention-days: 14

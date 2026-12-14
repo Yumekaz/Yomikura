@@ -91,3 +91,14 @@ describe("chapter migration", () => {
     expect((await observed).message).toBe("copy failed"); expect(settled).toBe(true);
   });
 });
+
+it("never resolves disjoint chapter number and title evidence silently",()=>{
+  const rows=reviewChapterMigration([chapter(1,{name:"Prologue"})],[chapter(10,{chapterNumber:1,name:"Finale"}),chapter(11,{chapterNumber:0,name:"Prologue"})]);
+  expect(rows[0]).toMatchObject({status:"ambiguous",patch:{}});
+});
+it("uses an exact translation to resolve ties and leaves cross-translation offsets alone",()=>{
+  const source=[chapter(1,{scanlator:"Sun",lastPageRead:7})];
+  const other=chapter(11,{chapterNumber:1,scanlator:"Moon"});
+  expect(reviewChapterMigration(source,[other])[0].positionSkipped).toBe(true);
+  expect(reviewChapterMigration(source,[other,chapter(10,{chapterNumber:1,scanlator:"Sun"})])[0].target?.id).toBe(10);
+});

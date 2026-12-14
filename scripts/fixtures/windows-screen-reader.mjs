@@ -1,3 +1,4 @@
+import { openReaderPagePreviews } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -113,6 +114,7 @@ export async function verifySpokenReader({ page, appOrigin, backend, book, scree
     await expect(help).toBeFocused();
 
     const failureStart = await screenReader.cursor();
+    await openReaderPagePreviews(page);
     await page.getByRole('button', { name: 'Go to page 2', exact: true }).press('Enter');
     const surface = page.getByRole('region', { name: 'Reading surface', exact: true });
     await expect(surface.getByRole('alert')).toHaveText('Failed to load page 2', { timeout: 30000 });

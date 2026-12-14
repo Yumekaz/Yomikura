@@ -1,3 +1,5 @@
+vi.mock("../../api/suwayomi/progressGuard",()=>({supportsConditionalProgress:async()=>true}));
+vi.mock("../../api/suwayomi/librarySession", async original=>({...await original<typeof import("../../api/suwayomi/librarySession")>(),rememberedLibrary:()=>({marker:"11111111-1111-4111-8111-111111111111"}),assertLibrarySession:vi.fn()}));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { bookNoteScope, getBookNoteDraft, saveBookNoteDraft } from "../../features/manga/bookNoteStorage";
@@ -17,7 +19,7 @@ vi.mock("../../api/suwayomi/progressStorage", () => ({ getProgressHeads: vi.fn()
 vi.mock("../../api/suwayomi/progressSync", () => ({ writeChapterProgress: vi.fn(), synchronizeProgress: vi.fn(), progressChapterIdentity: (chapter: any) => ({ chapterId: chapter.id, chapterName: chapter.name, chapterNumber: chapter.chapterNumber, mangaId: chapter.mangaId, mangaTitle: chapter.manga.title, sourceOrder: chapter.sourceOrder, pageCount: chapter.pageCount }) }));
 
 const backend = progressBackend("http://fixture.example");
-const chapter = (id: number, mangaId: number, number: number, state = {}) => ({ id, mangaId, name: `Chapter ${number}`, chapterNumber: number, sourceOrder: number, pageCount: 10, isRead: false, isBookmarked: false, lastPageRead: 0, ...state });
+const chapter = (id: number, mangaId: number, number: number, state = {}) => ({ id, mangaId, name: `Chapter ${number}`, chapterNumber: number, sourceOrder: number, pageCount: 10, lastReadAt:"0", isRead: false, isBookmarked: false, lastPageRead: 0, ...state });
 let titles: Map<number, { id: number; title: string; sourceId: string; inLibrary: boolean; categories: { edges: { node: { id: number } }[] }; chapters: ReturnType<typeof chapter>[] }>;
 let events: string[];
 let notes: Map<number, string>;
@@ -177,7 +179,10 @@ describe("migration review and safety", () => {
     }).mockRejectedValueOnce(new Error("not acknowledged"));
     await expect(executeMangaMigration(review, selected(), "replace")).rejects.toThrow("not acknowledged");
     expect(titles.get(1)!.inLibrary).toBe(true);
-    await executeMangaMigration(review, selected(), "replace");
+    await expect(executeMangaMigration(review,selected(),"replace")).rejects.toThrow("earlier transfer");
+    const retry=await prepareMangaMigration(backend,1,2);
+    expect(retry.prior[0].stage).toBe("Copying chapters");
+    await executeMangaMigration(retry,selected(),"replace",{categories:true,chapters:true,reconcile:true});
     expect(titles.get(1)!.inLibrary).toBe(false);
   });
 
@@ -269,5 +274,41 @@ describe("migration review and safety", () => {
     });
     const failure = await executeMangaMigration(review, selected(), "replace").catch((error) => error);
     expect(failure).toBeInstanceOf(MigrationError); expect(failure.original).toBe("unknown");
+  });
+});
+
+describe("durable migration ownership",()=>{
+  it("holds an interrupted transfer across profiles and rejects a stale review after another writer advances",async()=>{
+    const {startReceipt,receiptsFor,migrationScope}=await import("./migrationJournal");
+    const prepared=await prepareMangaMigration(backend,1,2);
+    const plan={...prepared,profile:"one"};
+    const receipt=await startReceipt(plan,"copy",2);
+    const scope=migrationScope(backend,"one");
+    const prior=await receiptsFor(scope);
+    expect(prior[0].stage).toBe("Adding destination");
+    await expect(startReceipt({...plan,profile:"two",prior},"copy",2,true)).rejects.toThrow("earlier transfer");
+    expect(await receiptsFor(migrationScope(backend,"two"))).toEqual([]);
+    await receipt.stage("Copying chapters");
+    await expect(startReceipt({...plan,prior},"copy",2,true)).rejects.toThrow("earlier transfer");
+    expect((await receiptsFor(scope))[0].stage).toBe("Copying chapters");
+    expect(await receiptsFor(migrationScope({...backend,libraryId:"replacement"},"one"))).toEqual([]);
+    expect(mocks.sdk.ToggleMangaLibrary).not.toHaveBeenCalled();
+  });
+  it("never retries an uncertain original removal even with the retry checkbox",async()=>{
+    const {startReceipt}=await import("./migrationJournal");
+    const prepared=await prepareMangaMigration(backend,1,2);
+    const receipt=await startReceipt(prepared,"replace",2);
+    await receipt.stage("Removing original");
+    const fresh=await prepareMangaMigration(backend,1,2);
+    await expect(executeMangaMigration(fresh,selected(),"replace",{chapters:true,categories:true,reconcile:true}))
+      .rejects.toThrow("earlier transfer");
+    expect(mocks.sdk.ToggleMangaLibrary).not.toHaveBeenCalled();
+    expect(writeChapterProgress).not.toHaveBeenCalled();
+  });
+  it("retains the original if the destination changes its edition under the same numeric ID",async()=>{
+    const review=await prepareMangaMigration(backend,1,2);
+    Object.assign(titles.get(2)!,{url:"/different-edition"});
+    await expect(executeMangaMigration(review,selected(),"replace")).rejects.toThrow("changed after");
+    expect(mocks.sdk.ToggleMangaLibrary).not.toHaveBeenCalled();
   });
 });

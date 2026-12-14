@@ -1,11 +1,11 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
-export const boundedReaderZoom = (value: number, disableZoomOut = false) => Math.max(disableZoomOut ? 1 : .5, Math.min(4, Number.isFinite(value) ? value : 1));
+export const boundedReaderZoom = (value: number, disableZoomOut = false, minimum = .5) => Math.max(disableZoomOut ? 1 : minimum, Math.min(4, Number.isFinite(value) ? value : 1));
 export type ReaderZoom = { scale: number; panX: number; setPanX: (value: number) => void; change: (value: number, x?: number, y?: number) => void; reset: () => void; suppressUntil: RefObject<number>; touchDoubleUntil: RefObject<number>; pinching: RefObject<boolean>; vertical: boolean };
 export const ReaderZoomContext = createContext<ReaderZoom | null>(null);
 
 /** One scale for the reading session, including pages mounted after scrolling. */
-export function useReaderZoom(surface: RefObject<HTMLDivElement>, vertical: boolean, disableZoomOut: boolean, beforeChange?: () => void, doubleTapZoom = true) {
+export function useReaderZoom(surface: RefObject<HTMLDivElement>, vertical: boolean, disableZoomOut: boolean, beforeChange?: () => void, doubleTapZoom = true, minimum = .5) {
   const [mountedSurface, onSurfaceRef] = useState<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(1), [panX, setPanX] = useState(0);
   const current = useRef(scale); current.current = scale;
@@ -16,7 +16,7 @@ export function useReaderZoom(surface: RefObject<HTMLDivElement>, vertical: bool
   const pinching = useRef(false);
   const anchor = useRef<{ element: HTMLElement; fraction: number; y: number }>();
   const change = useCallback((value: number, x?: number, y = window.innerHeight * .4) => {
-    const next = boundedReaderZoom(value, disableZoomOut);
+    const next = boundedReaderZoom(value, disableZoomOut, minimum);
     if (Math.abs(next - current.current) < .0001) return;
     onBefore.current?.();
     const root = mountedSurface ?? surface.current;
@@ -33,12 +33,12 @@ export function useReaderZoom(surface: RefObject<HTMLDivElement>, vertical: bool
     }
     suppressUntil.current = Date.now() + 350;
     current.current = next; setScale(next); if (next <= 1) { currentPan.current = 0; setPanX(0); }
-  }, [surface, mountedSurface, vertical, disableZoomOut]);
+  }, [surface, mountedSurface, vertical, disableZoomOut, minimum]);
   useLayoutEffect(() => {
     const saved = anchor.current; anchor.current = undefined;
     if (saved?.element.isConnected) { const rect = saved.element.getBoundingClientRect(); window.scrollBy({ top: rect.top + rect.height * saved.fraction - saved.y, behavior: "instant" }); }
   }, [scale]);
-  useEffect(() => { if (disableZoomOut && current.current < 1) change(1); }, [disableZoomOut, change]);
+  useEffect(() => { change(current.current); }, [change]);
   const reset = useCallback(() => { change(1); currentPan.current = 0; setPanX(0); }, [change]);
   const pan = useCallback((value: number) => { suppressUntil.current = Date.now() + 350; currentPan.current = value; setPanX(value); }, []);
   const state = useMemo(() => ({ scale, panX, setPanX: pan, change, reset, suppressUntil, touchDoubleUntil, pinching, vertical, onSurfaceRef }), [scale, panX, pan, change, reset, vertical]);

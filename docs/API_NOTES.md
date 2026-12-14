@@ -25,12 +25,21 @@ Before updating the managed pin, verify the candidate against a populated Local 
 ### `ConnectionTest`
 *Location: `src/api/graphql/queries/connectionTest.graphql`*
 
-A lightweight introspection query used by the frontend to confirm network reachability and GraphQL endpoint validity.
+Onboarding checks the Suwayomi name and version before offering the address. A successful probe establishes reachability only. Opening a library also requires reading its identity.
 ```graphql
 query ConnectionTest {
   __typename
+  aboutServer { name version }
 }
 ```
+
+### Connecting to protected libraries
+
+The [managed backend policy](MANAGED_BACKEND.md) applies to every runtime change. UI Login is qualified separately from Basic Auth and Simple Login. Check both allowed versions in the native and hosted clients when revising the pin. Verify the [stock login and renewal mutations](https://github.com/Suwayomi/Suwayomi-Server/blob/9f8cc818b5df6d0e7e10e0de415903635d2c04de/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/UserMutation.kt) and the [server user model](https://github.com/Suwayomi/Suwayomi-Server/blob/9f8cc818b5df6d0e7e10e0de415903635d2c04de/server/src/main/kotlin/suwayomi/tachidesk/server/user/UserType.kt). The two supported server releases have a single configured library administrator. Treat newer multi-user servers as a separate capability contract requiring verified user identity, per-account storage isolation and permission checks.
+
+UI Login checks the server version and protected category access before sending the form. It verifies protected access again before accepting the result. The client retains its login during a temporary service failure. A rejected renewal requires a new sign-in. A confirmed renewal may retry a read once. Changes that need another attempt require review.
+
+Connection timeout and optional retry belong to the selected remote profile. The timeout applies to each probe and library identity read. A single retry is shared across those reads. Creating a marker is a separate write and never consumes this retry. The alternate address comparison reads one explicitly entered address without credentials. A duplicated marker can indicate a copy. Comparison cannot switch profiles or migrate storage.
 
 ## Upcoming Discoveries
 As we move into **Phase 4 (Library Flow)** and beyond, this document will be expanded with actual queries for:
@@ -138,6 +147,24 @@ Verified on 2026-10-23 against the pinned Suwayomi v2.3.2243 server using a disp
 - Poll `restoreStatus(id: ...)` after receiving the job ID. A submitted job or a polling timeout is not confirmed completion. Only `SUCCESS` confirms completion; `FAILURE` is a server-reported failure.
 
 Source: [v2.3.2243 multipart request parser](https://github.com/Suwayomi/Suwayomi-Server/blob/v2.3.2243/server/src/main/kotlin/suwayomi/tachidesk/graphql/server/JavalinGraphQLRequestParser.kt#L44-L107). See [reliability verification](RELIABILITY_BATCH_1_2026-10-23.md) for local validation and limits.
+
+### Backup ownership and portability
+
+The default manual export includes library entries, collections, chapter progress, bookmarks, reading history and tracking links. Host data is optional. In **Choose backup sections** every flag is sent explicitly. Excluding books also excludes chapters, history and tracking. The stock server can still include collection names when collection memberships are off. A retained custom backup lists the sections requested. This list does not prove that a provider supplied all records.
+
+Use the separate device recovery file for saved pages, pending progress, notes and portable preferences including navigation. Keep the original server backup too. Prefer a recovery file with source identifiers when moving to a rebuilt server. Review unmatched chapters before continuing. Applying a recovered read does not authorize marking other editions, updating a tracker or deleting downloads. Exported files should be stored privately. Yomikura cannot control the device owner's cloud or OS backup policy.
+
+### Scheduling
+
+The device schedule checks for due work while Yomikura is running. The server schedule is independent and uses server time. An external server can create automatic backups with Yomikura closed. On Windows, hiding to the tray can leave a managed server running. Quitting stops it. Server configuration changes are reviewed and read back on the two supported pins. The client does not edit the server filesystem path or send account-specific fields these versions lack.
+
+A saved schedule confirms configuration only. Check an actual file and periodically restore a copy into an isolated library. The [pinned scheduler](https://github.com/Suwayomi/Suwayomi-Server/blob/9f8cc818b5df6d0e7e10e0de415903635d2c04de/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/backup/proto/ProtoBackupExport.kt#L61-L148) uses calendar-day intervals, can start immediately with earlier settings and removes expired automatic files before creating a replacement. A retention setting of zero disables that cleanup. Keep an independent verified copy before changing retention.
+
+### Restore boundaries
+
+Choose a trusted gzip-compressed `.tachibk` file up to 512 MiB. The client checks the gzip stream before server validation. A protected Windows connection has a lower 32 MiB response limit for the required safety download. If that copy exceeds the limit, restore stops before submission. Use the hosted reader for larger archives. Native multipart requests use the selected HTTPS library, fixed operations and the current in-memory sign-in. A rejected or uncertain upload is never automatically resubmitted.
+
+Yomikura records a write pause before submitting a restore. Web Locks coordinate updated tabs in the same storage partition where available. They cannot coordinate other browsers, installations or older clients. Check the server before choosing to keep the current library after an interruption. If an identity changes or is missing, review the destination explicitly. A missing result does not imply that the server rolled back. A successful server job can still skip individual titles. Check the books, progress and missing providers before deleting any recovery copies.
 
 ## Extensions Queries & Mutations
 ### `settings { extensionRepos }` query

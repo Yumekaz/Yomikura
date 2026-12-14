@@ -33,7 +33,7 @@ test("book refresh confirms new metadata and never resets read state or bookmark
   await page.goto("/manga/42");
   await expect(page.getByText("Original book details.", { exact: true })).toBeVisible();
   const refresh = page.getByRole("button", { name: "Refresh book and chapters", exact: true });
-  await expect(refresh).toHaveAttribute("title", "Refresh book and chapters");
+  await expect(refresh).toHaveAttribute("data-tooltip", "Refresh book and chapters");
   await refresh.click();
   await expect(page.getByText("Updated details from the source.", { exact: true })).toBeVisible();
   await expect(page.getByText("Book details and chapters refreshed.", { exact: true })).toBeVisible();
@@ -52,7 +52,8 @@ test("the source website control opens a separate browser tab with its safe orig
   await context.route("https://source.example/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Original source website</h1>" }));
   await page.goto("/manga/42");
   const source = page.getByRole("link", { name: "Open book on source website", exact: true });
-  await expect(source).toHaveAttribute("title", "Open book on source website");
+  await page.getByRole("button", { name: "More book actions", exact: true }).click();
+  await expect(source).toHaveAttribute("href", "https://source.example/series/fixture");
   const popupPromise = context.waitForEvent("page");
   await source.click();
   const popup = await popupPromise;
@@ -60,4 +61,19 @@ test("the source website control opens a separate browser tab with its safe orig
   expect(popup.url()).toBe("https://source.example/series/fixture");
   await expect(page).toHaveURL(/\/manga\/42$/);
   await popup.close();
+});
+
+test("pulling Book Details refreshes only this title and never starts a library job", async ({page}) => {
+  const source = await sourceActions(page);
+  await page.goto("/manga/42");
+  await expect(page.getByText("Original book details.", {exact:true})).toBeVisible();
+  await page.locator(".yomi-book-overview").evaluate(target => {
+    for (const [type, y] of [["touchstart", 70], ["touchmove", 210], ["touchend", 210]] as const) {
+      const point = new Touch({identifier:3, target, clientX:80, clientY:y});
+      target.dispatchEvent(new TouchEvent(type, {bubbles:true,cancelable:true,touches:type==="touchend"?[]:[point],changedTouches:[point]}));
+    }
+  });
+  await expect(page.getByText("Updated details from the source.", {exact:true})).toBeVisible();
+  expect(source.operations.filter(op=>op.name==="UpdateLibrary")).toEqual([]);
+  expect(source.operations.filter(op=>op.name==="RefreshMigrationTarget").map(op=>op.variables.input)).toEqual([{id:42,fetchManga:true,fetchChapters:true}]);
 });

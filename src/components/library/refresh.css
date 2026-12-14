@@ -1,0 +1,31 @@
+.pull-refresh {
+  position: fixed; z-index: 80; left: 50%;
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 1px solid var(--line-strong); border-radius: 50%;
+  color: rgb(var(--yomi-signature)); background: var(--ink-850);
+  box-shadow: 0 3px 12px #0004;
+  visibility: hidden; opacity: 0; transform: translate(-50%,-50%) scale(.8);
+  pointer-events: none; transition: transform .18s ease, opacity .16s, visibility .18s;
+}
+.pull-refresh:is([data-pulling],[data-offer],[data-busy]) {
+  visibility: visible; opacity: 1; transform: translate(-50%,var(--drop,0px));
+}
+.pull-refresh[data-pulling] { transition: none; }
+.pull-refresh svg { width: 18px; height: 18px; transform: rotate(var(--turn)); }
+.pull-refresh:is([data-armed],[data-offer],[data-busy]) {
+  color: var(--action-text); background: var(--action-bg);
+}
+.pull-refresh[data-offer] { pointer-events: auto; cursor: pointer; }
+.pull-refresh[data-busy] { --drop: 32px !important; }
+@media(prefers-reduced-motion:no-preference) {
+  .pull-refresh[data-busy]:not([data-still]) svg { animation: pull-spin 1s linear infinite; }
+}
+@keyframes pull-spin { to { transform: rotate(360deg); } }
+.pull-refresh[data-still], .pull-refresh[data-still] svg { transition: none; --turn: 0deg !important; --drop: 30px !important; }
+@media(prefers-reduced-motion:reduce) {
+  .pull-refresh, .pull-refresh svg { transition: none; --turn: 0deg !important; --drop: 30px !important; }
+}
+@media(min-width:1024px) { .pull-refresh { left: calc(50% + var(--rail-width, 0px)/2); } }
+.pull-setting { display: flex; align-items: center; gap: 10px; font-size: 13px; padding: 10px; cursor: pointer; }
+.pull-setting input { accent-color: rgb(var(--yomi-signature)); }
+.scope-refresh { flex: none; }

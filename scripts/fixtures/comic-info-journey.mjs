@@ -1,3 +1,4 @@
+import { goToReaderPage } from "./reader-controls.mjs";
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, utimes } from 'node:fs/promises';
@@ -164,7 +165,7 @@ export async function verifyPortableCbz({ page, appOrigin, backend, rootDir, sou
   assert.equal(restoredBook.chapters.nodes[0].chapterNumber, 2.5);
   await restoredChapter.click();
   const readback = [await hashDisplayedPage(page, backend, 1)];
-  await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+  await goToReaderPage(page, 2);
   readback.push(await hashDisplayedPage(page, backend, 2));
   assert.deepEqual(readback, expectedHashes);
   return { archiveSha256: exportedHash, metadata: portableContents.metadata, verifiedPages: readback, imagesOnlyDefault: true, reimportedSeries: restoredBook.title, reimportedChapterNumber: 2.5 };

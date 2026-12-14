@@ -77,6 +77,7 @@ export async function verifyWindowsStartup({ page, appOrigin, serverData, pidFil
     await expect.poll(() => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('get_backend_status'))).toBe('starting');
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toHaveCount(0);
     releaseHealth();
+    await page.getByRole("button", { name: "Open my reading room" }).click({ timeout: 90000 });
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible({ timeout: 90000 });
   } finally {
     releaseHealth();
