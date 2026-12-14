@@ -36,7 +36,7 @@ const report = [
   `- Stable status: ${compare(pinned, stable) >= 0 ? "current or newer" : "review required"}`,
   `- Preview drift: ${compare(pinned, preview) >= 0 ? "none" : "new preview available for compatibility review"}`,
   "",
-  "A newer preview is informational. It must not replace the pinned runtime until backup restore, database migration, extension install/update, downloads, reader, and installer smoke tests pass.",
+  "Review stable and preview changes under docs/MANAGED_BACKEND.md. This report does not change the managed runtime. Only a qualified Yomikura update may change the pin.",
 ].join("\n");
 
 await writeFile(new URL("../suwayomi-upstream-report.md", import.meta.url), `${report}\n`);

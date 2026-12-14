@@ -1,5 +1,7 @@
 # Release readiness
 
+Follow the [managed backend qualification and rollback policy](MANAGED_BACKEND.md) before changing the desktop server pin.
+
 This checklist describes what must be true before publishing a Yomikura release. It is focused on reliability and user trust rather than new product features.
 
 ## Required checks

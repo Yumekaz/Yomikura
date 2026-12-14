@@ -44,7 +44,6 @@ struct DownloadedPage {
 struct BackendState {
     backend: Arc<Mutex<ManagedBackend>>,
     startup_gate: Mutex<()>,
-    verified_jar: Mutex<Option<VerifiedJar>>,
 }
 
 struct StartupReservation {
@@ -114,13 +113,6 @@ impl ManagedBackend {
             }
         }
     }
-}
-
-#[derive(Clone)]
-struct VerifiedJar {
-    path: std::path::PathBuf,
-    len: u64,
-    modified: Option<std::time::SystemTime>,
 }
 
 struct RunningBackend {
@@ -302,10 +294,14 @@ fn clear_backend_pid(app_handle: &tauri::AppHandle) {
 }
 
 fn jar_looks_valid(path: &std::path::Path) -> bool {
+    matches_jar_pin(path, SUWAYOMI_JAR_MIN_BYTES, SUWAYOMI_JAR_SHA256)
+}
+
+fn matches_jar_pin(path: &std::path::Path, min_bytes: u64, digest: &str) -> bool {
     let Ok(meta) = path.metadata() else {
         return false;
     };
-    if meta.len() < SUWAYOMI_JAR_MIN_BYTES {
+    if !meta.is_file() || meta.len() < min_bytes {
         return false;
     }
 
@@ -316,29 +312,8 @@ fn jar_looks_valid(path: &std::path::Path) -> bool {
     std::io::Read::read_exact(&mut file, &mut header).is_ok()
         && header == [0x50, 0x4B, 0x03, 0x04]
         && sha256_file(path)
-            .map(|hash| hash == SUWAYOMI_JAR_SHA256)
+            .map(|hash| hash == digest)
             .unwrap_or(false)
-}
-
-fn verified_jar(path: &std::path::Path) -> Option<VerifiedJar> {
-    let metadata = path.metadata().ok()?;
-    Some(VerifiedJar {
-        path: path.to_path_buf(),
-        len: metadata.len(),
-        modified: metadata.modified().ok(),
-    })
-}
-
-fn verified_jar_is_unchanged(verified: &VerifiedJar, expected_path: &std::path::Path) -> bool {
-    if verified.path != expected_path {
-        return false;
-    }
-    expected_path
-        .metadata()
-        .map(|metadata| {
-            metadata.len() == verified.len && metadata.modified().ok() == verified.modified
-        })
-        .unwrap_or(false)
 }
 
 fn sha256_file(path: &std::path::Path) -> Result<String, String> {
@@ -552,9 +527,6 @@ fn resolve_jar_path(
     if jar_looks_valid(&local_jar) {
         return Ok(local_jar);
     }
-    if local_jar.exists() {
-        let _ = std::fs::remove_file(&local_jar);
-    }
 
     let bundled_jar = app_handle
         .path()
@@ -569,7 +541,7 @@ fn resolve_jar_path(
     }
 
     Err(
-        "Suwayomi server JAR not found. Download it on first launch or place it in your data folder."
+        "The managed Suwayomi version is missing or could not be verified. Run library setup again to restore it."
             .to_string(),
     )
 }
@@ -987,16 +959,8 @@ fn spawn_backend(
     if canonical_temp != canonical_data_path.join("runtime-temp") || !canonical_temp.is_dir() {
         return Err("The temporary folder must be inside the managed library.".to_string());
     }
-    let local_jar = data_dir.join(SUWAYOMI_JAR_NAME);
-    let jar_path = state
-        .verified_jar
-        .lock()
-        .unwrap()
-        .as_ref()
-        .filter(|verified| verified_jar_is_unchanged(verified, &local_jar))
-        .map(|verified| verified.path.clone())
-        .map(Ok)
-        .unwrap_or_else(|| resolve_jar_path(app_handle, &data_dir))?;
+    // Verify the bytes at every launch, even after setup or a same-size replacement.
+    let jar_path = resolve_jar_path(app_handle, &data_dir)?;
 
     let port = get_available_port(preferred_port, reserved_ports)?;
 
@@ -1300,18 +1264,11 @@ fn wipe_all_data() -> Result<(), String> {
 #[tauri::command]
 async fn download_suwayomi_jar(
     app_handle: tauri::AppHandle,
-    state: State<'_, BackendState>,
     data_path: String,
 ) -> Result<String, String> {
-    let path = tauri::async_runtime::spawn_blocking(move || {
-        download_suwayomi_jar_sync(app_handle, data_path)
-    })
-    .await
-    .map_err(|e| format!("Suwayomi download task failed: {}", e))??;
-    let fingerprint = verified_jar(std::path::Path::new(&path))
-        .ok_or_else(|| "Verified Suwayomi JAR disappeared before startup.".to_string())?;
-    *state.verified_jar.lock().unwrap() = Some(fingerprint);
-    Ok(path)
+    tauri::async_runtime::spawn_blocking(move || download_suwayomi_jar_sync(app_handle, data_path))
+        .await
+        .map_err(|e| format!("Suwayomi download task failed: {}", e))?
 }
 
 fn download_suwayomi_jar_sync(
@@ -1325,21 +1282,14 @@ fn download_suwayomi_jar_sync(
     if jar_looks_valid(&dest) {
         return Ok(dest.to_string_lossy().to_string());
     }
-    if dest.exists() {
-        let _ = std::fs::remove_file(&dest);
-    }
-
     download_file_with_curl(SUWAYOMI_JAR_URL, &dest, SUWAYOMI_JAR_SHA256)?;
 
     Ok(dest.to_string_lossy().to_string())
 }
 
 fn start_ci_smoke_backend(app_handle: tauri::AppHandle, data_path: String) -> Result<u16, String> {
-    let jar_path = download_suwayomi_jar_sync(app_handle.clone(), data_path.clone())?;
-    let fingerprint = verified_jar(std::path::Path::new(&jar_path))
-        .ok_or_else(|| "Verified Suwayomi JAR disappeared before startup.".to_string())?;
+    download_suwayomi_jar_sync(app_handle.clone(), data_path.clone())?;
     let state: State<'_, BackendState> = app_handle.state();
-    *state.verified_jar.lock().unwrap() = Some(fingerprint);
     let attempt = begin_backend_start(app_handle.clone(), state, data_path.clone())?;
     start_backend_sync(&app_handle, data_path, &attempt, None, &[])
 }
@@ -1410,7 +1360,6 @@ pub fn run() {
         .manage(BackendState {
             backend: Arc::new(Mutex::new(ManagedBackend::default())),
             startup_gate: Mutex::new(()),
-            verified_jar: Mutex::new(None),
         })
         .manage(desktop_preferences::DesktopState::default())
         .manage(desktop_launch::PendingDestination::new(
@@ -1614,9 +1563,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        disable_suwayomi_browser_autolaunch, sha256_file, verified_jar, verified_jar_is_unchanged,
-    };
+    use super::{disable_suwayomi_browser_autolaunch, matches_jar_pin, sha256_file};
 
     #[test]
     #[ignore = "spawned by the managed startup ownership test"]
@@ -1725,7 +1672,7 @@ mod tests {
     }
 
     #[test]
-    fn verified_jar_fingerprint_rejects_a_changed_file() {
+    fn managed_jar_rechecks_bytes_after_same_size_replacement() {
         let path = std::env::temp_dir().join(format!(
             "yomikura-verified-jar-{}-{}.jar",
             std::process::id(),
@@ -1734,12 +1681,14 @@ mod tests {
                 .expect("system clock should be after Unix epoch")
                 .as_nanos()
         ));
-        std::fs::write(&path, b"first").expect("test file should be writable");
-        let fingerprint = verified_jar(&path).expect("fingerprint should be captured");
-        assert!(verified_jar_is_unchanged(&fingerprint, &path));
-
-        std::fs::write(&path, b"changed-length").expect("test file should be replaceable");
-        assert!(!verified_jar_is_unchanged(&fingerprint, &path));
+        std::fs::write(&path, b"PK\x03\x04good").unwrap();
+        let digest = sha256_file(&path).unwrap();
+        assert!(matches_jar_pin(&path, 8, &digest));
+        assert!(!matches_jar_pin(&path, 9, &digest));
+        std::fs::write(&path, b"PK\x03\x04swap").unwrap();
+        assert!(!matches_jar_pin(&path, 8, &digest));
+        std::fs::write(&path, b"notajar!").unwrap();
+        assert!(!matches_jar_pin(&path, 8, &sha256_file(&path).unwrap()));
         let _ = std::fs::remove_file(path);
     }
 
