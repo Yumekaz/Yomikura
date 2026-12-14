@@ -1,3 +1,4 @@
 query ConnectionTest {
   __typename
+  aboutServer { name version }
 }

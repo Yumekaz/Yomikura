@@ -19,8 +19,9 @@ import {
   AlertCircle,
   X,
 } from "lucide-react";
-import { isTauri, useSettingsStore, ServerProfile } from "../stores/useSettingsStore";
+import { isTauri, useSettingsStore, managedProfileId } from "../stores/useSettingsStore";
 import { createGraphqlClient } from "../api/graphql/client";
+import { matchesProfile, profileAddress, profileList, importProfiles } from "../components/settings/serverProfiles";
 import { validateServerBaseUrl } from "../config/server";
 import { getErrorMessage } from "../api/suwayomi/errors";
 import { useDownloadStore } from "../stores/useDownloadStore";
@@ -108,6 +109,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
     mockMode,
   } = useSettingsStore();
 
+  const managedLibraryProfileId = useSettingsStore(managedProfileId);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
   const [profileNameInput, setProfileNameInput] = useState("");
   const [profileUrlInput, setProfileUrlInput] = useState("");
@@ -185,10 +187,22 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
     setIsAddingNew(false);
   };
 
+  const reviewedAddress = (id?:string) => {
+    try {
+      const url = profileAddress(profileUrlInput);
+      if (profiles.some(p => p.id !== id && matchesProfile(p, url))) throw Error("This address already has a profile.");
+      if (id && id === managedLibraryProfileId && profiles.find(p => p.id === id)?.url !== url)
+        throw Error("Desktop manages this address. Create a new profile for a different server.");
+      return url;
+    } catch (error) { notify((error as Error).message,"error"); }
+  };
+
   const handleAddNewProfile = (e: FormEvent) => {
     e.preventDefault();
     if (!profileNameInput.trim() || !profileUrlInput.trim()) return;
-    addProfile(profileNameInput.trim(), profileUrlInput.trim());
+    const url = reviewedAddress();
+    if (!url) return;
+    addProfile(profileNameInput.trim(), url);
     queryClient.clear();
     setProfileNameInput("");
     setProfileUrlInput("");
@@ -199,7 +213,9 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
     e.preventDefault();
     if (!editingProfileId) return;
     if (!profileNameInput.trim() || !profileUrlInput.trim()) return;
-    updateProfile(editingProfileId, profileNameInput.trim(), profileUrlInput.trim());
+    const url = reviewedAddress(editingProfileId);
+    if (!url) return;
+    updateProfile(editingProfileId, profileNameInput.trim(), url);
     if (editingProfileId === activeProfileId) {
       queryClient.clear();
     }
@@ -377,7 +393,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
 
   const handleExportProfiles = () => {
     try {
-      const dataStr = JSON.stringify(profiles, null, 2);
+      const dataStr = JSON.stringify(profileList(profiles), null, 2);
       const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
       
       const exportFileDefaultName = 'yomikura_profiles.json';
@@ -395,64 +411,29 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const text = event.target?.result;
-        if (typeof text !== "string") return;
-        const imported = JSON.parse(text);
-        if (!Array.isArray(imported)) {
-          throw new Error("Profiles backup must be a JSON array.");
-        }
-        
-        const validProfiles: ServerProfile[] = [];
-        for (const item of imported) {
-          if (item && typeof item === "object" && typeof item.id === "string" && typeof item.name === "string" && typeof item.url === "string") {
-            validProfiles.push({
-              id: item.id,
-              name: item.name.trim(),
-              url: item.url.trim()
-            });
-          }
-        }
-        
-        if (validProfiles.length === 0) {
-          throw new Error("No valid server profiles found in the backup file.");
-        }
-
-        const confirmMerge = await confirm({ title: "Import server profiles", detail: `Found ${validProfiles.length} valid profiles. Merge them with your existing profiles?`, confirmLabel: "Merge profiles", cancelLabel: "Review overwrite" });
-
-        let finalProfiles = [...profiles];
-        if (confirmMerge) {
-          for (const vp of validProfiles) {
-            const exists = finalProfiles.some(p => p.url === vp.url || p.id === vp.id);
-            if (!exists) {
-              finalProfiles.push(vp);
-            }
-          }
-        } else {
-          const confirmOverwrite = await confirm({ title: "Overwrite every profile?", detail: "All existing server profiles will be replaced by this file. This cannot be undone.", confirmLabel: "Overwrite profiles", danger: true });
-          if (!confirmOverwrite) {
-            e.target.value = "";
-            return;
-          }
-          finalProfiles = validProfiles;
-        }
-
-        useSettingsStore.setState({ profiles: finalProfiles });
-        
-        const activeExists = finalProfiles.some(p => p.id === activeProfileId);
-        if (!activeExists && finalProfiles.length > 0) {
-          setActiveProfileId(finalProfiles[0].id);
-        }
-
-        notify("Server profiles imported successfully.", "success");
-      } catch (err: any) {
-        notify("Failed to import profiles: " + err.message, "error");
-      }
-    };
-    reader.readAsText(file);
     e.target.value = "";
+    const original = useSettingsStore.getState();
+    void (async () => {
+      try {
+        if (file.size > 1024 * 1024) throw Error("Choose a profile file smaller than 1 MiB.");
+        const incoming = profileList(JSON.parse(await file.text()));
+        const merge = await confirm({title:"Import server profiles", detail: "Found " + incoming.length + " profiles. Merge adds new addresses and skips existing IDs or addresses.",confirmLabel:"Merge profiles",cancelLabel:"Review overwrite"});
+        const {skipped,...plan} = importProfiles(original.profiles,incoming,merge,original.activeProfileId,managedProfileId(original));
+        const changed = plan.activeProfileId !== original.activeProfileId || plan.serverBaseUrl !== original.serverBaseUrl;
+        if (!merge && !await confirm({title:"Overwrite remote profiles?",detail:"The managed library stays unchanged. Active address after import — " + plan.serverBaseUrl,confirmLabel:"Overwrite profiles",danger:true})) return;
+        const now = useSettingsStore.getState();
+        if (original.profiles !== now.profiles || original.activeProfileId !== now.activeProfileId ||
+            managedProfileId(original) !== managedProfileId(now) || original.serverBaseUrl !== now.serverBaseUrl ||
+            original.mockMode !== now.mockMode) throw Error("Profiles changed. Review the import again.");
+        useSettingsStore.setState({...plan,...(changed && {connectionStatus:"disconnected" as const,errorMessage:""})});
+        if (changed) queryClient.clear();
+        setEditingProfileId(null);
+        setIsAddingNew(false);
+        notify(skipped ? "Skipped " + skipped + " existing or managed profiles." : "Server profiles imported successfully.","success");
+      } catch (error) {
+        notify(error instanceof SyntaxError ? "Choose a valid profiles JSON file." : (error as Error).message,"error");
+      }
+    })();
   };
 
   const preferences = (
@@ -549,9 +530,9 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
                           </button>
                           <button
                             onClick={async () => {
-                              if (await confirm({ title: "Delete server profile?", detail: `“${p.name}” will be removed. The server itself and its files are not changed.`, confirmLabel: "Delete profile", danger: true })) deleteProfile(p.id);
+                              if (await confirm({ title: "Delete server profile?", detail: `“${p.name}” will be removed. The server itself and its files are not changed.`, confirmLabel: "Delete profile", danger: true }) && useSettingsStore.getState().profiles.includes(p)) deleteProfile(p.id);
                             }}
-                            disabled={profiles.length <= 1}
+                            disabled={profiles.length <= 1 || p.id === managedLibraryProfileId}
                             className="p-1.5 rounded hover:bg-red-500/10 text-slate-400 hover:text-red-400 transition disabled:opacity-30 disabled:pointer-events-none"
                             data-tooltip="Delete Profile"
                             aria-label={`Delete ${p.name} profile`}
@@ -612,6 +593,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
                           required
                           placeholder="http://localhost:4567"
                           value={profileUrlInput}
+                          readOnly={!!editingProfileId && editingProfileId === managedLibraryProfileId}
                           onChange={(e) => setProfileUrlInput(e.target.value)}
                           className="w-full rounded bg-ink-950 border border-white/10 px-3 py-2 text-xs text-slate-300 outline-none focus:border-yomi-jade/50 transition-colors"
                         />
@@ -672,6 +654,23 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
                     </button>
                   </div>
 
+                  {activeProfile && !mockMode && activeProfile.id !== managedLibraryProfileId && <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <label>Connection check timeout
+                      <select className="yomi-field ml-2" value={activeProfile.probeSeconds ?? 5}
+                        onChange={event => {
+                          const probeSeconds = Number(event.target.value);
+                          useSettingsStore.setState(state => ({profiles:state.profiles.map(p => p.id === activeProfileId ? {...p,probeSeconds} : p)}));
+                        }}>
+                        {[5,10,20,30].map(seconds => <option key={seconds} value={seconds}>{seconds} seconds</option>)}
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={activeProfile.retryProbe === true}
+                      onChange={event => {
+                        const retryProbe = event.target.checked;
+                        useSettingsStore.setState(state => ({profiles:state.profiles.map(p => p.id === activeProfileId ? {...p,retryProbe} : p)}));
+                      }} />Retry a failed connection check once</label>
+                  </div>}
+
                   {isMixedContent && (
                     <div className="mt-2 flex items-start gap-3 rounded-md border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-400">
                       <ServerCrash className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-400" />
@@ -710,7 +709,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
                     </div>
                   )}
                 </div>
-                {isTauri() && !mockMode && /^https:\/\//i.test(serverBaseUrl) &&
+                {!mockMode && graphqlEndpoint && activeProfileId !== managedLibraryProfileId &&
                   <Suspense fallback={null}><DesktopSignIn key={activeProfileId + serverBaseUrl} profileId={activeProfileId} address={serverBaseUrl} /></Suspense>}
               </div>
 

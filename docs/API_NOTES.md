@@ -25,12 +25,21 @@ Before updating the managed pin, verify the candidate against a populated Local 
 ### `ConnectionTest`
 *Location: `src/api/graphql/queries/connectionTest.graphql`*
 
-A lightweight introspection query used by the frontend to confirm network reachability and GraphQL endpoint validity.
+Onboarding checks the Suwayomi name and version before offering the address. A successful probe establishes reachability only. Opening a library also requires reading its identity.
 ```graphql
 query ConnectionTest {
   __typename
+  aboutServer { name version }
 }
 ```
+
+### Connecting to protected libraries
+
+The [managed backend policy](MANAGED_BACKEND.md) applies to every runtime change. UI Login is qualified separately from Basic Auth and Simple Login. Check both allowed versions in the native and hosted clients when revising the pin. Verify the [stock login and renewal mutations](https://github.com/Suwayomi/Suwayomi-Server/blob/9f8cc818b5df6d0e7e10e0de415903635d2c04de/server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/UserMutation.kt) and the [server user model](https://github.com/Suwayomi/Suwayomi-Server/blob/9f8cc818b5df6d0e7e10e0de415903635d2c04de/server/src/main/kotlin/suwayomi/tachidesk/server/user/UserType.kt). The two supported server releases have a single configured library administrator. Treat newer multi-user servers as a separate capability contract requiring verified user identity, per-account storage isolation and permission checks.
+
+UI Login checks the server version and protected category access before sending the form. It verifies protected access again before accepting the result. The client retains its login during a temporary service failure. A rejected renewal requires a new sign-in. A confirmed renewal may retry a read once. Changes that need another attempt require review.
+
+Connection timeout and optional retry belong to the selected remote profile. The timeout applies to each probe and library identity read. A single retry is shared across those reads. Creating a marker is a separate write and never consumes this retry. The alternate address comparison reads one explicitly entered address without credentials. A duplicated marker can indicate a copy. Comparison cannot switch profiles or migrate storage.
 
 ## Upcoming Discoveries
 As we move into **Phase 4 (Library Flow)** and beyond, this document will be expanded with actual queries for:

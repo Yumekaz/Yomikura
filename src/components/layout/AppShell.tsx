@@ -47,6 +47,7 @@ const SetupSteps = lazy(() => loadRoom().then(room => ({ default: room.SetupStep
 const RoomSummary = lazy(() => loadRoom().then(room => ({ default: room.RoomSummary })));
 const ReaderShortcutHelp = lazy(async () => ({ default: (await import("../../features/reader/ReaderShortcutHelp")).ReaderShortcutHelp }));
 const QuickOpen = lazy(() => import("../../app/QuickOpen"));
+const LibrarySignIn = lazy(() => import("../settings/DesktopSignIn"));
 const StartupAttempts = lazy(() => import("../settings/StartupAttempts"));
 
 function ProfileSwitcher({ onSwitch }: { onSwitch?: () => void }) {
@@ -344,6 +345,8 @@ function AppShell({ libraryRevision = 0 }: { libraryRevision?: number; restoreRe
           <div className="yomi-offline-notice">
             <CloudOff aria-hidden="true" />
             <div role="status"><strong>{t("reading_offline")}</strong><p>{t(hasSavedPages ? "offline_saved" : isHistoryRoute ? "offline_history" : "offline_unreachable")}</p></div>
+            {!ownsLocalProfile && !isSettingsRoute && /sign in|sign-in/i.test(errorMessage ?? "") &&
+              <Link className="yomi-text-link" to="/settings/connection#library-login">Sign in</Link>}
             <button type="button" className="yomi-button yomi-button-secondary" disabled={connectionStatus === "testing"} onClick={() => void testConnection()}>{t(connectionStatus === "testing" ? "reconnecting" : "reconnect")}</button>
           </div>
         )}
@@ -744,6 +747,9 @@ export function WelcomeOnboarding({
     return `${localData.replace(/[\\/]+$/, "")}/server-data`.replace(/\\/g, "/");
   }, folder.kind === "portable");
 
+  const needsSignIn = testStatus === "error" && /sign in to the selected library|sign in again/i.test(localError);
+  const draft = validateServerBaseUrl(inputUrl);
+  const selectedAddress = validateServerBaseUrl(serverBaseUrl);
   const resetConnectionFeedback = () => {
     setDetected(false);
     setCheckedAddress(undefined);
@@ -762,18 +768,20 @@ export function WelcomeOnboarding({
       if (stillChoosingLibrary()) setCheckedAddress(address);
     } catch {
       setTestStatus("error");
+      if (inTauri && /^https:\/\//i.test(inputUrl) && validateServerBaseUrl(inputUrl).valid)
+        setLocalError("For a protected HTTPS server, select this address and sign in.");
     } finally {
       setCheckingAddress(false);
     }
   };
 
-  const handleTestAndSave = async () => {
-    if ((!checkedAddress && !detected) || busy) return;
+  const handleTestAndSave = async (protectedAddress?:string) => {
+    if ((!checkedAddress && !detected && !protectedAddress) || busy) return;
 
     setTestStatus("testing");
     setLocalError("");
     try {
-      const address = checkedAddress ?? await probeServerConnection(inputUrl);
+      const address = protectedAddress ?? checkedAddress ?? await probeServerConnection(inputUrl);
       if (!stillChoosingLibrary()) {
         setTestStatus("idle");
         return;
@@ -781,14 +789,20 @@ export function WelcomeOnboarding({
       // After an asynchronous probe, Zustand can re-render the shell before
       // React commits setupActive. Claim setup before switching the endpoint.
       flushSync(onBeginSetup);
-      if (inTauri && managedLibraryProfileId === activeProfileId) {
-        const settings = useSettingsStore.getState();
+      const settings = useSettingsStore.getState();
+      const existing = settings.profiles.find(profile => {
+        const url = validateServerBaseUrl(profile.url);
+        return url.valid && url.normalizedUrl === address && profile.id !== managedLibraryProfileId;
+      });
+      if (existing) settings.setActiveProfileId(existing.id);
+      else if (inTauri && managedLibraryProfileId === activeProfileId || activeProfileId !== "default" || serverBaseUrl !== DEFAULT_SERVER_BASE_URL && !!serverBaseUrl)
         settings.addProfile("Connected library", address);
-        const profiles = useSettingsStore.getState().profiles;
-        const added = profiles[profiles.length - 1];
-        if (added) settings.setActiveProfileId(added.id);
+      else setServerBaseUrl(address);
+      if (protectedAddress) {
+        setLocalError("Sign in to the selected library.");
+        setTestStatus("error");
+        return;
       }
-      setServerBaseUrl(address);
       const ok = await testConnection();
       if (ok) {
         setTestStatus("success");
@@ -915,18 +929,25 @@ export function WelcomeOnboarding({
                 </div>
                 <p id="welcome-address-status" role={testStatus === "error" ? "alert" : "status"}
                   className={testStatus === "error" ? "yomi-setup-error" : checkedAddress || detected ? "room-found" : undefined}>
-                  {testStatus === "error" ? "We couldn’t reach your library. Check the address and try again." :
+                  {needsSignIn ? "Sign in to open this library." : testStatus === "error" ? "We couldn’t reach your library. Check the address and try again." :
                     detected ? <><CircleCheck aria-hidden="true" />Suwayomi detected at this address</> : checkedAddress ? "Library found. You can use this address." : "Check your address before connecting."}
                 </p>
-                {testStatus === "error" && localError && <details className="yomi-error-details"><summary>Technical details</summary><pre>{localError}</pre></details>}
+                {testStatus === "error" && !needsSignIn && localError && <details className="yomi-error-details"><summary>Technical details</summary><pre>{localError}</pre></details>}
               </form>
             ) : localError && <p className="yomi-setup-error" role="alert">{localError}</p>}
+            {connectExisting && testStatus === "error" && draft.valid && (
+              selectedAddress.valid && draft.normalizedUrl === selectedAddress.normalizedUrl && activeProfileId !== managedLibraryProfileId
+                ? <Suspense fallback={null}><LibrarySignIn key={activeProfileId + serverBaseUrl} profileId={activeProfileId} address={serverBaseUrl}
+                    connected={() => {setTestStatus("success");setLocalError("");setShowCompletion(true);}} /></Suspense>
+                : !inTauri ? <a className="yomi-text-link" href={draft.normalizedUrl + "/"} target="_blank" rel="noreferrer">Open Suwayomi to sign in, then retry</a> : draft.normalizedUrl.startsWith("https://") && <button type="button" className="yomi-text-link"
+                    onClick={() => void handleTestAndSave(draft.normalizedUrl)}>Use this HTTPS address and sign in</button>
+            )}
             <div className="yomi-setup-cta">
               <button type="button" disabled={busy} onClick={() => setShowAppearance(true)}><ArrowLeft aria-hidden="true" />Back</button>
               {connectExisting ? (
                 <button type="button" onClick={() => void handleTestAndSave()} disabled={(!checkedAddress && !detected) || busy} className="yomi-button yomi-button-primary">
                   {testStatus === "testing" ? <><Loader2 className="animate-spin" aria-hidden="true" />Connecting…</> :
-                    <>{inTauri ? "Use this library" : "Connect to library"} <ArrowRight aria-hidden="true" /></>}
+                    <>{needsSignIn ? "Retry connection" : inTauri ? "Use this library" : "Connect to library"} <ArrowRight aria-hidden="true" /></>}
                 </button>
               ) : (
                 <button type="button" disabled={busy} onClick={() => void startLibrary()} className="yomi-button yomi-button-primary">

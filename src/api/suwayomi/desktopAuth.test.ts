@@ -80,3 +80,21 @@ it("ends only the selected expired library session and requires a new sign-in", 
   expect(await signIn()).toBe(true);
   expect(hasDesktopAuth(base)).toBe(true);
 });
+
+it.each([true,false])("handles expiry after cancellation only for the same session (replaced=%s)",async replaced=>{
+  expect(await signInToDesktop("home",base,"fixture","fixture",true)).toBe(true);
+  expect(fixture.invoke).toHaveBeenCalledWith("sign_in_suwayomi",expect.objectContaining({uiLoginMode:true}));
+  const controller=new AbortController();
+  let finish!:()=>void;
+  fixture.invoke.mockImplementationOnce(()=>new Promise(resolve=>{
+    finish=()=>resolve({status:401,sessionExpired:true});
+  }));
+  const result=libraryFetch(endpoint,{signal:controller.signal});
+  await vi.waitFor(()=>expect(finish).toBeDefined());
+  controller.abort();
+  if(replaced) expect(await signIn()).toBe(true);
+  finish();
+  await expect(result).rejects.toMatchObject({name:"AbortError"});
+  expect(hasDesktopAuth(base)).toBe(replaced);
+  if(!replaced)expect(fixture.setState).toHaveBeenLastCalledWith({connectionStatus:"error",errorMessage:expect.stringContaining("Sign in again")});
+});

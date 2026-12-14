@@ -1,0 +1,3 @@
+mutation LibraryLogin($input: LoginInput!) {
+  login(input: $input) { accessToken refreshToken }
+}

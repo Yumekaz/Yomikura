@@ -273,6 +273,12 @@ export enum KoreaderSyncConflictStrategy {
   Prompt = 'PROMPT'
 }
 
+export type LoginInput = {
+  clientMutationId?: string | null | undefined;
+  password: string;
+  username: string;
+};
+
 export type LoginTrackerCredentialsInput = {
   clientMutationId?: string | null | undefined;
   password: string;
@@ -479,6 +485,11 @@ export type PullKoSyncProgressInput = {
 export type PushKoSyncProgressInput = {
   chapterId: number;
   clientMutationId?: string | null | undefined;
+};
+
+export type RefreshTokenInput = {
+  clientMutationId?: string | null | undefined;
+  refreshToken: string;
 };
 
 export type RemoveExtensionStoreInput = {
@@ -966,7 +977,7 @@ export type GetCleanupChapterContextQuery = { chapter: { id: number, name: strin
 export type ConnectionTestQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ConnectionTestQuery = { __typename: 'Query' };
+export type ConnectionTestQuery = { __typename: 'Query', aboutServer: { name: string, version: string } };
 
 export type GetServerDownloadPreferencesQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1445,6 +1456,25 @@ export type LoginTrackerOAuthMutationVariables = Exact<{
 
 export type LoginTrackerOAuthMutation = { loginTrackerOAuth: { isLoggedIn: boolean, tracker: { id: number, isLoggedIn: boolean, isTokenExpired: boolean } } };
 
+export type LibraryLoginMutationVariables = Exact<{
+  input: LoginInput;
+}>;
+
+
+export type LibraryLoginMutation = { login: { accessToken: string, refreshToken: string } };
+
+export type RenewLibraryLoginMutationVariables = Exact<{
+  input: RefreshTokenInput;
+}>;
+
+
+export type RenewLibraryLoginMutation = { refreshToken: { accessToken: string } };
+
+export type LibraryLoginServerQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type LibraryLoginServerQuery = { aboutServer: { name: string, version: string } };
+
 export type GetUpdatesQueryVariables = Exact<{
   filter?: ChapterFilterInput | null | undefined;
   order?: Array<ChapterOrderInput> | ChapterOrderInput | null | undefined;
@@ -1888,6 +1918,10 @@ export const GetCleanupChapterContextDocument = gql`
 export const ConnectionTestDocument = gql`
     query ConnectionTest {
   __typename
+  aboutServer {
+    name
+    version
+  }
 }
     `;
 export const GetServerDownloadPreferencesDocument = gql`
@@ -2988,6 +3022,29 @@ export const LoginTrackerOAuthDocument = gql`
   }
 }
     `;
+export const LibraryLoginDocument = gql`
+    mutation LibraryLogin($input: LoginInput!) {
+  login(input: $input) {
+    accessToken
+    refreshToken
+  }
+}
+    `;
+export const RenewLibraryLoginDocument = gql`
+    mutation RenewLibraryLogin($input: RefreshTokenInput!) {
+  refreshToken(input: $input) {
+    accessToken
+  }
+}
+    `;
+export const LibraryLoginServerDocument = gql`
+    query LibraryLoginServer {
+  aboutServer {
+    name
+    version
+  }
+}
+    `;
 export const GetUpdatesDocument = gql`
     query GetUpdates($filter: ChapterFilterInput, $order: [ChapterOrderInput!], $first: Int, $after: Cursor, $includeResume: Boolean! = false) {
   chapters(filter: $filter, order: $order, first: $first, after: $after) {
@@ -3350,6 +3407,15 @@ export function getSdk(client: GraphQLClient, withWrapper: SdkFunctionWrapper = 
     },
     LoginTrackerOAuth(variables: LoginTrackerOAuthMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<LoginTrackerOAuthMutation> {
       return withWrapper((wrappedRequestHeaders) => client.request<LoginTrackerOAuthMutation>({ document: LoginTrackerOAuthDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'LoginTrackerOAuth', 'mutation', variables);
+    },
+    LibraryLogin(variables: LibraryLoginMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<LibraryLoginMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<LibraryLoginMutation>({ document: LibraryLoginDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'LibraryLogin', 'mutation', variables);
+    },
+    RenewLibraryLogin(variables: RenewLibraryLoginMutationVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<RenewLibraryLoginMutation> {
+      return withWrapper((wrappedRequestHeaders) => client.request<RenewLibraryLoginMutation>({ document: RenewLibraryLoginDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'RenewLibraryLogin', 'mutation', variables);
+    },
+    LibraryLoginServer(variables?: LibraryLoginServerQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<LibraryLoginServerQuery> {
+      return withWrapper((wrappedRequestHeaders) => client.request<LibraryLoginServerQuery>({ document: LibraryLoginServerDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'LibraryLoginServer', 'query', variables);
     },
     GetUpdates(variables?: GetUpdatesQueryVariables, requestHeaders?: GraphQLClientRequestHeaders, signal?: RequestInit['signal']): Promise<GetUpdatesQuery> {
       return withWrapper((wrappedRequestHeaders) => client.request<GetUpdatesQuery>({ document: GetUpdatesDocument, variables, requestHeaders: { ...requestHeaders, ...wrappedRequestHeaders }, signal }), 'GetUpdates', 'query', variables);

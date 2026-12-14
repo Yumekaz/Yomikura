@@ -34,7 +34,16 @@ export type ReaderNavigationMode = "edge" | "wide" | "disabled";
 export type LibraryViewMode = "grid" | "list";
 export type LibrarySortMode = LibrarySort;
 
+export function managedProfileId(state: Pick<SettingsState,"managedLibraryProfileId"|"serverDataPath"|"profiles">) {
+  if (state.managedLibraryProfileId) return state.managedLibraryProfileId;
+  if (state.serverDataPath && state.profiles.some(p => p.id === "default" &&
+      /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/?$/.test(p.url))) return "default";
+  return null;
+}
+
 export interface ServerProfile {
+  probeSeconds?: number;
+  retryProbe?: boolean;
   id: string;
   name: string;
   url: string;
@@ -194,6 +203,7 @@ interface SettingsState {
   getGraphqlEndpoint: () => string;
 }
 
+let attempt = 0;
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set, get) => ({
@@ -283,7 +293,8 @@ export const useSettingsStore = create<SettingsState>()(
 
       testConnection: async (expectedLibraryId) => {
         const { activeProfileId, serverBaseUrl, mockMode: requestedMockMode } = get();
-        const stillCurrent = () => get().activeProfileId === activeProfileId && get().serverBaseUrl === serverBaseUrl && get().mockMode === requestedMockMode;
+        const ticket = ++attempt;
+        const stillCurrent = () => ticket === attempt && get().activeProfileId === activeProfileId && get().serverBaseUrl === serverBaseUrl && get().mockMode === requestedMockMode;
         if (!serverBaseUrl) {
           set({ connectionStatus: "error", errorMessage: "Server URL cannot be empty." });
           return false;
@@ -292,9 +303,10 @@ export const useSettingsStore = create<SettingsState>()(
         set({ connectionStatus: "testing", errorMessage: "" });
 
         try {
-          const success = expectedLibraryId
-            ? await testServerConnection(serverBaseUrl, expectedLibraryId)
-            : await testServerConnection(serverBaseUrl);
+          const profile = get().profiles.find(item => item.id === activeProfileId);
+          const success = await testServerConnection(serverBaseUrl, expectedLibraryId, {
+            current: stillCurrent, seconds: profile?.probeSeconds, retry: profile?.retryProbe,
+          });
           if (!stillCurrent()) return false;
           if (success) {
             set({ connectionStatus: "connected", errorMessage: "", mockMode: false });
@@ -336,14 +348,14 @@ export const useSettingsStore = create<SettingsState>()(
           const isCurrentActive = state.activeProfileId === id;
           return {
             profiles: updatedProfiles,
-            ...(isCurrentActive ? { serverBaseUrl: url.trim() } : {}),
+            ...(isCurrentActive && state.serverBaseUrl !== url.trim() ? { serverBaseUrl: url.trim(), connectionStatus:"disconnected" as const, errorMessage:"" } : {}),
           };
         });
       },
 
       deleteProfile: (id: string) => {
         const { profiles } = get();
-        if (profiles.length <= 1) return;
+        if (profiles.length <= 1 || id === managedProfileId(get())) return;
 
         set((state) => {
           const updatedProfiles = state.profiles.filter(p => p.id !== id);
@@ -359,8 +371,7 @@ export const useSettingsStore = create<SettingsState>()(
             profiles: updatedProfiles,
             activeProfileId: nextActiveId,
             serverBaseUrl: nextUrl,
-            connectionStatus: "disconnected",
-            errorMessage: "",
+            ...(state.activeProfileId === id && {connectionStatus:"disconnected" as const, errorMessage:""}),
           };
         });
       },
@@ -676,3 +687,9 @@ export const useSettingsStore = create<SettingsState>()(
     }
   )
 );
+
+// An A → B → A switch must invalidate A's first outstanding connection too.
+useSettingsStore.subscribe((next, previous) => {
+  if (next.activeProfileId !== previous.activeProfileId || next.serverBaseUrl !== previous.serverBaseUrl ||
+      next.mockMode !== previous.mockMode || next.connectionStatus === "disconnected" && previous.connectionStatus !== "disconnected") attempt++;
+});

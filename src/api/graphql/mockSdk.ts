@@ -33,7 +33,7 @@ const mockImpl: any = {
     return { metas: { nodes: [{ key: "yomikura.library.identity.v1", value: "11111111-1111-4111-8111-111111111111" }] } };
   },
   async ConnectionTest() {
-    return { __typename: "Query" };
+    return { __typename: "Query", aboutServer: { name:"Suwayomi-Server", version:"v2.4.2373" } };
   },
 
   async GetCategories() {

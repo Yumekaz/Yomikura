@@ -27,3 +27,24 @@ describe("connection result ownership", () => {
     expect(useSettingsStore.getState()).toMatchObject({ mockMode: true, connectionStatus: "disconnected" });
   });
 });
+
+it("invalidates a delayed connection after A to B to A", async () => {
+  let finish!: (success: boolean) => void;
+  vi.mocked(testServerConnection).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const pending = useSettingsStore.getState().testConnection();
+  const original = useSettingsStore.getState().serverBaseUrl;
+  useSettingsStore.getState().setServerBaseUrl("http://second.example");
+  useSettingsStore.getState().setServerBaseUrl(original);
+  finish(true);
+  expect(await pending).toBe(false);
+  expect(useSettingsStore.getState().connectionStatus).toBe("disconnected");
+});
+it("keeps a newer failure when an older connection test finishes late", async () => {
+  let finish!: (success: boolean) => void;
+  vi.mocked(testServerConnection).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockRejectedValueOnce(Error("temporarily offline"));
+  const pending = useSettingsStore.getState().testConnection();
+  await useSettingsStore.getState().testConnection();
+  finish(true);
+  expect(await pending).toBe(false);
+  expect(useSettingsStore.getState().errorMessage).toBe("temporarily offline");
+});
