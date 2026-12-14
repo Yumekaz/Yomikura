@@ -98,7 +98,14 @@ export function useWebtoonNavigation(enabled: boolean, onSelect: (cursor: Reader
         if (current.bottom > inset.current && current.top < bottom) callback.current({ chapterId, pageIndex }, state === "ready", current.bottom <= bottom + 2);
         const waitingBefore = [...anchors.current.values()].some((item) => states.current.get(key(item.chapterId, item.pageIndex)) === "loading"
           && !!(item.element.compareDocumentPosition(anchor.element) & Node.DOCUMENT_POSITION_FOLLOWING));
-        request.stable = request.version === layoutVersion.current ? request.stable + 1 : 0;
+        // The wrapper may still have the previous width's placeholder height
+        // while React commits the image layout after ResizeObserver runs.
+        const content = anchor.element.firstElementChild;
+        const resizing = state === "ready" && request.fraction !== undefined && content && (
+          Math.abs(Math.max(100, content.getBoundingClientRect().height) - current.height)>1 ||
+          [...content.querySelectorAll<HTMLElement>(".yomi-reader-image-viewport")].some(frame=>
+            Math.abs(frame.offsetWidth - anchor.element.clientWidth)>1));
+        request.stable = !resizing && request.version === layoutVersion.current ? request.stable + 1 : 0;
         request.version = layoutVersion.current;
         if ((state === "ready" || state === "error") && !waitingBefore && request.stable >= 2) { finish(); return; }
       }

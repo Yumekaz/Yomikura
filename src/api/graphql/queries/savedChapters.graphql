@@ -10,7 +10,7 @@ query GetSavedChapters($after: Cursor) {
 
 query GetRemovalChapter($id: Int!) {
   chapter(id: $id) {
-    id name chapterNumber sourceOrder pageCount scanlator isDownloaded mangaId
+    id isRead name chapterNumber sourceOrder pageCount scanlator isDownloaded mangaId
     manga { title sourceId }
   }
 }

@@ -20,6 +20,7 @@ import { LibraryToolbarPanel } from "../library/LibraryToolbarPanel";
 import { ChapterRowFrame } from "./ChapterRowFrame";
 import { chapterProgressLabel, unfinishedBarWidth } from "./chapterProgressLabel";
 
+const Presets = lazy(()=>import("../downloads/DownloadPresets"));
 const RemoveCopies = lazy(() => import("../downloads/RemoveCopies"));
 
 export interface Chapter {
@@ -53,6 +54,7 @@ export function ChapterList({ chapters, mangaTitle, mangaId, displayKey, sourceI
   const { serverBaseUrl, activeProfileId, mockMode, chapterPolicies, setChapterPolicy, experience, updateExperience } = useSettingsStore();
   const keepsLocalCopy = isTauri() || mockMode;
   const { activeDownloads, cachedChapterIds, downloadChapter, saveChapterToDevice, retryDownload, cancelDownload, cachedChapters = [] } = useDownloadStore();
+  const [presets, showPresets] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [query, setQuery] = useState("");
   const [tempLayout, temp] = useState<"list" | "grid">("list");
@@ -215,6 +217,11 @@ export function ChapterList({ chapters, mangaTitle, mangaId, displayKey, sourceI
 
   return (
     <div className="yomi-chapter-panel">
+      {presets && backend && mangaId!=null && mangaTitle && <Suspense fallback={<p>Loading chapters…</p>}>
+        <Presets key={JSON.stringify([backend,activeProfileId,mangaId,scope])} backend={backend} profile={activeProfileId}
+          title={mangaTitle} mangaId={mangaId} sourceId={sourceId} chapters={chapters} matches={matches} policy={policy}
+          close={()=>showPresets(false)} offered={()=>{if(onAdd)setPrompt(p=>p==="new"?"offer":p);}}/>
+      </Suspense>}
       {review && <Suspense fallback={<p role="status">Opening download choices…</p>}>
         <RemoveCopies review={review} close={ids => { setReview(undefined); if (ids && selecting) clearApplied(ids); }} />
       </Suspense>}
@@ -234,6 +241,8 @@ export function ChapterList({ chapters, mangaTitle, mangaId, displayKey, sourceI
             <button type="button" disabled={bulkBusy || !visibleIds.length} className="yomi-button yomi-button-secondary" onClick={toggleVisible}>{t(allVisible ? "chapter_deselect_visible" : "chapter_select_visible")}</button>
             <button type="button" disabled={bulkBusy} className="yomi-button yomi-button-primary" onClick={() => { setSelecting(false); clear(); }}>{t("chapter_selection_done")}</button>
           </div> : <div className="yomi-chapter-toolbar-actions">
+            {backend && mangaId!=null && mangaTitle && !offline && !!matches.length && (mockMode || !!backend.libraryId) &&
+              <button type="button" aria-label="Download chapters" data-tooltip="" className="yomi-icon-button" onClick={()=>showPresets(true)}><Download aria-hidden="true"/></button>}
             <div className="yomi-chapter-view-switch" role="group" aria-label="Chapter layout">
               <button type="button" aria-label="Chapter list view" aria-pressed={layout === "list"} data-tooltip="" onClick={() => setLayout("list")}><List aria-hidden="true" /></button>
               <button type="button" aria-label="Chapter grid view" aria-pressed={layout === "grid"} data-tooltip="" onClick={() => setLayout("grid")}><Grid2X2 aria-hidden="true" /></button>
@@ -336,6 +345,7 @@ export function ChapterList({ chapters, mangaTitle, mangaId, displayKey, sourceI
                 {chapter.isBookmarked && <Bookmark className="h-4 w-4 fill-current text-amber-300" aria-label={t("chapter_bookmarked")} />}
                 {localCopy(chapter) ? <button type="button" className="yomi-icon-button yomi-chapter-download" data-saved="" data-tooltip={t("chapter_remove_action")}
                   aria-label={t("chapter_remove_download", { chapter: chapter.name })} onClick={() => startReview([chapterId])}><Check aria-hidden="true" /></button>
+                : download?.userPaused || download?.pausing ? <Link to="/downloads" className="yomi-text-link">Paused</Link>
                 : downloadActive ? <button type="button" className="yomi-icon-button yomi-chapter-download"
                   aria-label={t("chapter_cancel_download", { chapter: chapter.name })} data-tooltip=""
                   onClick={() => cancelDownload(chapterId, backend ?? undefined)}>

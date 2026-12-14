@@ -7,7 +7,7 @@ type OfflineSettingsPanelProps = {
   storageUsage: number;
   storageQuota: number;
   clearAll: () => Promise<void>;
-  deleteChapter: (chapterId: number) => Promise<void>;
+  deleteChapter: (chapter: CachedChapter) => Promise<void>;
   confirm: (options: ConfirmOptions) => Promise<boolean>;
   pendingJobs?: number;
 };
@@ -61,7 +61,7 @@ export function OfflineSettingsPanel({
         <div className="mt-6 border-t border-white/5 pt-5 flex justify-end">
           <button
             onClick={async () => {
-              if (await confirm({ title: "Clear this server's saved chapters?", detail: "Saved pages and local download jobs for the selected server and mode will be removed. Other profiles, reading progress and server library data are retained.", confirmLabel: "Clear saved chapters", danger: true })) {
+              if (await confirm({ title: "Clear this server's saved chapters?", detail: "Saved pages, including pinned copies, and local download jobs for the selected server and mode will be removed. Other profiles, reading progress and server library data are retained.", confirmLabel: "Clear saved chapters", danger: true })) {
                 await clearAll();
               }
             }}
@@ -103,8 +103,8 @@ export function OfflineSettingsPanel({
                 </div>
                 <button
                   onClick={async () => {
-                    if (await confirm({ title: "Remove saved chapter?", detail: `Delete the offline pages for “${chapter.name}”? Reading progress and server data remain intact.`, confirmLabel: "Remove download", danger: true })) {
-                      await deleteChapter(chapter.id);
+                    if (await confirm({ title: "Remove saved chapter?", detail: (chapter.pinned?"This copy is pinned. ":"") + `Delete the offline pages for “${chapter.name}”? Reading progress and server data remain intact.`, confirmLabel: "Remove download", danger: true })) {
+                      await deleteChapter(chapter);
                     }
                   }}
                   className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition shrink-0"

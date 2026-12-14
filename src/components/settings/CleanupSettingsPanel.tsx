@@ -18,6 +18,13 @@ export function CleanupSettingsPanel() {
   const patch = (value: Partial<typeof preferences>) => store.updateExperience((current) => ({ downloads: { ...current.downloads, ...value } }));
   useEffect(() => { void runDownloadCleanup(backend).catch(() => undefined); }, [backend, preferences, store.autoDeleteReadChapters]);
   return <section className="yomi-reader-preferences" aria-labelledby="download-cleanup-title"><h2 id="download-cleanup-title">Finished downloads</h2><p>Cleanup runs while Yomikura is open, after reading progress is confirmed. Unread or changed chapters stay safe.</p>
+    <label className="yomi-preference-choice">Remove finished copies from
+      <ThemedSelect aria-label="Remove finished copies from" value={preferences.cleanupTarget??"both"}
+        onValueChange={value=>patch({cleanupTarget:value as "device"|"server"|"both"})}>
+        <option value="device">This device only</option><option value="server">Server only</option><option value="both">Both locations</option>
+      </ThemedSelect>
+    </label>
+    <p>Applies to automatic and marked-read cleanup. Device pins protect only device copies. Existing requests cannot expand to a new location.</p>
     <label className="yomi-preference-toggle"><span><strong>Remove finished downloads automatically</strong></span><input aria-label="Remove finished downloads automatically" type="checkbox" checked={store.autoDeleteReadChapters} onChange={(event) => store.setAutoDeleteReadChapters(event.target.checked)} /></label>
     <label className="yomi-preference-toggle"><span><strong>Also remove downloads after marking chapters read</strong></span><input aria-label="Also remove downloads after marking chapters read" type="checkbox" checked={preferences.removeAfterMarkedRead} onChange={(event) => { patch({ removeAfterMarkedRead: event.target.checked }); if (!event.target.checked) void cancelCleanupJobs("manual").catch(() => undefined); }} /></label>
     <label className="yomi-preference-toggle"><span><strong>Keep bookmarked chapters</strong></span><input aria-label="Keep bookmarked chapters" type="checkbox" checked={preferences.keepBookmarked} onChange={(event) => patch({ keepBookmarked: event.target.checked })} /></label>

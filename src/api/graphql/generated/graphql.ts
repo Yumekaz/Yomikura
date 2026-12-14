@@ -930,7 +930,7 @@ export type GetCleanupChapterContextQueryVariables = Exact<{
 }>;
 
 
-export type GetCleanupChapterContextQuery = { chapter: { id: number, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, isRead: boolean, isBookmarked: boolean, isDownloaded: boolean, mangaId: number, manga: { title: string, categories: { nodes: Array<{ id: number }> } } } };
+export type GetCleanupChapterContextQuery = { chapter: { id: number, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, isRead: boolean, isBookmarked: boolean, isDownloaded: boolean, mangaId: number, manga: { title: string, sourceId: unknown, categories: { nodes: Array<{ id: number }> } } } };
 
 export type ConnectionTestQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1203,7 +1203,7 @@ export type GetRemovalChapterQueryVariables = Exact<{
 }>;
 
 
-export type GetRemovalChapterQuery = { chapter: { id: number, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, scanlator: string | null, isDownloaded: boolean, mangaId: number, manga: { title: string, sourceId: unknown } } };
+export type GetRemovalChapterQuery = { chapter: { id: number, isRead: boolean, name: string, chapterNumber: number, sourceOrder: number, pageCount: number, scanlator: string | null, isDownloaded: boolean, mangaId: number, manga: { title: string, sourceId: unknown } } };
 
 export type GetServerSettingsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1787,6 +1787,7 @@ export const GetCleanupChapterContextDocument = gql`
     mangaId
     manga {
       title
+      sourceId
       categories {
         nodes {
           id
@@ -2484,6 +2485,7 @@ export const GetRemovalChapterDocument = gql`
     query GetRemovalChapter($id: Int!) {
   chapter(id: $id) {
     id
+    isRead
     name
     chapterNumber
     sourceOrder

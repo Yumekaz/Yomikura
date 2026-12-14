@@ -17,6 +17,7 @@ export type ProgressIntent = {
   baseline: { isRead: boolean; lastPageRead: number };
   epoch?: number;
   hideHistory?: boolean;
+  cleanupTarget?: "device" | "server" | "both" | "none";
   deleteAfterAck?: boolean;
   expectedSequence?: number;
   recoveryKey?: string;
@@ -298,7 +299,14 @@ export async function enqueueProgress(backend: ProgressBackend, intent: Progress
       intent.deleteAfterAck && !(sameChapter ? previous.patch.isRead : baseline.isRead)
       || older.some((item) => item.epoch === epoch && item.deleteAfterAck)
     );
-    const operation = { ...intent, libraryId, duplicateOf, coalescedReading, trackCompletion, backend, entityKey: key, patch, epoch, createdAt, status: "pending", deleteAfterAck, fields };
+    // Coalescing pending reads/bookmarks must never widen deletion permission.
+    let cleanupTarget = intent.cleanupTarget;
+    for (const prior of older) {
+      if (prior.epoch !== epoch || !prior.patch.isRead || !prior.cleanupTarget) continue;
+      if (!cleanupTarget || cleanupTarget==="both") cleanupTarget=prior.cleanupTarget;
+      else if (prior.cleanupTarget!=="both" && prior.cleanupTarget!==cleanupTarget) cleanupTarget="none";
+    }
+    const operation = { ...intent, cleanupTarget, libraryId, duplicateOf, coalescedReading, trackCompletion, backend, entityKey: key, patch, epoch, createdAt, status: "pending", deleteAfterAck, fields };
     const sequence = Number(await read(operations.add(operation)));
     const head: ProgressHead = {
       entityKey: key, backend, libraryId, chapter: intent.chapter, epoch, sequence,

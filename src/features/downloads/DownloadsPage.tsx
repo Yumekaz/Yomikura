@@ -1,3 +1,4 @@
+import { setDevicePin } from "../../api/suwayomi/offlineCache";
 import { LibraryCover } from "../../components/library/LibraryCover";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -63,17 +64,39 @@ export default function DownloadsPage() {
   const [tab, select] = useState(0);
   const [managing, manage] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
-  const [menu, setMenu] = useState<{ item?: Item; snapshot: Queue; backend: ProgressBackend }>();
+  const [menu, setMenu] = useState<{ profile:string; item?: Item; snapshot: Queue; backend: ProgressBackend }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const groups = group(queue);
   const keys = Array.from(new Set([...order.filter(k => groups.has(k)), ...groups.keys()]));
   const change = useMutation({
-    mutationFn: async ({backend, snapshot, action, item}: {backend: ProgressBackend; snapshot: Queue; action: string; item?: Item}) => {
+    mutationFn: async ({backend, snapshot, action, item, profile=activeProfileId}: {profile?:string;backend: ProgressBackend; snapshot: Queue; action: string; item?: Item}) => {
       if (!backend.libraryId || backend.isDemo) throw Error("Reconnect to manage the queue.");
       await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
-      const current = () => isCurrentProgressBackend(backend);
+      const current = () => isCurrentProgressBackend(backend) && useSettingsStore.getState().activeProfileId === profile;
       if (!current()) throw Error("Library changed.");
       const sdk = downloadClient(backend);
+      if (action === "retry" || action === "retryFailed") {
+        const failed = snapshot.filter(row=>row.state==="ERROR" && (!item || row.chapter.id===item.chapter.id));
+        let sent = 0;
+        for (const row of failed) {
+          try {
+            const live = (await sdk.GetDownloadStatus()).downloadStatus.queue.find(x=>x.chapter.id===row.chapter.id);
+            if (!current() || !live || live.state!=="ERROR" || live.tries!==row.tries ||
+                live.manga.id!==row.manga.id || live.manga.title!==row.manga.title || source(live)!==source(row) ||
+                live.chapter.name!==row.chapter.name || live.chapter.chapterNumber!==row.chapter.chapterNumber) throw Error();
+            // Suwayomi resets an existing Error entry on enqueue. Never dequeue to retry.
+            await sdk.EnqueueChapterDownload({input:{id:row.chapter.id}});
+            if (!current()) return;
+            const after = (await sdk.GetDownloadStatus()).downloadStatus.queue.find(x=>x.chapter.id===row.chapter.id);
+            if (!after || after.state==="ERROR" || after.manga.id!==row.manga.id) throw Error();
+            sent++;
+          } catch {
+            throw Error("Queue retry stopped. "+sent+" of "+failed.length+" confirmed. Check Downloads before retrying.");
+          }
+        }
+        if (current()) notify("Retry confirmed for "+sent+" server download"+(sent===1?"":"s")+".","success");
+        return;
+      }
       if (action === "start") return void await sdk.StartDownloader({input:{}});
       if (action === "stop") return void await sdk.StopDownloader({input:{}});
       if (action === "clear" || action === "remove") {
@@ -92,15 +115,19 @@ export default function DownloadsPage() {
     onSettled: (_,__,{backend})=>queryClient.invalidateQueries({queryKey:["downloads",backend.key,backend.libraryId]}),
   });
   const locked = isLoading || change.isPending || !target.libraryId || target.isDemo || isUnconnected || isError;
-  useEffect(()=>{setOrder([]); dialog.current?.close();},[target]);
+  useEffect(()=>{setOrder([]); dialog.current?.close();},[target,activeProfileId]);
   const open = (item?: Item) => {
-    setMenu({item, snapshot:queue,backend:target});
+    setMenu({profile:activeProfileId,item, snapshot:queue,backend:target});
     dialog.current?.showModal();
   };
   const command = async (action:string) => {
     dialog.current?.close();
     if (!menu || locked || !isCurrentProgressBackend(menu.backend)) return;
     const {item,snapshot}=menu;
+    if (action.startsWith("retry") && !await confirm({
+      title:"Retry server downloads?", detail:"Suwayomi can resume the entire server queue when retrying. Other waiting chapters may start too.",
+      confirmLabel:"Retry on server",
+    })) return;
     const series = action==="cancelSeries";
     if (series || action==="remove" || action==="clear") {
       const subject = !item ? "every download in the server queue" : series ?
@@ -178,9 +205,22 @@ export default function DownloadsPage() {
 
   const saved = <><SavedDownloads activeOnly={tab===1} chapters={cachedChapters} activeDownloads={activeDownloads}
     repairAvailable={mockMode || connectionStatus === "connected" && !!target.libraryId && (isTauri() || canSaveBrowserChapters())}
+    onPin={async chapter=>{
+      try {
+        await setDevicePin(chapter,()=>isCurrentProgressBackend(target) && useSettingsStore.getState().activeProfileId===activeProfileId);
+        notify(chapter.pinned?"Automatic cleanup allowed again.":"Pinned on this device. Manual removal and browser storage limits still apply.","info");
+      } catch { notify("Could not update pin. Check the selected library.","error"); }
+      await loadCachedChapters();
+    }}
+    onHold={async (id,resume)=>{
+      try {
+        const state=useDownloadStore.getState();
+        await (resume ? state.resumeDownload : state.pauseDownload)(id,target);
+      } catch {notify("Save changed or storage is unavailable. Refresh Downloads before retrying.","error");}
+    }}
     onRepair={(chapter) => repairChapter(chapter.id, chapter.mangaTitle, target).catch((error) => { notify(error instanceof Error ? error.message : "Repair could not start.", "error"); })}
     onCancel={(id) => cancelDownload(id, target)} onRetry={(id) => retryDownload(id, undefined, target).catch((error) => { notify(error instanceof Error ? error.message : "Download retry could not start.", "error"); })} onDelete={async (chapter) => {
-    if (await confirm({ title: "Remove saved chapter?", detail: `Delete the offline pages for “${chapter.mangaTitle} · ${chapter.name}”?`, confirmLabel: "Remove download", danger: true })) {
+    if (await confirm({ title: "Remove saved chapter?", detail: (chapter.pinned ? "This copy is pinned. " : "") + `Delete the offline pages for “${chapter.mangaTitle} · ${chapter.name}”?`, confirmLabel: "Remove download", danger: true })) {
       if (!isCurrentProgressBackend(target)) return;
       try {
         const {removeCopies} = await import("./manualRemoval");
@@ -247,6 +287,8 @@ export default function DownloadsPage() {
     <dialog className="dq-dialog" ref={dialog} aria-labelledby="dq-title" onClose={()=>setMenu(undefined)}>
       <div className="dq-bar"><h2 id="dq-title">{selected?.manga.title||"Server queue"}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><X/></button></div>
       <p>{selected?selected.chapter.name+" · Moves affect waiting chapters in this source.":"Sort waiting chapters within each source."}</p>
+      {selected?.state==="ERROR" && <button disabled={locked} onClick={()=>void command("retry")}>Retry chapter</button>}
+      {!selected && queue.some(row=>row.state==="ERROR") && <button disabled={locked} onClick={()=>void command("retryFailed")}>Retry failed downloads</button>}
       {actions.map(([a,label])=><button key={a} disabled={locked||((a==="top"||a==="bottom")&&selected?.state!=="QUEUED")} onClick={()=>void command(a)}>{label}</button>)}
     </dialog>
   </div>;

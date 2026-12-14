@@ -246,3 +246,11 @@ describe("device-only long-strip position", () => {
     expect((await getProgressHead(backend, 12))?.stripHint).toBeUndefined();
   });
 });
+
+it("keeps the original cleanup location through offline progress coalescing",async()=>{
+  await enqueueProgress(server,{...reading(3),deleteAfterAck:true,cleanupTarget:"device"});
+  await enqueueProgress(server,{kind:"explicit",chapter,baseline:{isRead:true,lastPageRead:3},patch:{isBookmarked:true},cleanupTarget:"both"});
+  const pending=await getProgressOperations(server);
+  expect(pending).toHaveLength(1);
+  expect(pending[0]).toMatchObject({deleteAfterAck:true,cleanupTarget:"device"});
+});

@@ -170,3 +170,42 @@ describe("durable download cleanup", () => {
     expect(cleanupProtection(preferences, backend, { isRead: true, isBookmarked: false, categoryIds: [] })).toBe("collection");
   });
 });
+
+it("device pins survive automatic cleanup and a stale removal snapshot",async()=>{
+  const {setDevicePin,deleteCachedChapter}=await import("./offlineCache");
+  await confirmed();
+  const original=(await saved())!;
+  await setDevicePin(original,()=>true);
+  await expect(deleteCachedChapter(backend.serverBaseUrl,12,false,backend.libraryId,
+    {expected:original,automatic:true,check:()=>{}})).rejects.toThrow("changed");
+  await runDownloadCleanup(backend);
+  expect(await saved()).toMatchObject({id:12,pinned:true,isRead:true});
+  expect(await getCleanupJobs(backend)).toEqual([]);
+  await expect(setDevicePin(original,()=>true)).rejects.toThrow("changed");
+});
+
+it.each(["server","device"] as const)("cannot widen a pending %s-only cleanup to both",async cleanupTarget=>{
+  policy({cleanupTarget});
+  await confirmed();
+  policy({cleanupTarget:"both"});
+  await runDownloadCleanup(backend);
+  expect(mocks.remove).toHaveBeenCalledTimes(cleanupTarget==="server"?1:0);
+  expect(!!await saved()).toBe(cleanupTarget==="server");
+});
+
+it("keeps an explicitly unread device record even when the server still reports read",async()=>{
+  await confirmed();
+  const copy=(await saved())!;
+  await saveCachedChapter({...copy,isRead:false});
+  await runDownloadCleanup(backend);
+  expect(await saved()).toMatchObject({isRead:false});
+});
+
+it("does not expand cleanup if a pending read is acknowledged after changing destinations", async()=>{
+  const head=await confirmed();
+  await cancelCleanupJobs("automatic");
+  await queueDownloadCleanup(backend,chapter,head.epoch,head.sequence,"automatic","device");
+  await runDownloadCleanup(backend);
+  expect(mocks.remove).not.toHaveBeenCalled();
+  expect(await saved()).toBeNull();
+});

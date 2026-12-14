@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "../../hooks/useTranslation";
 import { isTauri, useSettingsStore, FitMode, PageSpread, ReaderMode } from "../../stores/useSettingsStore";
-import { useDownloadStore } from "../../stores/useDownloadStore";
+import { canSaveBrowserChapters, useDownloadStore } from "../../stores/useDownloadStore";
 import { classifySourceProblem, getErrorMessage } from "../../api/suwayomi/errors";
 import { buildSuwayomiPageUrl, resolveBackendUrl } from "../../api/suwayomi/pageUrls";
 import { SourceRecoveryPanel } from "../../components/source/SourceRecoveryPanel";
@@ -419,10 +419,41 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     }
   }, [activeChapter, activeGap, nextChapterId, confirm, navigate, progressTarget, t]);
 
+  const windowKey = JSON.stringify([profile,progressTarget.key,progressTarget.libraryId,mangaId,activeChapter?.mangaTitle,chapter?.manga.sourceId]);
+  const deviceWindow = experience.downloads.offlineWindows?.[windowKey] ?? 0;
+  const canKeepAhead = !incognitoAtEntry && !mockMode && !!progressTarget.libraryId && (isTauri() || canSaveBrowserChapters());
+  const requestedAhead = useRef(new Set<number>());
+  useEffect(()=>{
+    if (!canKeepAhead || !deviceWindow || !activeChapter || !visiblePageReady || !inView ||
+        connectionStatus!=="connected" || !navigator.onLine || readingSequence.data?.offline ||
+        !allowDeviceDownload(experience.downloads, network.connection)) return;
+    const sequence = readingSequence.data?.downloadChapters ?? [];
+    const start = sequence.findIndex(c=>c.id===activeChapter.id);
+    if (start<0) return;
+    // A bounded forward window counts saved and manually paused copies as slots.
+    const next = sequence.slice(start+1).filter(c=>!c.isRead).slice(0,deviceWindow);
+    let closed=false;
+    void (async()=>{
+      for (const row of next) {
+        if (closed || !isCurrentProgressBackend(progressTarget) || useSettingsStore.getState().activeProfileId!==profile) break;
+        const state=useDownloadStore.getState();
+        if (!row.name || requestedAhead.current.has(row.id) || state.cachedChapterIds.has(row.id) || state.activeDownloads[row.id]) continue;
+        requestedAhead.current.add(row.id);
+        try { await state.saveChapterToDevice(row.id,activeChapter.mangaTitle,progressTarget,{
+          mangaId:activeChapter.mangaId,name:row.name,chapterNumber:row.chapterNumber,sourceOrder:row.sourceOrder,
+          scanlator:row.scanlator,unread:true,sourceId:chapter?.manga.sourceId==null ? undefined : String(chapter.manga.sourceId),
+        }); }
+        catch { if (!closed) notify("Offline save needs attention. Check Downloads.","error"); }
+      }
+    })();
+    return ()=>{closed=true;};
+  },[canKeepAhead,deviceWindow,activeChapter,visiblePageReady,inView,connectionStatus,readingSequence.data,
+    experience.downloads,network.revision,profile,progressTarget,notify]);
+
   // Auto-Download Queue effect
   useEffect(() => {
     const available = readingSequence.data?.downloadChapters ?? [];
-    if (!activeChapter || effectiveAutoDownloadCount <= 0 || !available.length || isTauri() && !mockMode && !allowDeviceDownload(experience.downloads, network.connection)) return;
+    if (incognitoAtEntry || deviceWindow && isTauri() || !activeChapter || effectiveAutoDownloadCount <= 0 || !available.length || isTauri() && !mockMode && !allowDeviceDownload(experience.downloads, network.connection)) return;
 
     const idx = available.findIndex(c => c.id === activeChapter.id);
     if (idx === -1) return;
@@ -445,7 +476,7 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
     };
 
     void triggerDownloads();
-  }, [activeChapter?.id, effectiveAutoDownloadCount, readingSequence.data, cachedChapters, downloadChapter, progressTarget, experience.downloads, network.connection, network.revision]);
+  }, [deviceWindow,incognitoAtEntry,activeChapter?.id, effectiveAutoDownloadCount, readingSequence.data, cachedChapters, downloadChapter, progressTarget, experience.downloads, network.connection, network.revision]);
 
   const getNextSiblingId = useCallback(
     (afterChapterId: number) => {
@@ -1363,6 +1394,12 @@ function ReaderSession({ startChapterId: chapterId, sessionToken, incognitoAtEnt
         onCropBordersChange={(cropBorders) => changeTitleSetting({ cropBorders })}
         pageTransition={pageTransition}
         onPageTransitionChange={(pageTransition) => changeTitleSetting({ pageTransition })}
+        offlineWindow={deviceWindow}
+        onOfflineWindow={canKeepAhead ? count=>updateExperience(current=>{
+          const offlineWindows={...current.downloads.offlineWindows};
+          if(count) offlineWindows[windowKey]=count; else delete offlineWindows[windowKey];
+          return {downloads:{...current.downloads,offlineWindows}};
+        }) : undefined}
         autoDownloadCount={effectiveAutoDownloadCount}
         onAutoDownloadCountChange={(autoDownloadCount) => changeTitleSetting({ autoDownloadCount })}
         nextChapterId={nextChapterId}

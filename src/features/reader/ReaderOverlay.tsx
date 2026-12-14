@@ -93,6 +93,8 @@ interface ReaderOverlayProps {
   onCropBordersChange: (crop: boolean) => void;
   pageTransition: "fade" | "slide" | "none";
   onPageTransitionChange: (transition: "fade" | "slide" | "none") => void;
+  offlineWindow?: number;
+  onOfflineWindow?: (count:number)=>void;
   autoDownloadCount: number;
   onAutoDownloadCountChange: (count: number) => void;
   nextChapterId?: number;
@@ -138,7 +140,7 @@ export function ReaderOverlay({
   onCropBordersChange: setCropBorders,
   pageTransition,
   onPageTransitionChange: setPageTransition,
-  autoDownloadCount,
+  offlineWindow, onOfflineWindow, autoDownloadCount,
   onAutoDownloadCountChange: setAutoDownloadCount,
   nextChapterId,
   onNext,
@@ -360,6 +362,16 @@ export function ReaderOverlay({
                   </ThemedSelect>
                 </div>
 
+                {onOfflineWindow && <div className="space-y-1">
+                  <div className="yomi-reader-setting-row">
+                    <span>Keep ahead on this device</span>
+                    <ThemedSelect aria-label="Keep ahead on this device" value={offlineWindow ?? 0}
+                      onValueChange={v=>onOfflineWindow(Number(v))} className="yomi-select">
+                      <option value={0}>Off</option>{[1,3,5].map(n=><option key={n} value={n}>Next {n} unread</option>)}
+                    </ThemedSelect>
+                  </div>
+                  <p className="text-xs text-slate-400">Saves eligible chapters while reading this book. Existing copies stay until you remove them or cleanup applies.</p>
+                </div>}
                 {/* Overrides Toggle */}
                 {mangaId !== undefined && (
                   <div className="flex items-center justify-between border-t border-white/5 pt-3">

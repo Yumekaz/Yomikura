@@ -25,7 +25,7 @@ test("an HTTP-success error page is never retained as a complete offline chapter
   expect(await stored()).toBe(1);
 });
 
-test("relaunching the browser resumes an interrupted device chapter past the verified page", async ({ baseURL }, testInfo) => {
+for (const paused of [false,true]) test(paused ? "device pause survives restart until Resume and reuses the verified page" : "relaunching the browser resumes an interrupted device chapter past the verified page", async ({ baseURL }, testInfo) => {
   test.setTimeout(60_000);
   const profileRoot = join(process.cwd(), ".cache");
   await mkdir(profileRoot, { recursive: true });
@@ -60,6 +60,11 @@ test("relaunching the browser resumes an interrupted device chapter past the ver
     });
     expect(verified.status).toBe("downloading");
     expect(verified.url).toBeTruthy();
+    if(paused){
+      await page.goto("/downloads");
+      await page.getByRole("button",{name:/^Pause save/}).click();
+      await expect(page.getByRole("button",{name:/^Resume save/})).toBeVisible();
+    }
     await context.close();
     release();
 
@@ -70,6 +75,14 @@ test("relaunching the browser resumes an interrupted device chapter past the ver
       return route.continue();
     });
     const restarted = context.pages()[0];
+    if(paused){
+      await restarted.goto("/downloads");
+      const resume=restarted.getByRole("button",{name:/^Resume save/});
+      await expect(resume).toBeVisible();
+      expect(requests).toEqual([]);
+      await resume.click();
+      await expect(restarted.getByRole("button",{name:/^Keep offline/})).toBeVisible();
+    }
     await restarted.goto("/manga/10001");
     await expect(restarted.getByRole("button", { name: `Remove offline download of ${chapter}`, exact: true })).toBeVisible();
     expect(requests).toEqual(["/demo/paper-garden-page.webp"]);
@@ -87,10 +100,13 @@ test("cleanup protection choices persist without inventing unavailable storage c
   });
   await page.goto("/settings/offline");
   await page.getByRole("checkbox", { name: "Remove finished downloads automatically", exact: true }).check();
+  await page.getByRole("combobox",{name:"Remove finished copies from"}).click();
+  await page.getByRole("option",{name:"This device only"}).click();
   await expect(page.getByRole("checkbox", { name: "Keep bookmarked chapters", exact: true })).toBeChecked();
   await page.getByRole("combobox", { name: "Keep recent completed chapters", exact: true }).click(); await page.getByRole("option", { name: "Keep 3", exact: true }).click();
   await page.getByRole("combobox", { name: "Wait before removing files", exact: true }).click(); await page.getByRole("option", { name: "24 hours", exact: true }).click();
   await page.reload();
+  await expect(page.getByRole("combobox",{name:"Remove finished copies from"})).toContainText("This device only");
   await expect(page.getByRole("combobox", { name: "Keep recent completed chapters", exact: true })).toContainText("Keep 3");
   await expect(page.getByRole("combobox", { name: "Wait before removing files", exact: true })).toContainText("24 hours");
   await expect(page.getByText("1 KB · Capacity unavailable", { exact: true })).toBeVisible();

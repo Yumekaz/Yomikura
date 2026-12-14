@@ -1,3 +1,5 @@
+import { useProgressBackend } from "../hooks/useProgressSynchronization";
+import { isCurrentProgressBackend } from "../api/suwayomi/progressSync";
 import { FormEvent, lazy, Suspense, useEffect, useState, useMemo, useRef, useLayoutEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -89,6 +91,7 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
   const modal = useModalFocus(windowed, close);
   const content = useRef<HTMLDivElement>(null);
   const { section } = useParams<{ section?: string }>();
+  const storageOwner = useProgressBackend();
   const { confirm, notify } = useFeedback();
   const {
     serverBaseUrl,
@@ -143,7 +146,6 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
     cachedChapters, 
     activeDownloads,
     loadCachedChapters, 
-    deleteChapter, 
     clearAll, 
     storageUsage, 
     storageQuota 
@@ -776,8 +778,20 @@ function SettingsPage({ windowed = false }: { windowed?: boolean }) {
               pendingJobs={Object.keys(activeDownloads).length}
               storageUsage={storageUsage}
               storageQuota={storageQuota}
-              clearAll={() => clearAll(progressBackend(serverBaseUrl, mockMode)).catch((error) => { notify(error instanceof Error ? error.message : "Saved chapters could not be cleared.", "error"); })}
-              deleteChapter={(id) => deleteChapter(id, progressBackend(serverBaseUrl, mockMode)).catch((error) => { notify(error instanceof Error ? error.message : "Saved chapter could not be removed.", "error"); })}
+              clearAll={async () => { if (!storageOwner || !isCurrentProgressBackend(storageOwner) || useSettingsStore.getState().activeProfileId!==activeProfileId) { notify("Library changed. Review storage again.", "error"); return; } await clearAll(storageOwner).catch((error) => { notify(error instanceof Error ? error.message : "Saved chapters could not be cleared.", "error"); }); }}
+              deleteChapter={async chapter=>{
+                if (!storageOwner) return;
+                try {
+                  const { deleteCachedChapter } = await import("../api/suwayomi/offlineCache");
+                  await deleteCachedChapter(storageOwner.serverBaseUrl,chapter.id,storageOwner.isDemo,storageOwner.libraryId??"",{
+                    expected:chapter, check:()=>{
+                      if (!isCurrentProgressBackend(storageOwner) || useSettingsStore.getState().activeProfileId!==activeProfileId)
+                        throw Error("Library changed. Review storage again.");
+                    },
+                  });
+                  await useDownloadStore.getState().loadCachedChapters();
+                } catch(error){notify(error instanceof Error ? error.message : "Saved chapter could not be removed.","error");}
+              }}
               confirm={confirm}
               /><EarlierLibraryData /></>
           )}

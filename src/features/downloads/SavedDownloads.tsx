@@ -3,7 +3,7 @@ import { libraryInventoryKey } from "../../api/suwayomi/backendIdentity";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, HardDrive, Trash2, Wrench, X } from "lucide-react";
+import { ChevronDown, HardDrive, Pin, Trash2, Wrench, X } from "lucide-react";
 import { LibraryCover } from "../../components/library/LibraryCover";
 import { ReadingSpirit } from "../../components/Brand";
 import { StorageLocations } from "../../components/settings/StorageLocations";
@@ -28,6 +28,7 @@ export function StoragePanel({ savedBytes, onReview }: { savedBytes: number; onR
       <header><h2>Device storage</h2><HardDrive aria-hidden="true" /></header>
       {storageQuota > 0 ? <>
         <p><strong>{storageSize(storageUsage)}</strong> of ~{storageSize(storageQuota)}</p>
+        {storageUsage >= storageQuota*.9 && <p role="status">Less than 10% of estimated site storage remains. Review saved copies before downloading more.</p>}
         <progress value={storageUsage} max={storageQuota} aria-label="Estimated site storage used" />
       </> : <p role="status">Storage estimate unavailable</p>}
       <p>Offline chapters in this library <strong>{!savedBytes && !complete ? "Unknown" : (complete ? "" : "At least ") + storageSize(savedBytes)}</strong></p>
@@ -37,12 +38,14 @@ export function StoragePanel({ savedBytes, onReview }: { savedBytes: number; onR
   </div>;
 }
 
-export function SavedDownloads({ activeOnly, chapters, activeDownloads, repairAvailable, onRepair, onCancel, onRetry, onDelete }: {
+export function SavedDownloads({ activeOnly, chapters, activeDownloads, repairAvailable, onRepair, onHold, onPin, onCancel, onRetry, onDelete }: {
   activeOnly?: boolean;
   chapters: CachedChapter[];
   activeDownloads: ReturnType<typeof useDownloadStore.getState>["activeDownloads"];
   repairAvailable: boolean;
   onRepair: (chapter: CachedChapter) => Promise<void>;
+  onHold: (id:number, resume:boolean) => Promise<void>;
+  onPin: (chapter:CachedChapter) => Promise<void>;
   onCancel: (id: number) => void;
   onRetry: (id: number) => Promise<void>;
   onDelete: (chapter: CachedChapter) => Promise<void>;
@@ -72,7 +75,10 @@ export function SavedDownloads({ activeOnly, chapters, activeDownloads, repairAv
     </div>
     {active.map(([id, progress]) => {
       const label = [progress.mangaTitle, progress.chapterName].filter(Boolean).join(" · ") || "Chapter download";
-      return <div key={id} className="yomi-commandbar"><div className="yomi-commandbar-copy"><span className={`status ${progress.status === "error" ? "is-error" : progress.status === "queued" ? "is-idle" : ""}`} /><div><strong>{progress.waitingForNetwork ? "Waiting for an unmetered connection" : progress.status === "queued" ? "Queued" : progress.status === "error" ? progress.repair ? "Repair needs attention" : "Download needs attention" : progress.repair ? "Repairing" : "Saving"} · {label}</strong><span>{progress.total ? `${progress.progress} of ${progress.total} pages` : "Preparing pages"}{progress.attempts ? ` · attempt ${progress.attempts}` : ""}{progress.error ? ` · ${progress.error}` : ""}</span>{progress.total > 0 && <progress value={progress.progress} max={progress.total} aria-label={label} />}</div></div><div className="flex items-center gap-2">{progress.status === "error" && <button className="yomi-button yomi-button-secondary" onClick={() => void onRetry(Number(id))}>Retry</button>}<button className="yomi-icon-button danger" aria-label={`Cancel download · ${label}`} onClick={() => onCancel(Number(id))}><X /></button></div></div>;
+      return <div key={id} className="yomi-commandbar"><div className="yomi-commandbar-copy"><span className={`status ${progress.status === "error" ? "is-error" : progress.status === "queued" ? "is-idle" : ""}`} /><div><strong>{progress.pausing ? "Pausing…" : progress.userPaused ? "Paused on this device" : progress.waitingForNetwork ? "Waiting for an unmetered connection" : progress.status === "queued" ? "Queued" : progress.status === "error" ? progress.repair ? "Repair needs attention" : "Download needs attention" : progress.repair ? "Repairing" : "Saving"} · {label}</strong><span>{progress.total ? `${progress.progress} of ${progress.total} pages` : "Preparing pages"}{progress.attempts ? ` · attempt ${progress.attempts}` : ""}{progress.error ? ` · ${progress.error}` : ""}</span>{progress.total > 0 && <progress value={progress.progress} max={progress.total} aria-label={label} />}</div></div><div className="flex items-center gap-2">{progress.status!=="error" && <button type="button" className="yomi-button yomi-button-secondary"
+        disabled={progress.pausing} aria-label={(progress.userPaused?"Resume save · ":"Pause save · ")+label}
+        onClick={()=>void onHold(Number(id),!!progress.userPaused)}>{progress.userPaused?"Resume":"Pause"}</button>}
+      {progress.status === "error" && <button className="yomi-button yomi-button-secondary" onClick={() => void onRetry(Number(id))}>Retry</button>}<button className="yomi-icon-button danger" aria-label={`Cancel download · ${label}`} onClick={() => onCancel(Number(id))}><X /></button></div></div>;
     })}
 
     {!activeOnly && !chapters.length && !active.length && <div className="yomi-route-empty"><div>
@@ -95,8 +101,11 @@ export function SavedDownloads({ activeOnly, chapters, activeDownloads, repairAv
           {group.map(chapter => <div className="saved-chapter" key={chapter.cacheKey}>
             <div>
               <strong>{chapter.name}</strong>
-              <small>{chapter.pageCount} pages · {chapter.totalSizeBytes ? storageSize(chapter.totalSizeBytes) : "Size unknown"}</small>
+              <small>{chapter.pinned ? "Pinned · " : ""}{chapter.pageCount} pages · {chapter.totalSizeBytes ? storageSize(chapter.totalSizeBytes) : "Size unknown"}</small>
             </div>
+            <button type="button" className="yomi-icon-button" aria-pressed={!!chapter.pinned}
+              aria-label={"Keep offline · "+chapter.name} data-tooltip="Protect from automatic cleanup"
+              onClick={()=>void onPin(chapter)}><Pin aria-hidden="true" className={chapter.pinned?"fill-current text-yomi-jade":""}/></button>
             <Link to={`/reader/${chapter.id}`}>Read</Link>
             <button type="button" className="yomi-icon-button" disabled={!repairAvailable || !!activeDownloads[chapter.id]}
               aria-label={`Repair download of ${chapter.name}`} data-tooltip={repairAvailable ? "Repair download" : "Reconnect to repair the download"}

@@ -520,3 +520,61 @@ describe("verified download checkpoints", () => {
     } finally { await other.dispose(); }
   });
 });
+
+it("commits Pause before a stalled worker exits and restores only on explicit Resume",async()=>{
+  const owner=identifyLibrary(), held=holdNative(owner);
+  await store.getState().downloadChapter(12,"First title",owner);
+  await held.entered;
+  const pause=store.getState().pauseDownload(12,owner);
+  await vi.waitFor(async()=>expect((await cache.getDownloadJobs(owner.serverBaseUrl))[0]?.userPaused).toBe(true));
+  expect(store.getState().activeDownloads[12].pausing).toBe(true);
+  held.release();
+  await pause;
+  await store.dispose();
+  store=createDownloadStore();
+  mocks.invoke.mockClear();
+  await store.getState().restoreDownloadJobs();
+  expect(store.getState().activeDownloads[12].userPaused).toBe(true);
+  await expect(store.getState().downloadChapter(12,undefined,owner)).rejects.toThrow("Paused");
+  expect(mocks.invoke).not.toHaveBeenCalled();
+  await store.getState().resumeDownload(12,owner);
+  await vi.waitFor(async()=>expect(await saved(owner)).toMatchObject({id:12}));
+  expect(await cache.getDownloadJobs(owner.serverBaseUrl)).toEqual([]);
+});
+
+it("Cancel racing with a hold retires only the paused job",async()=>{
+  const owner=identifyLibrary(),held=holdNative(owner);
+  await store.getState().downloadChapter(12,"First title",owner);
+  await held.entered;
+  const pause=store.getState().pauseDownload(12,owner);
+  store.getState().cancelDownload(12,owner);
+  held.release();
+  await pause;
+  await vi.waitFor(async()=>expect(await cache.getDownloadJobs(owner.serverBaseUrl)).toEqual([]));
+  expect(await saved(owner)).toBeNull();
+});
+
+it("fences a stale resume or cancel after another tab already resumed",async()=>{
+  const target=identifyLibrary();
+  const job={serverBaseUrl:target.serverBaseUrl,libraryId:marker,chapterId:12,status:"failed" as const,
+    userPaused:true,progress:0,total:2,attempts:1,updatedAt:1};
+  await cache.saveDownloadJob(job,{token:"paused",claim:true});
+  const next={...job,status:"queued" as const,userPaused:false};
+  await expect(cache.saveDownloadJob(next,{token:"auto",claim:true})).rejects.toThrow();
+  await cache.saveDownloadJob(next,{token:"new",claim:true,resumePaused:"paused"});
+  await expect(cache.saveDownloadJob(next,{token:"stale",claim:true,resumePaused:"paused"})).rejects.toThrow();
+  await expect(cache.deleteDownloadJob(target.serverBaseUrl,12,false,marker,"paused")).rejects.toThrow();
+  expect((await cache.getDownloadJobs(target.serverBaseUrl))[0].attempt).toBe("new");
+});
+
+it("a stale offline window cannot fetch a reassigned chapter or lose its expectation to another renderer",async()=>{
+  const owner=identifyLibrary();
+  const expected={mangaId:999,name:"Chapter 12",chapterNumber:1,sourceOrder:1,unread:true};
+  await store.getState().saveChapterToDevice(12,"First title",owner,expected);
+  await vi.waitFor(()=>expect(store.getState().activeDownloads[12].status).toBe("error"));
+  expect(mocks.invoke).not.toHaveBeenCalled();
+  expect(mocks.client.mock.results[0].value.FetchChapterPages).not.toHaveBeenCalled();
+  const [job]=await cache.getDownloadJobs(owner.serverBaseUrl);
+  await expect(cache.saveDownloadJob({...job,expected:undefined},{token:"other",claim:true})).rejects.toThrow();
+  expect(await saved(owner)).toBeNull();
+});

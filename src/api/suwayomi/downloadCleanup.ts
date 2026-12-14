@@ -24,10 +24,12 @@ export function cleanupProtection(preferences: DownloadExperience, backend: Prog
   const excluded = preferences.excludedCategories[backend.key] ?? [];
   if (excluded.length && (!context.categoryIds || excluded.some((id) => context.categoryIds!.includes(id) || id === 0 && context.categoryIds!.length === 0))) return "collection";
 }
-export async function queueDownloadCleanup(backend: ProgressBackend, chapter: ChapterProgressIdentity, epoch: number, sequence: number, kind: CleanupJob["kind"]) {
+export async function queueDownloadCleanup(backend: ProgressBackend, chapter: ChapterProgressIdentity, epoch: number, sequence: number, kind: CleanupJob["kind"], requested?: CleanupJob["target"]) {
   const settings = useSettingsStore.getState();
   if (kind === "automatic" ? !settings.autoDeleteReadChapters : !preferences().removeAfterMarkedRead) return;
-  await saveCleanupJob({ key: cleanupJobKey(backend, chapter.chapterId), backend, chapter, epoch, sequence, completedAt: Date.now(), kind }); changed();
+  const policy = preferences().cleanupTarget ?? "both";
+  if (requested && requested!=="both" && policy!=="both" && requested!==policy) return;
+  await saveCleanupJob({ target: policy==="both" ? requested??"both" : policy, key: cleanupJobKey(backend, chapter.chapterId), backend, chapter, epoch, sequence, completedAt: Date.now(), kind }); changed();
 }
 async function currentHead(job: CleanupJob) {
   const head = await getProgressHead(job.backend, job.chapter.chapterId);
@@ -78,7 +80,10 @@ async function drain(backend: ProgressBackend, browserLock = false) {
         if (!enabled(job)) { await removeCleanupJob(job); continue; }
         if (preferences() !== policy) continue;
         if (protectedChapter(job, policy, context, lastHead, lastCopy)) { await removeCleanupJob(job); continue; }
-        if (context.isDownloaded) {
+        // Changing policy can narrow but never broaden an already queued removal.
+        const server=job.target!=="device" && policy.cleanupTarget!=="device";
+        const device=job.target!=="server" && policy.cleanupTarget!=="server";
+        if (server && context.isDownloaded && !job.chapter.localPath && String(context.manga?.sourceId)!=="0") {
           const result = await sdk.DeleteDownloadedChapter({ input: { id: context.id } }, undefined, AbortSignal.timeout(15_000));
           if (result.deleteDownloadedChapter?.chapters.id !== context.id) continue;
           if (!backend.isDemo) await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
@@ -88,12 +93,16 @@ async function drain(backend: ProgressBackend, browserLock = false) {
           if (context.isDownloaded) { retryConfirmation = true; continue; }
         }
         // A server-side change made during removal can still protect the device copy.
-        if (lastCopy) {
+        if (device && lastCopy) {
           if (!backend.isDemo) await assertLibrarySession(backend.serverBaseUrl, backend.libraryId);
           const [after, copy] = await Promise.all([currentHead(job), readCopy(context.id)]);
-          if (copy && after && await isCurrentCleanupJob(job) && selected(backend) && enabled(job) && preferences() === policy &&
+          if (copy && copy.cachedAt===lastCopy.cachedAt && copy.cachedAt<=job.completedAt && copy.isRead!==false && !copy.pinned && after && await isCurrentCleanupJob(job) && selected(backend) && enabled(job) && preferences() === policy &&
             !protectedChapter(job, policy, context, after, copy)) {
-            await deleteCachedChapter(backend.serverBaseUrl, context.id, backend.isDemo, backend.libraryId ?? "");
+            await deleteCachedChapter(backend.serverBaseUrl, context.id, backend.isDemo, backend.libraryId ?? "", {
+              expected:lastCopy, automatic:true, check:()=>{
+                if (!selected(backend) || !enabled(job) || preferences() !== policy) throw Error("Cleanup policy changed.");
+              },
+            });
           }
         }
         await removeCleanupJob(job); changed();

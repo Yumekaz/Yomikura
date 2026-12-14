@@ -55,7 +55,10 @@ async function mirrorProgress(head: ProgressHead) {
 export async function saveProgressIntent(backend: ProgressBackend, intent: ProgressIntent) {
   if (intent.kind === "reading" && useSettingsStore.getState().experience?.incognito) return { accepted: false as const, reason: "incognito" };
   if (!intent.reviewedLibrary && backend.libraryId !== rememberedLibrary(backend.serverBaseUrl)?.marker && !backend.isDemo) return { accepted: false as const, reason: "identity" };
-  const result = await enqueueProgress(backend, intent);
+  const downloads = useSettingsStore.getState().experience?.downloads;
+  const cleanupTarget = intent.kind==="explicit" && intent.patch.isRead && !downloads?.removeAfterMarkedRead
+    ? "none" : downloads?.cleanupTarget ?? "both";
+  const result = await enqueueProgress(backend, {...intent,cleanupTarget});
   if (result.accepted) {
     await mirrorProgress(result.head).catch((error) => console.warn("Progress is retained; its cached view could not be refreshed.", error));
     progressChanged(backend, "queued");
@@ -173,9 +176,9 @@ async function sendOperation(backend: ProgressBackend, operation: ProgressOperat
   const latest = await getProgressHead(backend, operation.chapter.chapterId);
   if (latest) await mirrorProgress(latest).catch(() => undefined);
   const manualCleanup = !automatic && !operation.reviewedLibrary && !operation.duplicateOf && operation.kind === "explicit" && (operation.fields ?? ["isRead", "lastPageRead"]).includes("isRead") && operation.patch.isRead && useSettingsStore.getState().experience?.downloads?.removeAfterMarkedRead;
-  if ((operation.deleteAfterAck || manualCleanup) && latest?.epoch === operation.epoch && latest.patch.isRead && isCurrentProgressBackend(backend)) {
+  if (operation.cleanupTarget !== "none" && (operation.deleteAfterAck || manualCleanup) && latest?.epoch === operation.epoch && latest.patch.isRead && isCurrentProgressBackend(backend)) {
     try {
-      await queueDownloadCleanup(backend, operation.chapter, operation.epoch, operation.sequence, operation.deleteAfterAck ? "automatic" : "manual");
+      await queueDownloadCleanup(backend, operation.chapter, operation.epoch, operation.sequence, operation.deleteAfterAck ? "automatic" : "manual", operation.cleanupTarget);
       void runDownloadCleanup(backend).catch(() => undefined);
     } catch { console.warn("Download cleanup could not be queued."); }
   }

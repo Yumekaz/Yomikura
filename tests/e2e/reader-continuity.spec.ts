@@ -924,3 +924,17 @@ test("changing strip width offline keeps the same fractional position inside tal
   await waitForStripPage(page);
   await expect.poll(()=>stripOffset(page)).toBeCloseTo(.6,1);
 });
+
+test("per-book offline window saves just the next unread chapter on this device",async({page})=>{
+  const data=await fixture(page,{paged:true});
+  await expect(pagedImage(page,1)).toHaveCSS("opacity","1");
+  await layout(page).click();
+  await page.getByRole("button",{name:"Remember reader settings for this manga"}).click();
+  await page.getByRole("combobox",{name:"Keep ahead on this device"}).click();
+  await page.getByRole("option",{name:"Next 1 unread",exact:true}).click();
+  await expect.poll(()=>data.pageFetches.includes(13)).toBe(true);
+  await page.goto("/downloads");
+  await expect(page.getByRole("button",{name:"Keep offline · Second chapter"})).toBeVisible();
+  expect(data.pageFetches.includes(14)).toBe(false);
+  expect(data.writes.some(x=>x.id===13)).toBe(false);
+});

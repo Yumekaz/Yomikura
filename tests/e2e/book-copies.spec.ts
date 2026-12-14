@@ -380,3 +380,84 @@ test("server removal can leave an independent device copy through the Downloads 
   expect(calls.deleted).toEqual([10]);
   expect(await deviceRows(page)).toHaveLength(1);
 });
+
+test("download presets preview missing chapters and queue only the next unread",async({page})=>{
+  const {calls}=await setup(page);
+  await button(page,"Download chapters").click();
+  const dialog=page.getByRole("dialog",{name:"Download chapters"});
+  await expect(dialog.getByRole("listitem")).toHaveCount(1);
+  await expect(dialog.getByRole("listitem")).toContainText("Part 5");
+  await button(page,"Queue 1").click();
+  await expect(dialog.getByRole("status")).toContainText("1 requested");
+  expect(calls.queued).toEqual([14]);
+  expect(calls.deleted).toEqual([]);
+  await button(page,"Done").click();
+});
+
+test("pinning an offline chapter survives reload and requires confirmed manual removal",async({page})=>{
+  const {calls}=await setup(page,{device:true});
+  await page.goto("/downloads");
+  const pin=button(page,"Keep offline · Part 1");
+  await pin.click();
+  await expect(pin).toHaveAttribute("aria-pressed","true");
+  await page.reload();
+  await expect(pin).toHaveAttribute("aria-pressed","true");
+  await button(page,"Remove offline download Part 1").click();
+  await expect(page.getByText(/This copy is pinned/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(pin).toHaveAttribute("aria-pressed","true");
+  expect(calls.deleted).toEqual([]);
+});
+
+test("unread preset skips a chapter read since the preview",async({page})=>{
+  const {calls}=await setup(page);
+  await button(page,"Download chapters").click();
+  await expect(button(page,"Queue 1")).toBeEnabled();
+  await page.route("**/api/graphql",async route=>{
+    if(route.request().postDataJSON().operationName!=="GetRemovalChapter")return route.fallback();
+    return route.fulfill({json:{data:{chapter:{id:14,mangaId:42,name:"Part 5",sourceOrder:5,chapterNumber:5,
+      isRead:true,isDownloaded:false,scanlator:"Star",manga:{title:"Night at the station",sourceId:"602"}}}}});
+  });
+  await button(page,"Queue 1").click();
+  await expect(page.getByRole("dialog",{name:"Download chapters"})).toContainText("1 skipped");
+  expect(calls.queued).toEqual([]);
+});
+
+test("Settings refuses to delete a copy replaced after confirmation opened",async({page})=>{
+  const {calls}=await setup(page,{device:true});
+  await page.goto("/settings/offline");
+  await button(page,"Remove offline download Part 1").click();
+  await page.evaluate(async()=>{
+    const req=indexedDB.open("yomikura-offline",4);
+    const db=await new Promise<IDBDatabase>(resolve=>{req.onsuccess=()=>resolve(req.result);});
+    const tx=db.transaction("chapters","readwrite");
+    const table=tx.objectStore("chapters");
+    const read=table.getAll();
+    read.onsuccess=()=>table.put({...read.result[0],pinned:true});
+    await new Promise<void>(resolve=>{tx.oncomplete=()=>resolve();});
+    db.close();
+  });
+  await button(page,"Remove download").click();
+  await expect(page.getByText(/saved copy changed/i).first()).toBeVisible();
+  await page.goto("/downloads");
+  await expect(button(page,"Keep offline · Part 1")).toHaveAttribute("aria-pressed","true");
+  expect(calls.deleted).toEqual([]);
+});
+
+test("compact download preview cancels without queuing and reports a rejected request",async({page},info)=>{
+  await page.setViewportSize({width:360,height:740});
+  const {calls}=await setup(page);
+  await button(page,"Download chapters").click();
+  const dialog=page.getByRole("dialog",{name:"Download chapters"});
+  await expect(button(page,"Queue 1")).toBeEnabled();
+  expect(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+  await expect(dialog.getByText("1 chapter",{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath("preset-compact.png")});
+  await button(page,"Cancel").click();
+  expect(calls.queued).toEqual([]);
+  calls.fail=true;
+  await button(page,"Download chapters").click();
+  await button(page,"Queue 1").click();
+  await expect(dialog).toContainText("Stopped after 0 requests");
+  expect(calls.queued).toEqual([]);
+});

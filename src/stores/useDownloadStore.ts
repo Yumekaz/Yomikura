@@ -19,23 +19,25 @@ import { downloadChecksum, readVerifiedDownloadPage } from "../api/suwayomi/down
 import { protectedResponse } from "../api/suwayomi/desktopAuth";
 import { desktopUpdateInProgress } from "../api/suwayomi/restoreIdentity";
 
-export interface DownloadProgress { progress: number; total: number; status: "queued" | "downloading" | "error" | "success"; mangaTitle?: string; chapterName?: string; attempts?: number; error?: string; waitingForNetwork?: boolean; repair?: boolean }
+export interface DownloadProgress { pausing?:boolean; userPaused?: boolean; progress: number; total: number; status: "queued" | "downloading" | "error" | "success"; mangaTitle?: string; chapterName?: string; attempts?: number; error?: string; waitingForNetwork?: boolean; repair?: boolean }
 interface DownloadState {
   cachedChapters: CachedChapter[]; cachedChapterIds: Set<number>; activeDownloads: Record<number, DownloadProgress>; downloadControllers: Record<number, AbortController>;
   storageUsage: number; storageQuota: number; recoveryError: string;
   loadCachedChapters: () => Promise<void>; restoreDownloadJobs: () => Promise<void>;
   downloadChapter: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
-  saveChapterToDevice: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
+  saveChapterToDevice: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend, expected?: DownloadJob["expected"]) => Promise<void>;
   repairChapter: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
   retryDownload: (chapterId: number, mangaTitle?: string, backend?: ProgressBackend) => Promise<void>;
   cancelDownload: (chapterId: number, backend?: ProgressBackend) => void;
   cancelAllDownloads: (backend?: ProgressBackend) => void;
+  pauseDownload: (id:number, backend:ProgressBackend) => Promise<void>;
+  resumeDownload: (id:number, backend:ProgressBackend) => Promise<void>;
   pauseForShutdown: (options?: { requireCheckpoint: boolean }) => Promise<void>;
   deleteChapter: (chapterId: number, backend?: ProgressBackend) => Promise<void>;
   clearAll: (backend?: ProgressBackend) => Promise<void>;
 }
-type StopReason = "cancel" | "pause" | "retry";
-type Entry = { key: string; storageKey: string; token: string; backend: ProgressBackend; chapterId: number; mangaTitle?: string; native: boolean; controller: AbortController;
+type StopReason = "hold" | "cancel" | "pause" | "retry";
+type Entry = { expected?: DownloadJob["expected"]; key: string; storageKey: string; token: string; backend: ProgressBackend; chapterId: number; mangaTitle?: string; native: boolean; controller: AbortController;
   progress: DownloadProgress; running: boolean; reason?: StopReason; persist: Promise<void>; done: Promise<void>; settle: () => void; stopping?: Promise<void> };
 const targetFor = (target?: ProgressBackend) => {
   if (target) return target;
@@ -87,7 +89,7 @@ export function createDownloadStore() {
     lifecycleRevision += 1;
     restored.clear();
     restoring.clear();
-    return Promise.allSettled([...entries.values()].filter((entry) => entry.progress.status !== "error").map((entry) => stop(entry, "pause")))
+    return Promise.allSettled([...entries.values()].filter((entry) => entry.progress.status !== "error" && !entry.progress.userPaused).map((entry) => stop(entry, "pause")))
       .then((results) => {
         failedPause ??= results.find((result) => result.status === "rejected");
       });
@@ -95,16 +97,16 @@ export function createDownloadStore() {
   const store = create<DownloadState>((set, get) => {
     publish = () => {
       const key = currentKey(); const activeDownloads: Record<number, DownloadProgress> = {}; const downloadControllers: Record<number, AbortController> = {};
-      for (const entry of entries.values()) if (backendScope(entry.backend) === key && !entry.reason) {
-        activeDownloads[entry.chapterId] = { ...entry.progress, waitingForNetwork: entry.progress.status !== "error" && !networkAllowed(entry) };
+      for (const entry of entries.values()) if (backendScope(entry.backend) === key && (!entry.reason || entry.reason==="hold")) {
+        activeDownloads[entry.chapterId] = { ...entry.progress, pausing:entry.reason==="hold", waitingForNetwork: !entry.progress.userPaused && entry.progress.status !== "error" && !networkAllowed(entry) };
         if (entry.progress.status !== "error") downloadControllers[entry.chapterId] = entry.controller;
       }
       set({ activeDownloads, downloadControllers });
     };
     const update = (entry: Entry, patch: Partial<DownloadProgress>) => { if (entries.get(entry.key) === entry) { entry.progress = { ...entry.progress, ...patch }; publish(); } };
-    const persist = (entry: Entry, status: "queued" | "downloading" | "failed", claim?: { resumeFrom?: string }) => {
-      const job = { serverBaseUrl: entry.backend.serverBaseUrl, isDemo: entry.backend.isDemo, libraryId: entry.backend.libraryId, chapterId: entry.chapterId, mangaTitle: entry.mangaTitle, chapterName: entry.progress.chapterName, repair: entry.progress.repair, status, progress: entry.progress.progress, total: entry.progress.total, attempts: entry.progress.attempts ?? 0, error: entry.progress.error, updatedAt: Date.now() };
-      const saved = entry.persist.catch(() => undefined).then(() => saveDownloadJob(job, { token: entry.token, claim: !!claim, resumeFrom: claim?.resumeFrom }));
+    const persist = (entry: Entry, status: "queued" | "downloading" | "failed", claim?: { resumeFrom?: string; resumePaused?: string }) => {
+      const job = { expected:entry.expected, userPaused: entry.reason === "hold" && status === "failed", serverBaseUrl: entry.backend.serverBaseUrl, isDemo: entry.backend.isDemo, libraryId: entry.backend.libraryId, chapterId: entry.chapterId, mangaTitle: entry.mangaTitle, chapterName: entry.progress.chapterName, repair: entry.progress.repair, status, progress: entry.progress.progress, total: entry.progress.total, attempts: entry.progress.attempts ?? 0, error: entry.progress.error, updatedAt: Date.now() };
+      const saved = entry.persist.catch(() => undefined).then(() => saveDownloadJob(job, { token: entry.token, claim: !!claim, resumeFrom: claim?.resumeFrom, resumePaused:claim?.resumePaused }));
       entry.persist = saved;
       return saved;
     };
@@ -123,6 +125,13 @@ export function createDownloadStore() {
         const sdk = createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { signal, libraryId: backend.libraryId ?? null }, backend.isDemo ? "demo" : "live");
         const details = (await sdk.GetChapter({ id: chapterId })).chapter; check(entry);
         if (!details || details.id !== chapterId) throw new Error("The requested chapter metadata could not be confirmed.");
+        const wanted=entry.expected;
+        if (wanted && (wanted.mangaId!==details.mangaId || entry.mangaTitle!==details.manga.title ||
+            wanted.name!==details.name || wanted.chapterNumber!==details.chapterNumber ||
+            wanted.sourceOrder!==undefined && wanted.sourceOrder!==details.sourceOrder ||
+            (wanted.scanlator??"")!==(details.scanlator??"") || wanted.unread && details.isRead ||
+            wanted.sourceId!==undefined && String(details.manga.sourceId)!==wanted.sourceId))
+          throw Error("The chapter or reading state changed. Cancel and review this book.");
         entry.mangaTitle = details.manga?.title || entry.mangaTitle;
         update(entry, { mangaTitle: entry.mangaTitle, chapterName: details.name });
         await persist(entry, "downloading"); check(entry);
@@ -170,6 +179,7 @@ export function createDownloadStore() {
             check(entry);
             const response = await fetchCachedPage(url, entry);
             check(entry);
+            if (response.status===401 || response.status===403) throw Error("Access denied. Reconnect or check your account permissions before retrying.");
             if (!response.ok) throw new Error(`Chapter page could not be downloaded (HTTP ${response.status}).`);
             blob = await response.blob();
             await validatePageBlob(blob, signal);
@@ -276,23 +286,38 @@ export function createDownloadStore() {
       }
     };
     stop = (entry, reason) => {
-      if (entry.stopping) return entry.stopping;
+      if (entry.stopping) {
+        if (reason === "cancel" && entry.reason==="hold") return entry.stopping.then(()=>stop(entry,"cancel"));
+        return entry.stopping;
+      }
       entry.reason = reason; entry.controller.abort(); const index = queue.indexOf(entry); if (index >= 0) queue.splice(index, 1); publish();
       const stopping = (async () => {
+        // Commit the hold before waiting on a stalled network or Cache.put.
+        if (reason === "hold") {
+          try { await persist(entry, "failed"); }
+          catch (error) { if (error instanceof DownloadJobChangedError) { remove(entry); return; } throw error; }
+        }
         await entry.persist.catch(() => undefined); if (!entry.running) entry.settle(); await entry.done;
+        if (reason === "hold") {
+          entry.stopping = undefined;
+          entry.reason = undefined;
+          update(entry,{status:"queued", userPaused:true, error:undefined});
+          return;
+        }
         if (reason === "pause") await persist(entry, "queued").catch((error) => { if (!(error instanceof DownloadJobChangedError)) throw error; });
-        else if (reason === "cancel") await deleteDownloadJob(entry.backend.serverBaseUrl, entry.chapterId, entry.backend.isDemo, entry.backend.libraryId ?? "");
+        else if (reason === "cancel") await deleteDownloadJob(entry.backend.serverBaseUrl, entry.chapterId, entry.backend.isDemo, entry.backend.libraryId ?? "",entry.token==="restored-error" ? undefined : entry.token);
         remove(entry);
       })();
       entry.stopping = stopping;
       void stopping.catch(() => { entry.stopping = undefined; entry.reason = undefined; update(entry, { status: "error", error: "Download stopped, but its saved queue state could not be updated. Check storage and retry." }); });
       return stopping;
     };
-    const enqueueDeviceCopy = async (id: number, title?: string, provided?: ProgressBackend, restoredJob?: DownloadJob, expectedLifecycle?: number, repair = false) => {
+    const enqueueDeviceCopy = async (id: number, title?: string, provided?: ProgressBackend, restoredJob?: DownloadJob, expectedLifecycle?: number, repair = false, resumePaused?: string, expected?: DownloadJob["expected"]) => {
       if (desktopUpdateInProgress()) throw new Error("Let the Yomikura update finish before starting a device download.");
       if (!Number.isSafeInteger(id) || id < 0) throw new Error("Choose a valid chapter to download.");
       const backend = targetFor(provided); const native = isTauri();
       const key = jobKey(backend, id); const existing = entries.get(key);
+      expected ??= existing?.expected ?? restoredJob?.expected;
       repair ||= !!(existing?.progress.repair || restoredJob?.repair);
       if (!native && !backend.isDemo) {
         if (!canSaveBrowserChapters()) throw new Error("Open Yomikura over HTTPS or localhost in a browser that supports offline storage.");
@@ -301,8 +326,10 @@ export function createDownloadStore() {
       if (repair && !backend.isDemo && !backend.libraryId) throw new Error("Reconnect to your library before repairing this download.");
       let attempts = restoredJob?.attempts ?? 0, chapterName = restoredJob?.chapterName;
       if (existing) {
+        if (existing.reason==="hold") throw Error("Pause in progress. Check Downloads.");
         if (existing.stopping) await existing.stopping;
-        else if (existing.progress.status !== "error") return;
+        else if (existing.progress.userPaused && !resumePaused) throw Error("Paused on this device. Resume in Downloads.");
+        else if (existing.progress.status !== "error" && !resumePaused) return;
         else {
           attempts = existing.progress.attempts ?? 0;
           chapterName = existing.progress.chapterName;
@@ -311,17 +338,17 @@ export function createDownloadStore() {
         }
         if (entries.has(key)) return;
       }
-      if (expectedLifecycle !== undefined && expectedLifecycle !== lifecycleRevision) return;
+      if (expectedLifecycle !== undefined && (expectedLifecycle !== lifecycleRevision || currentKey() !== backendScope(backend))) return;
       if (desktopUpdateInProgress()) throw new Error("Let the Yomikura update finish before starting a device download.");
       let settle!: () => void; const done = new Promise<void>((resolve) => { settle = resolve; });
       const storageKey = getChapterCacheKey(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "");
-      const entry: Entry = { key, storageKey, token: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, backend, chapterId: id, mangaTitle: title, native,
+      const entry: Entry = { expected, key, storageKey, token: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, backend, chapterId: id, mangaTitle: title, native,
         controller: new AbortController(), progress: { progress: 0, total: 0, status: "queued", attempts, mangaTitle: title, chapterName, repair }, running: false, persist: Promise.resolve(), done, settle };
-      entries.set(key, entry); entry.persist = persist(entry, "queued", { resumeFrom: restoredJob?.jobKey }); publish();
+      entries.set(key, entry); entry.persist = persist(entry, "queued", { resumeFrom: restoredJob?.jobKey, resumePaused }); publish();
       try { await entry.persist; }
       catch (error) {
         entry.settle();
-        if (error instanceof DownloadJobChangedError) { remove(entry); return; }
+        if (error instanceof DownloadJobChangedError) { remove(entry); if (expectedLifecycle === undefined || resumePaused) throw Error("Download changed in another window. Refresh Downloads."); return; }
         update(entry, { status: "error", error: "The download could not be retained on this device. Check storage before retrying." });
         throw error;
       }
@@ -360,8 +387,8 @@ export function createDownloadStore() {
               }
               if (job.status === "failed") {
                 let settle!: () => void; const done = new Promise<void>((resolve) => { settle = resolve; }); settle();
-                entries.set(jobKey(backend, job.chapterId), { key: jobKey(backend, job.chapterId), storageKey: job.jobKey, token: job.attempt ?? "restored-error", backend, chapterId: job.chapterId, mangaTitle: job.mangaTitle, native: isTauri(), controller: new AbortController(),
-                  progress: { progress: job.progress, total: job.total, attempts: job.attempts, mangaTitle: job.mangaTitle, chapterName: job.chapterName, repair: job.repair, status: "error", error: job.error || "Download was interrupted." }, running: false, persist: Promise.resolve(), done, settle }); publish();
+                entries.set(jobKey(backend, job.chapterId), { expected:job.expected, key: jobKey(backend, job.chapterId), storageKey: job.jobKey, token: job.attempt ?? "restored-error", backend, chapterId: job.chapterId, mangaTitle: job.mangaTitle, native: isTauri(), controller: new AbortController(),
+                  progress: { progress: job.progress, total: job.total, attempts: job.attempts, mangaTitle: job.mangaTitle, chapterName: job.chapterName, repair: job.repair, status: job.userPaused ? "queued" : "error", userPaused:job.userPaused, error: job.userPaused ? undefined : job.error || "Download was interrupted." }, running: false, persist: Promise.resolve(), done, settle }); publish();
               } else await enqueueDeviceCopy(job.chapterId, job.mangaTitle, backend, job, lifecycle);
             }
             if (currentKey() === scope && lifecycle === lifecycleRevision && !paused) { restored.add(scope); set({ recoveryError: "" }); }
@@ -375,11 +402,21 @@ export function createDownloadStore() {
         if (!Number.isSafeInteger(id) || id < 0) throw new Error("Choose a valid chapter to download.");
         await createGraphqlClient(`${backend.serverBaseUrl}/api/graphql`, { libraryId: backend.libraryId ?? null }, "live").EnqueueChapterDownload({ input: { id } });
       },
-      saveChapterToDevice: (id, title, backend) => enqueueDeviceCopy(id, title, backend),
+      saveChapterToDevice: (id, title, backend, expected) => enqueueDeviceCopy(id,title,backend,undefined,undefined,false,undefined,expected),
       repairChapter: (id, title, backend) => enqueueDeviceCopy(id, title, backend, undefined, undefined, true),
       retryDownload: (id, title, backend) => enqueueDeviceCopy(id, title, backend),
       cancelDownload: (id, provided) => { const backend = targetFor(provided); const entry = entries.get(jobKey(backend, id)); if (entry) void stop(entry, "cancel").catch(() => undefined); else void deleteDownloadJob(backend.serverBaseUrl, id, backend.isDemo, backend.libraryId ?? "").catch(() => undefined); },
       cancelAllDownloads: (provided) => { void stopBackend(targetFor(provided)).catch(() => undefined); },
+      pauseDownload: async (id,backend) => {
+        const entry=entries.get(jobKey(backend,id));
+        if (!entry || entry.reason || entry.progress.userPaused || entry.progress.status==="error" || currentKey() !== backendScope(backend)) return;
+        await stop(entry,"hold");
+      },
+      resumeDownload: async (id,backend) => {
+        const entry=entries.get(jobKey(backend,id));
+        if (!entry?.progress.userPaused || entry.stopping || currentKey() !== backendScope(backend)) return;
+        await enqueueDeviceCopy(id,entry.mangaTitle,backend,undefined,lifecycleRevision,!!entry.progress.repair,entry.token);
+      },
       pauseForShutdown: async (options) => {
         await pause();
         if (options?.requireCheckpoint && failedPause) throw failedPause.reason;
